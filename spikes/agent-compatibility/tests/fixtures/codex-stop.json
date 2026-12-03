@@ -1,0 +1,10 @@
+{
+  "hook_event_name": "Stop",
+  "session_id": "22222222-2222-4222-8222-222222222222",
+  "cwd": "C:\\Scratch\\Probe",
+  "transcript_path": "C:\\Scratch\\private-transcript.jsonl",
+  "turn_id": "33333333-3333-4333-8333-333333333333",
+  "model": "synthetic-model",
+  "stop_hook_active": false,
+  "last_assistant_message": "synthetic-private-response"
+}
