@@ -1,0 +1,47 @@
+# Development Workflow — Klauvie
+
+> Status: agreed collaboration model; refined as the first compatibility tests are completed.
+
+## Roles
+
+| Role | Responsibility |
+|---|---|
+| Product owner | Scope, acceptance criteria, review, testing decisions, final approval |
+| ChatGPT | Architecture discussion, Rust explanations, planning and independent review |
+| Claude Opus 5.5 High | UI/UX, design system, desktop screen and mascot design |
+| Codex / Claude | Bounded implementation tasks, tests, documentation and refactoring |
+
+No model acts as an autonomous release manager. The owner approves external writes, commits, pushes and releases.
+
+## Working loop
+
+1. **Understand:** Read `docs/DECISIONS.md` and existing relevant source. State requirements and unknowns.
+2. **Scope:** Identify a small change, affected modules, tests and observable acceptance criteria.
+3. **Teach:** Explain relevant Rust concepts in plain language (e.g. `enum`, `Option`, `Result`, ownership, traits).
+4. **Implement:** Make only the approved changes. Avoid unrelated refactoring.
+5. **Verify:** Run tests, lint and formatting; report verified outputs and known limits.
+6. **Review:** Show a diff summary, tradeoffs, and any open decisions. Obtain explicit approval before commit/push.
+
+## Phased roadmap (high level)
+
+1. Repository foundation and development policies.
+2. Rust toolchain onboarding and small event compatibility probe.
+3. Rust domain/session model with state-machine tests.
+4. Provider adapters, safe hook integration and restricted local IPC.
+5. SQLite persistence and data retention controls.
+6. Tauri dashboard, system tray and notification manager.
+7. Claude Opus visual design integration, mascot animation and accessibility.
+8. Windows compatibility, packaging, GitHub Releases and later SignPath Foundation assessment.
+9. Later: optional VS Code bridge, website and additional platforms.
+
+## Compatibility gate
+
+Test each of these independently on Windows: Claude CLI, Claude VS Code panel, Codex CLI, Codex VS Code panel. For each, record application/provider versions, session discovery, attention/permission events, turn end, rate limits, and ability to focus the correct window. Do not represent untested cases as working.
+
+## Design handoff
+
+An approved design handoff should include component states, light/dark tokens, scaling, keyboard accessibility, reduced motion, popup behavior and CPU-conscious animations. Implementers should not replace the design without review.
+
+## Release discipline
+
+The first public version is **v0.1.0** only after there is a usable, tested Windows build. Each later release should have a changelog, test evidence and an explicit release approval. There is no promise of a fixed release cadence.

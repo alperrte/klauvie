@@ -1,0 +1,51 @@
+# AGENTS.md — Klauvie Development Rules
+
+Read [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/DEVELOPMENT_WORKFLOW.md](docs/DEVELOPMENT_WORKFLOW.md) **before** changing code. When documents conflict, stop and explain the conflict; do not silently guess.
+
+## Product boundaries
+
+- Klauvie is a **local-first, Windows-first desktop application** that monitors supported Claude Code and Codex sessions.
+- Core architecture: **Rust modular monolith**, Tauri 2 desktop UI, React/TypeScript front end, SQLite local persistence.
+- Keep portable domain logic independent of Tauri, Windows APIs, provider-specific payloads and the database.
+- A VS Code extension is optional, not a prerequisite for basic monitoring.
+- No server, cloud account, database daemon or background Windows Service in the initial architecture unless the owner explicitly approves a change.
+- Do **not** claim all providers and panels are supported without reproducible compatibility evidence.
+
+## Safety and privacy
+
+- NEVER auto-approve permissions or send messages/commands into existing Claude/Codex sessions without a separately approved design and verified integration.
+- Hook setup/change/remove requires user consent; preserve and restore existing settings and other users' hooks. Klauvie must fail safely when its app is offline.
+- No prompt/source-code/terminal-output collection by default. No telemetry by default. Retain only approved metadata; respect 7/30 day retention.
+- Treat hook events, file content, workspace paths and other external inputs as untrusted. Validate them and avoid logging secrets.
+- Keep the hook forwarder short-lived and use restricted local IPC.
+
+## Engineering standards
+
+- Keep changes small and scoped to the current approved task; avoid speculative features, premature abstraction, or unnecessary dependencies.
+- Write tests for state transitions, event normalization, deduplication, security boundaries and retention as the respective features are added.
+- Run relevant formatter/linter/tests and report the **actual commands and results**; if they cannot run, say why.
+- For errors use explicit typed handling rather than hiding failures. Do not introduce `unsafe` Rust without a documented justification and approval.
+- Protect Windows-specific code behind explicit platform interfaces, leaving room for Linux/macOS later.
+- Document breaking changes and update decision/architecture docs when an approved architectural decision changes.
+
+## Educational development
+
+The project owner is **learning Rust**. Before implementing a task, explain its purpose, affected files, and the Rust concept involved. Afterward, summarize what changed and how to validate it. Prefer small commits and reviewable diffs over one-shot implementation.
+
+## Design and AI assistant responsibilities
+
+- Claude Opus 5.5 High owns **UI/UX, design system, mascot and animation design direction**; implementation can be assigned to Codex or Claude.
+- The implementation agent must follow approved design artifacts, not silently invent a competing design.
+- A design agent must not silently revise domain contracts or core architecture.
+- Coordinate changes through documented proposals and the owner's review.
+
+## Source control — mandatory
+
+- **DO NOT commit, push, merge, create tags, publish releases, or modify remote GitHub state without explicit approval from the owner.**
+- Do not add AI `Co-authored-by` or similar trailers to commits.
+- Before requesting approval, show changed files, expected behavior, tests and intended commit scope.
+- Do not modify unrelated repositories or global provider configurations without permission.
+
+## First engineering task
+
+Read the project documents, inspect the environment, and design a small **compatibility probe** for Claude Code/Codex CLI and VS Code panels. Mark unverified assumptions plainly. Do **not** bootstrap the entire application in one step.

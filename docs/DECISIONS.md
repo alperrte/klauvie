@@ -1,0 +1,307 @@
+# Klauvie — Product Decision Record
+
+> **Project:** Klauvie Desktop  
+> **Document:** `DECISIONS.md` (initial project decision record)  
+> **Version:** 0.1  
+> **Last reviewed:** 2026-12-04  
+> **Status:** Product decisions recorded; technical capabilities subject to compatibility tests  
+> **Next action:** Review and approve the initial repository files, then start the Rust compatibility probe collaboratively.
+
+## 1. Product vision
+
+**Klauvie** is an open-source, lightweight, local-first Windows desktop companion for developers running multiple **Claude Code** and **Codex** sessions across VS Code chat panels and terminal sessions.
+
+**Core promise:** The developer should not have to constantly switch among VS Code windows to discover which AI agent needs attention. Klauvie observes supported agent events, identifies the associated project and session when possible, and alerts the developer without taking control of the agent's workflow.
+
+### Product principles — APPROVED
+
+1. **Desktop-first:** The standalone application must be useful without a Klauvie VS Code extension.
+2. **Extension-optional:** A future VS Code bridge may improve terminal/window targeting but is not a dependency for the first release.
+3. **Local-first and privacy-first:** Normal use does not require a hosted service or cloud database.
+4. **Low overhead:** Event-driven observation, minimal idle CPU/RAM, no screen scraping or frequent whole-file polling as a default strategy.
+5. **Observer-first:** Klauvie does not automatically reply, approve permissions, edit code, or control other agents in v0.1.0.
+6. **Modular monolith:** Separate responsibilities in one cohesive Rust/Tauri application rather than microservices.
+7. **Windows-first, cross-platform-minded:** Windows 10/11 first; Linux and macOS planned, without contaminating the portable core with Windows-only implementations.
+8. **Learn while building:** Work should be broken into small, explained, testable Rust changes; no blind vibe-coding.
+
+## 2. Decision register
+
+Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, to validate; **RESEARCH** = desired feature with unproven integration; **DEFERRED** = not part of v0.1.0.
+
+| ID | Decision | Status | Notes |
+|---|---|---|---|
+| DEC-001 | Primary product is Klauvie Desktop. | APPROVED | Standalone Windows app. |
+| DEC-002 | Hybrid interface: system tray + right-edge notification + full dashboard. | APPROVED | The dashboard is not required to stay visible. |
+| DEC-003 | Closing the dashboard hides it to the system tray. | APPROVED | Right-click tray icon → **Exit** quits the application. |
+| DEC-004 | Alerts when Claude/Codex asks a question or needs user attention/approval. | APPROVED | Display precise state only if a trustworthy event exists. |
+| DEC-005 | Alert when an agent finishes responding/working. | APPROVED | `Stop` is *not proof of successful task completion*. Prefer 'Ready to review' if success is unverified. |
+| DEC-006 | Alert when usage/rate limit is reached. | APPROVED / RESEARCH | Capability is adapter-specific; see §5. |
+| DEC-007 | Session history retention choices: 7 days or 30 days. | APPROVED | User-selectable; retention cleanup required. |
+| DEC-008 | Automatically install hooks *with explicit consent*. | APPROVED | Preserve other hooks; reversible setup/uninstall. |
+| DEC-009 | Klauvie has a cute, animated mascot as its notification guide. | APPROVED | Mascot pulls the notification panel in from the right. |
+| DEC-010 | Mascot greets with 'Hey!' and a sound effect. | APPROVED | Sound controls and accessibility safeguards required. |
+| DEC-011 | Release first usable version, then make regular GitHub releases as features land. | APPROVED | Semantic versioning and changelog. |
+| DEC-012 | Architecture is a modular monolith. | APPROVED | Core separate from presentation and platform adapters. |
+| DEC-013 | Rust + Tauri 2 for desktop, React/TypeScript for UI. | APPROVED | Tailwind and Vite are suggested frontend tools. |
+| DEC-014 | Use SQLite rather than PostgreSQL on desktop. | APPROVED | No DB server; portable and local. |
+| DEC-015 | Make VS Code extension optional. | APPROVED | Advanced IDE targeting can be a later release. |
+| DEC-016 | MIT open-source license. | APPROVED (prior plan) | Reconfirm on repository setup if needed. |
+| DEC-017 | SignPath Foundation signing after usable Windows release. | APPROVED GOAL | Application eligibility/approval not guaranteed. |
+| DEC-018 | Direct reply from Klauvie alongside 'Go to session'. | RESEARCH / DEFERRED | Desired UX; **not a v0.1.0 capability**. See §6. |
+| DEC-019 | Initial distribution: GitHub Releases with Windows installer. | APPROVED | VS Code Marketplace and later platforms are separate milestones. |
+| DEC-020 | No commits or pushes without user approval. | APPROVED WORKFLOW | Show what changed and why before source-control actions. |
+
+## 3. First-release scope: v0.1.0
+
+### Must-have product capabilities (P0)
+
+- Launch a standalone Windows app with a system tray icon and a full dashboard.
+- Hide the dashboard on close; **Exit** in the tray menu actually terminates Klauvie.
+- Detect installed/supported Claude Code and Codex installations and allow the user to configure their hook connections.
+- Observe session and agent events on supported CLI and VS Code panel configurations, **only where verified by compatibility tests**.
+- Distinguish simultaneous sessions from the same provider and project by provider/session identity; do not merge them solely because they share a folder.
+- Show session/project identity, source, last observed event and confidence in current state.
+- Display attention-required, review-ready and supported limit/error notifications.
+- Show a mascot-driven notification with the planned right-edge entrance animation and optional 'Hey!' audio cue.
+- Support notifications leading to **Open session/project** with safe fallback when exact session targeting is unavailable.
+- Provide a notification history and session metadata history with a user-selected **7 or 30 day** retention policy.
+- Provide integrations/settings pages including connection test, repair/uninstall, sound on/off, notification preferences and history retention.
+- Function without the VS Code extension; report degraded targeting capabilities transparently.
+- Never block or break an agent when Klauvie is shut down, disconnected or encounters malformed data.
+
+### Not included in v0.1.0 (explicitly deferred)
+
+- Answering questions directly from Klauvie or submitting messages into existing third-party chat panels.
+- Auto-approving tool permissions, auto-responding to conversations or manipulating agent workflows.
+- Guaranteeing direct focus on an existing VS Code chat **thread** (rather than opening the correct project/window as available).
+- Full-screen terminal mirroring, PTY takeover, AI analysis of prompts, or full transcript collection by default.
+- Cloud sync, accounts, telemetry by default, Linux/macOS installers or other agent integrations.
+
+## 4. Hybrid desktop interaction decisions
+
+### Tray / window lifecycle — APPROVED
+
+- On startup, Klauvie initializes the core and tray. Whether the dashboard opens automatically is a **RECOMMENDED** onboarding setting, not yet a final decision.
+- The dashboard's X control **hides to tray** rather than terminating the monitoring process.
+- Tray left-click opens/focuses the dashboard (**RECOMMENDED**); right-click offers **Open Klauvie**, **Pause notifications** (recommended), and **Exit** (approved).
+- Exiting stops Klauvie only; it must not stop Claude Code, Codex or VS Code.
+- On relaunch, stale persisted session states must not be presented as definitely live without revalidation.
+
+### Notification policy — APPROVED
+
+Notify when:
+
+1. **Question / needs input:** A reliably identified agent or interactive workflow asks for user response.
+2. **Permission / user action required:** A tool permission or other supported user-attention request is pending.
+3. **Response / turn ended:** The agent has produced its last response; wording is **'Ready to review'** unless successful task completion is proven.
+4. **Usage or rate limit reached:** A trustworthy provider-specific limit/error signal arrives.
+
+Do **not** notify for every tool call, file read, token or intermediate progress message. Raw events may still appear in an optional lightweight activity timeline.
+
+**Deduplicate** repeated notifications by event/session; show only a limited number of pop-ups concurrently. Do not display a false 'needs response' alert inferred solely from a question mark in ordinary assistant text.
+
+### Mascot and notification experience — APPROVED direction
+
+- Klauvie will have a friendly, cute mascot that acts as a **notification guide**, not merely a static logo.
+- On an important event, the mascot appears at the right screen edge and **pulls the notification panel onto the screen with its hand**.
+- The greeting is visually friendly (e.g. 'Hey!') with a short configurable **sound effect**.
+- The mascot must never cover the developer's work unnecessarily or steal keyboard focus.
+- UI movement should be brief and efficient; respect reduced-motion and mute preferences.
+- Fullscreen apps, focus assist, multiple monitors, display scaling and accessibility will be tested.
+- **OPEN DESIGN:** Mascot species/shape/name, colors, precise animation asset format, durations and sound identity will be decided with visual prototypes. Do not treat a placeholder mascot as the final design.
+
+### Retention and privacy — APPROVED
+
+- History retention options: **7 days / 30 days**. **RECOMMENDED default:** 7 days.
+- A separate ability to clear data or disable optional history collection is recommended.
+- Store session identity, project, event type, timestamps, connection state and notification read state.
+- Do **not** store complete prompts, messages, source code, secrets, environment variables or terminal output by default.
+- Cleanup must be automatic, and user-triggered clear must remove records from the local database as intended.
+- SQLite migrations and a documented local storage location are mandatory.
+
+## 5. Integration truthfulness and edge cases
+
+### Claude Code
+
+- Useful official hooks include `SessionStart`, `PermissionRequest`, `Notification`, `Stop`, `StopFailure`, and `SessionEnd`.
+- `StopFailure` can indicate `error: rate_limit`; this supports reliable **rate-limit error detection**, but **does not by itself identify which allowance ended, remaining usage, or reset time**.
+- Some asynchronous/background tool and subagent events can look like completion/failure of the main user task. Correlate events with the correct turn/session before alerting.
+
+### Codex
+
+- Codex hooks can report tool permission and turn completion events, but actual IDE extension coverage must be confirmed against installed versions.
+- Do **not** promise to know every kind of exhausted plan quota. Distinguish 'rate-limit/error reported' from verified 'quota exhausted'.
+- Codex App Server has client-controlled thread/turn APIs; this does **not** automatically grant Klauvie access to control another already-open VS Code Codex extension session.
+
+### Compatibility tests required BEFORE claiming full support
+
+| Configuration | Session detection | Permission/input | Turn ended | Limit | Focus routing |
+|---|---|---|---|---|---|
+| Claude Code CLI in VS Code | To test | To test | To test | To test | To test |
+| Claude Code VS Code chat panel | To test | To test | To test | To test | To test |
+| Codex CLI in VS Code | To test | To test | To test | To test | To test |
+| Codex VS Code chat panel | To test | To test | To test | To test | To test |
+
+Record tested operating system, provider version, IDE extension version, sample hook payloads (with secrets redacted), successful/limited/unsupported behavior and reproducible test cases.
+
+If a signal is not available, Klauvie must show **unknown/unsupported**, not invent a status or simulate an event.
+
+## 6. Can the user answer from Klauvie?
+
+**Desired future interaction:** On an incoming question, offer **Go to session** and **Reply from Klauvie**.
+
+**Decision:** Keep **Go to session** as the usable v0.1.0 action. Mark **Reply from Klauvie** as a technical research track for v0.2.0 or later, **not shipped or enabled** until provider/session-specific control is verified.
+
+Why this is difficult:
+
+- Hooks are observation/event points and optional decision points; they are **not** a universal API for sending ordinary chat messages back into arbitrary open VS Code agent panels.
+- Provider-controlled runtimes (e.g. Codex App Server, Claude Agent SDK) can support interactive input **for sessions they actually own/control**; this is not proof we can attach to another extension's existing conversation.
+- Blind keyboard automation, clipboard injection and optimistic message forwarding are not acceptable implementations.
+
+**Research spike acceptance criteria:**
+
+1. Identify a documented, permitted input mechanism for each provider/source combination.
+2. Prove that the outgoing reply is delivered to the **exact intended session**, not merely the correct project.
+3. Show the original question, session and destination clearly before sending.
+4. Require an explicit user action; do not use auto-approval or auto-send.
+5. Ensure retries cannot cause duplicate sends, and report errors transparently.
+6. Preserve minimum necessary content in memory; no full transcript storage as a side effect.
+
+Permission approvals are **not** ordinary text replies. Keep them out of scope unless a separately reviewed, explicit secure approval flow is designed in the future.
+
+## 7. Modular-monolith architecture boundaries
+
+```text
+klauvie/
+├── apps/
+│   └── desktop/                  # Tauri 2 + React/TypeScript
+├── crates/
+│   ├── klauvie-domain/           # pure session/event/state types
+│   ├── klauvie-core/             # session registry, state transitions
+│   ├── klauvie-adapters/         # Claude and Codex integrations
+│   ├── klauvie-integrations/     # hook install/repair/uninstall
+│   ├── klauvie-ipc/              # authenticated local transport
+│   ├── klauvie-storage/          # SQLite repository + migrations
+│   ├── klauvie-notifications/    # policy, dedupe, queue
+│   └── klauvie-platform/         # Windows impl; Linux/macOS later
+├── binaries/
+│   └── klauvie-hook/             # small event-forwarder executable
+├── tests/
+│   └── fixtures/
+├── docs/
+│   ├── DECISIONS.md
+│   ├── requirements.md          # later
+│   ├── architecture.md          # later
+│   ├── security.md              # later
+│   └── compatibility.md         # later
+└── .github/workflows/           # CI/release pipeline later
+```
+
+**Boundary rules:**
+
+- Domain logic must not directly depend on Tauri/React/Windows APIs.
+- Platform-specific window focus and notifications live behind interfaces/traits.
+- Provider-specific payloads are translated into typed, normalized events.
+- The UI calls the Rust core; it does not directly manipulate SQLite or hook configuration files.
+- Prefer one persistent desktop/core process plus a very short-lived hook sender; **no separate Windows Service** in the first version.
+- Hook execution must be bounded, non-blocking where supported and fail safely without interrupting providers.
+- Restrict local IPC to authorized user context and validate size/schema before parsing.
+
+## 8. Quality and safety requirements
+
+- No automatic approvals, command execution or direct changes to AI agent workflows by Klauvie.
+- Hook installer asks permission, preserves existing user settings, backs up changes and supports precise rollback/uninstall.
+- Offline functionality is the default. No remote data transmission, analytics or telemetry by default.
+- Display only provider-verified states; track unknown/stale states explicitly.
+- Protect against malformed event payloads, duplicate events, stale sessions, process restarts and multiple VS Code windows.
+- Avoid high-frequency global filesystem scans, screen polling and unnecessary CPU-heavy animations.
+- Measure idle CPU, RAM, event-to-notification latency and disk writes on actual Windows systems; numerical targets must be **measured**, not claimed as achieved.
+- Automated tests should cover event normalization, state transitions, dedupe, retention, IPC authorization and reinstall/uninstall behavior.
+
+## 9. Release policy
+
+### Version plan — APPROVED direction
+
+- **v0.1.0:** First **usable** Windows release; system tray + essential monitoring and mascot notifications on verified environments.
+- **v0.1.x:** Bug fixes, reliability improvements and compatibility updates.
+- **v0.2.0+ (candidate):** Additional features such as enhanced window targeting and, only if proven safe, direct reply to supported owned sessions.
+- **v1.0.0:** Later stability milestone with documented compatibility, polished onboarding and mature support.
+
+For each public version:
+
+- Git tag and GitHub Release.
+- Human-readable `CHANGELOG.md`, migration/release notes as applicable.
+- Build/test CI checks and downloadable Windows package.
+- Any imposition of code-signing, updater or installer trust restrictions is documented.
+- SignPath Foundation is a **target after eligibility**, not an entitlement or prerequisite to a local development build.
+
+## 10. Collaborative Rust learning agreement
+
+**User is new to Rust and wants to understand the engineering rather than merely paste generated code.**
+
+For each implementation step:
+
+1. Explain **why** the module exists and which requirement it meets.
+2. Introduce the relevant Rust concept (ownership/borrowing, enums, traits, `Result`, async, threads, etc.) only when needed.
+3. Write a small implementation, preferably with a unit/integration test.
+4. Run and interpret the tests, including compiler errors and trade-offs.
+5. Review the change together; do **not** silently implement unrelated modules.
+6. Ask for approval before commits and pushes; show the intended change scope.
+
+**Recommended learning milestones:**
+
+- L0 — Rust toolchain, `cargo`, project structure, first executable and test.
+- L1 — Structured event model using `struct`, `enum`, `serde`, `Result`.
+- L2 — Session state machine and unit tests.
+- L3 — Agent hook listener and local IPC.
+- L4 — SQLite repositories and migrations.
+- L5 — Tauri commands, tray and dashboard integration.
+- L6 — Notification queue, mascot overlay, Windows installer and release CI.
+
+## 11. Next steps in the agreed order
+
+1. **Review and archive this `DECISIONS.md`** in the repository after explicit approval.
+2. **Bootstrap the existing GitHub repository** after explicit approval (license, repository rules, branch/CI expectations).
+3. **Prepare architecture documents** and derive requirements/tests from this decision log.
+4. **Teach and implement Rust fundamentals** with a small CLI compatibility probe before investing in polished Tauri UI.
+5. Validate real Claude/Codex hook event behavior in all four configurations.
+6. Build and release an honest, usable Windows v0.1.0; ship improvements as tagged GitHub releases.
+
+## 12. Open decisions (do not silently decide)
+
+- Mascot name, visual character, precise animation, greeting sound, and color system.
+- Default history selection (7 days recommended), automatic launch with Windows, default audio state and volume.
+- Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
+- Exact input-control APIs and security contract for direct reply (research only).
+- Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
+- Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
+
+## 13. Branding, website, and AI development workflow (updated 2026-12-04)
+
+### Product identity
+
+- **APPROVED:** The product name is **Klauvie**, replacing the earlier working name Claudy.
+- **PROVISIONAL:** Mascot nickname **Vie**; final character design and visual identity remain open.
+- **PLANNED:** `klauvie.com` as a product website domain. Availability was reported by the user after a Hostinger lookup; ownership/registration is **not confirmed** here.
+- **APPROVED DIRECTION:** Add a lightweight informational website, planned with Astro + Tailwind and free GitHub Pages hosting. This must **not delay** the first usable Windows desktop release.
+
+### AI-assisted development roles
+
+- **APPROVED:** Claude Opus 5.5 High is the designated UI/UX and visual-design lead (design system, desktop screens, mascot concept and animation direction).
+- **APPROVED:** Implementation can alternate between Codex and Claude; choose the better-suited assistant per task.
+- **APPROVED:** The project owner reviews architecture, changes, tests and commits, and learns Rust incrementally rather than relying on opaque one-shot implementation.
+- **GUARDRAIL:** A design agent must not silently modify core architecture; an implementation agent must not silently replace an approved visual system. Proposals should be reviewed before cross-boundary changes.
+- **GUARDRAIL:** No AI co-author trailers in commit messages. **Never commit, push, merge, tag, or release without explicit owner approval.**
+
+---
+
+## 14. Technical references checked 2026-12-04
+
+- Claude Code official hooks: https://code.claude.com/docs/en/hooks
+- Codex official hooks: https://learn.chatgpt.com/docs/hooks
+- Codex official App Server protocol: https://learn.chatgpt.com/docs/app-server
+- Tauri 2 system tray: https://v2.tauri.app/learn/system-tray/
+- Claude Code usage limits overview: https://support.claude.com/en/articles/11145838-use-claude-code-with-your-pro-max-or-ultra-plan
+- Codex usage limits overview: https://help.openai.com/en/articles/11369540-using-codex-with-your-chatgpt-plan
+
+> **Interpretation rule:** This document records product decisions and engineering hypotheses. It is not proof that every provider feature is supported in every installed CLI or VS Code extension version. The compatibility probe establishes that evidence.

@@ -1,0 +1,54 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / Tauri front-end
+node_modules/
+dist/
+.vite/
+
+# Build artifacts
+*.exe
+*.msi
+*.msix
+*.app
+*.dmg
+*.deb
+*.rpm
+
+# Local environment and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+
+# Local database / runtime state
+*.sqlite
+*.sqlite3
+*.db
+*.db-shm
+*.db-wal
+
+# Editor, OS and temporary files
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.example.json
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+
+# Rust build/editor files
+**/*.rs.bk
+
+# Tauri generated bundles and unpacked artifacts
+**/src-tauri/target/
+*.appx
+
+# Temporary caches
+.cache/
+coverage/
