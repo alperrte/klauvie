@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
+name = "klauvie-core"
+version = "0.1.0"
+dependencies = [
+ "klauvie-domain",
+]
+
+[[package]]
 name = "klauvie-domain"
 version = "0.1.0"
