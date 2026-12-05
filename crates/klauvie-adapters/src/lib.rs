@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use klauvie_domain::{Provider, SessionId, WorkspaceId};
+use klauvie_domain::{ConfigurationId, Provider, SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 mod normalize;
@@ -55,6 +55,7 @@ pub struct HookEvent {
     pub provider: Provider,
     pub session_id: Option<SessionId>,
     pub workspace: Option<WorkspaceId>,
+    pub configuration: Option<ConfigurationId>,
     pub kind: HookKind,
 }
 
@@ -123,6 +124,7 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
 
     Ok(HookEvent {
         provider,
+        configuration: None,
         session_id: payload
             .session_id
             .as_deref()
@@ -133,4 +135,15 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
             .and_then(|cwd| WorkspaceId::new(cwd).ok()),
         kind,
     })
+}
+
+pub fn configuration_from_argument(value: &str) -> Option<ConfigurationId> {
+    if value.len() != 64
+        || !value
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        return None;
+    }
+    ConfigurationId::new(value).ok()
 }

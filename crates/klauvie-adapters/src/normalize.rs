@@ -36,7 +36,7 @@ pub fn normalize_observation(
         provider: hook.provider,
         session_id: hook.session_id,
         metadata: SessionMetadata {
-            configuration,
+            configuration: configuration.or(hook.configuration),
             workspace: hook.workspace,
         },
         kind,

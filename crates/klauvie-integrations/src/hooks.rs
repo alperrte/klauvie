@@ -1,0 +1,372 @@
+use std::{
+    fmt, io,
+    path::{Path, PathBuf},
+};
+
+use klauvie_domain::Provider;
+use serde_json::{Value, json};
+
+use crate::{Configuration, storage::read_optional};
+
+const MARKER: &str = "Klauvie managed local hook v1";
+const EVENTS: &[&str] = &[
+    "Stop",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PostToolUse",
+    "PermissionRequest",
+];
+const CLAUDE_EVENTS: &[&str] = &[
+    "Notification",
+    "Elicitation",
+    "ElicitationResult",
+    "StopFailure",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Install,
+    Repair,
+    Uninstall,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Change {
+    Unchanged,
+    Updated { backup: Option<PathBuf> },
+}
+
+#[derive(Debug)]
+pub enum HookError {
+    ApprovalRequired,
+    ConcurrentChange,
+    ConflictingHook,
+    InvalidSettings,
+    InvalidForwarder,
+    UnsafePath,
+    UnsafePermissions,
+    Io(io::Error),
+}
+
+impl From<io::Error> for HookError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl fmt::Display for HookError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::ApprovalRequired => "hook change requires approval",
+            Self::ConcurrentChange => "a configuration changed or is being edited",
+            Self::ConflictingHook => "overlapping or modified managed hook",
+            Self::InvalidSettings => "invalid hook settings",
+            Self::InvalidForwarder => "invalid forwarder path",
+            Self::UnsafePath => "unsafe configuration path",
+            Self::UnsafePermissions => "unable to preserve configuration permissions",
+            Self::Io(_) => "configuration I/O failed",
+        })
+    }
+}
+
+impl std::error::Error for HookError {}
+
+struct Inspection {
+    path: PathBuf,
+    contents: Option<Vec<u8>>,
+}
+
+/// A read-only proposal. The caller must bind consent to this specific plan.
+pub struct HookPlan {
+    action: Action,
+    target: Inspection,
+    inspected: Vec<Inspection>,
+    replacement: Option<Vec<u8>>,
+}
+
+impl HookPlan {
+    pub fn prepare(
+        configuration: &Configuration,
+        action: Action,
+        forwarder: &Path,
+        overlapping: &[Configuration],
+    ) -> Result<Self, HookError> {
+        crate::storage::check_directory(&configuration.directory)?;
+        let path = configuration.hooks_path();
+        let contents = read_optional(&path)?;
+        let mut current = parse_json(contents.as_deref())?;
+        let inspected = if action == Action::Uninstall {
+            Vec::new()
+        } else {
+            inspect_overlapping(configuration, overlapping)?
+        };
+        let command = if action == Action::Uninstall {
+            None
+        } else {
+            Some(hook_group(configuration, forwarder)?)
+        };
+        let original = current.clone();
+        edit(&mut current, configuration, action, command.as_ref())?;
+        let replacement = if original == current {
+            None
+        } else {
+            let mut bytes =
+                serde_json::to_vec_pretty(&current).map_err(|_| HookError::InvalidSettings)?;
+            bytes.push(b'\n');
+            Some(bytes)
+        };
+        Ok(Self {
+            action,
+            target: Inspection { path, contents },
+            inspected,
+            replacement,
+        })
+    }
+
+    pub fn action(&self) -> Action {
+        self.action
+    }
+    pub fn target(&self) -> &Path {
+        &self.target.path
+    }
+    pub fn changes_file(&self) -> bool {
+        self.replacement.is_some()
+    }
+
+    pub fn apply(self, user_approved: bool) -> Result<Change, HookError> {
+        if !user_approved {
+            return Err(HookError::ApprovalRequired);
+        }
+        let Some(bytes) = self.replacement else {
+            return Ok(Change::Unchanged);
+        };
+        let backup = crate::storage::replace(
+            &self.target.path,
+            self.target.contents.as_deref(),
+            &bytes,
+            || {
+                for source in &self.inspected {
+                    if read_optional(&source.path)? != source.contents {
+                        return Err(HookError::ConcurrentChange);
+                    }
+                }
+                Ok(())
+            },
+        )?;
+        Ok(Change::Updated { backup })
+    }
+}
+
+fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
+    let value = match bytes {
+        Some(bytes) => serde_json::from_slice(bytes).map_err(|_| HookError::InvalidSettings)?,
+        None => json!({}),
+    };
+    if value.is_object() {
+        Ok(value)
+    } else {
+        Err(HookError::InvalidSettings)
+    }
+}
+
+fn inspect_overlapping(
+    config: &Configuration,
+    overlapping: &[Configuration],
+) -> Result<Vec<Inspection>, HookError> {
+    let mut paths = std::collections::BTreeSet::new();
+    if config.provider == Provider::Codex {
+        paths.insert(config.directory.join("config.toml"));
+    } else if config.scope == crate::Scope::Project {
+        paths.insert(config.directory.join("settings.json"));
+    }
+    for other in overlapping
+        .iter()
+        .filter(|other| other.provider == config.provider)
+    {
+        paths.insert(other.hooks_path());
+        if other.provider == Provider::Codex {
+            paths.insert(other.directory.join("config.toml"));
+        }
+    }
+    paths.remove(&config.hooks_path());
+    paths
+        .into_iter()
+        .map(|path| {
+            let contents = read_optional(&path)?;
+            if path.extension().is_some_and(|ext| ext == "toml") {
+                if let Some(bytes) = &contents {
+                    let source =
+                        std::str::from_utf8(bytes).map_err(|_| HookError::InvalidSettings)?;
+                    let config: toml::Table =
+                        toml::from_str(source).map_err(|_| HookError::InvalidSettings)?;
+                    if config.get("hooks").is_some_and(toml_has_managed_hook) {
+                        return Err(HookError::ConflictingHook);
+                    }
+                }
+            } else if contains_managed(&parse_json(contents.as_deref())?)? {
+                return Err(HookError::ConflictingHook);
+            }
+            Ok(Inspection { path, contents })
+        })
+        .collect()
+}
+
+fn toml_has_managed_hook(value: &toml::Value) -> bool {
+    match value {
+        toml::Value::String(value) => value.to_ascii_lowercase().contains("klauvie-hook.exe"),
+        toml::Value::Array(values) => values.iter().any(toml_has_managed_hook),
+        toml::Value::Table(values) => values.values().any(toml_has_managed_hook),
+        _ => false,
+    }
+}
+
+fn contains_managed(doc: &Value) -> Result<bool, HookError> {
+    let Some(hooks) = doc.get("hooks") else {
+        return Ok(false);
+    };
+    let hooks = hooks.as_object().ok_or(HookError::InvalidSettings)?;
+    Ok(hooks
+        .values()
+        .filter_map(Value::as_array)
+        .flatten()
+        .any(managed_marker))
+}
+
+fn managed_marker(group: &Value) -> bool {
+    group
+        .get("hooks")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .any(|hook| hook.get("statusMessage").and_then(Value::as_str) == Some(MARKER))
+}
+
+fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookError> {
+    let raw = forwarder.to_str().ok_or(HookError::InvalidForwarder)?;
+    if !forwarder.is_absolute()
+        || !forwarder.is_file()
+        || !forwarder
+            .file_name()
+            .and_then(|s| s.to_str())
+            .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
+        || raw.chars().any(|c| {
+            c.is_control() || matches!(c, '\'' | '"' | '!' | '%' | '&' | '|' | '<' | '>' | '^')
+        })
+    {
+        return Err(HookError::InvalidForwarder);
+    }
+    let id = config.wire_id();
+    let handler = match config.provider {
+        Provider::Claude => {
+            json!({"type":"command","command":format!("& '{raw}' claude --configuration {id}"),"shell":"powershell","timeout":2,"onFailure":"continue","statusMessage":MARKER})
+        }
+        Provider::Codex => {
+            json!({"type":"command","command":format!("\"{raw}\" codex --configuration {id}"),"timeout":2,"statusMessage":MARKER})
+        }
+    };
+    Ok(json!({"hooks":[handler]}))
+}
+
+fn owned_group(group: &Value, config: &Configuration) -> bool {
+    let Some(map) = group.as_object() else {
+        return false;
+    };
+    let Some(handlers) = map.get("hooks").and_then(Value::as_array) else {
+        return false;
+    };
+    let [handler] = handlers.as_slice() else {
+        return false;
+    };
+    let Some(path) = handler["command"].as_str() else {
+        return false;
+    };
+    let id = config.wire_id();
+    let path = match config.provider {
+        Provider::Claude => path
+            .strip_prefix("& '")
+            .and_then(|s| s.strip_suffix(&format!("' claude --configuration {id}"))),
+        Provider::Codex => path
+            .strip_prefix('"')
+            .and_then(|s| s.strip_suffix(&format!("\" codex --configuration {id}"))),
+    };
+    map.len() == 1
+        && path.is_some_and(|path| {
+            path.to_ascii_lowercase().ends_with("klauvie-hook.exe")
+                && Path::new(path)
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
+                && handler["type"] == "command"
+                && handler["timeout"] == 2
+                && match config.provider {
+                    Provider::Claude => {
+                        handler.as_object().is_some_and(|h| h.len() == 6)
+                            && handler["shell"] == "powershell"
+                            && handler["onFailure"] == "continue"
+                    }
+                    Provider::Codex => handler.as_object().is_some_and(|h| h.len() == 4),
+                }
+        })
+}
+
+fn edit(
+    doc: &mut Value,
+    config: &Configuration,
+    action: Action,
+    desired: Option<&Value>,
+) -> Result<(), HookError> {
+    let root = doc.as_object_mut().ok_or(HookError::InvalidSettings)?;
+    if desired.is_none() && !root.contains_key("hooks") {
+        return Ok(());
+    }
+    let hooks = root
+        .entry("hooks")
+        .or_insert_with(|| json!({}))
+        .as_object_mut()
+        .ok_or(HookError::InvalidSettings)?;
+    let events = EVENTS.iter().chain(
+        CLAUDE_EVENTS
+            .iter()
+            .filter(|_| config.provider == Provider::Claude),
+    );
+    for event in events {
+        if desired.is_none() && !hooks.contains_key(*event) {
+            continue;
+        }
+        let groups = hooks
+            .entry(*event)
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or(HookError::InvalidSettings)?;
+        let owned: Vec<_> = groups
+            .iter()
+            .enumerate()
+            .filter(|(_, group)| managed_marker(group))
+            .collect();
+        let mut removed = false;
+        match owned.as_slice() {
+            [] => {
+                if let Some(desired) = desired {
+                    groups.push(desired.clone());
+                }
+            }
+            [(index, current)] if owned_group(current, config) => {
+                let index = *index;
+                match (action, desired) {
+                    (Action::Uninstall, _) => {
+                        groups.remove(index);
+                        removed = true;
+                    }
+                    (_, Some(desired)) if *current == desired => {}
+                    (Action::Repair, Some(desired)) => groups[index] = desired.clone(),
+                    _ => return Err(HookError::ConflictingHook),
+                }
+            }
+            _ => return Err(HookError::ConflictingHook),
+        }
+        if removed && groups.is_empty() {
+            hooks.shift_remove(*event);
+        }
+    }
+    Ok(())
+}

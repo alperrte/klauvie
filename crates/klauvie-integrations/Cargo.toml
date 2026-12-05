@@ -1,0 +1,15 @@
+[package]
+name = "klauvie-integrations"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+blake3 = { version = "1", features = ["pure"] }
+klauvie-domain = { path = "../klauvie-domain" }
+serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+tempfile = "3"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-permissions = "0.2.4"

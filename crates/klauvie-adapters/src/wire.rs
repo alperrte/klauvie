@@ -1,13 +1,14 @@
-use klauvie_domain::{Provider, SessionId, WorkspaceId};
+use klauvie_domain::{ConfigurationId, Provider, SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
-use crate::{HookEvent, HookKind, ParseError};
+use crate::{HookEvent, HookKind, ParseError, configuration_from_argument};
 
 #[derive(Serialize)]
 struct Observation<'a> {
     provider: Source,
     session_id: Option<&'a str>,
     workspace: Option<&'a str>,
+    configuration: Option<&'a str>,
     kind: HookKind,
 }
 
@@ -25,6 +26,7 @@ pub fn encode_observation(event: &HookEvent) -> Result<Vec<u8>, ParseError> {
         },
         session_id: event.session_id.as_ref().map(SessionId::as_str),
         workspace: event.workspace.as_ref().map(WorkspaceId::as_str),
+        configuration: event.configuration.as_ref().map(ConfigurationId::as_str),
         kind: event.kind,
     })
     .map_err(|_| ParseError::InvalidPayload)
@@ -44,6 +46,7 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         provider: Source,
         session_id: Option<String>,
         workspace: Option<String>,
+        configuration: Option<String>,
         kind: HookKind,
     }
     let incoming: Incoming =
@@ -68,6 +71,11 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         provider,
         session_id,
         workspace,
+        configuration: incoming
+            .configuration
+            .as_deref()
+            .map(|id| configuration_from_argument(id).ok_or(ParseError::InvalidPayload))
+            .transpose()?,
         kind: incoming.kind,
     })
 }

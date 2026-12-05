@@ -1,0 +1,241 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+use klauvie_domain::Provider::{Claude, Codex};
+use klauvie_integrations::{
+    Action, Change, Configuration, ConnectionEvidence, ConnectionHealth, DiscoveryInput,
+    HealthCheck, HookError, HookPlan, ReceiverHealth, Scope, discover,
+};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+fn fixture() -> (TempDir, Configuration, PathBuf) {
+    let root = tempfile::tempdir().unwrap();
+    let target = root.path().join(".claude");
+    fs::create_dir(&target).unwrap();
+    let config = Configuration::from_directory(Claude, Scope::User, &target).unwrap();
+    let exe = root.path().join("klauvie-hook.exe");
+    fs::write(&exe, b"synthetic forwarder path").unwrap();
+    (root, config, exe)
+}
+
+fn read(path: &Path) -> Value {
+    serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
+}
+
+#[test]
+fn discovery_queries_only_expected_directories_and_deduplicates() {
+    let (root, config, _) = fixture();
+    let custom = root.path().join("codex-custom");
+    let standard = root.path().join(".codex");
+    fs::create_dir(&custom).unwrap();
+    fs::create_dir(&standard).unwrap();
+    let input = DiscoveryInput {
+        home: Some(root.path().into()),
+        claude_config_dir: Some(config.directory.clone()),
+        codex_home: Some(custom.clone()),
+        explicit: vec![
+            (Claude, config.directory.clone()),
+            (Codex, custom),
+            (Claude, root.path().join("missing")),
+        ],
+        ..Default::default()
+    };
+    let found = discover(&input);
+    assert_eq!(found.len(), 3);
+    assert!(found.contains(&config));
+    assert!(!config.hooks_path().exists());
+}
+
+#[test]
+fn install_requires_consent_preserves_existing_hooks_and_is_idempotent() {
+    let (_root, config, exe) = fixture();
+    let path = config.hooks_path();
+    let prior = br#"{"extra":{"numeric":9999999999999999999999999},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-hook"}]}]}}"#;
+    fs::write(&path, prior).unwrap();
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Install, &exe, &[])
+            .unwrap()
+            .apply(false),
+        Err(HookError::ApprovalRequired)
+    ));
+    assert_eq!(fs::read(&path).unwrap(), prior);
+    let change = HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let Change::Updated {
+        backup: Some(backup),
+    } = change
+    else {
+        panic!("missing backup");
+    };
+    assert_eq!(fs::read(backup).unwrap(), prior);
+    let mut changed = read(&path);
+    assert_eq!(
+        changed["hooks"]["Stop"][0]["hooks"][0]["command"],
+        "other-hook"
+    );
+    assert_eq!(
+        changed["extra"],
+        serde_json::from_slice::<Value>(prior).unwrap()["extra"]
+    );
+    assert_eq!(
+        HookPlan::prepare(&config, Action::Install, &exe, &[])
+            .unwrap()
+            .apply(true)
+            .unwrap(),
+        Change::Unchanged
+    );
+
+    changed["later"] = json!({"user":true});
+    fs::write(&path, serde_json::to_vec(&changed).unwrap()).unwrap();
+    HookPlan::prepare(&config, Action::Uninstall, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let removed = read(&path);
+    assert_eq!(removed["later"], changed["later"]);
+    assert_eq!(removed["hooks"]["Stop"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn stale_plans_and_conflicting_sources_never_overwrite_settings() {
+    let (root, config, exe) = fixture();
+    let plan = HookPlan::prepare(&config, Action::Install, &exe, &[]).unwrap();
+    fs::write(config.hooks_path(), br#"{"user_change":true}"#).unwrap();
+    assert!(matches!(plan.apply(true), Err(HookError::ConcurrentChange)));
+    assert_eq!(read(&config.hooks_path())["user_change"], true);
+
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let project_dir = root.path().join("project/.claude");
+    fs::create_dir_all(&project_dir).unwrap();
+    let project = Configuration::from_directory(Claude, Scope::Project, &project_dir).unwrap();
+    assert!(matches!(
+        HookPlan::prepare(&project, Action::Install, &exe, &[config]),
+        Err(HookError::ConflictingHook)
+    ));
+    assert!(!project.hooks_path().exists());
+}
+
+#[test]
+fn repair_keeps_the_original_toml_and_refuses_malformed_or_modified_hooks() {
+    let (root, _, exe) = fixture();
+    let dir = root.path().join(".codex");
+    fs::create_dir(&dir).unwrap();
+    let config = Configuration::from_directory(Codex, Scope::User, &dir).unwrap();
+    let path = config.hooks_path();
+    let toml = dir.join("config.toml");
+    fs::write(&toml, "model = 'fixture' # preserve comment\n").unwrap();
+    fs::write(&path, "{ broken").unwrap();
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Repair, &exe, &[]),
+        Err(HookError::InvalidSettings)
+    ));
+    fs::remove_file(&path).unwrap();
+    HookPlan::prepare(&config, Action::Repair, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    assert_eq!(
+        fs::read_to_string(&toml).unwrap(),
+        "model = 'fixture' # preserve comment\n"
+    );
+    let mut edited = read(&path);
+    edited["hooks"]["Stop"][0]["hooks"][0]["timeout"] = json!(9);
+    fs::write(&path, serde_json::to_vec(&edited).unwrap()).unwrap();
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Uninstall, &exe, &[]),
+        Err(HookError::ConflictingHook)
+    ));
+    assert_eq!(read(&path), edited);
+}
+
+fn wait(check: &mut HealthCheck) -> ConnectionHealth {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let report = check.poll();
+        if report.status != ConnectionHealth::Checking {
+            return report.status;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn authenticated_probe_cannot_substitute_for_live_evidence() {
+    let (_root, config, exe) = fixture();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let mut check = HealthCheck::start(
+        config.clone(),
+        exe.clone(),
+        vec![],
+        None,
+        Duration::from_secs(2),
+        || ReceiverHealth::Authenticated,
+    )
+    .unwrap();
+    assert_eq!(wait(&mut check), ConnectionHealth::Configured);
+    assert!(check.poll().provider_review_may_be_required);
+
+    let simulated_attestation = ConnectionEvidence::from_confirmed_panel_delivery(&config).unwrap();
+    fs::write(
+        config.hooks_path(),
+        format!("{}\n", fs::read_to_string(config.hooks_path()).unwrap()),
+    )
+    .unwrap();
+    let mut check = HealthCheck::start(
+        config,
+        exe,
+        vec![],
+        Some(simulated_attestation),
+        Duration::from_secs(2),
+        || ReceiverHealth::Authenticated,
+    )
+    .unwrap();
+    assert_eq!(wait(&mut check), ConnectionHealth::Configured);
+}
+
+#[test]
+fn health_timeout_and_cancellation_do_not_block_other_checks() {
+    let (_root, config, exe) = fixture();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let (tx, rx) = mpsc::channel();
+    let mut slow = HealthCheck::start(
+        config.clone(),
+        exe.clone(),
+        vec![],
+        None,
+        Duration::from_millis(100),
+        move || {
+            let _ = rx.recv_timeout(Duration::from_secs(2));
+            ReceiverHealth::Authenticated
+        },
+    )
+    .unwrap();
+    let mut fast = HealthCheck::start(config, exe, vec![], None, Duration::from_secs(2), || {
+        ReceiverHealth::Offline
+    })
+    .unwrap();
+    assert_eq!(wait(&mut fast), ConnectionHealth::Configured);
+    assert_eq!(fast.poll().receiver, ReceiverHealth::Offline);
+    assert_eq!(wait(&mut slow), ConnectionHealth::Unknown);
+    slow.cancel();
+    let _ = tx.send(());
+    assert_eq!(slow.poll().status, ConnectionHealth::Unknown);
+}
