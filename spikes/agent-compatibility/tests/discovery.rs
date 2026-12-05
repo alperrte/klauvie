@@ -1,8 +1,9 @@
 use std::{
     collections::BTreeSet,
     env, fs,
+    io::Write,
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Stdio},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
@@ -267,5 +268,149 @@ fn cli_discovers_only_config_files_and_takes_environment_from_its_own_process() 
         "SYNTHETIC",
     ] {
         assert!(!raw.contains(excluded));
+    }
+}
+
+fn capture(scratch: &Scratch, arguments: &[&str], input: &[u8]) {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_agent-compatibility"))
+        .arg("capture")
+        .args(arguments)
+        .current_dir(&scratch.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    let result = child.wait_with_output().unwrap();
+    assert!(result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(result.stderr.is_empty());
+}
+
+#[test]
+fn capture_pseudonymizes_private_fields_and_keeps_sessions_and_profiles_distinct() {
+    let scratch = Scratch::new();
+    scratch.write("private-config/config.toml", b"");
+    scratch.write("key", &[5; 32]);
+    scratch.write("other-key", &[6; 32]);
+    let event = br#"{"hook_event_name":"Stop","session_id":"private-session","cwd":"private-project","prompt":"private-prompt","last_assistant_message":"private-message","transcript_path":"private-transcript","tool_input":{"secret":"private-secret"}}"#;
+    let another_session =
+        br#"{"hook_event_name":"Stop","session_id":"second-session","cwd":"private-project"}"#;
+    let cases = [
+        ("first-private-profile", "key", "terminal", event.as_slice()),
+        ("first-private-profile", "key", "panel", event.as_slice()),
+        (
+            "first-private-profile",
+            "key",
+            "terminal",
+            another_session.as_slice(),
+        ),
+        (
+            "second-private-profile",
+            "key",
+            "terminal",
+            event.as_slice(),
+        ),
+        (
+            "first-private-profile",
+            "other-key",
+            "terminal",
+            event.as_slice(),
+        ),
+    ];
+    let records: Vec<Value> = cases
+        .iter()
+        .enumerate()
+        .map(|(index, (profile, key, surface, payload))| {
+            let folder = format!("report-{index}");
+            fs::create_dir(scratch.path(&folder)).unwrap();
+            capture(
+                &scratch,
+                &[
+                    "codex",
+                    surface,
+                    "private-config",
+                    key,
+                    &folder,
+                    "--profile",
+                    profile,
+                ],
+                payload,
+            );
+            let entries: Vec<_> = fs::read_dir(scratch.path(&folder)).unwrap().collect();
+            assert_eq!(entries.len(), 1);
+            let path = entries.into_iter().next().unwrap().unwrap().path();
+            let contents = fs::read_to_string(path).unwrap();
+            assert!(!contents.contains("private"));
+            serde_json::from_str(&contents).unwrap()
+        })
+        .collect();
+    assert_eq!(records[0].as_object().unwrap().len(), 7);
+    assert_eq!(records[0]["provider"], "codex");
+    assert_eq!(records[0]["surface"], "vs_code_terminal");
+    assert_eq!(records[1]["surface"], "vs_code_panel");
+    assert_eq!(records[0]["event_type"], "stop");
+    assert!(records[0]["observed_unix_ms"].is_u64());
+    for field in ["configuration", "session", "working_directory"] {
+        assert_eq!(records[0][field].as_str().unwrap().len(), 64);
+        assert_eq!(records[0][field], records[1][field]);
+        assert_ne!(records[0][field], records[4][field]);
+    }
+    assert_ne!(records[0]["session"], records[2]["session"]);
+    assert_eq!(
+        records[0]["working_directory"],
+        records[2]["working_directory"]
+    );
+    assert_ne!(records[0]["configuration"], records[3]["configuration"]);
+}
+
+#[test]
+fn capture_silently_skips_bad_input_and_unavailable_output() {
+    let scratch = Scratch::new();
+    fs::create_dir(scratch.path("config")).unwrap();
+    fs::create_dir(scratch.path("report")).unwrap();
+    scratch.write("key", &[5; 32]);
+    scratch.write("bad-key", &[6; 33]);
+    let valid = br#"{"hook_event_name":"SessionStart"}"#;
+    for (key, folder, input) in [
+        ("key", "offline", valid.as_slice()),
+        ("bad-key", "report", valid.as_slice()),
+        ("key", "report", b"invalid"),
+    ] {
+        capture(
+            &scratch,
+            &["claude", "terminal", "config", key, folder],
+            input,
+        );
+    }
+    assert!(!scratch.path("offline").exists());
+    assert_eq!(fs::read_dir(scratch.path("report")).unwrap().count(), 0);
+}
+
+#[test]
+fn concurrent_hooks_write_separate_records_without_session_fallback() {
+    let scratch = Scratch::new();
+    fs::create_dir(scratch.path("config")).unwrap();
+    fs::create_dir(scratch.path("report")).unwrap();
+    scratch.write("key", &[5; 32]);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                capture(
+                    &scratch,
+                    &["claude", "panel", "config", "key", "report"],
+                    br#"{"hook_event_name":"SessionEnd","cwd":"same-project"}"#,
+                )
+            });
+        }
+    });
+    let records: Vec<_> = fs::read_dir(scratch.path("report")).unwrap().collect();
+    assert_eq!(records.len(), 4);
+    for record in records {
+        let bytes = fs::read(record.unwrap().path()).unwrap();
+        let event: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(event["event_type"], "session_end");
+        assert!(event["session"].is_null());
     }
 }

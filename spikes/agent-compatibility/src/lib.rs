@@ -11,12 +11,23 @@ pub enum Provider {
     Codex,
 }
 
-#[derive(PartialEq, Eq, Debug, Serialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EventType {
     SessionStart,
     SessionEnd,
     PermissionRequest,
+    PermissionNotification,
+    UserPromptSubmit,
+    PreToolUse,
+    PostToolUse,
+    PostToolUseFailure,
+    InputToolRequested,
+    Elicitation,
+    ElicitationResult,
+    InputPendingNotification,
+    PostModelRequest,
+    ModelRequestFailed,
     Stop,
     StopFailure,
     RateLimited,
@@ -48,6 +59,9 @@ struct HookPayload {
     session_id: Option<String>,
     cwd: Option<String>,
     error: Option<String>,
+    status: Option<String>,
+    tool_name: Option<String>,
+    notification_type: Option<String>,
 }
 
 pub fn normalize(provider: Provider, input: &[u8]) -> Result<Event, InvalidPayload> {
@@ -64,12 +78,33 @@ pub fn normalize(provider: Provider, input: &[u8]) -> Result<Event, InvalidPaylo
         (_, "SessionStart") => EventType::SessionStart,
         (_, "SessionEnd") => EventType::SessionEnd,
         (_, "PermissionRequest") => EventType::PermissionRequest,
+        (_, "UserPromptSubmit") => EventType::UserPromptSubmit,
+        (Provider::Claude, "PreToolUse")
+            if payload.tool_name.as_deref() == Some("AskUserQuestion") =>
+        {
+            EventType::InputToolRequested
+        }
+        (_, "PreToolUse") => EventType::PreToolUse,
+        (_, "PostToolUse") => EventType::PostToolUse,
+        (Provider::Claude, "PostToolUseFailure") => EventType::PostToolUseFailure,
+        (Provider::Claude, "Elicitation") => EventType::Elicitation,
+        (Provider::Claude, "ElicitationResult") => EventType::ElicitationResult,
         (_, "Stop") => EventType::Stop,
         (Provider::Claude, "StopFailure") if payload.error.as_deref() == Some("rate_limit") => {
             EventType::RateLimited
         }
         (Provider::Claude, "StopFailure") => EventType::StopFailure,
-        (Provider::Claude, "Notification") => EventType::Notification,
+        (Provider::Claude, "Notification") => match payload.notification_type.as_deref() {
+            Some("permission_prompt") => EventType::PermissionNotification,
+            Some("elicitation_dialog" | "elicitation_url_dialog") => {
+                EventType::InputPendingNotification
+            }
+            _ => EventType::Notification,
+        },
+        (Provider::Codex, "PostModelRequest") if payload.status.as_deref() == Some("failed") => {
+            EventType::ModelRequestFailed
+        }
+        (Provider::Codex, "PostModelRequest") => EventType::PostModelRequest,
         (Provider::Codex, "Interrupt") => EventType::Interrupt,
         _ => EventType::Unknown,
     };

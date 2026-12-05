@@ -125,7 +125,7 @@ fn preview_prints_only_allowlisted_metadata() {
         ("codex", "stop", "22222222-2222-4222-8222-222222222222", CODEX),
         (
             "codex",
-            "unknown",
+            "user_prompt_submit",
             "synthetic",
             br#"{"hook_event_name":"UserPromptSubmit","session_id":"synthetic","cwd":"C:\\Scratch\\Probe","prompt":"synthetic-private-prompt","tool_response":"synthetic-private-output"}"#,
         ),
@@ -141,6 +141,78 @@ fn preview_prints_only_allowlisted_metadata() {
                 "session_id": session_id,
                 "cwd": r"C:\Scratch\Probe",
             })
+        );
+    }
+}
+
+#[test]
+fn normalizes_documented_activity_and_attention_signals() {
+    for (provider, fields, expected) in [
+        (
+            Provider::Claude,
+            r#""hook_event_name":"UserPromptSubmit""#,
+            EventType::UserPromptSubmit,
+        ),
+        (
+            Provider::Codex,
+            r#""hook_event_name":"PreToolUse""#,
+            EventType::PreToolUse,
+        ),
+        (
+            Provider::Codex,
+            r#""hook_event_name":"PostToolUse""#,
+            EventType::PostToolUse,
+        ),
+        (
+            Provider::Claude,
+            r#""hook_event_name":"PostToolUseFailure""#,
+            EventType::PostToolUseFailure,
+        ),
+        (
+            Provider::Claude,
+            r#""hook_event_name":"PreToolUse","tool_name":"AskUserQuestion""#,
+            EventType::InputToolRequested,
+        ),
+        (
+            Provider::Claude,
+            r#""hook_event_name":"Elicitation""#,
+            EventType::Elicitation,
+        ),
+        (
+            Provider::Claude,
+            r#""hook_event_name":"ElicitationResult""#,
+            EventType::ElicitationResult,
+        ),
+        (
+            Provider::Claude,
+            r#""hook_event_name":"Notification","notification_type":"elicitation_dialog""#,
+            EventType::InputPendingNotification,
+        ),
+        (
+            Provider::Claude,
+            r#""hook_event_name":"Notification","notification_type":"permission_prompt""#,
+            EventType::PermissionNotification,
+        ),
+        (
+            Provider::Codex,
+            r#""hook_event_name":"PostModelRequest","status":"failed","error":"rate_limit""#,
+            EventType::ModelRequestFailed,
+        ),
+        (
+            Provider::Codex,
+            r#""hook_event_name":"PostModelRequest","status":"completed""#,
+            EventType::PostModelRequest,
+        ),
+        (
+            Provider::Codex,
+            r#""hook_event_name":"Elicitation""#,
+            EventType::Unknown,
+        ),
+    ] {
+        let input = format!("{{{fields}}}");
+        assert_eq!(
+            normalize(provider, input.as_bytes()).unwrap().event_type,
+            expected
         );
     }
 }

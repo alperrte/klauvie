@@ -9,11 +9,13 @@ use std::{
 };
 
 use agent_compatibility::{
-    Provider,
-    discovery::{DiscoveryInput, discover},
+    Event, Provider,
+    discovery::{ConfigurationId, DiscoveryInput, discover, valid_profile_name},
     normalize,
 };
 use serde::Serialize;
+
+mod evidence;
 
 const MAX_INPUT_BYTES: u64 = 1024 * 1024;
 const USAGE: &str = "Usage: agent-compatibility <claude|codex> [--preview]";
@@ -24,6 +26,10 @@ fn main() -> ExitCode {
     let command = args.next();
     let provider = match command.as_deref().and_then(|arg| arg.to_str()) {
         Some("discover") => return run_discovery(args),
+        Some("capture") => {
+            capture_event(args);
+            return ExitCode::SUCCESS;
+        }
         Some("claude") => Provider::Claude,
         Some("codex") => Provider::Codex,
         _ => return report(USAGE),
@@ -34,10 +40,59 @@ fn main() -> ExitCode {
         _ => return report(USAGE),
     };
 
-    match read_event(provider, preview) {
+    match read_event(provider) {
+        Ok(event) if preview => match write_json_line(&event) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(()) => report("Could not write preview."),
+        },
         Err(message) if preview => report(message),
         _ => ExitCode::SUCCESS,
     }
+}
+
+fn capture_event(mut args: impl Iterator<Item = OsString>) {
+    let provider = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+        Some("claude") => Provider::Claude,
+        Some("codex") => Provider::Codex,
+        _ => return,
+    };
+    let Ok(event) = read_event(provider) else {
+        return;
+    };
+    let surface = match args.next().as_deref().and_then(|arg| arg.to_str()) {
+        Some("terminal") => evidence::Surface::VsCodeTerminal,
+        Some("panel") => evidence::Surface::VsCodePanel,
+        _ => return,
+    };
+    let (Some(directory), Some(key_path), Some(report_dir)) =
+        (args.next(), args.next(), args.next())
+    else {
+        return;
+    };
+    let profile = match args.next() {
+        None => None,
+        Some(flag) if flag == "--profile" && provider == Provider::Codex => {
+            let Some(name) = args.next().and_then(|arg| arg.into_string().ok()) else {
+                return;
+            };
+            if args.next().is_some() || !valid_profile_name(&name) {
+                return;
+            }
+            Some(name)
+        }
+        _ => return,
+    };
+    let Ok(configuration) = ConfigurationId::resolve_explicit(provider, directory.as_ref()) else {
+        return;
+    };
+    let _ = evidence::capture(
+        &event,
+        surface,
+        &configuration,
+        profile.as_deref(),
+        key_path.as_ref(),
+        report_dir.as_ref(),
+    );
 }
 
 fn run_discovery(mut args: impl Iterator<Item = OsString>) -> ExitCode {
@@ -68,7 +123,7 @@ fn run_discovery(mut args: impl Iterator<Item = OsString>) -> ExitCode {
     }
 }
 
-fn read_event(provider: Provider, preview: bool) -> Result<(), &'static str> {
+fn read_event(provider: Provider) -> Result<Event, &'static str> {
     let mut input = Vec::new();
     let size = io::stdin()
         .lock()
@@ -78,11 +133,7 @@ fn read_event(provider: Provider, preview: bool) -> Result<(), &'static str> {
     if size as u64 > MAX_INPUT_BYTES {
         return Err("Hook input exceeds 1 MiB.");
     }
-    let event = normalize(provider, &input).map_err(|_| "Invalid hook JSON or payload.")?;
-    if preview {
-        write_json_line(&event).map_err(|_| "Could not write preview.")?;
-    }
-    Ok(())
+    normalize(provider, &input).map_err(|_| "Invalid hook JSON or payload.")
 }
 
 fn write_json_line(value: &impl Serialize) -> Result<(), ()> {

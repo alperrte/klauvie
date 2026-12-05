@@ -26,6 +26,19 @@ pub struct ConfigurationId {
     pub directory: PathBuf,
 }
 
+impl ConfigurationId {
+    pub fn resolve_explicit(provider: Provider, directory: &Path) -> Result<Self, DirectoryStatus> {
+        let (directory, status) = resolve_directory(directory, DiscoveryMethod::ExplicitDirectory);
+        match status {
+            DirectoryStatus::Checked => Ok(Self {
+                provider,
+                directory,
+            }),
+            other => Err(other),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Clone, Copy, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scope {
@@ -229,10 +242,7 @@ fn inspect(mut configuration: AgentConfiguration) -> AgentConfiguration {
                             };
                             if let Ok(name) = entry.file_name().into_string()
                                 && let Some(profile) = name.strip_suffix(".config.toml")
-                                && !profile.is_empty()
-                                && profile.chars().all(|character| {
-                                    character.is_alphanumeric() || matches!(character, '-' | '_')
-                                })
+                                && valid_profile_name(profile)
                             {
                                 candidates.insert(name, BTreeSet::from([Scope::Profile]));
                             }
@@ -266,6 +276,13 @@ fn inspect(mut configuration: AgentConfiguration) -> AgentConfiguration {
         DirectoryStatus::Checked
     };
     configuration
+}
+
+pub fn valid_profile_name(profile: &str) -> bool {
+    !profile.is_empty()
+        && profile
+            .chars()
+            .all(|character| character.is_alphanumeric() || matches!(character, '-' | '_'))
 }
 
 fn check_file(path: &Path) -> Option<FileStatus> {
