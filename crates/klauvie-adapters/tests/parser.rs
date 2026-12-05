@@ -2,6 +2,29 @@ use klauvie_adapters::{HookKind, MAX_HOOK_BYTES, Notification, ParseError, Tool,
 use klauvie_domain::Provider::{Claude, Codex};
 
 #[test]
+fn normalized_signals_never_infer_provider_order_or_identity() {
+    use klauvie_domain::{Activity, ActivityCategory, AttentionKind, EventIdentity, EventKind};
+    use std::time::UNIX_EPOCH;
+    let time = UNIX_EPOCH;
+    let question = parse_hook(Claude, include_bytes!("fixtures/claude-question.json")).unwrap();
+    let event = klauvie_adapters::normalize_observation(question, None, time);
+    assert_eq!(event.kind, EventKind::Attention(AttentionKind::Question));
+    assert_eq!(event.identity, EventIdentity::Missing);
+    assert_eq!(event.trusted_sequence, None);
+    assert_eq!(event.trusted_occurred_at, None);
+    let command = parse_hook(Codex, br#"{"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"SYNTHETIC_CONTENT_MARKER"}}"#).unwrap();
+    let event = klauvie_adapters::normalize_observation(command, None, time);
+    assert_eq!(
+        event.kind,
+        EventKind::Activity(Activity {
+            category: ActivityCategory::CommandExecution,
+            tool_name: Some("Bash")
+        })
+    );
+    assert!(!format!("{event:?}").contains("SYNTHETIC_CONTENT_MARKER"));
+}
+
+#[test]
 fn wire_only_carries_the_observation() {
     let event = parse_hook(Codex, include_bytes!("fixtures/codex-stop.json")).unwrap();
     let encoded = klauvie_adapters::encode_observation(&event).unwrap();

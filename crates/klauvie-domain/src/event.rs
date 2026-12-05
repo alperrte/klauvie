@@ -5,6 +5,8 @@ use crate::{Provider, ProviderEventId, SessionId, SessionKey, SessionMetadata};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
     Stop,
+    Activity(Activity),
+    Attention(AttentionKind),
     SessionStart,
     SessionEnd,
     SessionResume,
@@ -14,6 +16,29 @@ pub enum EventKind {
     Unknown,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActivityCategory {
+    FileRead,
+    FileEdit,
+    CommandExecution,
+    Search,
+    ToolActivity,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Activity {
+    pub category: ActivityCategory,
+    /// A static name chosen by the adapter from its allowlist.
+    pub tool_name: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AttentionKind {
+    Question,
+    Permission,
+    Other,
+}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventIdentity {
     Missing,

@@ -3,7 +3,9 @@
 use klauvie_domain::{Provider, SessionId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+mod normalize;
 mod wire;
+pub use normalize::normalize_observation;
 pub use wire::{decode_observation, encode_observation};
 
 pub const MAX_HOOK_BYTES: usize = 1024 * 1024;

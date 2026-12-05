@@ -1,8 +1,18 @@
 use std::{fmt, time::SystemTime};
 
 use klauvie_domain::{
-    AgentState, EventKind, NormalizedEvent, Session, SessionKey, SessionLifecycle, SessionMetadata,
+    ActivityObservation, AgentState, EventKind, NormalizedEvent, Session, SessionKey,
+    SessionLifecycle, SessionMetadata,
 };
+
+use crate::NotificationKind;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SignalEvidence {
+    ObservedOnly,
+    /// Set by receiver policy for a provider, event and surface verified in a live test.
+    LiveVerified,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventOrder {
@@ -39,6 +49,7 @@ impl SessionStateMachine {
                 metadata: SessionMetadata::default(),
                 state: AgentState::Unknown,
                 lifecycle: SessionLifecycle::Observed,
+                last_activity: None,
                 last_seen_at: received_at,
                 state_changed_at: None,
             },
@@ -51,6 +62,20 @@ impl SessionStateMachine {
     }
 
     pub fn observe(&mut self, event: &NormalizedEvent) -> Result<EventOrder, SessionMismatch> {
+        let evidence = if event.kind == EventKind::Stop {
+            SignalEvidence::LiveVerified
+        } else {
+            SignalEvidence::ObservedOnly
+        };
+        self.observe_with_evidence(event, evidence)
+            .map(|(order, _)| order)
+    }
+
+    pub(crate) fn observe_with_evidence(
+        &mut self,
+        event: &NormalizedEvent,
+        evidence: SignalEvidence,
+    ) -> Result<(EventOrder, Option<NotificationKind>), SessionMismatch> {
         if event.provider != self.session.key.provider
             || event.session_id.as_ref() != Some(&self.session.key.session_id)
         {
@@ -76,7 +101,7 @@ impl SessionStateMachine {
         if order == EventOrder::Stale
             || (order == EventOrder::Unsequenced && self.latest_sequence.is_some())
         {
-            return Ok(order);
+            return Ok((order, None));
         }
 
         if let Some(configuration) = &event.metadata.configuration {
@@ -86,17 +111,61 @@ impl SessionStateMachine {
             self.session.metadata.workspace = Some(workspace.clone());
         }
 
-        if (self.session.lifecycle, self.session.state, event.kind)
-            == (
-                SessionLifecycle::Observed,
-                AgentState::Unknown,
-                EventKind::Stop,
-            )
-        {
-            self.session.state = AgentState::ReadyToReview;
+        if evidence != SignalEvidence::LiveVerified {
+            return Ok((order, None));
+        }
+        if event.kind == EventKind::SessionResume && order == EventOrder::InOrder {
+            self.session.lifecycle = SessionLifecycle::Observed;
+        }
+        if self.session.lifecycle == SessionLifecycle::Ended {
+            return Ok((order, None));
+        }
+        let mut next = self.session.state;
+        let notice = match event.kind {
+            EventKind::Stop => {
+                if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
+                    next = AgentState::ReadyToReview;
+                    Some(NotificationKind::ReadyToReview)
+                } else {
+                    None
+                }
+            }
+            EventKind::Activity(activity) => {
+                if self
+                    .session
+                    .last_activity
+                    .is_none_or(|previous| previous.received_at <= event.received_at)
+                {
+                    self.session.last_activity = Some(ActivityObservation {
+                        activity,
+                        received_at: event.received_at,
+                    });
+                }
+                if next == AgentState::Unknown
+                    || (next == AgentState::ReadyToReview && order == EventOrder::InOrder)
+                {
+                    next = AgentState::ActivityObserved;
+                }
+                None
+            }
+            EventKind::Attention(kind) => {
+                if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
+                    next = AgentState::NeedsAttention(kind);
+                }
+                Some(NotificationKind::NeedsAttention(kind))
+            }
+            EventKind::SessionEnd if order == EventOrder::InOrder => {
+                self.session.lifecycle = SessionLifecycle::Ended;
+                next = AgentState::Unknown;
+                None
+            }
+            _ => None,
+        };
+        if next != self.session.state {
+            self.session.state = next;
             self.session.state_changed_at = Some(event.received_at);
         }
 
-        Ok(order)
+        Ok((order, notice))
     }
 }

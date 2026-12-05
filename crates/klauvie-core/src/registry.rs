@@ -6,7 +6,7 @@ use std::{
 
 use klauvie_domain::{EventIdentity, EventKind, NormalizedEvent, Provider, Session, SessionKey};
 
-use crate::{EventOrder, SessionMismatch, SessionStateMachine};
+use crate::{EventOrder, NotificationEvent, SessionMismatch, SessionStateMachine, SignalEvidence};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegistryLimits {
@@ -63,6 +63,12 @@ pub enum IngestOutcome {
         retained: bool,
     },
     Duplicate,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppliedEvent {
+    pub outcome: IngestOutcome,
+    pub notification: Option<NotificationEvent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,13 +170,33 @@ impl SessionRegistry {
     }
 
     pub fn ingest(&mut self, event: NormalizedEvent) -> Result<IngestOutcome, RegistryError> {
+        let evidence = if event.kind == EventKind::Stop {
+            SignalEvidence::LiveVerified
+        } else {
+            SignalEvidence::ObservedOnly
+        };
+        self.ingest_with_evidence(event, evidence)
+            .map(|applied| applied.outcome)
+    }
+
+    pub fn ingest_with_evidence(
+        &mut self,
+        event: NormalizedEvent,
+        evidence: SignalEvidence,
+    ) -> Result<AppliedEvent, RegistryError> {
         let Some(key) = event.session_key() else {
-            return self.ingest_unassociated(event);
+            return self.ingest_unassociated(event).map(|outcome| AppliedEvent {
+                outcome,
+                notification: None,
+            });
         };
 
         if let Some(entry) = self.sessions.get(&key) {
             if is_duplicate(&event.identity, entry.history.iter().map(|e| &e.identity)) {
-                return Ok(IngestOutcome::Duplicate);
+                return Ok(AppliedEvent {
+                    outcome: IngestOutcome::Duplicate,
+                    notification: None,
+                });
             }
         } else if self.sessions.len() == self.limits.sessions {
             return Err(RegistryError::SessionCapacityReached {
@@ -186,10 +212,15 @@ impl SessionRegistry {
                 machine: SessionStateMachine::new(key, event.received_at),
                 history: VecDeque::new(),
             });
-        let order = entry
+        let (order, notice) = entry
             .machine
-            .observe(&event)
+            .observe_with_evidence(&event, evidence)
             .map_err(RegistryError::SessionMismatch)?;
+        let notification = notice.map(|kind| NotificationEvent {
+            session: entry.machine.snapshot().key.clone(),
+            receipt_order,
+            kind,
+        });
         push_bounded(
             &mut entry.history,
             self.limits.events_per_session,
@@ -205,9 +236,12 @@ impl SessionRegistry {
         );
         self.last_receipt_order = receipt_order;
         self.expire_unassociated(event.received_at);
-        Ok(IngestOutcome::Associated {
-            receipt_order,
-            order,
+        Ok(AppliedEvent {
+            outcome: IngestOutcome::Associated {
+                receipt_order,
+                order,
+            },
+            notification,
         })
     }
 

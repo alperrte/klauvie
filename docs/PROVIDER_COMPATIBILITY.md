@@ -20,6 +20,19 @@ Claude `AskUserQuestion` araç öncesi çağrıyı, `Elicitation` MCP isteğini 
 
 Otomatik ayrıştırma testleri sentetik fixture kullanır. Kimlik ve bildirilen çalışma dizini sınırlandırılır, bilinmeyen araç adı sabit bir kategoriye düşer. Ham konuşma, kaynak, araç argümanı ve araç çıktısı saklanmaz. Tool-use ID ve turn ID güvenilir olay kimliği veya sıra olarak kullanılmaz.
 
+## Durum ve bildirim sözleşmesi
+
+Adaptör sınıflandırmayı ve yerel alınma zamanını `NormalizedEvent` olarak aktarır. Registry’nin `ingest_with_evidence` API’si teslim sonucu ile varsa bildirim olayını ayrı taşır. Canlı kanıt kararı alıcıya aittir. Doğrulanmamış çalışma ve müdahale sinyalleri geçmişe alınabilir. Üretim politikası bunları aktif duruma veya bildirime dönüştürmez.
+
+| Güvenilir ve uygulanabilir sinyal | Sonuç |
+| --- | --- |
+| `Stop` | `ReadyToReview` ve P2 olayı. Görevin başarıyla tamamlandığına dair hüküm vermez. |
+| Araç veya tur aktivitesi | Son aktivite ve kategori güncellenir. Uygun sırada `ActivityObserved` olabilir. P3 sessizdir. |
+| Soru veya izin | `NeedsAttention` ve ayrı P1 olayı. Sırası belirsiz `Stop`, bekleyen müdahaleyi temizlemez. |
+| Sırası eski olay | Alım geçmişine alınabilir. Güncel durum ve bildirim etkilenmez. |
+
+Bildirim kimliği alım sırasıyla izlenebilir. Farklı önemli olaylar zaman yakınlığına bakılarak birleştirilmez. Registry yalnızca tutulan geçmiş ve güvenilir sağlayıcı olay kimliğiyle tekrar ayıklar. Bildirim okuma bilgisi agent durumundan bağımsızdır. Kalıcı bildirim geçmişi KL-005 kapsamındadır.
+
 ## Manuel panel senaryoları
 
 Her sağlayıcı için ayrı geçici workspace, sağlayıcı dizini ve VS Code kullanıcı veri, paylaşım ve uzantı dizinleri açın. Yerel uzantı sürümünü, gerçekten kullanılan geçici ayar yolunu ve onaylanan hook’u panelden doğrulayın. İhtiyaç varsa giriş kullanıcı tarafından normal akışla yapılır. Kimlik bilgilerini kopyalamayın. İşlemleri yalnızca test alanında ve açık onayla yapın. Önceki canlı kurulum ve doğrulama adımları spike raporunda yer alır. [KL-002 canlı kanıtı](../spikes/agent-compatibility/COMPATIBILITY_REPORT.md)
