@@ -207,8 +207,11 @@ name = "klauvie-hook"
 version = "0.1.0"
 dependencies = [
  "klauvie-adapters",
+ "klauvie-core",
  "klauvie-domain",
+ "klauvie-integrations",
  "klauvie-ipc",
+ "tokio",
 ]
 
 [[package]]
@@ -216,9 +219,13 @@ name = "klauvie-integrations"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "klauvie-adapters",
+ "klauvie-core",
  "klauvie-domain",
+ "klauvie-ipc",
  "serde_json",
  "tempfile",
+ "tokio",
  "toml",
  "windows-permissions",
 ]

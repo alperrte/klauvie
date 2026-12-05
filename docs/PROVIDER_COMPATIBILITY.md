@@ -37,6 +37,8 @@ Bildirim kimliği alım sırasıyla izlenebilir. Farklı önemli olaylar zaman y
 
 Her sağlayıcı için ayrı geçici workspace, sağlayıcı dizini ve VS Code kullanıcı veri, paylaşım ve uzantı dizinleri açın. Yerel uzantı sürümünü, gerçekten kullanılan geçici ayar yolunu ve onaylanan hook’u panelden doğrulayın. İhtiyaç varsa giriş kullanıcı tarafından normal akışla yapılır. Kimlik bilgilerini kopyalamayın. İşlemleri yalnızca test alanında ve açık onayla yapın. Önceki canlı kurulum ve doğrulama adımları spike raporunda yer alır. [KL-002 canlı kanıtı](../spikes/agent-compatibility/COMPATIBILITY_REPORT.md)
 
+Geçici yapılandırmanın kimliğini `Configuration::wire_id` verir. Onaylı `HookPlan` bunu hook komutuna ekler. Windows’ta `cargo run -p klauvie-integrations --example panel_receiver --locked -- codex <geçici-yapılandırma-dizini> project` komutu alıcıyı iki dakika çalıştırır. Çıktı toplam sayıları, yalnızca o çalıştırma için numaralanmış oturumları, olay türlerini, yerel alım sırasını ve metaverinin bulunup bulunmadığını gösterir. Claude için sağlayıcı argümanı `claude` olur. Deneme dizini temp kökü altında olmalıdır. Doğrulanmış panel yapılandırması yalnızca o yüzeye ayrıldığında kimliği `Stop` güven politikasına alınabilir. Ortak bir panel ve CLI yapılandırmasının kimliği tek başına yüzeyi kanıtlamaz.
+
 1. Yeni panel sohbeti açın ve kısa bir mesaj gönderin. Başlangıç, mesaj ve yanıt tamamlanma olaylarını ayrı ölçün.
 2. Boş bir örnek dosyayı okuyun, yalnızca bu fixture üzerinde düzenleme yapın ve zararsız bir araç çalıştırın. Önce/sonra olayları ve araç kategorilerini karşılaştırın.
 3. Mevcut politikayla izin isteyen zararsız bir test işlemi seçin. Gerçek izin diyaloğunun göründüğü zamanı ve hook gözlemini kaydedin. Kararı kullanıcı verir.

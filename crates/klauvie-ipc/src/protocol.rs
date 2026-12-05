@@ -56,6 +56,28 @@ pub(crate) async fn receive(
     key: &Key,
     handle: impl FnOnce(&[u8]) -> Ack,
 ) -> io::Result<()> {
+    let (exchange, body) = read_authenticated(stream, key).await?;
+    let code = match handle(&body) {
+        Ack::Accepted => 1,
+        Ack::Duplicate => 2,
+        Ack::Rejected => 3,
+        Ack::Busy => 4,
+        Ack::Healthy => 5,
+    };
+    stream.write_u8(code).await?;
+    stream
+        .write_all(exchange.tag(b'A', &[code]).as_bytes())
+        .await?;
+    if stream.read_u8().await? != VERSION {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+async fn read_authenticated<'a>(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    key: &'a Key,
+) -> io::Result<(Exchange<'a>, Vec<u8>)> {
     if stream.read_u8().await? != VERSION {
         return Err(invalid());
     }
@@ -77,20 +99,15 @@ pub(crate) async fn receive(
     let mut body = vec![0; size];
     stream.read_exact(&mut body).await?;
     verify(stream, exchange.tag(b'B', &body)).await?;
-    let code = match handle(&body) {
-        Ack::Accepted => 1,
-        Ack::Duplicate => 2,
-        Ack::Rejected => 3,
-        Ack::Busy => 4,
-    };
-    stream.write_u8(code).await?;
-    stream
-        .write_all(exchange.tag(b'A', &[code]).as_bytes())
-        .await?;
-    if stream.read_u8().await? != VERSION {
-        return Err(invalid());
-    }
-    Ok(())
+    Ok((exchange, body))
+}
+
+#[cfg(test)]
+pub(crate) async fn consume_without_ack(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    key: &Key,
+) -> io::Result<Vec<u8>> {
+    read_authenticated(stream, key).await.map(|(_, body)| body)
 }
 
 pub(crate) async fn send(
@@ -131,6 +148,7 @@ pub(crate) async fn send(
         2 => Ok(Ack::Duplicate),
         3 => Ok(Ack::Rejected),
         4 => Ok(Ack::Busy),
+        5 => Ok(Ack::Healthy),
         _ => Err(invalid()),
     }?;
     // Let the pipe server close without a blocking flush.

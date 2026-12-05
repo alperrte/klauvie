@@ -214,10 +214,19 @@ fn forward_worker(
         let mut options = ClientOptions::new();
         // SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION.
         options.security_qos_flags(0x0011_0000);
-        let mut stream = match options.open(pipe_name(address)) {
-            Ok(stream) => stream,
-            Err(error) if error.raw_os_error() == Some(231) => return Delivery::Busy,
-            Err(_) => return Delivery::Unavailable,
+        let name = pipe_name(address);
+        let mut stream = loop {
+            match options.open(&name) {
+                Ok(stream) => break stream,
+                Err(error) if error.raw_os_error() == Some(231) => {
+                    let remaining = CONNECTION_BUDGET.saturating_sub(start.elapsed());
+                    if remaining.is_zero() {
+                        return Delivery::Busy;
+                    }
+                    tokio::time::sleep(remaining.min(std::time::Duration::from_millis(5))).await;
+                }
+                Err(_) => return Delivery::Unavailable,
+            }
         };
         if start.elapsed() >= CONNECTION_BUDGET {
             return Delivery::Timeout;
@@ -302,7 +311,26 @@ mod tests {
                 assert_eq!(client.await.unwrap(), Delivery::Acknowledged(ack));
                 eprintln!("IPC round trip: {:?}", before.elapsed());
             }
+            let client = tokio::task::spawn_blocking(|| forward(b"missing ack fixture"));
+            let mut stream = timeout(IPC_BUDGET, endpoint.listener.accept())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                timeout(
+                    IPC_BUDGET,
+                    protocol::consume_without_ack(&mut stream, &endpoint.key)
+                )
+                .await
+                .unwrap()
+                .unwrap(),
+                b"missing ack fixture"
+            );
+            stream.evade_limbo();
+            assert_eq!(client.await.unwrap(), Delivery::UnknownDelivery);
+
             let old_address = endpoint.address;
+            let old_key = Zeroizing::new(*endpoint.key);
             drop(endpoint);
             let before = Instant::now();
             assert_eq!(forward(b"fixture"), Delivery::Unavailable);
@@ -311,9 +339,29 @@ mod tests {
                 forward(&[0; MAX_MESSAGE_BYTES + 1]),
                 Delivery::Acknowledged(Ack::Rejected)
             );
-            let new = Endpoint::bind().unwrap();
+            let mut new = Endpoint::bind().unwrap();
             assert_ne!(new.address, old_address);
             assert!(ClientOptions::new().open(pipe_name(&old_address)).is_err());
+            let mut old_client = ClientOptions::new().open(pipe_name(&new.address)).unwrap();
+            let stale = tokio::spawn(async move {
+                protocol::send(&mut old_client, &old_key, b"old key", &AtomicU8::new(0)).await
+            });
+            assert!(
+                new.receive(|_| panic!("old key reached receiver"))
+                    .await
+                    .is_err()
+            );
+            assert!(stale.await.unwrap().is_err());
+
+            let restricted_name = pipe_name(&protocol::random::<ADDRESS_BYTES>().unwrap());
+            let _restricted = listen(&restricted_name, "S-1-5-18").unwrap();
+            assert_eq!(
+                ClientOptions::new()
+                    .open(&restricted_name)
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::PermissionDenied
+            );
         });
     }
 }

@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Action, Configuration, HookError, HookPlan, storage::read_optional};
+use crate::{Action, Configuration, HookError, HookPlan, PanelDelivery, storage::read_optional};
 
 static ACTIVE_CHECKS: AtomicUsize = AtomicUsize::new(0);
 const MAX_CHECKS: usize = 8;
@@ -43,14 +43,25 @@ pub struct HealthReport {
 /// Bound to the configuration bytes observed when delivery was confirmed.
 pub struct ConnectionEvidence {
     path: PathBuf,
-    content: Vec<u8>,
+    fingerprint: blake3::Hash,
 }
 
 impl ConnectionEvidence {
-    pub fn from_confirmed_panel_delivery(config: &Configuration) -> Result<Self, HookError> {
+    pub fn from_confirmed_panel_delivery(
+        config: &Configuration,
+        delivery: PanelDelivery,
+    ) -> Result<Self, HookError> {
+        if config.provider != delivery.provider
+            || config.wire_id() != delivery.configuration.as_str()
+        {
+            return Err(HookError::InvalidSettings);
+        }
         let path = config.hooks_path();
         let content = read_optional(&path)?.ok_or(HookError::InvalidSettings)?;
-        Ok(Self { path, content })
+        Ok(Self {
+            path,
+            fingerprint: blake3::hash(&content),
+        })
     }
 }
 
@@ -165,9 +176,9 @@ fn inspect(
     };
     match HookPlan::prepare(config, Action::Repair, forwarder, overlapping) {
         Ok(plan) if !plan.changes_file() => {
-            let verified = evidence
-                .is_some_and(|proof| proof.path == path && proof.content == before)
-                && matches!(read_optional(&path), Ok(Some(after)) if after == before);
+            let verified = evidence.is_some_and(|proof| {
+                proof.path == path && proof.fingerprint == blake3::hash(&before)
+            }) && matches!(read_optional(&path), Ok(Some(after)) if after == before);
             HealthReport {
                 provider_review_may_be_required: !verified,
                 ..report(ConnectionHealth::Configured)

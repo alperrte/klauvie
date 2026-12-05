@@ -190,7 +190,36 @@ fn authenticated_probe_cannot_substitute_for_live_evidence() {
     assert_eq!(wait(&mut check), ConnectionHealth::Configured);
     assert!(check.poll().provider_review_may_be_required);
 
-    let simulated_attestation = ConnectionEvidence::from_confirmed_panel_delivery(&config).unwrap();
+    let mut observation = klauvie_adapters::parse_hook(
+        Claude,
+        br#"{"hook_event_name":"Stop","session_id":"synthetic-health"}"#,
+    )
+    .unwrap();
+    observation.configuration = klauvie_adapters::configuration_from_argument(&config.wire_id());
+    let mut receiver = klauvie_integrations::EventReceiver::new(
+        klauvie_core::RegistryLimits::default(),
+        vec![(Claude, observation.configuration.clone().unwrap())],
+    )
+    .unwrap();
+    let wire = klauvie_adapters::encode_observation(&observation).unwrap();
+    let attest = |receiver: &mut klauvie_integrations::EventReceiver| {
+        let delivery = receiver
+            .accept_authenticated(&wire, std::time::UNIX_EPOCH)
+            .panel_delivery
+            .unwrap();
+        ConnectionEvidence::from_confirmed_panel_delivery(&config, delivery).unwrap()
+    };
+    let mut verified = HealthCheck::start(
+        config.clone(),
+        exe.clone(),
+        vec![],
+        Some(attest(&mut receiver)),
+        Duration::from_secs(2),
+        || ReceiverHealth::Authenticated,
+    )
+    .unwrap();
+    assert_eq!(wait(&mut verified), ConnectionHealth::Verified);
+    let simulated_attestation = attest(&mut receiver);
     fs::write(
         config.hooks_path(),
         format!("{}\n", fs::read_to_string(config.hooks_path()).unwrap()),

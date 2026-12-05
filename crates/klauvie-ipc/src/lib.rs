@@ -5,6 +5,7 @@ use std::time::Duration;
 pub const MAX_MESSAGE_BYTES: usize = 4096;
 pub const CONNECTION_BUDGET: Duration = Duration::from_millis(150);
 pub const IPC_BUDGET: Duration = Duration::from_millis(500);
+pub const HEALTH_PROBE: &[u8] = b"klauvie-health-v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Ack {
@@ -12,6 +13,7 @@ pub enum Ack {
     Duplicate,
     Rejected,
     Busy,
+    Healthy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

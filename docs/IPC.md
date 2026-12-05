@@ -13,8 +13,10 @@ Windows Credential Manager’da yalnızca Klauvie’ye ayrılmış ve `Session` 
 | İstemci → alıcı | İstemci doğrulama etiketi, ardından 32 bit big-endian uzunluk, en fazla 4 KiB gözlem ve gövde etiketi |
 | Alıcı → istemci | Uygulamanın ACK kodu ve doğrulama etiketi |
 
+İstemci geçerli ACK’i okuyunca bir kapanış baytı gönderir. Alıcı bağlantıyı süre sınırı içinde kapatır.
+
 Karşılıklı doğrulama tamamlanınca alıcı sınırlı gövdeyi okur. Gövde etiketi doğrulanmadan uygulama içeriği ayrıştırılmaz. Etiketler yönü, sürümü ve oturumun nonce’larını kapsar. Bir bağlantı tek mesaj taşır. Alıcı bir bağlantı işler ve işletim sistemi aynı adlı pipe örneklerini sekizle sınırlar. Bu pay, Windows’un kapanan tanıtıcıları serbest bırakması için ayrılmıştır.
 
-`Accepted` yalnızca uygulama callback’inin RAM’deki kabulü bildirmesi için ayrılmıştır. `Duplicate`, `Rejected` ve `Busy` ayrı sonuçlardır. Windows bağlantı doygunluğu ayrıca `Delivery::Busy` döndürür. Gövde gönderimi başlamışken ACK kaybolursa `UnknownDelivery` döner. Gönderim başlamadan süre dolarsa `Timeout` döner. Kalıcı SQLite kayıt ACK’i KL-005 konusudur.
+`Accepted` olayın RAM’deki Registry’ye kabul edildiğini belirtir. `Duplicate`, `Rejected` ve `Busy` ayrı sonuçlardır. Windows bağlantı doygunluğu ayrıca `Delivery::Busy` döndürür. Kimliği doğrulanmış sağlık isteği `Healthy` döndürür ve olay kaydı oluşturmaz. Gövde gönderimi başlamışken ACK kaybolursa `UnknownDelivery` döner. Gönderim başlamadan süre dolarsa `Timeout` döner. Kalıcı SQLite kayıt ACK’i KL-005 konusudur.
 
-Hook sürecinde Credential Manager ve bağlanma için 150 ms hedefi ve IPC işleminin tamamı için 500 ms bütçe kullanılır. Tokio pipe I/O’su iptal edilebilir. Bloklayan Windows çağrıları kısa ömürlü forwarder’ın ayrı iş parçacığında kalır, ana süreç 500 ms bütçesinde çıkar. Bu süre süreç başlangıcını ve sağlayıcının stdin yazımını içermez. Alıcı kapalıysa yeni uygulama başlatılmaz, tekrar gönderim veya disk kuyruğu oluşturulmaz.
+Hook sürecinde Credential Manager ve bağlanma için 150 ms hedefi ve IPC işleminin tamamı için 500 ms bütçe kullanılır. Tokio pipe I/O’su iptal edilebilir. Bloklayan Windows çağrıları kısa ömürlü forwarder’ın ayrı iş parçacığında kalır, ana süreç 500 ms bütçesinde çıkar. Bu süre süreç başlangıcını ve sağlayıcının stdin yazımını içermez. Dolu pipe bağlantı kurulmadan önce bütçe içinde tekrar denenebilir. Mesaj gönderimi tekrar edilmez. Alıcı kapalıysa uygulama başlatılmaz ve disk kuyruğu oluşturulmaz.

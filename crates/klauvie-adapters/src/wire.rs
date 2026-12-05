@@ -55,6 +55,9 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         Source::Claude => Provider::Claude,
         Source::Codex => Provider::Codex,
     };
+    if !valid_kind(provider, incoming.kind) {
+        return Err(ParseError::InvalidPayload);
+    }
     let session_id = incoming
         .session_id
         .as_deref()
@@ -78,4 +81,30 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
             .transpose()?,
         kind: incoming.kind,
     })
+}
+
+fn valid_kind(provider: Provider, kind: HookKind) -> bool {
+    use crate::Tool;
+    match (provider, kind) {
+        (
+            Provider::Codex,
+            HookKind::PostToolUseFailure(_)
+            | HookKind::Notification(_)
+            | HookKind::Elicitation
+            | HookKind::ElicitationResult
+            | HookKind::StopFailure { .. },
+        ) => false,
+        (Provider::Codex, HookKind::PreToolUse(tool) | HookKind::PostToolUse(tool)) => {
+            matches!(tool, Tool::Bash | Tool::ApplyPatch | Tool::Other)
+        }
+        (
+            Provider::Claude,
+            HookKind::PostModelRequest
+            | HookKind::Interrupt
+            | HookKind::PreToolUse(Tool::ApplyPatch)
+            | HookKind::PostToolUse(Tool::ApplyPatch)
+            | HookKind::PostToolUseFailure(Tool::ApplyPatch),
+        ) => false,
+        _ => true,
+    }
 }

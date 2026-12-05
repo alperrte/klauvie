@@ -38,6 +38,8 @@ fn wire_only_carries_the_observation() {
         br#"{"provider":"Codex","kind":"Stop","prompt":"extra"}"#.as_slice(),
         br#"{"provider":"Codex","kind":"Stop","session_id":"bad\n"}"#,
         br#"["Codex",null,null,"Stop"]"#,
+        br#"{"provider":"Codex","kind":"Elicitation"}"#,
+        br#"{"provider":"Claude","kind":{"PreToolUse":"ApplyPatch"}}"#,
     ] {
         assert_eq!(
             klauvie_adapters::decode_observation(invalid),
