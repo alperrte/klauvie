@@ -1,0 +1,7 @@
+{
+  "hook_event_name": "Stop",
+  "session_id": "synthetic-session",
+  "cwd": "C:\\KlauvieFixture",
+  "turn_id": "synthetic-turn-id",
+  "last_assistant_message": "SYNTHETIC_CONTENT_MARKER"
+}

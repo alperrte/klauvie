@@ -1,0 +1,131 @@
+#![forbid(unsafe_code)]
+
+use klauvie_domain::{Provider, SessionId, WorkspaceId};
+use serde::Deserialize;
+
+pub const MAX_HOOK_BYTES: usize = 1024 * 1024;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tool {
+    Read,
+    Edit,
+    Write,
+    ApplyPatch,
+    Bash,
+    Glob,
+    Grep,
+    AskUserQuestion,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Notification {
+    PermissionPrompt,
+    ElicitationPending,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookKind {
+    Stop,
+    UserPromptSubmit,
+    PreToolUse(Tool),
+    PostToolUse(Tool),
+    PostToolUseFailure(Tool),
+    PermissionRequest,
+    Notification(Notification),
+    Elicitation,
+    ElicitationResult,
+    SessionStart,
+    SessionEnd,
+    StopFailure { rate_limited: bool },
+    PostModelRequest,
+    Interrupt,
+    Unknown,
+}
+
+/// Allowlisted identifiers and classifications. No prompt, tool arguments, or result is retained.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HookEvent {
+    pub provider: Provider,
+    pub session_id: Option<SessionId>,
+    pub workspace: Option<WorkspaceId>,
+    pub kind: HookKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParseError {
+    Oversized,
+    InvalidPayload,
+}
+
+#[derive(Deserialize)]
+struct Payload {
+    hook_event_name: String,
+    session_id: Option<String>,
+    cwd: Option<String>,
+    tool_name: Option<String>,
+    notification_type: Option<String>,
+    error: Option<String>,
+}
+
+pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseError> {
+    if json.len() > MAX_HOOK_BYTES {
+        return Err(ParseError::Oversized);
+    }
+    if json.iter().find(|byte| !byte.is_ascii_whitespace()) != Some(&b'{') {
+        return Err(ParseError::InvalidPayload);
+    }
+    let payload: Payload = serde_json::from_slice(json).map_err(|_| ParseError::InvalidPayload)?;
+    let tool = || match (provider, payload.tool_name.as_deref()) {
+        (Provider::Claude, Some("Read")) => Tool::Read,
+        (Provider::Claude, Some("Edit")) => Tool::Edit,
+        (Provider::Claude, Some("Write")) => Tool::Write,
+        (Provider::Claude, Some("Glob")) => Tool::Glob,
+        (Provider::Claude, Some("Grep")) => Tool::Grep,
+        (Provider::Claude, Some("AskUserQuestion")) => Tool::AskUserQuestion,
+        (Provider::Codex, Some("apply_patch")) => Tool::ApplyPatch,
+        (_, Some("Bash")) => Tool::Bash,
+        _ => Tool::Other,
+    };
+    let kind = match (provider, payload.hook_event_name.as_str()) {
+        (_, "Stop") => HookKind::Stop,
+        (_, "UserPromptSubmit") => HookKind::UserPromptSubmit,
+        (_, "PreToolUse") => HookKind::PreToolUse(tool()),
+        (_, "PostToolUse") => HookKind::PostToolUse(tool()),
+        (Provider::Claude, "PostToolUseFailure") => HookKind::PostToolUseFailure(tool()),
+        (_, "PermissionRequest") => HookKind::PermissionRequest,
+        (_, "SessionStart") => HookKind::SessionStart,
+        (_, "SessionEnd") => HookKind::SessionEnd,
+        (Provider::Claude, "Notification") => {
+            HookKind::Notification(match payload.notification_type.as_deref() {
+                Some("permission_prompt") => Notification::PermissionPrompt,
+                Some("elicitation_dialog" | "elicitation_url_dialog") => {
+                    Notification::ElicitationPending
+                }
+                _ => Notification::Other,
+            })
+        }
+        (Provider::Claude, "Elicitation") => HookKind::Elicitation,
+        (Provider::Claude, "ElicitationResult") => HookKind::ElicitationResult,
+        (Provider::Claude, "StopFailure") => HookKind::StopFailure {
+            rate_limited: payload.error.as_deref() == Some("rate_limit"),
+        },
+        (Provider::Codex, "PostModelRequest") => HookKind::PostModelRequest,
+        (Provider::Codex, "Interrupt") => HookKind::Interrupt,
+        _ => HookKind::Unknown,
+    };
+
+    Ok(HookEvent {
+        provider,
+        session_id: payload
+            .session_id
+            .as_deref()
+            .and_then(|id| SessionId::new(id).ok()),
+        workspace: payload
+            .cwd
+            .as_deref()
+            .and_then(|cwd| WorkspaceId::new(cwd).ok()),
+        kind,
+    })
+}

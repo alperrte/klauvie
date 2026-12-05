@@ -1,4 +1,4 @@
 [workspace]
-members = ["crates/klauvie-core", "crates/klauvie-domain"]
+members = ["crates/klauvie-adapters", "crates/klauvie-core", "crates/klauvie-domain"]
 exclude = ["spikes/agent-compatibility"]
 resolver = "3"
