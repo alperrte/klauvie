@@ -1,0 +1,9 @@
+{
+  "hook_event_name": "PreToolUse",
+  "session_id": "synthetic-session",
+  "cwd": "C:\\KlauvieFixture",
+  "tool_name": "AskUserQuestion",
+  "tool_use_id": "synthetic-tool-id",
+  "tool_input": {"questions": [{"question": "SYNTHETIC_CONTENT_MARKER"}]},
+  "transcript_path": "SYNTHETIC_CONTENT_MARKER.jsonl"
+}

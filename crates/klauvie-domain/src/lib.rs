@@ -5,10 +5,12 @@ mod identity;
 mod session;
 mod state;
 
-pub use event::{EventIdentity, EventKind, NormalizedEvent};
+pub use event::{
+    Activity, ActivityCategory, AttentionKind, EventIdentity, EventKind, NormalizedEvent,
+};
 pub use identity::{
     ConfigurationId, InvalidIdentifier, Provider, ProviderEventId, SessionId, SessionKey,
     WorkspaceId,
 };
-pub use session::{Session, SessionMetadata};
+pub use session::{ActivityObservation, Session, SessionMetadata};
 pub use state::{AgentState, SessionLifecycle};

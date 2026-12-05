@@ -98,7 +98,7 @@ Notify when:
 
 Do **not** notify for every tool call, file read, token or intermediate progress message. Raw events may still appear in an optional lightweight activity timeline.
 
-**Deduplicate** repeated notifications by event/session; show only a limited number of pop-ups concurrently. Do not display a false 'needs response' alert inferred solely from a question mark in ordinary assistant text.
+Her önemli bildirim ayrı korunur ve kullanıcı kapatana kadar görünür kalabilir. Okunmamış bildirim merkezinde erişilebilir kalır. P1 kullanıcı müdahalesi olayları, P2 yanıt tamamlanması olaylarından önce gelir. Aktivite sessizce izlenir. Tekrar ayıklamak için aynı güvenilir olay veya istek kimliği gerekir. Okunma ve kapatma işlemleri agent durumunu değiştirmez. Pencere ve bildirim merkezi sonraki UI aşamasında tasarlanır.
 
 ### Mascot and notification experience — APPROVED direction
 

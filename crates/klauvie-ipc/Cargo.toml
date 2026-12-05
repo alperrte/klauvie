@@ -1,0 +1,17 @@
+[package]
+name = "klauvie-ipc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[target.'cfg(windows)'.dependencies]
+blake3 = { version = "1", features = ["pure"] }
+getrandom = "0.4"
+interprocess = { version = "2.4.11", features = ["tokio"] }
+keyring-core = "1"
+nt-token = "0.5"
+tokio = { version = "1", features = ["io-util", "net", "rt", "time"] }
+widestring = "1"
+windows = { version = "0.61", features = ["Win32_Security"] }
+windows-native-keyring-store = { version = "1", default-features = false }
+zeroize = "1"

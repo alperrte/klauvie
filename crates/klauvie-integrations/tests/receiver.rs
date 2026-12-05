@@ -1,0 +1,148 @@
+use std::time::UNIX_EPOCH;
+
+use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
+use klauvie_core::{NotificationKind, RegistryLimits};
+use klauvie_domain::{ActivityCategory, AgentState, AttentionKind, Provider};
+use klauvie_integrations::{EventReceiver, PanelCapability, PanelTrust};
+use klauvie_ipc::{Ack, HEALTH_PROBE};
+
+#[test]
+fn authenticated_messages_get_typed_results_after_registry_processing() {
+    let id = configuration_from_argument(&"1".repeat(64)).unwrap();
+    let mut receiver = EventReceiver::new(
+        RegistryLimits {
+            sessions: 1,
+            ..RegistryLimits::default()
+        },
+        vec![
+            PanelTrust::approve(
+                Provider::Claude,
+                id.clone(),
+                vec![PanelCapability::Stop],
+                true,
+            )
+            .unwrap(),
+        ],
+    )
+    .unwrap();
+    assert_eq!(
+        receiver.accept_authenticated(HEALTH_PROBE, UNIX_EPOCH).ack,
+        Ack::Healthy
+    );
+    assert_eq!(
+        receiver.accept_authenticated(b"{ invalid", UNIX_EPOCH).ack,
+        Ack::Rejected
+    );
+    for (source, result) in [
+        (Provider::Codex, Ack::Accepted),
+        (Provider::Claude, Ack::Busy),
+    ] {
+        let mut parsed = parse_hook(
+            source,
+            br#"{"hook_event_name":"Stop","session_id":"synthetic-shared"}"#,
+        )
+        .unwrap();
+        parsed.configuration = Some(id.clone());
+        let wire = encode_observation(&parsed).unwrap();
+        let receipt = receiver.accept_authenticated(&wire, UNIX_EPOCH);
+        assert_eq!(receipt.ack, result);
+        assert!(receipt.notification.is_none());
+    }
+    let snapshot = receiver.registry().sessions().next().unwrap();
+    assert_eq!(snapshot.session.state, AgentState::Unknown);
+    assert_eq!(snapshot.history().len(), 1);
+}
+
+#[test]
+fn claude_verified_signals_emit_separate_p1_and_p2_without_clearing_attention() {
+    let id = configuration_from_argument(&"2".repeat(64)).unwrap();
+    let capabilities = vec![
+        PanelCapability::Stop,
+        PanelCapability::ClaudeWrite,
+        PanelCapability::ClaudePermissionRequest,
+        PanelCapability::ClaudeAskUserQuestion,
+    ];
+    assert!(
+        PanelTrust::approve(Provider::Claude, id.clone(), capabilities.clone(), false).is_none()
+    );
+    let trust = PanelTrust::approve(Provider::Claude, id.clone(), capabilities, true).unwrap();
+    let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+    let mut accept = |provider, config, name, extra| {
+        let body =
+            format!(r#"{{"hook_event_name":"{name}","session_id":"synthetic-session"{extra}}}"#);
+        let mut event = parse_hook(provider, body.as_bytes()).unwrap();
+        event.configuration = config;
+        let wire = encode_observation(&event).unwrap();
+        assert!(!String::from_utf8_lossy(&wire).contains("SYNTHETIC_CONTENT_MARKER"));
+        let result = receiver.accept_authenticated(&wire, UNIX_EPOCH);
+        assert_eq!(result.ack, Ack::Accepted);
+        result
+    };
+    let foreign_id = configuration_from_argument(&"3".repeat(64)).unwrap();
+    for (provider, config, name, extra) in [
+        (Provider::Claude, Some(foreign_id), "PermissionRequest", ""),
+        (Provider::Claude, None, "PermissionRequest", ""),
+        (Provider::Codex, Some(id.clone()), "PermissionRequest", ""),
+        (Provider::Codex, Some(id.clone()), "Stop", ""),
+        (Provider::Claude, Some(id.clone()), "Elicitation", ""),
+        (
+            Provider::Claude,
+            Some(id.clone()),
+            "Notification",
+            r#","notification_type":"permission_prompt""#,
+        ),
+        (
+            Provider::Claude,
+            Some(id.clone()),
+            "PreToolUse",
+            r#","tool_name":"Read""#,
+        ),
+    ] {
+        let result = accept(provider, config, name, extra);
+        assert!(result.notification.is_none());
+        assert!(result.panel_delivery.is_none());
+    }
+
+    let mut accept_claude = |name, extra| accept(Provider::Claude, Some(id.clone()), name, extra);
+    let write = accept_claude(
+        "PreToolUse",
+        r#","tool_name":"Write","tool_input":{"content":"SYNTHETIC_CONTENT_MARKER"}"#,
+    );
+    assert!(write.notification.is_none());
+    let question = accept_claude("PreToolUse", r#","tool_name":"AskUserQuestion""#);
+    let request = accept_claude("PermissionRequest", r#","tool_name":"AskUserQuestion""#);
+    let next_request = accept_claude("PermissionRequest", r#","tool_name":"AskUserQuestion""#);
+    let stop = accept_claude(
+        "Stop",
+        r#","last_assistant_message":"SYNTHETIC_CONTENT_MARKER""#,
+    );
+    for result in [&write, &question, &request, &next_request] {
+        assert!(result.panel_delivery.is_none());
+    }
+    assert!(stop.panel_delivery.is_some());
+    let notices =
+        [question, request, next_request, stop].map(|result| result.notification.unwrap());
+    assert_eq!(
+        notices.each_ref().map(|notice| notice.kind),
+        [
+            NotificationKind::NeedsAttention(AttentionKind::Question),
+            NotificationKind::NeedsAttention(AttentionKind::Permission),
+            NotificationKind::NeedsAttention(AttentionKind::Permission),
+            NotificationKind::ReadyToReview,
+        ]
+    );
+    assert!(
+        notices
+            .windows(2)
+            .all(|pair| pair[0].receipt_order < pair[1].receipt_order)
+    );
+    let snapshot = receiver.registry().get(&notices[0].session).unwrap();
+    assert_eq!(
+        snapshot.session.state,
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    assert_eq!(
+        snapshot.session.last_activity.unwrap().activity.category,
+        ActivityCategory::FileEdit
+    );
+}

@@ -1,6 +1,8 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentState {
     Unknown,
+    ActivityObserved,
+    NeedsAttention(AttentionKind),
     ReadyToReview,
 }
 
@@ -11,3 +13,4 @@ pub enum SessionLifecycle {
     /// The session has a verified end signal.
     Ended,
 }
+use crate::AttentionKind;

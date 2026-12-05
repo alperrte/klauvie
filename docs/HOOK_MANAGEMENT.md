@@ -1,0 +1,23 @@
+# KL-004 · Hook yönetimi
+
+Installer herhangi bir sağlayıcı hook’u kurmaz. İlk açılışta **Connect Your Agents** ekranı salt okunur keşif adaylarını gösterebilir. Kullanıcı hedefleri seçip onaylar veya **Skip for now** ile geçer. Daha sonra **Settings → Integrations** üzerinden kontrol, onarım ve kaldırma yapılabilir.
+
+- Keşif çağıranın sağladığı kullanıcı kökünü, erişilebilir `CLAUDE_CONFIG_DIR` ve `CODEX_HOME` değerlerini, elle eklenen dizinleri ve belirtilen proje dizinlerini kontrol eder. Çözümlenen dizin ve sağlayıcıya göre tekrarları ayıklar. Başka işlemlerin ortamına erişim varsayılmaz.
+- `HookPlan::prepare` hedefi, işlemi ve dosya değişikliği gerekip gerekmediğini sunar. `apply` yalnızca bu plan için açık onaydan sonra çalışır. Claude için kullanıcı `settings.json` veya projedeki `settings.local.json`, Codex için `hooks.json` hedeflenir. Codex TOML salt okunur kontrol edilir. Çakışma kontrolü aynı dizindeki bilinen dosyalarla ve çağıranın verdiği katmanlarla sınırlıdır.
+- Yalnızca Klauvie’nin tanınan komut grupları eklenir, yenilenir ya da kaldırılır. Değiştirilmiş veya birden çok sahiplik işareti olan gruplarda işlem durur. JSON biçimi yeniden yazılabilir. Orijinal dosyanın baytları ayrı bir yedekte korunur. Geçici dosya aynı dizinde yazılır, eşit sahip/grup/DACL Windows’ta denetlenir ve hedef aynı dosya sistemi içinde değiştirilir. Kullanıcı bu yedekleri sağlayıcı ayar dosyası kadar hassas tutmalıdır.
+- Yazıcılar arası kilit, dosya içeriğinin yeniden karşılaştırılması ve Windows’ta yazma paylaşımı kapalı okuma tanıtıcısı, eşzamanlı değişiklikleri denetler. Kilidi kullanmayan başka bir uygulamanın son kontrolden hemen sonra yolu değiştirmesi atomik olarak algılanamaz. Gerçek profil üzerinde uygulama, sağlayıcı ve ayar düzenleyicisi kapalıyken kullanıcı onayıyla planlanmalıdır. Bilinmeyen ACL, erişim koruması, reparse point veya çakışmada değişiklik reddedilir.
+- Proje güveni ve hook incelemesi sağlayıcının kendi arayüzünde kalır. Test fixture’ları gerçek sağlayıcı ayarları üzerinde çalışmaz.
+- Codex komutu Windows’ta sistem dizinindeki Windows PowerShell’i mutlak yoldan çağırır. Aynı komut PowerShell oturum kabuğunda ve `cmd.exe` yedeğinde çalıştığı için ayrı `commandWindows` alanı gerekmez. Kabukta güvenle temsil edilemeyen yol reddedilir. Eski komut biçimi yalnızca tanınan Klauvie grubunda ve açık onaylı onarım sırasında taşınır. Codex, değişen hook tanımının yeniden incelenmesini ister. [Codex hook şeması ve Trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
+
+## Bağlantı sağlığı
+
+`HealthCheck::start` sınırlı bir işçi başlatır ve çağıran `poll` veya `cancel` kullanabilir. Sağlık sorgusu onarım yapmaz. Alıcı erişimi, yapılandırma sonucu ve sağlayıcı inceleme ihtimali ayrı alanlardır. Uygulama kimlik doğrulamalı alıcı kontrolünü sağlar. Bir OS çağrısı gecikirse işçi sonucu terk eder ve eşzamanlı kontrol sayısı sekizle sınırlıdır.
+
+| Durum | Anlamı |
+| --- | --- |
+| `Checking` | Kontrol sürüyor. |
+| `Configured` | Beklenen komutlar mevcut. Sağlayıcı teslim kanıtı bekleniyor olabilir. |
+| `Verified` | Geçerli dosyaya bağlı canlı panel teslim kaydı ve kimliği doğrulanmış alıcı var. |
+| `NeedsRepair` | Beklenen dosya içeriği, hook veya executable değişmiş ya da çakışıyor. |
+| `Unknown` | Zaman aşımı, iptal veya güvenilir sonuç alınamaması. |
+| `Disconnected` | Yapılandırma dosyası bulunamadı. |
