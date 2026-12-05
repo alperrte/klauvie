@@ -14,4 +14,6 @@ klauvie-core = { path = "../../crates/klauvie-core" }
 klauvie-integrations = { path = "../../crates/klauvie-integrations" }
 
 [target.'cfg(windows)'.dev-dependencies]
+serde_json = "1"
+tempfile = "3"
 tokio = { version = "1", features = ["net", "rt", "time"] }

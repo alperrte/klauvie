@@ -17,7 +17,7 @@ fn main() {
         Some("codex") => Provider::Codex,
         _ => return,
     };
-    match args.next() {
+    let outcome = match args.next() {
         None => forward(provider, None),
         Some(flag) if flag == "--configuration" => {
             if let Some(id) = args
@@ -27,10 +27,15 @@ fn main() {
                 .and_then(configuration_from_argument)
                 && args.next().is_none()
             {
-                forward(provider, Some(id));
+                forward(provider, Some(id))
+            } else {
+                HookOutcome::InvalidArguments
             }
         }
-        _ => {}
+        _ => HookOutcome::InvalidArguments,
+    };
+    if env::var_os("KLAUVIE_HOOK_DIAGNOSTICS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        let _ = writeln!(io::stderr().lock(), "klauvie-hook: {}", outcome.label());
     }
     // Codex accepts neutral JSON for Stop. Claude observes exit zero and empty stdout.
     if provider == Provider::Codex {
@@ -38,7 +43,38 @@ fn main() {
     }
 }
 
-fn forward(provider: Provider, configuration: Option<ConfigurationId>) {
+enum HookOutcome {
+    InvalidArguments,
+    StdinError,
+    InvalidInput,
+    InvalidObservation,
+    Delivery(klauvie_ipc::Delivery),
+}
+
+impl HookOutcome {
+    fn label(&self) -> &'static str {
+        use klauvie_ipc::{Ack, Delivery};
+        match self {
+            Self::InvalidArguments => "invalid_arguments",
+            Self::StdinError => "stdin_error",
+            Self::InvalidInput => "invalid_input",
+            Self::InvalidObservation => "invalid_observation",
+            Self::Delivery(delivery) => match delivery {
+                Delivery::Acknowledged(Ack::Accepted) => "accepted",
+                Delivery::Acknowledged(Ack::Duplicate) => "duplicate",
+                Delivery::Acknowledged(Ack::Rejected) => "rejected",
+                Delivery::Acknowledged(Ack::Busy) | Delivery::Busy => "busy",
+                Delivery::Acknowledged(Ack::Healthy) => "healthy",
+                Delivery::Unavailable => "unavailable",
+                Delivery::Unsupported => "unsupported",
+                Delivery::Timeout => "timeout",
+                Delivery::UnknownDelivery => "unknown_delivery",
+            },
+        }
+    }
+}
+
+fn forward(provider: Provider, configuration: Option<ConfigurationId>) -> HookOutcome {
     let mut input = Vec::new();
     if io::stdin()
         .lock()
@@ -46,14 +82,15 @@ fn forward(provider: Provider, configuration: Option<ConfigurationId>) {
         .read_to_end(&mut input)
         .is_err()
     {
-        return;
+        return HookOutcome::StdinError;
     }
     let Ok(mut event) = parse_hook(provider, &input) else {
-        return;
+        return HookOutcome::InvalidInput;
     };
     drop(input);
     event.configuration = configuration;
-    if let Ok(observation) = encode_observation(&event) {
-        let _ = klauvie_ipc::forward(&observation);
-    }
+    let Ok(observation) = encode_observation(&event) else {
+        return HookOutcome::InvalidObservation;
+    };
+    HookOutcome::Delivery(klauvie_ipc::forward(&observation))
 }

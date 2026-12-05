@@ -125,10 +125,8 @@ impl SessionStateMachine {
             EventKind::Stop => {
                 if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
                     next = AgentState::ReadyToReview;
-                    Some(NotificationKind::ReadyToReview)
-                } else {
-                    None
                 }
+                Some(NotificationKind::ReadyToReview)
             }
             EventKind::Activity(activity) => {
                 if self

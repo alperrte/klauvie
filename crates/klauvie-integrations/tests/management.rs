@@ -9,7 +9,7 @@ use std::{
 use klauvie_domain::Provider::{Claude, Codex};
 use klauvie_integrations::{
     Action, Change, Configuration, ConnectionEvidence, ConnectionHealth, DiscoveryInput,
-    HealthCheck, HookError, HookPlan, ReceiverHealth, Scope, discover,
+    HealthCheck, HookError, HookPlan, PanelCapability, PanelTrust, ReceiverHealth, Scope, discover,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -159,6 +159,50 @@ fn repair_keeps_the_original_toml_and_refuses_malformed_or_modified_hooks() {
     assert_eq!(read(&path), edited);
 }
 
+#[test]
+fn codex_repair_migrates_only_the_exact_legacy_hook() {
+    let (root, _, exe) = fixture();
+    let config = Configuration::from_directory(Codex, Scope::User, root.path()).unwrap();
+    let path = config.hooks_path();
+    let other = json!({"hooks":[{"type":"command","command":"other-hook"}]});
+    let legacy = json!({"hooks":[{"type":"command","command":format!("\"{}\" codex --configuration {}", exe.display(), config.wire_id()),"timeout":2,"statusMessage":"Klauvie managed local hook v1"}]});
+    let before = json!({"hooks":{"Stop":[other,legacy]}});
+    fs::write(&path, serde_json::to_vec(&before).unwrap()).unwrap();
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Install, &exe, &[]),
+        Err(HookError::ConflictingHook)
+    ));
+    let repair = HookPlan::prepare(&config, Action::Repair, &exe, &[]).unwrap();
+    assert!(matches!(
+        repair.apply(false),
+        Err(HookError::ApprovalRequired)
+    ));
+    assert_eq!(read(&path), before);
+
+    let Change::Updated {
+        backup: Some(backup),
+    } = HookPlan::prepare(&config, Action::Repair, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap()
+    else {
+        panic!("legacy backup missing")
+    };
+    assert_eq!(read(&backup), before);
+    let mut updated = read(&path);
+    assert_eq!(updated["hooks"]["Stop"][0], other);
+    let handler = &mut updated["hooks"]["Stop"][1]["hooks"][0];
+    let command = handler["command"].as_str().unwrap();
+    assert!(command.contains(r"\System32\WindowsPowerShell\v1.0\powershell.exe -NoLogo"));
+    assert!(handler.get("commandWindows").is_none());
+    handler["commandWindows"] = json!("different-command");
+    fs::write(&path, serde_json::to_vec(&updated).unwrap()).unwrap();
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Repair, &exe, &[]),
+        Err(HookError::ConflictingHook)
+    ));
+}
+
 fn wait(check: &mut HealthCheck) -> ConnectionHealth {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -198,7 +242,15 @@ fn authenticated_probe_cannot_substitute_for_live_evidence() {
     observation.configuration = klauvie_adapters::configuration_from_argument(&config.wire_id());
     let mut receiver = klauvie_integrations::EventReceiver::new(
         klauvie_core::RegistryLimits::default(),
-        vec![(Claude, observation.configuration.clone().unwrap())],
+        vec![
+            PanelTrust::approve(
+                Claude,
+                observation.configuration.clone().unwrap(),
+                vec![PanelCapability::Stop],
+                true,
+            )
+            .unwrap(),
+        ],
     )
     .unwrap();
     let wire = klauvie_adapters::encode_observation(&observation).unwrap();

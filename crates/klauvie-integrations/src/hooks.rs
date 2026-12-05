@@ -9,6 +9,8 @@ use serde_json::{Value, json};
 use crate::{Configuration, storage::read_optional};
 
 const MARKER: &str = "Klauvie managed local hook v1";
+const POWERSHELL_RELATIVE: &str = r"System32\WindowsPowerShell\v1.0\powershell.exe";
+const CODEX_LAUNCH_ARGS: &str = " -NoLogo -NoProfile -NonInteractive -Command \"& '";
 const EVENTS: &[&str] = &[
     "Stop",
     "UserPromptSubmit",
@@ -249,9 +251,7 @@ fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookErr
             .file_name()
             .and_then(|s| s.to_str())
             .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
-        || raw.chars().any(|c| {
-            c.is_control() || matches!(c, '\'' | '"' | '!' | '%' | '&' | '|' | '<' | '>' | '^')
-        })
+        || !safe_command_path(raw, config.provider)
     {
         return Err(HookError::InvalidForwarder);
     }
@@ -261,10 +261,41 @@ fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookErr
             json!({"type":"command","command":format!("& '{raw}' claude --configuration {id}"),"shell":"powershell","timeout":2,"onFailure":"continue","statusMessage":MARKER})
         }
         Provider::Codex => {
-            json!({"type":"command","command":format!("\"{raw}\" codex --configuration {id}"),"timeout":2,"statusMessage":MARKER})
+            let launcher = codex_launcher().ok_or(HookError::InvalidForwarder)?;
+            json!({"type":"command","command":format!("{launcher}{raw}' codex --configuration {id}\""),"timeout":2,"statusMessage":MARKER})
         }
     };
     Ok(json!({"hooks":[handler]}))
+}
+
+fn safe_command_path(path: &str, provider: Provider) -> bool {
+    !path.chars().any(|c| {
+        c.is_control()
+            || matches!(
+                c,
+                '\'' | '"' | '‘' | '’' | '“' | '”' | '!' | '%' | '&' | '|' | '<' | '>' | '^'
+            )
+            || (provider == Provider::Codex && matches!(c, '$' | '`'))
+    })
+}
+
+// An absolute program token works in both Codex shell forms without allowing
+// cmd.exe to resolve a workspace-local powershell.exe.
+fn codex_launcher() -> Option<String> {
+    #[cfg(windows)]
+    let system = {
+        let path = PathBuf::from(std::env::var_os("SystemRoot")?).join(POWERSHELL_RELATIVE);
+        if !path.is_absolute() || !path.is_file() {
+            return None;
+        }
+        path.into_os_string().into_string().ok()?
+    };
+    #[cfg(not(windows))]
+    let system = format!(r"C:\Windows\{POWERSHELL_RELATIVE}");
+    system
+        .bytes()
+        .all(|byte| byte.is_ascii_alphanumeric() || b":\\._-".contains(&byte))
+        .then(|| format!("{system}{CODEX_LAUNCH_ARGS}"))
 }
 
 fn owned_group(group: &Value, config: &Configuration) -> bool {
@@ -285,13 +316,19 @@ fn owned_group(group: &Value, config: &Configuration) -> bool {
         Provider::Claude => path
             .strip_prefix("& '")
             .and_then(|s| s.strip_suffix(&format!("' claude --configuration {id}"))),
-        Provider::Codex => path
-            .strip_prefix('"')
-            .and_then(|s| s.strip_suffix(&format!("\" codex --configuration {id}"))),
+        Provider::Codex => codex_launcher()
+            .and_then(|launcher| path.strip_prefix(&launcher))
+            .and_then(|s| s.strip_suffix(&format!("' codex --configuration {id}\"")))
+            .filter(|s| safe_command_path(s, Provider::Codex))
+            .or_else(|| {
+                // Retain exact v1 ownership so an approved repair can migrate it.
+                path.strip_prefix('"')
+                    .and_then(|s| s.strip_suffix(&format!("\" codex --configuration {id}")))
+            }),
     };
     map.len() == 1
         && path.is_some_and(|path| {
-            path.to_ascii_lowercase().ends_with("klauvie-hook.exe")
+            Path::new(path).is_absolute()
                 && Path::new(path)
                     .file_name()
                     .and_then(|s| s.to_str())

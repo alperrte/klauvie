@@ -211,6 +211,8 @@ dependencies = [
  "klauvie-domain",
  "klauvie-integrations",
  "klauvie-ipc",
+ "serde_json",
+ "tempfile",
  "tokio",
 ]
 

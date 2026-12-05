@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-use klauvie_adapters::{HookKind, decode_observation, normalize_observation};
+use klauvie_adapters::{HookEvent, HookKind, Tool, decode_observation, normalize_observation};
 use klauvie_core::{
     IngestOutcome, NotificationEvent, RegistryError, RegistryLimits, SessionRegistry,
     SignalEvidence,
@@ -12,7 +12,63 @@ use crate::ReceiverHealth;
 
 pub struct EventReceiver {
     registry: SessionRegistry,
-    verified_panel_stops: Vec<(Provider, ConfigurationId)>,
+    panel_trust: Vec<PanelTrust>,
+}
+
+/// Exact hook signals eligible for activation after live panel verification.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PanelCapability {
+    Stop,
+    ClaudeWrite,
+    ClaudePermissionRequest,
+    ClaudeAskUserQuestion,
+}
+
+/// Caller attestation for a live-tested configuration dedicated to one panel surface.
+/// A configuration ID in an incoming hook is a correlation label, not proof of origin.
+pub struct PanelTrust {
+    provider: Provider,
+    configuration: ConfigurationId,
+    capabilities: Vec<PanelCapability>,
+}
+
+impl PanelTrust {
+    /// Call after disclosing the listed capabilities and obtaining explicit approval.
+    pub fn approve(
+        provider: Provider,
+        configuration: ConfigurationId,
+        capabilities: Vec<PanelCapability>,
+        user_approved: bool,
+    ) -> Option<Self> {
+        user_approved.then_some(Self {
+            provider,
+            configuration,
+            capabilities,
+        })
+    }
+
+    fn covers(&self, event: &HookEvent) -> bool {
+        if self.provider != event.provider
+            || event.configuration.as_ref() != Some(&self.configuration)
+        {
+            return false;
+        }
+        let capability = match (event.provider, event.kind) {
+            (_, HookKind::Stop) => PanelCapability::Stop,
+            (
+                Provider::Claude,
+                HookKind::PreToolUse(Tool::Write) | HookKind::PostToolUse(Tool::Write),
+            ) => PanelCapability::ClaudeWrite,
+            (Provider::Claude, HookKind::PermissionRequest) => {
+                PanelCapability::ClaudePermissionRequest
+            }
+            (Provider::Claude, HookKind::PreToolUse(Tool::AskUserQuestion)) => {
+                PanelCapability::ClaudeAskUserQuestion
+            }
+            _ => return false,
+        };
+        self.capabilities.contains(&capability)
+    }
 }
 
 pub struct ReceiverResult {
@@ -31,11 +87,11 @@ impl EventReceiver {
     /// The application associates these configuration identities with the tested panel surface.
     pub fn new(
         limits: RegistryLimits,
-        verified_panel_stops: Vec<(Provider, ConfigurationId)>,
+        panel_trust: Vec<PanelTrust>,
     ) -> Result<Self, RegistryError> {
         Ok(Self {
             registry: SessionRegistry::new(limits)?,
-            verified_panel_stops,
+            panel_trust,
         })
     }
 
@@ -56,30 +112,27 @@ impl EventReceiver {
         let Ok(observation) = decode_observation(body) else {
             return result(Ack::Rejected);
         };
-        let verified = observation.kind == HookKind::Stop
-            && observation.configuration.as_ref().is_some_and(|id| {
-                self.verified_panel_stops
-                    .iter()
-                    .any(|(provider, configured)| {
-                        *provider == observation.provider && configured == id
-                    })
-            });
+        let verified = self
+            .panel_trust
+            .iter()
+            .any(|trust| trust.covers(&observation));
         let evidence = if verified {
             SignalEvidence::LiveVerified
         } else {
             SignalEvidence::ObservedOnly
         };
-        let receipt = if verified && observation.session_id.is_some() {
-            observation
-                .configuration
-                .clone()
-                .map(|configuration| PanelDelivery {
-                    provider: observation.provider,
-                    configuration,
-                })
-        } else {
-            None
-        };
+        let receipt =
+            if verified && observation.kind == HookKind::Stop && observation.session_id.is_some() {
+                observation
+                    .configuration
+                    .clone()
+                    .map(|configuration| PanelDelivery {
+                        provider: observation.provider,
+                        configuration,
+                    })
+            } else {
+                None
+            };
         let event = normalize_observation(observation, None, now);
         match self.registry.ingest_with_evidence(event, evidence) {
             Ok(applied) => {

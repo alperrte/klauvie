@@ -5,6 +5,7 @@ use std::{
 
 fn spawn(provider: &str, configuration: &str, payload: &str) -> Child {
     let mut child = Command::new(env!("CARGO_BIN_EXE_klauvie-hook"))
+        .env_remove("KLAUVIE_HOOK_DIAGNOSTICS")
         .args([provider, "--configuration", configuration])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -31,6 +32,23 @@ fn neutral(child: Child, provider: &str) {
     }
 }
 
+#[cfg(windows)]
+fn through_shell(mut shell: Command, payload: &str) -> Child {
+    let mut child = shell
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(payload.as_bytes())
+        .unwrap();
+    child
+}
+
 #[test]
 fn malformed_payloads_never_leak_or_block_the_provider() {
     let id = "1".repeat(64);
@@ -42,10 +60,16 @@ fn malformed_payloads_never_leak_or_block_the_provider() {
 #[test]
 fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
     use klauvie_core::{NotificationKind, RegistryLimits};
-    use klauvie_domain::{AgentState, ConfigurationId, Provider, SessionId, SessionKey};
-    use klauvie_integrations::{EventReceiver, ReceiverHealth, probe_receiver};
+    use klauvie_domain::{
+        AgentState, AttentionKind, ConfigurationId, Provider, SessionId, SessionKey,
+    };
+    use klauvie_integrations::{Action, Configuration, HookPlan, Scope};
+    use klauvie_integrations::{
+        EventReceiver, PanelCapability, PanelTrust, ReceiverHealth, probe_receiver,
+    };
     use klauvie_ipc::Endpoint;
     use std::time::{Duration, Instant};
+    use std::{fs, os::windows::process::CommandExt};
     use tokio::{runtime::Builder, time::timeout};
 
     let id = "a".repeat(64);
@@ -55,7 +79,13 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
         let mut endpoint = Endpoint::bind().unwrap();
         let mut receiver = EventReceiver::new(
             RegistryLimits { sessions: 3, ..RegistryLimits::default() },
-            vec![(Provider::Claude, config.clone()), (Provider::Codex, config.clone())],
+            vec![
+                PanelTrust::approve(Provider::Claude, config.clone(), vec![
+                    PanelCapability::Stop, PanelCapability::ClaudeWrite,
+                    PanelCapability::ClaudeAskUserQuestion, PanelCapability::ClaudePermissionRequest,
+                ], true).unwrap(),
+                PanelTrust::approve(Provider::Codex, config.clone(), vec![PanelCapability::Stop], true).unwrap(),
+            ],
         ).unwrap();
         let probe = tokio::task::spawn_blocking(probe_receiver);
         timeout(Duration::from_secs(2), receiver.receive_once(&mut endpoint, |_| panic!("health produced an event")))
@@ -97,11 +127,71 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
         assert_eq!(codex.history().len(), 4);
         assert!(codex.history().all(|event| !format!("{event:?}").contains("SYNTHETIC_CONTENT_MARKER")));
 
+        let question = r#"{"hook_event_name":"PreToolUse","session_id":"shared","tool_name":"AskUserQuestion","tool_input":{"question":"SYNTHETIC_CONTENT_MARKER"}}"#;
+        let mut claude_notices = Vec::new();
+        for body in [question, permission, permission, shared] {
+            let child = spawn("claude", &id, body);
+            timeout(Duration::from_secs(2), receiver.receive_once(&mut endpoint, |item| claude_notices.push(item.kind)))
+                .await.unwrap().unwrap();
+            neutral(child, "claude");
+        }
+        assert_eq!(claude_notices, [
+            NotificationKind::NeedsAttention(AttentionKind::Question),
+            NotificationKind::NeedsAttention(AttentionKind::Permission),
+            NotificationKind::NeedsAttention(AttentionKind::Permission),
+            NotificationKind::ReadyToReview,
+        ]);
+
+        // Exercise HookPlan's actual command through both launch shapes used by Codex.
+        let scratch = tempfile::tempdir().unwrap();
+        let folder = scratch.path().join("Unicode araç test");
+        fs::create_dir(&folder).unwrap();
+        let forwarder = folder.join("klauvie-hook.exe");
+        fs::copy(env!("CARGO_BIN_EXE_klauvie-hook"), &forwarder).unwrap();
+        let settings = Configuration::from_directory(Provider::Codex, Scope::User, scratch.path()).unwrap();
+        HookPlan::prepare(&settings, Action::Install, &forwarder, &[])
+            .unwrap().apply(true).unwrap();
+        let hooks: serde_json::Value = serde_json::from_slice(&fs::read(settings.hooks_path()).unwrap()).unwrap();
+        let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
+        let body = r#"{"hook_event_name":"Stop","session_id":"shared","cwd":"C:\\Sentetik çalışma","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}"#;
+        let powershell = |script: &str| {
+            let mut cmd = Command::new("powershell.exe");
+            cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
+                .arg(format!("{script}\nif ($?) {{ exit 0 }}\nif ($LASTEXITCODE) {{ exit $LASTEXITCODE }}\nexit 1"));
+            cmd
+        };
+        let legacy = format!("\"{}\" codex --configuration {}", forwarder.display(), settings.wire_id());
+        let result = through_shell(powershell(&legacy), body).wait_with_output().unwrap();
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+
+        let mut cmd = Command::new("cmd.exe");
+        cmd.args(["/d", "/c"]).raw_arg(format!("\"{command}\""));
+        for mut shell in [powershell(command), cmd] {
+            shell.env("KLAUVIE_HOOK_DIAGNOSTICS", "1");
+            let child = through_shell(shell, body);
+            timeout(Duration::from_secs(3), receiver.receive_once(&mut endpoint, |_| panic!("unapproved configuration")))
+                .await.unwrap().unwrap();
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "{}");
+            assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), "klauvie-hook: accepted");
+            let snapshot = receiver.registry().get(&codex_key).unwrap();
+            assert_eq!(snapshot.session.metadata.configuration.as_ref().unwrap().as_str(), settings.wire_id());
+            assert_eq!(snapshot.session.metadata.workspace.as_ref().unwrap().as_str(), r"C:\Sentetik çalışma");
+        }
+
         drop(endpoint);
         let started = Instant::now();
         neutral(spawn("codex", &id, shared), "codex");
         let elapsed = started.elapsed();
         eprintln!("Offline hook subprocess: {elapsed:?}");
         assert!(elapsed < Duration::from_secs(2));
+        let mut shell = powershell(command);
+        shell.env("KLAUVIE_HOOK_DIAGNOSTICS", "1");
+        let offline = through_shell(shell, body).wait_with_output().unwrap();
+        assert!(offline.status.success());
+        assert_eq!(String::from_utf8_lossy(&offline.stdout).trim(), "{}");
+        assert_eq!(String::from_utf8_lossy(&offline.stderr).trim(), "klauvie-hook: unavailable");
     });
 }

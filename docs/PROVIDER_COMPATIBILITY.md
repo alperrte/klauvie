@@ -1,10 +1,10 @@
 # KL-004 · Sağlayıcı uyumluluğu
 
-**VERIFIED** önceki yalıtılmış canlı denemede alındığı gözlenen yeteneği belirtir. **DOCUMENTED** sağlayıcının belgelediği sözleşmeyi, **PENDING MANUAL VERIFICATION** bu kuruluma özgü canlı testin beklediğini, **UNKNOWN** yeterli kanıt olmadığını ve **UNSUPPORTED** belirtilen taşımanın bu mekanizmayı sunmadığını belirtir. Parser fixture’ları yalnızca yerel ayrıştırmayı doğrular. Önceki canlı sonuçlar yeni forwarder yolunu kapsamaz.
+**VERIFIED** yalıtılmış canlı denemede alındığı gözlenen yeteneği belirtir. **DOCUMENTED** sağlayıcının belgelediği sözleşmeyi, **PENDING MANUAL VERIFICATION** bu kuruluma özgü canlı testin beklediğini, **UNKNOWN** yeterli kanıt olmadığını ve **UNSUPPORTED** belirtilen taşımanın bu mekanizmayı sunmadığını belirtir. Otomatik fixture testleriyle gerçek panel teslimi ayrı doğrulanır.
 
 | Olay veya yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
-| `Stop`, oturum kimliği ve çalışma dizini | DOCUMENTED | VERIFIED | DOCUMENTED | VERIFIED |
+| `Stop`, oturum kimliği ve çalışma dizini | DOCUMENTED | VERIFIED, KL-002 | DOCUMENTED | VERIFIED, KL-002 |
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | DOCUMENTED | PENDING MANUAL VERIFICATION | DOCUMENTED | PENDING MANUAL VERIFICATION |
 | `PermissionRequest` | DOCUMENTED | PENDING MANUAL VERIFICATION | DOCUMENTED, kapsanan onay yolları | PENDING MANUAL VERIFICATION |
 | Claude `Notification`, `Elicitation`, `ElicitationResult` | DOCUMENTED | PENDING MANUAL VERIFICATION | UNSUPPORTED, bu Claude hook adları | UNSUPPORTED, bu Claude hook adları |
@@ -15,18 +15,31 @@
 | Aynı workspace ve yapılandırmada iki sohbet | UNKNOWN | PENDING MANUAL VERIFICATION | UNKNOWN | VERIFIED |
 | Otomatik pencereye yönlendirme | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |
 | KL-004 forwarder alıcı kapalıyken | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
+| KL-004 ile canlı `Stop` teslimi | PENDING MANUAL VERIFICATION | VERIFIED | PENDING MANUAL VERIFICATION | VERIFIED, izole Windows paneli ve aynı Windows kullanıcı bağlamında alıcı |
+| KL-004 ile `Write`, izin ve `AskUserQuestion` teslimi | PENDING MANUAL VERIFICATION | VERIFIED, normalleştirilmiş gözlemler | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
+| Yeni politika ile P1/P2 bildirimleri | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION, fixture testi geçti | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
 
 Claude `AskUserQuestion` araç öncesi çağrıyı, `Elicitation` MCP isteğini ve `Notification` belirli gecikmeli bildirimleri temsil eder. Her biri ayrı bir sinyaldir. Codex App Server, bağlı istemciye `item/tool/requestUserInput` gönderir. Bu sözleşme başka bir VS Code istemcisinin akışına erişim sağlamaz. Codex komut hook referansında genel soru bekleme olayı listelenmiyor. Shell komutları ve dosya değişiklikleri için belgelenen `PermissionRequest` kapsamı, genel kullanıcı girdisi kapsamından ayrıdır. [Claude hook referansı](https://code.claude.com/docs/en/hooks) · [Codex hook referansı](https://learn.chatgpt.com/docs/hooks) · [Codex App Server](https://learn.chatgpt.com/docs/app-server#server-requests)
 
 Otomatik ayrıştırma testleri sentetik fixture kullanır. Kimlik ve bildirilen çalışma dizini sınırlandırılır, bilinmeyen araç adı sabit bir kategoriye düşer. Ham konuşma, kaynak, araç argümanı ve araç çıktısı saklanmaz. Tool-use ID ve turn ID güvenilir olay kimliği veya sıra olarak kullanılmaz.
 
+## KL-004 canlı panel sonuçları
+
+Claude Code VS Code testlerinde her senaryo bir oturuma ulaştı. Basit yanıtta iki, dosya yazma ve izin senaryosunda beş, `AskUserQuestion` senaryosunda altı kayıt alındı. Her senaryoda bir tamamlanma bildirimi ve sıfır taşıma hatası görüldü. Test anındaki politika yalnızca `Stop` için bildirim üretiyordu. Canlı bulgular `FileEdit(Write)`, izin ve soru sınıflandırmalarının teslimini de doğruluyor. Yeni P1 politikasının canlı sonucu bekliyor.
+
+`AskUserQuestion` senaryosunda bir soru ve iki izin gözlemi geldi. Claude, `PermissionRequest` ile izin isteme aşamasını ve `Notification(permission_prompt)` ile gecikmeli bildirimi raporlayabilir. İzin payload’ında `tool_use_id` bulunmadığı belgeleniyor. Bu test özetinden iki izin gözleminin kaynak hook’ları veya tek bir isteğe ait olup olmadığı belirlenemedi. Yeni politika yalnızca açık `PermissionRequest` sinyalini P1 için kabul eder. Gecikmeli bildirim gözlem olarak kalır. Ayrı `PermissionRequest` olayları ortak güvenilir kimlik olmadan korunur. [Claude PermissionRequest](https://code.claude.com/docs/en/hooks#permissionrequest) · [Claude Notification](https://code.claude.com/docs/en/hooks#notification)
+
+Codex testinde geçici kullanıcı kaynağındaki kayıtlar panelde göründü. İlk denemede manuel Trust sonrasında alıcı sıfır kayıt gösterdi. Aynı geçici `hooks.json` dosyasındaki eski komutun PowerShell ayrıştırıcısında hata verdiği yerelde tekrarlandı. Uçtan uca regresyon testi eski çağrının başarısız olduğunu, yeni çağrının hem PowerShell hem `cmd.exe` üzerinden gerçek forwarder’a ve kimlik doğrulamalı ACK’e ulaştığını gösteriyor. İlk denemede hook’un çalıştırılıp çalıştırılmadığı kesinleşmedi. [Codex hook keşfi ve Trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks) · [Codex Windows komut çalıştırıcısı](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/engine/command_runner.rs)
+
+Onarımdan sonraki ilk canlı denemede alıcı farklı bir Windows kullanıcı hesabında çalıştığı için erişim sorunu vardı. Aynı sentetik komutla bu bağlamda `unavailable`, panelin hesabında `accepted` görüldü. 6 Aralık 2026’da alıcı panelin hesabında başlatıldı. Kullanıcının tek mesajıyla bir oturuma iki gerçek kayıt ulaştı. İlk kayıt `Activity(Other)`, ikinci kayıt `Stop` idi. Alıcı `configuration_matches=true`, `workspace_present=true`, `unassociated=0` ve `transport_errors=0` bildirdi. Alıcı gözlem modunda çalıştığı için bildirim sayısı sıfırdı. Bu deneme çalışma dizini alanının geldiğini doğruladı. Dizinin tam değeri rapora alınmadı.
+
 ## Durum ve bildirim sözleşmesi
 
-Adaptör sınıflandırmayı ve yerel alınma zamanını `NormalizedEvent` olarak aktarır. Registry’nin `ingest_with_evidence` API’si teslim sonucu ile varsa bildirim olayını ayrı taşır. Canlı kanıt kararı alıcıya aittir. Doğrulanmamış çalışma ve müdahale sinyalleri geçmişe alınabilir. Üretim politikası bunları aktif duruma veya bildirime dönüştürmez.
+Adaptör sınıflandırmayı ve yerel alınma zamanını `NormalizedEvent` olarak aktarır. Registry’nin `ingest_with_evidence` API’si teslim sonucu ile varsa bildirim olayını ayrı taşır. Çağıran, yalnızca izole panel yüzeyine ayrılmış ve canlı sınanmış yapılandırmanın sağlayıcısını, kimliğini ve onaylı `PanelCapability` değerlerini `PanelTrust` ile bildirir. Gelen yapılandırma kimliği eşleştirme verisidir. Kaynak paneli doğrulayan kriptografik kanıt değildir. Eşleşmeyen, onaysız veya desteklenmeyen sinyaller geçmişe alınabilir. Aktif duruma veya bildirime dönüşmez.
 
 | Güvenilir ve uygulanabilir sinyal | Sonuç |
 | --- | --- |
-| `Stop` | `ReadyToReview` ve P2 olayı. Görevin başarıyla tamamlandığına dair hüküm vermez. |
+| `Stop` | P2 olayı. Uygun sırada `ReadyToReview` durumuna geçer. Sırası belirsizse bekleyen müdahale durumu korunur. |
 | Araç veya tur aktivitesi | Son aktivite ve kategori güncellenir. Uygun sırada `ActivityObserved` olabilir. P3 sessizdir. |
 | Soru veya izin | `NeedsAttention` ve ayrı P1 olayı. Sırası belirsiz `Stop`, bekleyen müdahaleyi temizlemez. |
 | Sırası eski olay | Alım geçmişine alınabilir. Güncel durum ve bildirim etkilenmez. |
@@ -37,7 +50,19 @@ Bildirim kimliği alım sırasıyla izlenebilir. Farklı önemli olaylar zaman y
 
 Her sağlayıcı için ayrı geçici workspace, sağlayıcı dizini ve VS Code kullanıcı veri, paylaşım ve uzantı dizinleri açın. Yerel uzantı sürümünü, gerçekten kullanılan geçici ayar yolunu ve onaylanan hook’u panelden doğrulayın. İhtiyaç varsa giriş kullanıcı tarafından normal akışla yapılır. Kimlik bilgilerini kopyalamayın. İşlemleri yalnızca test alanında ve açık onayla yapın. Önceki canlı kurulum ve doğrulama adımları spike raporunda yer alır. [KL-002 canlı kanıtı](../spikes/agent-compatibility/COMPATIBILITY_REPORT.md)
 
-Geçici yapılandırmanın kimliğini `Configuration::wire_id` verir. Onaylı `HookPlan` bunu hook komutuna ekler. Windows’ta `cargo run -p klauvie-integrations --example panel_receiver --locked -- codex <geçici-yapılandırma-dizini> project` komutu alıcıyı iki dakika çalıştırır. Çıktı toplam sayıları, yalnızca o çalıştırma için numaralanmış oturumları, olay türlerini, yerel alım sırasını ve metaverinin bulunup bulunmadığını gösterir. Claude için sağlayıcı argümanı `claude` olur. Deneme dizini temp kökü altında olmalıdır. Doğrulanmış panel yapılandırması yalnızca o yüzeye ayrıldığında kimliği `Stop` güven politikasına alınabilir. Ortak bir panel ve CLI yapılandırmasının kimliği tek başına yüzeyi kanıtlamaz.
+Geçici yapılandırmanın kimliğini `Configuration::wire_id` verir. Onaylı `HookPlan` bunu hook komutuna ekler. Örnek alıcı 45 saniye dinler. `--seconds 1..120` ile süre seçilebilir. Çıktı geçici oturum numaralarını, olay türlerini, yerel alım sırasını, yapılandırma eşleşmesini ve varsa bildirim önceliğini verir. Varsayılan politika yalnızca gözlem yapar. Daha önce canlı sınanmış ve sadece ilgili Claude paneline ayrılmış yapılandırmada `--trust-claude-panel` ile `Stop`, `Write`, `PermissionRequest` ve `PreToolUse(AskUserQuestion)` bildirim politikasına açıkça alınabilir. Deneme dizini temp kökü altında olmalıdır.
+
+### Codex için tek turluk tekrar
+
+1. `cargo build --release --locked -p klauvie-hook` ile forwarder’ı derleyin. Yalnızca önceki izole `%TEMP%\klauvie-kl004-codex\codex-config\hooks.json` üzerinde, mevcut `HookPlan` kurulum adımını `Action::Repair` ve yeni executable ile çalıştırın. Değişen komut Codex Trust kaydını yeniden incelemeye açar.
+2. İzole panelin **Hooks** ekranında kaynak dosyasının bu geçici dosya olduğunu ve `Stop` için **Trusted** ile etkin toggle’ın ikisini de doğrulayın. Gerekirse yalnızca test penceresini yeniden yükleyin. Ardından yeni yerel sohbet açın. Yeniden yükleme ayrı bir teşhis adımıdır. Trust için genel bir reload zorunluluğu doğrulanmadı.
+3. Alıcıyı panelle aynı Windows kullanıcı ve logon bağlamında başlatın. Hazır mesajını görünce panelden bir kez kısa yanıt isteyin.
+
+   ```powershell
+   cargo run -p klauvie-integrations --example panel_receiver --locked -- codex (Join-Path $env:TEMP 'klauvie-kl004-codex/codex-config') user --seconds 45
+   ```
+
+4. `Stop`, `configuration_matches=true`, `workspace_present=true` ve sıfır taşıma hatası teslimi doğrular. Tek turda `UserPromptSubmit` aktivitesi de gelebilir. Sonuç yine sıfırsa yeni mesaj göndermeden önce o tura ait hook çalışma durumu ve açık hata varsa hata kodunu inceleyin. İzole süreçte `KLAUVIE_HOOK_DIAGNOSTICS=1` isteğe bağlıdır. Forwarder yalnızca bir sabit stderr sonucu yazar, örneğin `invalid_input`, `unavailable` ya da `accepted`. Panelin gizlediği stderr için yokluğu çalıştırılmama kanıtı saymayın.
 
 1. Yeni panel sohbeti açın ve kısa bir mesaj gönderin. Başlangıç, mesaj ve yanıt tamamlanma olaylarını ayrı ölçün.
 2. Boş bir örnek dosyayı okuyun, yalnızca bu fixture üzerinde düzenleme yapın ve zararsız bir araç çalıştırın. Önce/sonra olayları ve araç kategorilerini karşılaştırın.
