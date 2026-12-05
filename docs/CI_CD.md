@@ -17,7 +17,6 @@ Her iki runner Rust **1.100.1** ile `rustfmt` ve `clippy` bileşenlerini kullan�
 
 ```powershell
 rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
-Set-Location .\spikes\agent-compatibility
 cargo +1.100.1 fmt --check
 cargo +1.100.1 clippy --all-targets --locked -- -D warnings
 cargo +1.100.1 test --all-targets --locked
@@ -26,10 +25,12 @@ cargo +1.100.1 build --release --locked
 
 `--locked`, Cargo'nun `Cargo.lock` dosyasını değiştirmesi gerekirse komutu başarısız kılar. Bağımlılık güncellemelerinde lockfile değişikliğini ilgili pull request'e ekleyin. **Actions → CI → çalıştırma → Rust işi** üzerinden başarısız adımın logunu açabilirsiniz. Pull request'in **Checks** sekmesi de aynı çalıştırmaya bağlantı verir.
 
+Aynı dört Cargo komutunu `spikes/agent-compatibility` dizininde de çalıştırın. Spike bağımsız manifest ve lockfile kullanır.
+
 ## Güvenlik ve performans
 
 - PR kaynak kodu standart GitHub-hosted runner üzerinde `pull_request` ile çalışır. Workflow yalnızca `contents: read` izni ister, sır aktarmaz ve checkout kimlik bilgilerini kalıcı tutmaz. Shell adımları sabit komutlar kullanır. Action sürümleri resmî tag'lerle eşleştirilen tam commit SHA değerlerine sabitlenmiştir. [GitHub Actions güvenlik rehberi](https://docs.github.com/en/actions/reference/security/secure-use)
-- Ön belleğe yalnızca Cargo registry indeks ve indirilen paket arşivleri girer. Anahtar işletim sistemi, mimari ve `Cargo.lock` özetiyle ayrılır. PR ve manuel çalıştırmalar önbelleği geri yükleyebilir. Workflow yalnızca `main` push'unda, tam eşleşme yoksa ve kalite adımları başarılıysa önbelleği yazar. Çalıştırılabilirler, `target/`, Cargo kimlik bilgileri ve geçici yapılandırmalar önbelleğe alınmaz. [GitHub önbellek erişim kuralları](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
+- Ön belleğe yalnızca Cargo registry indeks ve indirilen paket arşivleri girer. Anahtar işletim sistemi, mimari ve workspace ile spike lockfile özetleriyle ayrılır. PR ve manuel çalıştırmalar önbelleği geri yükleyebilir. Workflow yalnızca `main` push'unda, tam eşleşme yoksa ve kalite adımları başarılıysa önbelleği yazar. [GitHub önbellek erişim kuralları](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)
 - Clippy ve test aynı geliştirme profili derleme çıktılarından yararlanabilir. Optimize derleme ayrı profilde yapılır. Zaman aşımı ve eski PR çalışmalarının iptali runner kullanımını sınırlar. Standart GitHub-hosted runner kullanımı herkese açık depolarda ücretsizdir. Gerçek süre ve depolama kullanımı ilk GitHub çalıştırmalarında ölçülmelidir. [GitHub Actions ücretlendirmesi](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
 
 ## GitHub'da önerilen manuel ayarlar
@@ -40,7 +41,7 @@ cargo +1.100.1 build --release --locked
 
 ## Yeni crate veya arayüz ekleme
 
-Tek crate için komutlar `spikes/agent-compatibility` altında çalışır. Rust workspace oluşturulduğunda çalışma dizinini workspace köküne, cache anahtarını ortak lockfile'a taşıyın ve Clippy ile test kapsamına `--workspace` ekleyin. Tauri ve React/TypeScript eklendiğinde frontend kontrollerini kendi lockfile'ı ile, Windows paketleme kontrollerini ayrı bir işte tanımlayın.
+Yeni Rust crate'ini kök `Cargo.toml` dosyasındaki workspace üyelerine ekleyin. Kök sanal workspace olduğu için Cargo kontrolleri varsayılan olarak tüm üyeleri kapsar. Tauri ve React/TypeScript eklendiğinde frontend kontrollerini kendi lockfile'ı ile, Windows paketleme kontrollerini ayrı bir işte tanımlayın.
 
 ## Gelecekteki yayın akışı
 
