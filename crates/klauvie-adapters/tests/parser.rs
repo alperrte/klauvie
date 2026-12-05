@@ -2,6 +2,28 @@ use klauvie_adapters::{HookKind, MAX_HOOK_BYTES, Notification, ParseError, Tool,
 use klauvie_domain::Provider::{Claude, Codex};
 
 #[test]
+fn wire_only_carries_the_observation() {
+    let event = parse_hook(Codex, include_bytes!("fixtures/codex-stop.json")).unwrap();
+    let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
+    assert!(
+        !String::from_utf8(encoded)
+            .unwrap()
+            .contains("SYNTHETIC_CONTENT_MARKER")
+    );
+    for invalid in [
+        br#"{"provider":"Codex","kind":"Stop","prompt":"extra"}"#.as_slice(),
+        br#"{"provider":"Codex","kind":"Stop","session_id":"bad\n"}"#,
+        br#"["Codex",null,null,"Stop"]"#,
+    ] {
+        assert_eq!(
+            klauvie_adapters::decode_observation(invalid),
+            Err(ParseError::InvalidPayload)
+        );
+    }
+}
+
+#[test]
 fn fixture_metadata_uses_an_allowlist() {
     let claude = parse_hook(Claude, include_bytes!("fixtures/claude-question.json")).unwrap();
     let codex = parse_hook(Codex, include_bytes!("fixtures/codex-stop.json")).unwrap();

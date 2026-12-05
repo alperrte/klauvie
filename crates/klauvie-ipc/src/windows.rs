@@ -1,0 +1,319 @@
+use std::{collections::HashMap, io, num::NonZeroU8, sync::mpsc, thread, time::Instant};
+
+use interprocess::os::windows::{
+    named_pipe::{
+        PipeListenerOptions,
+        pipe_mode::Bytes,
+        tokio::{PipeListener, PipeStream},
+    },
+    security_descriptor::SecurityDescriptor,
+};
+use keyring_core::{Entry, api::CredentialStoreApi};
+use nt_token::OwnedToken;
+use tokio::{net::windows::named_pipe::ClientOptions, runtime::Builder, time::timeout};
+use widestring::U16CString;
+use windows::Win32::Security::TOKEN_QUERY;
+use windows_native_keyring_store::Store;
+use zeroize::{Zeroize, Zeroizing};
+
+use crate::{Ack, CONNECTION_BUDGET, Delivery, IPC_BUDGET, MAX_MESSAGE_BYTES, protocol};
+
+type Listener = PipeListener<Bytes, Bytes>;
+struct Connection(Option<PipeStream<Bytes, Bytes>>);
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        if let Some(stream) = self.0.take() {
+            // Interprocess otherwise starts a detached flush on drop.
+            stream.evade_limbo();
+        }
+    }
+}
+const KEY_BYTES: usize = 32;
+const ADDRESS_BYTES: usize = 16;
+const CREDENTIAL_BYTES: usize = ADDRESS_BYTES + KEY_BYTES;
+
+pub struct Endpoint {
+    address: [u8; ADDRESS_BYTES],
+    key: Zeroizing<protocol::Key>,
+    listener: Listener,
+    credential: Entry,
+    _lease: Listener,
+}
+
+impl Endpoint {
+    /// Called inside a Tokio I/O runtime.
+    pub fn bind() -> io::Result<Self> {
+        let sid = logon_sid()?;
+        let lease = listen(&format!(r"\\.\pipe\Klauvie.lease.{sid}"), &sid)?;
+        let address = protocol::random()?;
+        let key = Zeroizing::new(protocol::random()?);
+        let listener = listen(&pipe_name(&address), &sid)?;
+        let credential = credential(&sid)?;
+        let mut secret = Zeroizing::new([0; CREDENTIAL_BYTES]);
+        secret[..ADDRESS_BYTES].copy_from_slice(&address);
+        secret[ADDRESS_BYTES..].copy_from_slice(&*key);
+        credential.set_secret(&*secret).map_err(credential_error)?;
+        Ok(Self {
+            address,
+            key,
+            listener,
+            credential,
+            _lease: lease,
+        })
+    }
+
+    /// Processes one connection. The callback acknowledges application processing.
+    pub async fn receive(&mut self, handle: impl FnOnce(&[u8]) -> Ack) -> io::Result<()> {
+        let mut connection = Connection(Some(self.listener.accept().await?));
+        let stream = connection.0.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+        timeout(IPC_BUDGET, protocol::receive(stream, &self.key, handle))
+            .await
+            .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+    }
+}
+
+impl Drop for Endpoint {
+    fn drop(&mut self) {
+        if let Ok(mut secret) = self.credential.get_secret() {
+            if secret.get(..ADDRESS_BYTES) == Some(self.address.as_slice()) {
+                let _ = self.credential.delete_credential();
+            }
+            secret.zeroize();
+        }
+    }
+}
+
+fn logon_sid() -> io::Result<String> {
+    let token = OwnedToken::from_current_process(TOKEN_QUERY)
+        .map_err(|_| io::ErrorKind::PermissionDenied)?;
+    let groups = token
+        .logon_sid()
+        .map_err(|_| io::ErrorKind::PermissionDenied)?;
+    let [group] = groups.as_slice() else {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    };
+    let sid = group
+        .sid()
+        .to_string()
+        .map_err(|_| io::ErrorKind::PermissionDenied)?;
+    if !sid.starts_with("S-1-5-5-")
+        || !sid
+            .bytes()
+            .all(|b| b.is_ascii_digit() || b == b'-' || b == b'S')
+    {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(sid)
+}
+
+fn listen(path: &str, sid: &str) -> io::Result<Listener> {
+    let sddl = U16CString::from_str(format!("D:P(A;;GA;;;{sid})")).map_err(io::Error::other)?;
+    let acl = SecurityDescriptor::deserialize(&sddl)?;
+    PipeListenerOptions::new()
+        .path(U16CString::from_str(path).map_err(io::Error::other)?)
+        .accept_remote(false)
+        .instance_limit(NonZeroU8::new(8))
+        .security_descriptor(Some(acl))
+        .create_tokio_duplex::<Bytes>()
+}
+
+fn credential(sid: &str) -> io::Result<Entry> {
+    let target = format!("Klauvie.IPC.v1.{sid}");
+    let modifiers = HashMap::from([("target", target.as_str()), ("persistence", "Session")]);
+    Store::new()
+        .and_then(|store| store.build("Klauvie.IPC", sid, Some(&modifiers)))
+        .map_err(credential_error)
+}
+
+fn credential_error(_: keyring_core::Error) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::PermissionDenied,
+        "IPC credential is unavailable",
+    )
+}
+
+fn pipe_name(address: &[u8; ADDRESS_BYTES]) -> String {
+    use std::fmt::Write;
+    let mut name = String::from(r"\\.\pipe\Klauvie.v1.");
+    for byte in address {
+        let _ = write!(name, "{byte:02x}");
+    }
+    name
+}
+
+/// Intended for the short-lived hook process. One worker covers synchronous OS calls;
+/// the process exits on deadline even if Windows has not returned from such a call.
+pub fn forward(message: &[u8]) -> Delivery {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    };
+
+    if message.is_empty() || message.len() > MAX_MESSAGE_BYTES {
+        return Delivery::Acknowledged(Ack::Rejected);
+    }
+    let start = Instant::now();
+    let (tx, rx) = mpsc::sync_channel(1);
+    let body = message.to_vec();
+    let attempted = Arc::new(AtomicU8::new(0));
+    let worker_attempted = attempted.clone();
+    if thread::Builder::new()
+        .spawn(move || {
+            let _ = tx.send(forward_worker(&body, start, &worker_attempted));
+        })
+        .is_err()
+    {
+        return Delivery::Unavailable;
+    }
+    match rx.recv_timeout(IPC_BUDGET.saturating_sub(start.elapsed())) {
+        Ok(result) => result,
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            if attempted.swap(2, Ordering::AcqRel) == 1 {
+                Delivery::UnknownDelivery
+            } else {
+                Delivery::Timeout
+            }
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => Delivery::UnknownDelivery,
+    }
+}
+
+fn forward_worker(
+    message: &[u8],
+    start: Instant,
+    attempted: &std::sync::atomic::AtomicU8,
+) -> Delivery {
+    let Ok(secret) = logon_sid()
+        .and_then(|sid| credential(&sid))
+        .and_then(|entry| {
+            entry
+                .get_secret()
+                .map(Zeroizing::new)
+                .map_err(credential_error)
+        })
+    else {
+        return Delivery::Unavailable;
+    };
+    if secret.len() != CREDENTIAL_BYTES {
+        return Delivery::Unavailable;
+    }
+    let Ok(address) = secret[..ADDRESS_BYTES].try_into() else {
+        return Delivery::Unavailable;
+    };
+    let Ok(key) = (&secret[ADDRESS_BYTES..]).try_into() else {
+        return Delivery::Unavailable;
+    };
+    let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
+        return Delivery::Unavailable;
+    };
+    if start.elapsed() >= CONNECTION_BUDGET {
+        return Delivery::Timeout;
+    }
+    runtime.block_on(async {
+        let mut options = ClientOptions::new();
+        // SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION.
+        options.security_qos_flags(0x0011_0000);
+        let mut stream = match options.open(pipe_name(address)) {
+            Ok(stream) => stream,
+            Err(error) if error.raw_os_error() == Some(231) => return Delivery::Busy,
+            Err(_) => return Delivery::Unavailable,
+        };
+        if start.elapsed() >= CONNECTION_BUDGET {
+            return Delivery::Timeout;
+        }
+        match timeout(
+            IPC_BUDGET.saturating_sub(start.elapsed()),
+            protocol::send(&mut stream, key, message, attempted),
+        )
+        .await
+        {
+            Ok(Ok(ack)) => Delivery::Acknowledged(ack),
+            _ if attempted.load(std::sync::atomic::Ordering::Acquire) == 1 => {
+                Delivery::UnknownDelivery
+            }
+            Err(_) => Delivery::Timeout,
+            Ok(Err(_)) => Delivery::Unavailable,
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicU8;
+    use tokio::io::AsyncWriteExt;
+
+    #[test]
+    fn windows_pipe_authentication_limits_and_delivery() {
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let mut endpoint = Endpoint::bind().unwrap();
+            assert!(
+                Endpoint::bind().is_err(),
+                "first instance must reject a collision"
+            );
+            let name = pipe_name(&endpoint.address);
+
+            let mut wrong = ClientOptions::new().open(&name).unwrap();
+            let bad = tokio::spawn(async move {
+                protocol::send(&mut wrong, &[7; 32], b"fixture", &AtomicU8::new(0)).await
+            });
+            assert!(
+                endpoint
+                    .receive(|_| panic!("unauthorized payload"))
+                    .await
+                    .is_err()
+            );
+            assert!(bad.await.unwrap().is_err());
+
+            let mut unsupported = ClientOptions::new().open(&name).unwrap();
+            unsupported.write_u8(255).await.unwrap();
+            assert!(endpoint.receive(|_| panic!("wrong version")).await.is_err());
+            drop(unsupported);
+
+            let idle = ClientOptions::new().open(&name).unwrap();
+            let before = Instant::now();
+            assert_eq!(
+                endpoint
+                    .receive(|_| panic!("anonymous payload"))
+                    .await
+                    .unwrap_err()
+                    .kind(),
+                io::ErrorKind::TimedOut
+            );
+            assert!(before.elapsed() >= IPC_BUDGET);
+            assert!(before.elapsed().as_secs() < 2);
+            drop(idle);
+
+            for ack in [Ack::Accepted, Ack::Duplicate, Ack::Rejected, Ack::Busy] {
+                let before = Instant::now();
+                let client = tokio::task::spawn_blocking(|| forward(b"fixture"));
+                timeout(
+                    IPC_BUDGET,
+                    endpoint.receive(|bytes| {
+                        assert_eq!(bytes, b"fixture");
+                        ack
+                    }),
+                )
+                .await
+                .unwrap()
+                .unwrap();
+                assert_eq!(client.await.unwrap(), Delivery::Acknowledged(ack));
+                eprintln!("IPC round trip: {:?}", before.elapsed());
+            }
+            let old_address = endpoint.address;
+            drop(endpoint);
+            let before = Instant::now();
+            assert_eq!(forward(b"fixture"), Delivery::Unavailable);
+            eprintln!("Offline exit: {:?}", before.elapsed());
+            assert_eq!(
+                forward(&[0; MAX_MESSAGE_BYTES + 1]),
+                Delivery::Acknowledged(Ack::Rejected)
+            );
+            let new = Endpoint::bind().unwrap();
+            assert_ne!(new.address, old_address);
+            assert!(ClientOptions::new().open(pipe_name(&old_address)).is_err());
+        });
+    }
+}

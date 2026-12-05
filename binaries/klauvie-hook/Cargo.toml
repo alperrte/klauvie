@@ -1,0 +1,10 @@
+[package]
+name = "klauvie-hook"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+klauvie-adapters = { path = "../../crates/klauvie-adapters" }
+klauvie-domain = { path = "../../crates/klauvie-domain" }
+klauvie-ipc = { path = "../../crates/klauvie-ipc" }

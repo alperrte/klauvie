@@ -1,11 +1,14 @@
 #![forbid(unsafe_code)]
 
 use klauvie_domain::{Provider, SessionId, WorkspaceId};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+
+mod wire;
+pub use wire::{decode_observation, encode_observation};
 
 pub const MAX_HOOK_BYTES: usize = 1024 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Tool {
     Read,
     Edit,
@@ -18,14 +21,14 @@ pub enum Tool {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Notification {
     PermissionPrompt,
     ElicitationPending,
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum HookKind {
     Stop,
     UserPromptSubmit,
