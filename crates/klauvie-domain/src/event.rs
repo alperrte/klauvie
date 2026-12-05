@@ -1,0 +1,48 @@
+use std::time::SystemTime;
+
+use crate::{Provider, ProviderEventId, SessionId, SessionKey, SessionMetadata};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EventKind {
+    Stop,
+    SessionStart,
+    SessionEnd,
+    SessionResume,
+    PermissionRequest,
+    UserInputRequested,
+    RateLimited,
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventIdentity {
+    Missing,
+    Local(u64),
+    /// The adapter has verified that the provider ID identifies a single event.
+    TrustedProvider(ProviderEventId),
+}
+
+/// The input boundary for the core. It carries metadata and has no raw payload field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NormalizedEvent {
+    pub provider: Provider,
+    pub session_id: Option<SessionId>,
+    pub metadata: SessionMetadata,
+    pub kind: EventKind,
+    pub identity: EventIdentity,
+    /// Local receipt time. The caller supplies it for deterministic processing.
+    pub received_at: SystemTime,
+    /// Only set when the adapter has verified the provider clock information.
+    pub trusted_occurred_at: Option<SystemTime>,
+    /// Only set when the adapter has verified a monotonic order within the session.
+    pub trusted_sequence: Option<u64>,
+}
+
+impl NormalizedEvent {
+    pub fn session_key(&self) -> Option<SessionKey> {
+        Some(SessionKey {
+            provider: self.provider,
+            session_id: self.session_id.clone()?,
+        })
+    }
+}
