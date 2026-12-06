@@ -7,10 +7,10 @@ use std::{
 };
 
 use klauvie_core::{NotificationEvent, RegistryLimits};
-use klauvie_domain::{ConfigurationId, Provider};
+use klauvie_domain::{ConfigurationId, Provider, SessionKey};
 use klauvie_storage::{
-    DeleteConsent, DismissalFilter, NotificationCursor, NotificationHistoryFilter, RuntimeLease,
-    SessionCursor, Storage, StorageError,
+    DeleteConsent, DismissalFilter, HistoryFilter, NotificationCursor, NotificationHistoryFilter,
+    RuntimeLease, Sections, SessionCursor, Storage, StorageError,
 };
 use tokio::sync::watch;
 
@@ -24,7 +24,8 @@ pub(crate) mod snapshot;
 mod tests;
 mod transport;
 pub use snapshot::{
-    DataSnapshot, NotificationSummary, SessionFreshness, SessionSummary, UnixMillis,
+    DataSnapshot, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot,
+    SessionFreshness, SessionNotificationsSnapshot, SessionSummary, SessionTally, UnixMillis,
 };
 pub use transport::IpcHealth;
 use transport::{RuntimeTransport, Transport};
@@ -311,6 +312,55 @@ impl RuntimeHost {
         {
             MaintenanceResult::Snapshot(snapshot) => Ok(snapshot),
             _ => unreachable!("snapshot request returned another result"),
+        }
+    }
+
+    /// One consistent dashboard read of the first `windows` sessions of each section. The
+    /// result replaces any earlier overview; ask again with larger windows to see more.
+    /// Notifications are the active ones of the same provider filter.
+    pub async fn dashboard_overview(
+        &self,
+        provider: Option<Provider>,
+        windows: Sections<u32>,
+    ) -> Result<OverviewSnapshot, RuntimeError> {
+        let notification_filter = NotificationHistoryFilter {
+            history: HistoryFilter {
+                provider,
+                ..Default::default()
+            },
+            ..pending_filter()
+        };
+        match self
+            .maintenance(MaintenanceAction::DashboardOverview {
+                provider,
+                windows,
+                notification_filter,
+            })
+            .await?
+        {
+            MaintenanceResult::DashboardOverview(overview) => Ok(overview),
+            _ => unreachable!("overview request returned another result"),
+        }
+    }
+
+    /// The first `active` and `dismissed` notifications of one session, whatever the global
+    /// notification list holds.
+    pub async fn session_notifications(
+        &self,
+        session: SessionKey,
+        active: u32,
+        dismissed: u32,
+    ) -> Result<SessionNotificationsSnapshot, RuntimeError> {
+        match self
+            .maintenance(MaintenanceAction::SessionNotifications {
+                session,
+                active,
+                dismissed,
+            })
+            .await?
+        {
+            MaintenanceResult::SessionNotifications(notifications) => Ok(notifications),
+            _ => unreachable!("session notification request returned another result"),
         }
     }
 

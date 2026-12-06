@@ -14,44 +14,137 @@
     "quarantinedRecoveryCopies": 0,
     "startupFailed": false
   },
-  "sessions": [
+  "provider": "all",
+  "sections": {
+    "waiting": {
+      "sessions": [
+        {
+          "provider": "claude",
+          "sessionId": "session-question",
+          "projectName": "demo-repo",
+          "workspace": "C:\\work\\demo-repo",
+          "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "state": {
+            "kind": "needsAttention",
+            "attention": "question"
+          },
+          "lifecycle": "observed",
+          "lastSeenAt": 1765000000000,
+          "stateChangedAt": 1765000000000,
+          "lastActivity": {
+            "category": "fileEdit",
+            "toolName": "Write",
+            "at": 1764999990000
+          },
+          "freshness": "liveVerified",
+          "unreadNotifications": 1,
+          "activeNotifications": 1
+        }
+      ],
+      "total": 201,
+      "more": true
+    },
+    "review": {
+      "sessions": [],
+      "total": 0,
+      "more": false
+    },
+    "activity": {
+      "sessions": [
+        {
+          "provider": "claude",
+          "sessionId": "session-activity",
+          "projectName": "demo-repo",
+          "workspace": "C:\\work\\demo-repo",
+          "configurationId": null,
+          "state": {
+            "kind": "activityObserved"
+          },
+          "lifecycle": "observed",
+          "lastSeenAt": 1764980000000,
+          "stateChangedAt": 1764970000000,
+          "lastActivity": null,
+          "freshness": "liveVerified",
+          "unreadNotifications": 0,
+          "activeNotifications": 0
+        }
+      ],
+      "total": 1,
+      "more": false
+    },
+    "lastKnown": {
+      "sessions": [],
+      "total": 0,
+      "more": false
+    },
+    "other": {
+      "sessions": [
+        {
+          "provider": "codex",
+          "sessionId": "session-ready",
+          "projectName": null,
+          "workspace": null,
+          "configurationId": null,
+          "state": {
+            "kind": "readyToReview"
+          },
+          "lifecycle": "ended",
+          "lastSeenAt": 1764990000000,
+          "stateChangedAt": null,
+          "lastActivity": null,
+          "freshness": "lastKnown",
+          "unreadNotifications": 0,
+          "activeNotifications": 1
+        }
+      ],
+      "total": 260,
+      "more": true
+    }
+  },
+  "sessionCounts": [
     {
       "provider": "claude",
-      "sessionId": "session-question",
-      "projectName": "demo-repo",
-      "workspace": "C:\\work\\demo-repo",
-      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "state": {
         "kind": "needsAttention",
         "attention": "question"
       },
       "lifecycle": "observed",
-      "lastSeenAt": 1765000000000,
-      "stateChangedAt": 1765000000000,
-      "lastActivity": {
-        "category": "fileEdit",
-        "toolName": "Write",
-        "at": 1764999990000
-      },
-      "freshness": "liveVerified"
+      "freshness": "liveVerified",
+      "count": 1
     },
     {
       "provider": "codex",
-      "sessionId": "session-ready",
-      "projectName": null,
-      "workspace": null,
-      "configurationId": null,
       "state": {
         "kind": "readyToReview"
       },
       "lifecycle": "ended",
-      "lastSeenAt": 1764990000000,
-      "stateChangedAt": null,
-      "lastActivity": null,
-      "freshness": "lastKnown"
+      "freshness": "lastKnown",
+      "count": 200
     }
   ],
-  "moreSessions": false,
+  "notificationCounts": [
+    {
+      "provider": "claude",
+      "kind": {
+        "kind": "needsAttention",
+        "attention": "question"
+      },
+      "priority": "p1",
+      "read": false,
+      "dismissed": false,
+      "count": 1
+    },
+    {
+      "provider": "codex",
+      "kind": {
+        "kind": "readyToReview"
+      },
+      "priority": "p2",
+      "read": true,
+      "dismissed": true,
+      "count": 4
+    }
+  ],
   "notifications": [
     {
       "receipt": "9223372036854775807",

@@ -11,7 +11,8 @@ mod service;
 pub use error::{AppError, InputField};
 pub use project_name::project_name;
 pub use service::{
-    DashboardBackend, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
+    DRAWER_WINDOW, DashboardBackend, OTHER_SECTION_WINDOW, PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY,
+    RuntimeService, ServiceConfig, ShutdownReport, WindowPolicy, section_window,
 };
 
 // Tauri keeps managed state behind `Send + Sync` and moves command results across threads.
@@ -20,6 +21,7 @@ const _: fn() = || {
     fn assert_thread_safe<T: Send + Sync>() {}
     assert_thread_safe::<RuntimeService>();
     assert_thread_safe::<dto::DashboardView>();
+    assert_thread_safe::<dto::SessionNotificationsView>();
     assert_thread_safe::<dto::HealthView>();
     assert_thread_safe::<AppError>();
 };

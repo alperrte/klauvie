@@ -9,16 +9,18 @@ use std::{
 };
 
 use klauvie_app::{
-    AppError, DashboardBackend, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
+    AppError, DRAWER_WINDOW, DashboardBackend, InputField, OTHER_SECTION_WINDOW,
+    PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
     dto::{
         AgentStateView, AttentionView, DashboardView, FreshnessView, NotificationKindView,
-        PriorityView, ProviderView, Receipt, Revision,
+        NotificationList, PriorityView, ProviderFilter, ProviderView, Receipt, Revision,
+        SectionKind, SectionView, SessionRef, SessionView,
     },
 };
 use klauvie_core::{RegistryLimits, SignalEvidence};
 use klauvie_domain::{
-    AttentionKind, EventIdentity, EventKind, NormalizedEvent, Provider, SessionId, SessionMetadata,
-    WorkspaceId,
+    AgentState, AttentionKind, EventIdentity, EventKind, NormalizedEvent, Provider, Session,
+    SessionId, SessionKey, SessionLifecycle, SessionMetadata, WorkspaceId,
 };
 use klauvie_integrations::{EventCoordinator, Launch, RuntimeHost, Submission};
 use klauvie_storage::Storage;
@@ -57,17 +59,25 @@ fn event(id: &str, workspace: &str, kind: EventKind, sequence: u64) -> Normalize
 
 /// One session waits for an answer (P1), another is ready to review (P2).
 fn seed(path: &Path) {
+    submit(
+        path,
+        [
+            event(
+                "session-question",
+                r"C:\work\demo-repo",
+                EventKind::Attention(AttentionKind::Question),
+                1,
+            ),
+            event("session-ready", "/home/dev/other-repo/", EventKind::Stop, 1),
+        ],
+    );
+}
+
+/// Writes events through the pipeline before launch, so each notification is stored.
+fn submit(path: &Path, events: impl IntoIterator<Item = NormalizedEvent>) {
     let pipeline =
         EventCoordinator::start(Storage::open(path).unwrap(), RegistryLimits::default()).unwrap();
-    for event in [
-        event(
-            "session-question",
-            r"C:\work\demo-repo",
-            EventKind::Attention(AttentionKind::Question),
-            1,
-        ),
-        event("session-ready", "/home/dev/other-repo/", EventKind::Stop, 1),
-    ] {
+    for event in events {
         match pipeline
             .submit(event, SignalEvidence::LiveVerified)
             .unwrap()
@@ -79,6 +89,66 @@ fn seed(path: &Path) {
         }
     }
     pipeline.shutdown().unwrap();
+}
+
+/// Stores `count` sessions directly, each newer than the one before and than `seed`'s.
+fn bulk(path: &Path, prefix: &str, count: u64, state: AgentState) {
+    let base = SystemTime::now() + Duration::from_secs(60);
+    bulk_at(path, Provider::Claude, prefix, count, state, base);
+}
+
+fn bulk_at(
+    path: &Path,
+    provider: Provider,
+    prefix: &str,
+    count: u64,
+    state: AgentState,
+    base: SystemTime,
+) {
+    let mut storage = Storage::open(path).unwrap();
+    storage
+        .transaction(|tx| {
+            for n in 0..count {
+                let at = base + Duration::from_secs(n);
+                tx.save_session(&Session {
+                    key: SessionKey {
+                        provider,
+                        session_id: SessionId::new(&format!("{prefix}-{n}")).unwrap(),
+                    },
+                    metadata: SessionMetadata::default(),
+                    lifecycle: SessionLifecycle::Observed,
+                    state,
+                    last_activity: None,
+                    last_seen_at: at,
+                    state_changed_at: Some(at),
+                })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn claude(session_id: &str) -> SessionRef {
+    SessionRef {
+        provider: ProviderView::Claude,
+        session_id: session_id.to_owned(),
+    }
+}
+
+/// Every section except last-known is empty: nothing in these tests is live.
+fn only_last_known(view: &DashboardView) -> &SectionView {
+    let sections = &view.sections;
+    for section in [&sections.waiting, &sections.review, &sections.activity] {
+        assert!(section.sessions.is_empty() && section.total == 0 && !section.more);
+    }
+    &sections.last_known
+}
+
+fn ids(sessions: &[SessionView]) -> Vec<&str> {
+    sessions
+        .iter()
+        .map(|session| session.session_id.as_str())
+        .collect()
 }
 
 fn launcher(
@@ -123,14 +193,23 @@ fn seeded_sessions_are_last_known_and_notifications_map_to_their_session() {
     seed(&path);
     let (service, _) = service(&path);
     let view = dashboard(&service);
+    assert_eq!(view.provider, ProviderFilter::All);
 
-    assert_eq!(view.sessions.len(), 2);
+    // Nothing is live yet, so both are last-known: the one waiting for an answer first.
+    let last_known = only_last_known(&view);
+    assert_eq!(
+        ids(&last_known.sessions),
+        ["session-question", "session-ready"]
+    );
+    assert_eq!((last_known.total, last_known.more), (2, false));
+    assert!(view.sections.other.sessions.is_empty() && view.sections.other.total == 0);
     assert!(
-        view.sessions
+        last_known
+            .sessions
             .iter()
             .all(|session| session.freshness == FreshnessView::LastKnown)
     );
-    let question = view
+    let question = last_known
         .sessions
         .iter()
         .find(|session| session.session_id == "session-question")
@@ -143,7 +222,7 @@ fn seeded_sessions_are_last_known_and_notifications_map_to_their_session() {
             attention: AttentionView::Question
         }
     );
-    let ready = view
+    let ready = last_known
         .sessions
         .iter()
         .find(|session| session.session_id == "session-ready")
@@ -166,11 +245,30 @@ fn seeded_sessions_are_last_known_and_notifications_map_to_their_session() {
         NotificationKindView::ReadyToReview
     );
     for item in &view.notifications {
-        assert!(view.sessions.iter().any(|session| {
+        assert!(last_known.sessions.iter().any(|session| {
             session.provider == item.provider && session.session_id == item.session_id
         }));
     }
-    assert!(!view.more_sessions && !view.more_notifications);
+    assert!(
+        last_known
+            .sessions
+            .iter()
+            .all(|session| (session.unread_notifications, session.active_notifications) == (1, 1))
+    );
+    // Counters are stored totals: two sessions, one unread active notification each.
+    assert_eq!(view.session_counts.iter().map(|c| c.count).sum::<u32>(), 2);
+    assert!(
+        view.session_counts
+            .iter()
+            .all(|count| count.freshness == FreshnessView::LastKnown)
+    );
+    assert_eq!(view.notification_counts.len(), 2);
+    assert!(
+        view.notification_counts
+            .iter()
+            .all(|count| count.count == 1 && !count.read && !count.dismissed)
+    );
+    assert!(!view.more_notifications);
     assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
 }
 
@@ -184,7 +282,8 @@ fn concurrent_dashboard_requests_never_report_capacity() {
     let health = service.health();
     block_on(async {
         for request in requests {
-            assert_eq!(request.await.unwrap().sessions.len(), 2);
+            let view = request.await.unwrap();
+            assert_eq!(view.sections.last_known.sessions.len(), 2);
         }
         health.await.unwrap();
     });
@@ -232,11 +331,30 @@ fn mark_read_and_dismiss_accept_only_receipts_from_the_latest_view() {
         .find(|item| item.receipt == receipt)
         .unwrap();
     assert!(item.read_at.is_some() && item.dismissed_at.is_none());
+    let owner = |view: &DashboardView| {
+        let session = view
+            .sections
+            .last_known
+            .sessions
+            .iter()
+            .find(|session| session.session_id == item.session_id)
+            .unwrap();
+        (session.unread_notifications, session.active_notifications)
+    };
+    assert_eq!(owner(&view), (1, 1));
+    assert_eq!(owner(&after), (0, 1));
 
     // Read and dismiss are independent; dismissing does not change the agent state.
     assert!(block_on(service.dismiss(receipt)).unwrap().changed);
-    let state_before = view.sessions.iter().map(|s| s.state).collect::<Vec<_>>();
+    let state_before = view
+        .sections
+        .last_known
+        .sessions
+        .iter()
+        .map(|s| s.state)
+        .collect::<Vec<_>>();
     let dismissed = dashboard(&service);
+    assert_eq!(owner(&dismissed), (0, 0));
     assert!(
         dismissed
             .notifications
@@ -244,6 +362,8 @@ fn mark_read_and_dismiss_accept_only_receipts_from_the_latest_view() {
             .all(|item| item.receipt != receipt)
     );
     let state_after = dismissed
+        .sections
+        .last_known
         .sessions
         .iter()
         .map(|s| s.state)
@@ -308,7 +428,8 @@ fn second_instance_reports_already_running_until_retry_succeeds() {
     drop(first);
     block_on(service.retry_runtime()).unwrap();
     let view = dashboard(&service);
-    assert!(view.sessions.is_empty());
+    assert_eq!(only_last_known(&view).total, 0);
+    assert_eq!(view.sections.other.total, 0);
     assert!(view.revision > Revision(0));
     assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
 }
@@ -383,11 +504,16 @@ fn shutdown_during_queued_and_running_work_answers_every_caller() {
     let receipt = dashboard(&service).notifications[0].receipt;
     let mut reads = Vec::new();
     let mut mutations = Vec::new();
+    let mut grows = Vec::new();
+    let mut filters = Vec::new();
+    let mut drawers = Vec::new();
     for index in 0..QUEUE_CAPACITY {
-        if index % 2 == 0 {
-            reads.push(service.dashboard());
-        } else {
-            mutations.push(service.mark_read(receipt));
+        match index % 5 {
+            0 => reads.push(service.dashboard()),
+            1 => mutations.push(service.mark_read(receipt)),
+            2 => grows.push(service.show_more_sessions(SectionKind::LastKnown)),
+            3 => filters.push(service.select_provider(ProviderFilter::Codex)),
+            _ => drawers.push(service.session_notifications(claude("session-ready"))),
         }
     }
     // The actor is already draining the queue, so some requests are running or done.
@@ -404,9 +530,277 @@ fn shutdown_during_queued_and_running_work_answers_every_caller() {
             let answer = tokio::time::timeout(WAIT, request).await.unwrap();
             assert!(matches!(answer, Ok(_) | Err(AppError::ShuttingDown)));
         }
+        for request in grows {
+            let answer = tokio::time::timeout(WAIT, request).await.unwrap();
+            assert!(matches!(answer, Ok(_) | Err(AppError::ShuttingDown)));
+        }
+        for request in filters {
+            let answer = tokio::time::timeout(WAIT, request).await.unwrap();
+            assert!(matches!(answer, Ok(_) | Err(AppError::ShuttingDown)));
+        }
+        for request in drawers {
+            let answer = tokio::time::timeout(WAIT, request).await.unwrap();
+            assert!(matches!(answer, Ok(_) | Err(AppError::ShuttingDown)));
+        }
     });
     let Launch::Host(mut next) = RuntimeHost::launch_portable(&path, vec![]).unwrap() else {
         panic!("the instance lease was still held after Stopped");
     };
     next.shutdown().unwrap();
+}
+
+#[test]
+fn last_known_attention_past_two_hundred_is_reachable_and_survives_a_change() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    bulk(
+        &path,
+        "ask",
+        450,
+        AgentState::NeedsAttention(AttentionKind::Question),
+    );
+    let (service, _) = service(&path);
+    let view = dashboard(&service);
+    let last_known = only_last_known(&view);
+    assert_eq!(
+        last_known.sessions.len(),
+        PRIORITY_SECTION_WINDOW.start as usize
+    );
+    assert_eq!(last_known.total, 452);
+    assert!(last_known.more);
+    assert_eq!(last_known.sessions[0].session_id, "ask-449");
+
+    let view = block_on(service.show_more_sessions(SectionKind::LastKnown)).unwrap();
+    assert_eq!(view.sections.last_known.sessions.len(), 400);
+    assert!(view.sections.last_known.more);
+
+    // A change between two "show more" requests: every view is read again from the top of
+    // each section, so nothing shifts past the user and nothing repeats.
+    let receipt = view.notifications[0].receipt;
+    assert!(block_on(service.mark_read(receipt)).unwrap().changed);
+    let view = block_on(service.show_more_sessions(SectionKind::LastKnown)).unwrap();
+    let last_known = only_last_known(&view);
+    assert_eq!((last_known.total, last_known.more), (452, false));
+    // Waiting for an answer first, then the newest first.
+    let mut expected: Vec<String> = (0..450).rev().map(|n| format!("ask-{n}")).collect();
+    expected.extend(["session-question".into(), "session-ready".into()]);
+    assert_eq!(ids(&last_known.sessions), expected);
+    let question = &last_known.sessions[450];
+    assert_eq!(question.unread_notifications, 0);
+
+    // Later refreshes keep the larger window.
+    let again = dashboard(&service);
+    assert_eq!(again.sections.last_known.sessions.len(), 452);
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn other_section_grows_by_fifty_up_to_two_hundred_and_keeps_its_window() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    bulk(&path, "unknown", 260, AgentState::Unknown);
+    let (service, _) = service(&path);
+    let view = dashboard(&service);
+    let other = &view.sections.other;
+    assert_eq!(other.sessions.len(), OTHER_SECTION_WINDOW.start as usize);
+    assert_eq!(other.total, 260);
+    assert!(other.more);
+    // Newest first, with no gap: the window always starts at the top.
+    assert_eq!(other.sessions[0].session_id, "unknown-259");
+    // The older attention session stays on top of its own section.
+    assert_eq!(
+        view.sections.last_known.sessions[0].session_id,
+        "session-question"
+    );
+    assert_eq!(view.sections.last_known.total, 2);
+
+    for expected in [100, 150, 200, 200] {
+        let view = block_on(service.show_more_sessions(SectionKind::Other)).unwrap();
+        let other = &view.sections.other;
+        assert_eq!(other.sessions.len(), expected);
+        // At the maximum the rest is only counted.
+        assert_eq!(other.more, expected < OTHER_SECTION_WINDOW.max as usize);
+        let expected_names: Vec<String> = (0..expected)
+            .map(|n| format!("unknown-{}", 259 - n))
+            .collect();
+        assert_eq!(ids(&other.sessions), expected_names);
+        // Growing one section leaves the others alone.
+        assert_eq!(view.sections.last_known.sessions.len(), 2);
+    }
+    let again = dashboard(&service);
+    assert_eq!(again.sections.other.sessions.len(), 200);
+    assert_eq!(again.sections.other.total, 260);
+    assert!(!again.sections.other.more);
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn provider_filter_scopes_sections_and_notifications_and_resets_windows() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    let now = SystemTime::now();
+    // Every Codex session is older than every Claude one, so none is in the first window.
+    let claude_base = now + Duration::from_secs(3600);
+    let codex_base = now + Duration::from_secs(60);
+    let state = AgentState::ActivityObserved;
+    bulk_at(&path, Provider::Claude, "claude", 450, state, claude_base);
+    bulk_at(&path, Provider::Codex, "codex", 50, state, codex_base);
+    let (service, _) = service(&path);
+    let is_codex = |session: &SessionView| session.provider == ProviderView::Codex;
+    let stored = |view: &DashboardView, provider| {
+        view.session_counts
+            .iter()
+            .filter(|count| count.provider == provider)
+            .map(|count| count.count)
+            .sum::<u32>()
+    };
+
+    let all = dashboard(&service);
+    let last_known = only_last_known(&all);
+    assert_eq!((last_known.sessions.len(), last_known.total), (200, 502));
+    assert!(last_known.more && !last_known.sessions.iter().any(is_codex));
+    // Codex sessions are counted, and reachable under "All" by showing more.
+    assert_eq!(stored(&all, ProviderView::Codex), 50);
+    block_on(service.show_more_sessions(SectionKind::LastKnown)).unwrap();
+    let all = block_on(service.show_more_sessions(SectionKind::LastKnown)).unwrap();
+    let last_known = only_last_known(&all);
+    assert_eq!((last_known.sessions.len(), last_known.more), (502, false));
+    assert_eq!(
+        last_known.sessions.iter().filter(|s| is_codex(s)).count(),
+        50
+    );
+
+    // Codex only: its own totals and no Claude notifications, not an empty Claude page.
+    let codex = block_on(service.select_provider(ProviderFilter::Codex)).unwrap();
+    assert_eq!(codex.provider, ProviderFilter::Codex);
+    let last_known = only_last_known(&codex);
+    assert_eq!((last_known.sessions.len(), last_known.total), (50, 50));
+    assert!(!last_known.more && last_known.sessions.iter().all(is_codex));
+    assert_eq!(last_known.sessions[0].session_id, "codex-49");
+    assert!(codex.notifications.is_empty() && !codex.more_notifications);
+    // Stored counts stay per provider in every filter, so badges need no extra read.
+    assert_eq!(stored(&codex, ProviderView::Claude), 452);
+    assert_eq!(stored(&codex, ProviderView::Codex), 50);
+
+    // Another provider starts every window again: 200, not the 600 from before.
+    let claude = block_on(service.select_provider(ProviderFilter::Claude)).unwrap();
+    let last_known = only_last_known(&claude);
+    assert_eq!((last_known.sessions.len(), last_known.total), (200, 452));
+    assert!(last_known.more && !last_known.sessions.iter().any(is_codex));
+    assert_eq!(claude.notifications.len(), 2);
+    block_on(service.show_more_sessions(SectionKind::LastKnown)).unwrap();
+    // The same provider keeps the windows.
+    let same = block_on(service.select_provider(ProviderFilter::Claude)).unwrap();
+    assert_eq!(same.sections.last_known.sessions.len(), 400);
+    let all = block_on(service.select_provider(ProviderFilter::All)).unwrap();
+    assert_eq!(all.provider, ProviderFilter::All);
+    assert_eq!(all.sections.last_known.sessions.len(), 200);
+    assert_eq!(all.sections.last_known.total, 502);
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn drawer_lists_notifications_outside_the_dashboard_list_and_accepts_their_receipts() {
+    let (_temp, path) = fixture();
+    // 55 P1 sessions fill the dashboard's 50 notifications; "busy" has 120 P2 ones.
+    let questions = (0..55).map(|n| {
+        event(
+            &format!("ask-{n}"),
+            r"C:\work\demo-repo",
+            EventKind::Attention(AttentionKind::Question),
+            1,
+        )
+    });
+    let stops = (1..=120).map(|n| event("busy", r"C:\work\busy-repo", EventKind::Stop, n));
+    submit(&path, questions.chain(stops));
+    let (service, _) = service(&path);
+
+    let view = dashboard(&service);
+    assert_eq!(view.notifications.len(), 50);
+    assert!(view.more_notifications);
+    assert!(
+        view.notifications
+            .iter()
+            .all(|item| item.session_id != "busy")
+    );
+    let busy = view
+        .sections
+        .last_known
+        .sessions
+        .iter()
+        .find(|session| session.session_id == "busy")
+        .unwrap();
+    assert_eq!(
+        (busy.unread_notifications, busy.active_notifications),
+        (120, 120)
+    );
+
+    let drawer = block_on(service.session_notifications(claude("busy"))).unwrap();
+    assert_eq!(
+        (drawer.provider, drawer.session_id.as_str()),
+        (ProviderView::Claude, "busy")
+    );
+    let session = drawer.session.as_ref().unwrap();
+    assert_eq!(session.freshness, FreshnessView::LastKnown);
+    assert_eq!(
+        (session.unread_notifications, session.active_notifications),
+        (120, 120)
+    );
+    assert_eq!(drawer.active.len(), DRAWER_WINDOW.start as usize);
+    assert_eq!((drawer.active_total, drawer.more_active), (120, true));
+    assert!(drawer.dismissed.is_empty() && drawer.dismissed_total == 0);
+    assert!(!drawer.more_dismissed);
+    assert!(drawer.active.iter().all(|item| item.session_id == "busy"));
+
+    let more = |list| block_on(service.show_more_notifications(claude("busy"), list)).unwrap();
+    assert_eq!(more(NotificationList::Active).active.len(), 100);
+    let drawer = more(NotificationList::Active);
+    assert_eq!((drawer.active.len(), drawer.more_active), (120, false));
+    // Reading the same session again keeps its windows.
+    let drawer = block_on(service.session_notifications(claude("busy"))).unwrap();
+    assert_eq!(drawer.active.len(), 120);
+
+    // Receipts from the drawer are accepted even though the dashboard never listed them,
+    // also after a dashboard refresh.
+    let receipt = drawer.active[0].receipt;
+    let other = drawer.active[1].receipt;
+    assert!(block_on(service.mark_read(receipt)).unwrap().changed);
+    dashboard(&service);
+    assert!(block_on(service.dismiss(receipt)).unwrap().changed);
+    let drawer = block_on(service.session_notifications(claude("busy"))).unwrap();
+    assert_eq!((drawer.active_total, drawer.dismissed_total), (119, 1));
+    assert_eq!(drawer.dismissed[0].receipt, receipt);
+    assert!(drawer.dismissed[0].read_at.is_some());
+    let session = drawer.session.as_ref().unwrap();
+    assert_eq!(
+        (session.unread_notifications, session.active_notifications),
+        (119, 119)
+    );
+    // A dismissed notification is still in the drawer, so its receipt stays valid.
+    assert!(!block_on(service.mark_read(receipt)).unwrap().changed);
+
+    // Another session's drawer replaces the receipts and starts its windows again.
+    let ask = block_on(service.session_notifications(claude("ask-0"))).unwrap();
+    assert_eq!((ask.active.len(), ask.active_total), (1, 1));
+    assert_eq!(block_on(service.mark_read(other)), Err(AppError::NotFound));
+    let drawer = more(NotificationList::Active);
+    assert_eq!(drawer.active.len(), 100, "the window did not start again");
+
+    // A stored-nowhere session has an empty drawer; a malformed one is refused.
+    let missing = block_on(service.session_notifications(claude("missing"))).unwrap();
+    assert!(missing.session.is_none() && missing.active.is_empty());
+    assert_eq!((missing.active_total, missing.dismissed_total), (0, 0));
+    let invalid = Err(AppError::InvalidInput {
+        field: InputField::Session,
+    });
+    assert_eq!(
+        block_on(service.session_notifications(claude(""))).map(|_| ()),
+        invalid
+    );
+    assert_eq!(
+        block_on(service.show_more_notifications(claude(""), NotificationList::Dismissed))
+            .map(|_| ()),
+        invalid
+    );
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
 }

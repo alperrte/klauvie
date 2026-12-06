@@ -22,9 +22,11 @@ pub use db::{RuntimeLease, Storage, WriteTransaction};
 pub use error::{Result, StorageError};
 pub use events::{EventInsert, StoredEvent};
 pub use history::{
-    DEFAULT_HISTORY_PAGE, DismissalFilter, EventCursor, EventHistoryFilter, HistoryFilter,
-    HistoryPage, HistorySnapshot, MAX_HISTORY_PAGE, NotificationCursor, NotificationHistoryFilter,
-    ReadFilter, SessionCursor,
+    DEFAULT_HISTORY_PAGE, DashboardOverview, DashboardSection, DismissalFilter, EventCursor,
+    EventHistoryFilter, HistoryFilter, HistoryPage, HistorySnapshot, MAX_HISTORY_PAGE,
+    MAX_LIVE_SESSIONS, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS, NotificationCount,
+    NotificationCursor, NotificationHistoryFilter, OverviewRequest, OverviewSection,
+    OverviewSession, ReadFilter, Sections, SessionCount, SessionCursor, SessionNotifications,
 };
 pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep};
 pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};

@@ -42,12 +42,92 @@ klauvie-integrations::RuntimeHost → core, domain, storage
 
 ## Dashboard görünümü ve sayfalama
 
-Oturum sayfası `last_seen_utc DESC` sırasıyla 50 kayıt döndürür. Uzun süredir yanıt bekleyen bir oturum bu sayfanın dışına düşebilir. Bu yüzden storage'a tek bir okuma eklenir: `dashboard_overview()`. Runtime bunu mevcut bakım slotunda çalıştırır.
+Oturum sayfası `last_seen_utc DESC` sırasıyla 50 kayıt döndürür. Uzun süredir yanıt bekleyen bir oturum bu sayfanın dışına düşebilir. Bu yüzden storage'a iki okuma eklendi (T2b):
 
-- Bitmemiş ve `NeedsAttention` ya da `ReadyToReview` durumundaki bütün oturumlar ayrı sorguyla gelir. Üst sınır 200'dür. Aşılırsa `overflow` ve gerçek toplam döner.
-- Segment ve bildirim sayaçları `GROUP BY` sayımlarından gelir. Sayfadaki öğe sayısı sayaç olarak kullanılmaz. "Son bilinen" ayrımı runtime'daki canlı oturum setinden hesaplanır.
-- Diğer oturumlar 50'şer yüklenir, en çok 200'e kadar. Revision değişince cursor saklanmaz. Aktör yüklenen pencere boyutunu hatırlar ve ilk sayfayı `limit = N` ile yeniden çeker. Fazlası "Daha eski N oturum gösterilmiyor" satırıyla bildirilir.
-- `snapshot` isteğe bağlı `limit` alır. Varsayılan 50 kalır.
+- `Storage::dashboard_overview()`: Dashboard'un bölümleri, sayaçları ve bildirim listesi.
+- `Storage::session_notifications()`: tek oturumun çekmece bildirimleri.
+
+Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::dashboard_overview(provider, windows)` ve `RuntimeHost::session_notifications(session, active, dismissed)`. Mevcut `snapshot()` değişmedi; varsayılan 50 kalır.
+
+**Tek tutarlı okuma.** Bölümler, sayaçlar ve bildirim listesi tek bir SQLite okuma işleminde okunur. Okumalar yazmayla aynı tek writer iş parçacığında, tek bakım slotunda sırayla çalışır. Bu yüzden bir okuma, yarım kalmış bir yazmayı göremez ve bir revision'ın verisi başka bir revision'ınkiyle karışmaz. Eşzamanlı bir yazarla "okuma sırasında yazma" testi deterministik kurulamaz: iki işlem aynı anda çalışamadığı için böyle bir ara durum oluşmaz. Tutarlılık yapı gereği sağlanır, zamanlamaya bağlı bir testle değil.
+
+**Bölümler.** Her oturum Rust'ta tek bir bölüme atanır (`DashboardSection::of`). Kurallar sırayla uygulanır:
+
+| Kural | Bölüm | Sıra |
+| --- | --- | --- |
+| Bitmiş ya da durumu bilinmiyor | Diğer (`other`) | `last_seen` DESC, id DESC |
+| Bu süreçte doğrulanmamış | Son bilinen (`lastKnown`) | Önce `NeedsAttention`, sonra `last_seen` DESC, id DESC |
+| Canlı `NeedsAttention` | Bekleyen (`waiting`) | En eski bekleyen önce: `coalesce(state_changed, last_seen)` ASC, id ASC |
+| Canlı `ReadyToReview` | İncelemeye hazır (`review`) | Aynı anahtar DESC, id DESC |
+| Canlı `ActivityObserved` | Etkinlik (`activity`) | `last_seen` DESC, id DESC |
+
+"Canlı", bu süreçte doğrulanmış oturum setidir. Eşit zaman damgalarında satır kimliği sırayı belirler.
+
+**Pencereler: değiştir, birleştirme.**
+
+- Her bölümün kendi penceresi vardır. Pencere, bölümün başından kaç oturum okunacağını belirler. Her yanıt, bir öncekinin **yerine geçer**; istemci listeleri birleştirmez.
+- Cursor ve `restarted` bayrağı yoktur. "Daha fazla göster" pencereyi büyütür ve görünümü baştan yeniden okur. Bu yüzden arada bir değişiklik olsa bile kayan sayfalama çift kayıt ya da atlama üretmez ve ilerleme hiçbir zaman engellenmez.
+- Aktör pencereleri saklar. Revision değişiminde ve yenilemede korunurlar. Host yeniden başlatılınca korunur, sağlayıcı filtresi değişince başlangıç değerine döner. Aynı sağlayıcıyı yeniden seçmek pencereleri değiştirmez.
+
+| Liste | Başlangıç | Artış | En çok |
+| --- | --- | --- | --- |
+| Bekleyen, İncelemeye hazır, Son bilinen | 200 | 200 | 1.000 |
+| Etkinlik, Diğer | 50 | 50 | 200 |
+| Çekmece: açık ve kapatılmış bildirimler (ayrı ayrı) | 50 | 50 | 1.000 |
+
+- Her bölüm gerçek toplamı (`total`) ve `more` bayrağını taşır. `more`, pencere en çok değerin altındaysa ve yüklenen sayı toplamdan azsa doğrudur.
+- En çok değerin ötesi listelenmez, yalnızca sayılır. UI bunu "Daha eski N oturum gösterilmiyor" satırıyla söyler.
+- **Bilinen sınır:** Tek bir bölümde 1.000'den fazla oturum olursa fazlası yalnızca toplamda görünür. 200'den fazla öncelikli oturumun hepsi 1.000'e kadar erişilebilir; bu, servis testiyle 452 oturumla doğrulanır.
+
+**Sağlayıcı filtresi.**
+
+- `select_provider(all | claude | codex)` bölümleri ve bildirim listesini filtreler. Toplamlar seçilen sağlayıcıya göre hesaplanır. Bu yüzden "Tümü" görünümünün ilk penceresinde hiç Codex oturumu olmasa bile Codex seçilince Codex'in kendi toplamı ve listesi gelir; boş bir Claude sayfası gösterilmez.
+- `session_counts` ve `notification_counts` her filtrede bütün sağlayıcıları kapsar. Her satır kendi sağlayıcısını taşır, böylece rozetler ek okuma gerektirmez.
+
+**Oturum çekmecesi.**
+
+- Dashboard bildirim listesi en çok 50 öğe taşır. Bu yüzden bir oturumun bildirimleri o listede olmayabilir.
+- Çekmece kendi okumasını yapar: o oturumun açık ve kapatılmış bildirimleri, gerçek toplamları ve okunmamış sayısı. Sorgular `notifications_by_session` indeksini kullanır; satır başına ayrı sorgu yoktur.
+- Başka bir oturum açılınca çekmece pencereleri 50'ye döner.
+- **Receipt doğrulaması:** Okundu ve Kapat, yalnızca son Dashboard görünümündeki ya da son çekmece görünümündeki receipt'leri kabul eder. Kapatılmış bir bildirim çekmecede kaldığı için hâlâ okundu yapılabilir. Diğer receipt'ler `NotFound` döner.
+- Oturum girdisi (`{provider, sessionId}`) domain kurucusundan geçer. Geçersizse `InvalidInput { field: session }` döner.
+
+**Neden 256 ve 4.096.**
+
+- `RegistryLimits.sessions` = 256, çekirdekteki durum önbelleğinin sınırıdır (oturum başına durum makinesi ve olay geçmişi). Bu önbellekten çıkarılan bir oturum, eskiden canlı setten de düşüyor ve doğrulanmış olduğu halde `LastKnown` görünüyordu. Bu bulgu T2b review'unda düzeltildi.
+- Doğrulanmış oturumlar artık ayrı bir sette tutulur: `RegistryLimits.verified_sessions` = 4.096 (anahtar başına birkaç yüz bayt, toplam 2 MiB'ın altında). Set dolarsa en uzun süre önce doğrulanan anahtar unutulur; o oturum yeni bir uygun olay gönderene kadar `LastKnown` görünür.
+- Storage aynı sınırı `MAX_LIVE_SESSIONS` = 4.096 ile denetler. Limit doğrulaması `verified_sessions` değerinin bu sınırı aşmasına izin vermez.
+- Bu davranış 300 canlı oturumla runtime testinde korunur.
+
+**Sayaçlar.**
+
+- `session_counts`: sağlayıcı × ajan durumu × yaşam döngüsü × freshness kırılımında `GROUP BY` sayımları. Freshness canlı setten hesaplanır.
+- `notification_counts`: saklanan bütün bildirimler için sağlayıcı × tür × öncelik × okundu × kapatıldı kırılımı. Okunmamış ve aktif sayılar bu kırılımdan türetilir.
+- Sayfadaki öğe sayısı hiçbir zaman sayaç olarak kullanılmaz.
+- Her oturum kartı kendi okunmamış ve aktif bildirim sayısını taşır. Eşleme oturum anahtarıyla yapılır.
+
+**Sorgular ve indeksler.**
+
+- Yeni indeks ya da migration eklenmedi; migration 004 T2c'ye ayrılmıştır.
+- Her bölüm iki sorguyla okunur: biri penceredeki satırları, diğeri bölümün toplamını getirir. Satır başına ayrı sorgu yoktur. Kartların bildirim sayıları satır sorgusunun içinde, yalnızca penceredeki satırlar için hesaplanır.
+- Canlı anahtarlar önce benzersiz `(provider, provider_session_id)` indeksiyle satır kimliğine çevrilir (önbelleğe alınmış ifadeyle nokta sorguları). Ardından tek bir JSON parametresiyle (`json_each`) verilir; böylece SQL metni canlı setten bağımsız kalır.
+- `EXPLAIN QUERY PLAN` bir testle korunur:
+  - Her bölümün ve çekmecenin bildirim sayıları `notifications_by_session` indeksini kullanır.
+  - Sağlayıcı filtresiz Son bilinen bölümü (`NOT IN`) ve `GROUP BY` sayımları `sessions` tablosunu tarar, çünkü `state` için indeks yoktur. Ölçümler bu taramanın 10.000 oturumda bile kabul edilebilir kaldığını gösterdiği için yeni indeks eklenmedi.
+
+**Ölçüm** (release, 20 koşu medyanı; tek geliştirici makinesi, `overview_timing`):
+
+| Oturum | Pencereler | Canlı anahtar yok | 256 canlı anahtar | Sınırda canlı anahtar |
+| --- | --- | --- | --- | --- |
+| 100 | Varsayılan | 0,60 ms | 0,72 ms (100) | — |
+| 1.000 | Varsayılan | 1,73 ms | 2,39 ms | 3,14 ms (1.000) |
+| 1.000 | En büyük | 2,89 ms | 3,24 ms | 3,26 ms (1.000) |
+| 10.000 | Varsayılan | 8,93 ms | 12,84 ms | 29,16 ms (4.096) |
+| 10.000 | En büyük | 14,68 ms | 25,22 ms | 39,68 ms (4.096) |
+
+- Çekmece okuması her boyutta 0,1 ms'nin altında kalır.
+- Önceki ölçüm (tek öncelik listesi ve 50 diğer oturum, 10.000 oturum, 256 canlı anahtar): 8,38 ms. Artış, varsayılan görünümün artık 250 yerine en çok 700 satır okumasından gelir; satır başı maliyet değişmedi.
+- 4.096 canlı anahtar ve en büyük pencereler, pratikte beklenmeyen bir üst sınırdır.
 
 ## PanelTrust: üç bağımsız kavram
 

@@ -15,15 +15,20 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
+use klauvie_domain::{Provider, SessionKey};
 use klauvie_integrations::{
     Launch, MaintenanceAction, MaintenanceResult, PipelineError, RuntimeError, RuntimeHost,
     ShutdownOutcome, SilentPendingSummary,
 };
+use klauvie_storage::{DashboardSection, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS, Sections};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
     AppError,
-    dto::{DashboardView, HealthView, MutationOutcome, Receipt, Revision},
+    dto::{
+        DashboardView, HealthView, MutationOutcome, NotificationList, ProviderFilter, Receipt,
+        Revision, SectionKind, SessionNotificationsView, SessionRef,
+    },
     mapping,
 };
 
@@ -31,6 +36,62 @@ use crate::{
 pub const QUEUE_CAPACITY: usize = 32;
 /// Pause between attempts while the runtime's single maintenance slot is occupied.
 const SLOT_RETRY: Duration = Duration::from_millis(10);
+
+/// How many items a list shows first, how many each "show more" adds and the most it shows.
+/// Past the maximum the list only reports its total.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WindowPolicy {
+    pub start: u32,
+    pub step: u32,
+    pub max: u32,
+}
+
+impl WindowPolicy {
+    fn grow(self, window: u32) -> u32 {
+        window.saturating_add(self.step).min(self.max)
+    }
+}
+
+/// Waiting, ready-to-review and last-known sessions: the sections a user must not miss.
+pub const PRIORITY_SECTION_WINDOW: WindowPolicy = WindowPolicy {
+    start: 200,
+    step: 200,
+    max: MAX_OVERVIEW_WINDOW,
+};
+/// Activity and other sessions.
+pub const OTHER_SECTION_WINDOW: WindowPolicy = WindowPolicy {
+    start: 50,
+    step: 50,
+    max: 200,
+};
+/// Each notification list of the session drawer.
+pub const DRAWER_WINDOW: WindowPolicy = WindowPolicy {
+    start: 50,
+    step: 50,
+    max: MAX_SESSION_NOTIFICATIONS,
+};
+
+pub fn section_window(section: SectionKind) -> WindowPolicy {
+    match section {
+        SectionKind::Waiting | SectionKind::Review | SectionKind::LastKnown => {
+            PRIORITY_SECTION_WINDOW
+        }
+        SectionKind::Activity | SectionKind::Other => OTHER_SECTION_WINDOW,
+    }
+}
+
+fn policy(section: DashboardSection) -> WindowPolicy {
+    match section {
+        DashboardSection::Waiting | DashboardSection::Review | DashboardSection::LastKnown => {
+            PRIORITY_SECTION_WINDOW
+        }
+        DashboardSection::Activity | DashboardSection::Other => OTHER_SECTION_WINDOW,
+    }
+}
+
+fn initial_windows() -> Sections<u32> {
+    Sections::<u32>::default().map(|section, _| policy(section).start)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ServiceConfig {
@@ -68,7 +129,33 @@ pub enum ShutdownReport {
 ///
 /// Every method queues its request before returning, so the returned future borrows nothing.
 pub trait DashboardBackend: Send + Sync + 'static {
+    /// A fresh view with the current provider filter and section windows. It replaces any
+    /// earlier view.
     fn dashboard(&self) -> impl Future<Output = Result<DashboardView, AppError>> + Send + 'static;
+    /// Sets the provider filter and returns a fresh view. A different provider starts every
+    /// section window again.
+    fn select_provider(
+        &self,
+        provider: ProviderFilter,
+    ) -> impl Future<Output = Result<DashboardView, AppError>> + Send + 'static;
+    /// Grows one section's window by its step, up to its maximum, and returns a fresh view.
+    /// Later views keep the larger window.
+    fn show_more_sessions(
+        &self,
+        section: SectionKind,
+    ) -> impl Future<Output = Result<DashboardView, AppError>> + Send + 'static;
+    /// The session drawer's notifications. Opening another session starts its windows again;
+    /// the same session keeps them.
+    fn session_notifications(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<SessionNotificationsView, AppError>> + Send + 'static;
+    /// Grows one drawer list of this session by its step and returns a fresh drawer view.
+    fn show_more_notifications(
+        &self,
+        session: SessionRef,
+        list: NotificationList,
+    ) -> impl Future<Output = Result<SessionNotificationsView, AppError>> + Send + 'static;
     fn health(&self) -> impl Future<Output = Result<HealthView, AppError>> + Send + 'static;
     fn mark_read(
         &self,
@@ -88,6 +175,13 @@ type Reply<T> = oneshot::Sender<Result<T, AppError>>;
 
 enum Request {
     Dashboard(Reply<DashboardView>),
+    SelectProvider(ProviderFilter, Reply<DashboardView>),
+    ShowMoreSessions(SectionKind, Reply<DashboardView>),
+    SessionNotifications(
+        SessionRef,
+        Option<NotificationList>,
+        Reply<SessionNotificationsView>,
+    ),
     Health(Reply<HealthView>),
     MarkRead(Receipt, Reply<MutationOutcome>),
     Dismiss(Receipt, Reply<MutationOutcome>),
@@ -107,7 +201,10 @@ impl Envelope {
             let _ = reply.send(Err(error));
         }
         match self.request {
-            Request::Dashboard(reply) => answer(reply, error),
+            Request::Dashboard(reply)
+            | Request::SelectProvider(_, reply)
+            | Request::ShowMoreSessions(_, reply) => answer(reply, error),
+            Request::SessionNotifications(_, _, reply) => answer(reply, error),
             Request::Health(reply) => answer(reply, error),
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
             Request::AcknowledgePendingSummary(reply) | Request::Retry(reply) => {
@@ -229,6 +326,43 @@ impl DashboardBackend for RuntimeService {
         self.send(self.config.read_timeout, Request::Dashboard)
     }
 
+    fn select_provider(
+        &self,
+        provider: ProviderFilter,
+    ) -> impl Future<Output = Result<DashboardView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::SelectProvider(provider, reply)
+        })
+    }
+
+    fn show_more_sessions(
+        &self,
+        section: SectionKind,
+    ) -> impl Future<Output = Result<DashboardView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::ShowMoreSessions(section, reply)
+        })
+    }
+
+    fn session_notifications(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<SessionNotificationsView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::SessionNotifications(session, None, reply)
+        })
+    }
+
+    fn show_more_notifications(
+        &self,
+        session: SessionRef,
+        list: NotificationList,
+    ) -> impl Future<Output = Result<SessionNotificationsView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::SessionNotifications(session, Some(list), reply)
+        })
+    }
+
     fn health(&self) -> impl Future<Output = Result<HealthView, AppError>> + Send + 'static {
         self.send(self.config.read_timeout, Request::Health)
     }
@@ -294,8 +428,23 @@ struct Actor {
     last_emitted: u64,
     /// Held until the UI acknowledges it, so a reload or race cannot lose it.
     pending: Option<SilentPendingSummary>,
-    /// Receipts in the most recent view. Mutations accept only these.
-    known_receipts: HashSet<i64>,
+    /// Receipts in the most recent dashboard view.
+    view_receipts: HashSet<i64>,
+    /// Receipts in the most recent drawer view. Mutations accept receipts of either set.
+    drawer_receipts: HashSet<i64>,
+    provider: Option<Provider>,
+    /// How many sessions each section lists. Kept across views, so a refresh after a data
+    /// change reads the same amount from the top of each section: a view never pages over
+    /// shifting rows and never misses one.
+    windows: Sections<u32>,
+    drawer: Option<Drawer>,
+}
+
+/// The session whose drawer was read last and the size of its two lists.
+struct Drawer {
+    session: SessionKey,
+    active: u32,
+    dismissed: u32,
 }
 
 impl Actor {
@@ -311,7 +460,11 @@ impl Actor {
             last_revision: 0,
             last_emitted: 0,
             pending: None,
-            known_receipts: HashSet::new(),
+            view_receipts: HashSet::new(),
+            drawer_receipts: HashSet::new(),
+            provider: None,
+            windows: initial_windows(),
+            drawer: None,
         }
     }
 
@@ -383,6 +536,22 @@ impl Actor {
                 let waiters = coalesce_dashboard((deadline, reply), backlog, queue);
                 let latest = waiters.iter().map(|(at, _)| *at).max().unwrap_or(deadline);
                 answer_by_deadline(waiters, self.dashboard(latest)).await;
+            }
+            Request::SelectProvider(filter, reply) => {
+                let provider = mapping::provider(filter);
+                if provider != self.provider {
+                    self.provider = provider;
+                    self.windows = initial_windows();
+                }
+                let _ = reply.send(self.dashboard(deadline).await);
+            }
+            Request::ShowMoreSessions(kind, reply) => {
+                let window = self.windows.get_mut(mapping::section(kind));
+                *window = section_window(kind).grow(*window);
+                let _ = reply.send(self.dashboard(deadline).await);
+            }
+            Request::SessionNotifications(session, grow, reply) => {
+                let _ = reply.send(self.session_notifications(&session, grow, deadline).await);
             }
             Request::Health(reply) => {
                 let result = self
@@ -456,17 +625,63 @@ impl Actor {
         }
     }
 
+    /// Every "show more" reads the whole overview again, so all lists stay at one revision.
     async fn dashboard(&mut self, deadline: Instant) -> Result<DashboardView, AppError> {
         let host = self.host.as_deref().ok_or(self.unavailable)?;
-        let snapshot = until_deadline(deadline, || host.snapshot(None, None, None)).await?;
+        let (provider, windows) = (self.provider, self.windows);
+        let overview =
+            until_deadline(deadline, || host.dashboard_overview(provider, windows)).await?;
         let health = host.health();
-        let revision = self.revision(snapshot.revision);
-        let view = mapping::dashboard_view(revision, snapshot, &health, self.pending)?;
-        self.known_receipts = view
+        let revision = self.revision(overview.revision);
+        let can_grow = windows.map(|section, window| window < policy(section).max);
+        let view = mapping::dashboard_view(revision, overview, &health, self.pending, can_grow)?;
+        self.view_receipts = view
             .notifications
             .iter()
             .map(|item| item.receipt.get())
             .collect();
+        Ok(view)
+    }
+
+    async fn session_notifications(
+        &mut self,
+        session: &SessionRef,
+        grow: Option<NotificationList>,
+        deadline: Instant,
+    ) -> Result<SessionNotificationsView, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let key = mapping::session_key(session)?;
+        let (mut active, mut dismissed) = match &self.drawer {
+            Some(drawer) if drawer.session == key => (drawer.active, drawer.dismissed),
+            _ => (DRAWER_WINDOW.start, DRAWER_WINDOW.start),
+        };
+        match grow {
+            Some(NotificationList::Active) => active = DRAWER_WINDOW.grow(active),
+            Some(NotificationList::Dismissed) => dismissed = DRAWER_WINDOW.grow(dismissed),
+            None => {}
+        }
+        let drawer = until_deadline(deadline, || {
+            host.session_notifications(key.clone(), active, dismissed)
+        })
+        .await?;
+        let revision = self.revision(drawer.revision);
+        let view = mapping::session_notifications_view(
+            revision,
+            &key,
+            drawer,
+            (active < DRAWER_WINDOW.max, dismissed < DRAWER_WINDOW.max),
+        )?;
+        self.drawer_receipts = view
+            .active
+            .iter()
+            .chain(&view.dismissed)
+            .map(|item| item.receipt.get())
+            .collect();
+        self.drawer = Some(Drawer {
+            session: key,
+            active,
+            dismissed,
+        });
         Ok(view)
     }
 
@@ -477,7 +692,8 @@ impl Actor {
         deadline: Instant,
     ) -> Result<MutationOutcome, AppError> {
         let host = self.host.as_deref().ok_or(self.unavailable)?;
-        if !self.known_receipts.contains(&receipt.get()) {
+        let receipt_known = |receipts: &HashSet<i64>| receipts.contains(&receipt.get());
+        if !receipt_known(&self.view_receipts) && !receipt_known(&self.drawer_receipts) {
             return Err(AppError::NotFound);
         }
         // The time comes from this process, never from the UI.

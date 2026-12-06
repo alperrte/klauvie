@@ -729,3 +729,196 @@ fn automatic_and_manual_privacy_cleanup_leave_legacy_copies_quarantined() {
     assert!(!path.join("klauvie.db").exists());
     assert_eq!(fs::read(legacy).unwrap(), original);
 }
+
+#[test]
+fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
+    let (_temp, path) = fixture();
+    let base = SystemTime::now() - Duration::from_secs(3_600);
+    let mut storage = Storage::open(&path).unwrap();
+    storage
+        .transaction(|tx| {
+            for n in 0..205_u64 {
+                let at = base + Duration::from_secs(n);
+                tx.save_session(&klauvie_domain::Session {
+                    key: klauvie_domain::SessionKey {
+                        provider: Provider::Claude,
+                        session_id: SessionId::new(&format!("seed-{n}")).unwrap(),
+                    },
+                    metadata: klauvie_domain::SessionMetadata::default(),
+                    lifecycle: klauvie_domain::SessionLifecycle::Observed,
+                    state: AgentState::ReadyToReview,
+                    last_activity: None,
+                    last_seen_at: at,
+                    state_changed_at: Some(at),
+                })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    drop(storage);
+    let mut host = host(&path);
+    // The startup retention step publishes a revision; let it pass before reading.
+    until(|| receiver(&host).coordinator().status().maintenance_cycles > 0);
+    let windows = Sections {
+        waiting: 200,
+        review: 200,
+        activity: 50,
+        last_known: 200,
+        other: 50,
+    };
+    let runtime = executor();
+    runtime.block_on(async {
+        let first = host.dashboard_overview(None, windows).await.unwrap();
+        let last_known = &first.sections.last_known;
+        assert_eq!((last_known.entries.len(), last_known.total), (200, 205));
+        assert_eq!(first.sections.review.total, 0);
+        assert!(
+            last_known
+                .entries
+                .iter()
+                .all(|entry| entry.session.freshness == SessionFreshness::LastKnown)
+        );
+        // A larger window replaces the first overview and reaches every session.
+        let larger = Sections {
+            last_known: 400,
+            ..windows
+        };
+        let all = host.dashboard_overview(None, larger).await.unwrap();
+        assert_eq!(all.revision, first.revision);
+        assert_eq!(all.sections.last_known.entries.len(), 205);
+
+        // More live sessions than the registry keeps state machines for.
+        let live = 300_usize;
+        assert!(live > klauvie_core::RegistryLimits::default().sessions);
+        for n in 0..live {
+            let attention = event(
+                &format!("live-{n}"),
+                EventKind::Attention(AttentionKind::Permission),
+                None,
+            );
+            assert_eq!(
+                submit(&host, attention, SignalEvidence::LiveVerified)
+                    .result()
+                    .await
+                    .unwrap(),
+                Ack::Durable
+            );
+        }
+        let after = host.dashboard_overview(None, windows).await.unwrap();
+        assert!(after.revision > first.revision);
+        let waiting = &after.sections.waiting;
+        assert_eq!((waiting.entries.len(), waiting.total), (200, 300));
+        // The longest-waiting session was the first one evicted from the state cache.
+        let oldest = &waiting.entries[0];
+        assert_eq!(oldest.session.key.session_id.as_str(), "live-0");
+        assert!(
+            waiting
+                .entries
+                .iter()
+                .all(|entry| entry.session.freshness == SessionFreshness::LiveVerified)
+        );
+        assert_eq!(
+            oldest.session.state,
+            AgentState::NeedsAttention(AttentionKind::Permission)
+        );
+        assert_eq!(
+            (oldest.unread_notifications, oldest.active_notifications),
+            (1, 1)
+        );
+        assert_eq!(after.sections.last_known.total, 205);
+        let verified: u64 = after
+            .session_counts
+            .iter()
+            .filter(|count| count.freshness == SessionFreshness::LiveVerified)
+            .map(|count| count.count)
+            .sum();
+        let stored: u64 = after.session_counts.iter().map(|c| c.count).sum();
+        assert_eq!((verified, stored), (300, 505));
+
+        // The global list holds the newest notices; the drawer still reaches the oldest one.
+        let key = oldest.session.key.clone();
+        assert!(!after.notifications.records.is_empty());
+        assert!(
+            after
+                .notifications
+                .records
+                .iter()
+                .all(|notice| notice.session != key)
+        );
+        let drawer = host
+            .session_notifications(key.clone(), 50, 50)
+            .await
+            .unwrap();
+        assert_eq!(drawer.revision, after.revision);
+        assert_eq!(
+            drawer.session.as_ref().unwrap().freshness,
+            SessionFreshness::LiveVerified
+        );
+        assert_eq!((drawer.active.len(), drawer.active_total), (1, 1));
+        assert_eq!((drawer.dismissed.len(), drawer.dismissed_total), (0, 0));
+        let receipt = drawer.active[0].receipt_order;
+        assert_eq!(
+            host.maintenance(MaintenanceAction::Dismiss {
+                receipt,
+                at: SystemTime::now(),
+            })
+            .await
+            .unwrap(),
+            MaintenanceResult::NotificationChanged(true)
+        );
+        let dismissed = host.session_notifications(key, 50, 50).await.unwrap();
+        assert_eq!((dismissed.active_total, dismissed.dismissed_total), (0, 1));
+        assert_eq!(dismissed.dismissed[0].receipt_order, receipt);
+        assert!(dismissed.dismissed[0].read_at.is_none());
+
+        // The provider filter scopes sections and the notification list, not the counts.
+        let claude = host.dashboard_overview(None, windows).await.unwrap();
+        let codex = host
+            .dashboard_overview(Some(Provider::Codex), windows)
+            .await
+            .unwrap();
+        assert_eq!(codex.provider, Some(Provider::Codex));
+        assert_eq!(codex.sections, Sections::default());
+        assert!(codex.notifications.records.is_empty());
+        assert_eq!(codex.session_counts, claude.session_counts);
+
+        // Invalid windows are the caller's mistake, not a storage failure.
+        assert!(matches!(
+            host.dashboard_overview(
+                None,
+                Sections {
+                    waiting: 0,
+                    ..windows
+                }
+            )
+            .await,
+            Err(RuntimeError::Pipeline(PipelineError::Storage(
+                StorageError::InvalidInput("overview window")
+            )))
+        ));
+        assert!(matches!(
+            host.session_notifications(oldest.session.key.clone(), 0, 50)
+                .await,
+            Err(RuntimeError::Pipeline(PipelineError::Storage(
+                StorageError::InvalidInput("session notification window")
+            )))
+        ));
+        assert_eq!(host.health().sqlite, StorageHealth::Healthy);
+
+        // The existing snapshot keeps its last-seen page and freshness rules.
+        let snapshot = host.snapshot(None, None, None).await.unwrap();
+        assert_eq!(snapshot.sessions.records.len(), 50);
+        assert_eq!(
+            snapshot.sessions.records[0].key.session_id.as_str(),
+            "live-299"
+        );
+        assert!(
+            snapshot
+                .sessions
+                .records
+                .iter()
+                .all(|session| session.freshness == SessionFreshness::LiveVerified)
+        );
+    });
+    host.shutdown().unwrap();
+}

@@ -107,11 +107,55 @@ impl Millis {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ProviderView {
     Claude,
     Codex,
+}
+
+/// The dashboard's provider filter. Sections and the notification list follow it; the
+/// session and notification counts always cover every provider.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderFilter {
+    #[default]
+    All,
+    Claude,
+    Codex,
+}
+
+/// Dashboard sections. A session belongs to exactly one, decided in Rust.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SectionKind {
+    /// Live sessions that need attention, the longest-waiting first.
+    Waiting,
+    /// Live sessions ready to review, the most recent first.
+    Review,
+    /// Live sessions with observed activity, the most recently seen first.
+    Activity,
+    /// Unfinished sessions Klauvie has not verified since it started: needing attention
+    /// first, then the most recently seen.
+    LastKnown,
+    /// Ended sessions and sessions in an unknown state, the most recently seen first.
+    Other,
+}
+
+/// A session named by the UI. Validated in Rust before use.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionRef {
+    pub provider: ProviderView,
+    pub session_id: String,
+}
+
+/// The two notification lists of the session drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationList {
+    Active,
+    Dismissed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -181,6 +225,10 @@ pub struct SessionView {
     pub state_changed_at: Option<Millis>,
     pub last_activity: Option<ActivityView>,
     pub freshness: FreshnessView,
+    /// This session's notifications that are neither read nor dismissed.
+    pub unread_notifications: u32,
+    /// This session's notifications that are not dismissed.
+    pub active_notifications: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -272,16 +320,90 @@ pub struct PendingSummaryView {
     pub count: u32,
 }
 
+/// How many stored sessions share these values. Covers every stored session, so filter
+/// badges show real totals rather than the number of loaded cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCountView {
+    pub provider: ProviderView,
+    pub state: AgentStateView,
+    pub lifecycle: LifecycleView,
+    pub freshness: FreshnessView,
+    pub count: u32,
+}
+
+/// How many stored notifications share these values, read and dismissed ones included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationCountView {
+    pub provider: ProviderView,
+    pub kind: NotificationKindView,
+    pub priority: PriorityView,
+    pub read: bool,
+    pub dismissed: bool,
+    pub count: u32,
+}
+
+/// The first sessions of one section, in the section's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionView {
+    pub sessions: Vec<SessionView>,
+    /// Sessions in this section for the selected provider, loaded or not.
+    pub total: u32,
+    /// `show_more_sessions` for this section would list more of them. False when every
+    /// session is listed or the window reached its maximum; `total` still counts the rest.
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionsView {
+    pub waiting: SectionView,
+    pub review: SectionView,
+    pub activity: SectionView,
+    pub last_known: SectionView,
+    pub other: SectionView,
+}
+
+/// One consistent dashboard read: every list and count comes from the same revision.
+/// Each view replaces the previous one; the UI never merges two views.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DashboardView {
     pub revision: Revision,
     pub health: HealthView,
-    pub sessions: Vec<SessionView>,
-    pub more_sessions: bool,
+    /// The filter this view was read with.
+    pub provider: ProviderFilter,
+    pub sections: SectionsView,
+    /// Every stored session, whatever the provider filter.
+    pub session_counts: Vec<SessionCountView>,
+    /// Every stored notification, whatever the provider filter.
+    pub notification_counts: Vec<NotificationCountView>,
+    /// Notifications of the selected provider that are not dismissed, P1 first.
     pub notifications: Vec<NotificationItem>,
     pub more_notifications: bool,
     pub pending_summary: Option<PendingSummaryView>,
+}
+
+/// One session's notifications for its drawer, read at one revision. Independent of the
+/// dashboard's notification list, so no notification of the session is left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionNotificationsView {
+    pub revision: Revision,
+    pub provider: ProviderView,
+    pub session_id: String,
+    /// None when the session is no longer stored.
+    pub session: Option<SessionView>,
+    /// Not dismissed: P1 first, then the newest first.
+    pub active: Vec<NotificationItem>,
+    pub active_total: u32,
+    pub more_active: bool,
+    /// Dismissed: the newest first. They can still be marked read.
+    pub dismissed: Vec<NotificationItem>,
+    pub dismissed_total: u32,
+    pub more_dismissed: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

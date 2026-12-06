@@ -4,7 +4,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use klauvie_core::{EventOrder, IngestOutcome, RegistryError, RegistryLimits, SessionRegistry};
+use klauvie_core::{
+    EventOrder, IngestOutcome, RegistryError, RegistryLimits, SessionRegistry, SignalEvidence,
+};
 use klauvie_domain::{
     AgentState, ConfigurationId, EventIdentity, EventKind, NormalizedEvent, Provider,
     ProviderEventId, SessionId, SessionLifecycle, SessionMetadata, WorkspaceId,
@@ -354,10 +356,73 @@ fn default_capacity_bounds_total_associated_history() {
             unassociated_ttl: Duration::from_secs(601),
             ..RegistryLimits::default()
         },
+        RegistryLimits {
+            verified_sessions: 0,
+            ..RegistryLimits::default()
+        },
+        RegistryLimits {
+            verified_sessions: 4097,
+            ..RegistryLimits::default()
+        },
     ] {
         assert!(matches!(
             SessionRegistry::new(limits),
             Err(RegistryError::InvalidLimits)
         ));
     }
+}
+
+#[test]
+fn verification_outlives_state_cache_eviction_within_its_own_bound() {
+    let mut registry = SessionRegistry::new(RegistryLimits {
+        sessions: 2,
+        verified_sessions: 3,
+        ..RegistryLimits::default()
+    })
+    .unwrap();
+    let mut receipt = 0;
+    let mut apply = |registry: &mut SessionRegistry, id: &str, evidence, received| {
+        receipt += 1;
+        let change = SessionRegistry::plan_persisted(
+            stop(Provider::Claude, Some(id), received),
+            evidence,
+            receipt,
+            None,
+        )
+        .unwrap();
+        registry.apply_persisted(change);
+    };
+    let key = |id: &str| stop(Provider::Claude, Some(id), 0).session_key().unwrap();
+
+    for (index, id) in ["a", "b", "c"].into_iter().enumerate() {
+        apply(
+            &mut registry,
+            id,
+            SignalEvidence::LiveVerified,
+            index as u64 + 1,
+        );
+    }
+    // The state cache holds two sessions; the oldest one left it but is still verified.
+    assert_eq!(registry.sessions().len(), 2);
+    assert!(registry.get(&key("a")).is_none());
+    assert!(registry.is_verified(&key("a")));
+    assert_eq!(registry.verified_sessions().len(), 3);
+
+    // Unverified evidence does not add a key, but a returning session keeps its flag.
+    apply(&mut registry, "a", SignalEvidence::ObservedOnly, 4);
+    apply(&mut registry, "x", SignalEvidence::ObservedOnly, 5);
+    assert!(registry.get(&key("a")).unwrap().verified_this_run);
+    assert!(!registry.is_verified(&key("x")));
+
+    // A full verified set forgets the key verified longest ago, here "a" (receipt 1).
+    apply(&mut registry, "d", SignalEvidence::LiveVerified, 6);
+    assert!(!registry.is_verified(&key("a")));
+    assert!(registry.is_verified(&key("b")));
+    assert!(registry.is_verified(&key("d")));
+    assert_eq!(registry.verified_sessions().len(), 3);
+
+    // Retention removes an expired session from both sets.
+    registry.forget_persisted_history(&[], &[key("b")]);
+    assert!(!registry.is_verified(&key("b")));
+    assert_eq!(registry.verified_sessions().len(), 2);
 }

@@ -17,6 +17,9 @@ pub struct RegistryLimits {
     pub events_per_session: usize,
     pub unassociated_events: usize,
     pub unassociated_ttl: Duration,
+    /// Sessions remembered as verified this run, independent of the state cache above.
+    /// A key costs a few hundred bytes, so the default stays well under 2 MiB.
+    pub verified_sessions: usize,
 }
 
 impl Default for RegistryLimits {
@@ -26,6 +29,7 @@ impl Default for RegistryLimits {
             events_per_session: 32,
             unassociated_events: 100,
             unassociated_ttl: Duration::from_secs(600),
+            verified_sessions: 4096,
         }
     }
 }
@@ -110,14 +114,13 @@ impl SessionSnapshot<'_> {
 struct SessionEntry {
     machine: SessionStateMachine,
     history: VecDeque<RecordedEvent>,
-    verified_this_run: bool,
 }
 
 impl SessionEntry {
-    fn snapshot(&self) -> SessionSnapshot<'_> {
+    fn snapshot(&self, verified_this_run: bool) -> SessionSnapshot<'_> {
         SessionSnapshot {
             session: self.machine.snapshot(),
-            verified_this_run: self.verified_this_run,
+            verified_this_run,
             history: &self.history,
         }
     }
@@ -127,6 +130,9 @@ impl SessionEntry {
 pub struct SessionRegistry {
     limits: RegistryLimits,
     sessions: BTreeMap<SessionKey, SessionEntry>,
+    /// Verified keys with the receipt that last verified them. Evicting a state cache entry
+    /// must not make a session look stale, so this set has its own, larger bound.
+    verified: BTreeMap<SessionKey, u64>,
     unassociated: VecDeque<UnassociatedEvent>,
     last_receipt_order: u64,
     diagnostic_clock: Option<SystemTime>,
@@ -140,12 +146,14 @@ impl SessionRegistry {
             || !(1..=max.unassociated_events).contains(&limits.unassociated_events)
             || limits.unassociated_ttl.is_zero()
             || limits.unassociated_ttl > max.unassociated_ttl
+            || !(1..=max.verified_sessions).contains(&limits.verified_sessions)
         {
             return Err(RegistryError::InvalidLimits);
         }
         Ok(Self {
             limits,
             sessions: BTreeMap::new(),
+            verified: BTreeMap::new(),
             unassociated: VecDeque::new(),
             last_receipt_order: 0,
             diagnostic_clock: None,
@@ -153,11 +161,25 @@ impl SessionRegistry {
     }
 
     pub fn get(&self, key: &SessionKey) -> Option<SessionSnapshot<'_>> {
-        self.sessions.get(key).map(SessionEntry::snapshot)
+        self.sessions
+            .get(key)
+            .map(|entry| entry.snapshot(self.is_verified(key)))
     }
 
     pub fn sessions(&self) -> impl ExactSizeIterator<Item = SessionSnapshot<'_>> {
-        self.sessions.values().map(SessionEntry::snapshot)
+        self.sessions
+            .iter()
+            .map(|(key, entry)| entry.snapshot(self.is_verified(key)))
+    }
+
+    /// Verified by an eligible committed event since this registry was started, even when
+    /// the session's state has since left the bounded cache.
+    pub fn is_verified(&self, key: &SessionKey) -> bool {
+        self.verified.contains_key(key)
+    }
+
+    pub fn verified_sessions(&self) -> impl ExactSizeIterator<Item = &SessionKey> {
+        self.verified.keys()
     }
 
     pub fn unassociated_events(&self) -> impl ExactSizeIterator<Item = &UnassociatedEvent> {
@@ -218,7 +240,6 @@ impl SessionRegistry {
             .or_insert_with(|| SessionEntry {
                 machine: SessionStateMachine::new(key, event.received_at),
                 history: VecDeque::new(),
-                verified_this_run: false,
             });
         let (order, notice) = entry
             .machine

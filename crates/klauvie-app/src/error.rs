@@ -9,6 +9,7 @@ use serde::Serialize;
 #[serde(rename_all = "camelCase")]
 pub enum InputField {
     Receipt,
+    Session,
 }
 
 /// Errors crossing into the UI. Variants carry no paths, payloads or storage messages.
@@ -28,9 +29,9 @@ pub enum AppError {
     InvalidInput {
         field: InputField,
     },
-    /// The referenced item is not part of the most recent dashboard view, for example a
-    /// receipt from an open drawer after the notification was dismissed elsewhere or left the
-    /// page. Nothing changed; the UI refetches the dashboard and drops the stale item.
+    /// The referenced item is in neither the most recent dashboard view nor the most recent
+    /// session drawer, for example a receipt from a drawer that has since been replaced by
+    /// another session's. Nothing changed; the UI refetches and drops the stale item.
     NotFound,
     /// Stored data could not be read or written.
     Storage,

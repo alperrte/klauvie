@@ -2,51 +2,180 @@
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    ActivityCategory, AgentState, AttentionKind, Provider, SessionKey, SessionLifecycle,
+    ActivityCategory, AgentState, AttentionKind, Provider, SessionId, SessionKey, SessionLifecycle,
 };
 use klauvie_integrations::{
-    DataSnapshot, IpcHealth, NotificationSummary, ProviderHealth, RuntimeHealth, RuntimePhase,
-    SessionFreshness, SessionSummary, SilentPendingSummary, StorageHealth, UnixMillis,
+    IpcHealth, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot, ProviderHealth,
+    RuntimeHealth, RuntimePhase, SessionFreshness, SessionNotificationsSnapshot, SessionTally,
+    SilentPendingSummary, StorageHealth, UnixMillis,
 };
+use klauvie_storage::{DashboardSection, NotificationCount, Sections};
 
 use crate::{
-    AppError,
+    AppError, InputField,
     dto::{
         ActivityCategoryView, ActivityView, AgentStateView, AttentionView, DashboardView,
-        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, NotificationItem,
-        NotificationKindView, PendingSummaryView, PhaseView, PriorityView, ProviderHealthView,
-        ProviderView, Receipt, Revision, SessionView, StorageHealthView,
+        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, NotificationCountView,
+        NotificationItem, NotificationKindView, PendingSummaryView, PhaseView, PriorityView,
+        ProviderFilter, ProviderHealthView, ProviderView, Receipt, Revision, SectionKind,
+        SectionView, SectionsView, SessionCountView, SessionNotificationsView, SessionRef,
+        SessionView, StorageHealthView,
     },
     project_name::project_name,
 };
 
+/// `can_grow` says whether each section's window is still below its maximum.
 pub fn dashboard_view(
     revision: Revision,
-    snapshot: DataSnapshot,
+    overview: OverviewSnapshot,
     health: &RuntimeHealth,
     pending: Option<SilentPendingSummary>,
+    can_grow: Sections<bool>,
 ) -> Result<DashboardView, AppError> {
+    let mut sections = overview
+        .sections
+        .try_map(|section, group| section_view(group, *can_grow.get(section)))?;
+    let mut take = |section| std::mem::replace(sections.get_mut(section), empty_section());
+    let sections = SectionsView {
+        waiting: take(DashboardSection::Waiting),
+        review: take(DashboardSection::Review),
+        activity: take(DashboardSection::Activity),
+        last_known: take(DashboardSection::LastKnown),
+        other: take(DashboardSection::Other),
+    };
     Ok(DashboardView {
         revision,
         health: health_view(health),
-        sessions: snapshot
-            .sessions
-            .records
+        provider: provider_filter(overview.provider),
+        sections,
+        session_counts: overview
+            .session_counts
             .into_iter()
-            .map(session_view)
-            .collect::<Result<_, _>>()?,
-        more_sessions: snapshot.sessions.next.is_some(),
-        notifications: snapshot
+            .map(session_count)
+            .collect(),
+        notification_counts: overview
+            .notification_counts
+            .into_iter()
+            .map(notification_count)
+            .collect(),
+        notifications: overview
             .notifications
             .records
             .into_iter()
             .map(notification_item)
             .collect::<Result<_, _>>()?,
-        more_notifications: snapshot.notifications.next.is_some(),
+        more_notifications: overview.notifications.next.is_some(),
         pending_summary: pending.map(|summary| PendingSummaryView {
-            count: u32::try_from(summary.count).unwrap_or(u32::MAX),
+            count: count(summary.count),
         }),
     })
+}
+
+/// `can_grow` says whether the active and the dismissed window are below their maximum.
+pub fn session_notifications_view(
+    revision: Revision,
+    key: &SessionKey,
+    drawer: SessionNotificationsSnapshot,
+    can_grow: (bool, bool),
+) -> Result<SessionNotificationsView, AppError> {
+    let items = |notices: Vec<NotificationSummary>| {
+        notices
+            .into_iter()
+            .map(notification_item)
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let more = |loaded: usize, total: u64, can_grow: bool| {
+        can_grow && u64::try_from(loaded).unwrap_or(u64::MAX) < total
+    };
+    let active = items(drawer.active)?;
+    let dismissed = items(drawer.dismissed)?;
+    Ok(SessionNotificationsView {
+        revision,
+        provider: provider_view(key.provider),
+        session_id: key.session_id.as_str().to_owned(),
+        session: drawer
+            .session
+            .map(|session| {
+                session_view(OverviewEntry {
+                    session,
+                    unread_notifications: count(drawer.unread_total),
+                    active_notifications: count(drawer.active_total),
+                })
+            })
+            .transpose()?,
+        more_active: more(active.len(), drawer.active_total, can_grow.0),
+        active,
+        active_total: count(drawer.active_total),
+        more_dismissed: more(dismissed.len(), drawer.dismissed_total, can_grow.1),
+        dismissed,
+        dismissed_total: count(drawer.dismissed_total),
+    })
+}
+
+pub fn section(kind: SectionKind) -> DashboardSection {
+    match kind {
+        SectionKind::Waiting => DashboardSection::Waiting,
+        SectionKind::Review => DashboardSection::Review,
+        SectionKind::Activity => DashboardSection::Activity,
+        SectionKind::LastKnown => DashboardSection::LastKnown,
+        SectionKind::Other => DashboardSection::Other,
+    }
+}
+
+pub fn provider(filter: ProviderFilter) -> Option<Provider> {
+    match filter {
+        ProviderFilter::All => None,
+        ProviderFilter::Claude => Some(Provider::Claude),
+        ProviderFilter::Codex => Some(Provider::Codex),
+    }
+}
+
+fn provider_filter(provider: Option<Provider>) -> ProviderFilter {
+    match provider {
+        None => ProviderFilter::All,
+        Some(Provider::Claude) => ProviderFilter::Claude,
+        Some(Provider::Codex) => ProviderFilter::Codex,
+    }
+}
+
+/// The UI's session reference must pass the same validation as hook input.
+pub fn session_key(session: &SessionRef) -> Result<SessionKey, AppError> {
+    let session_id = SessionId::new(&session.session_id).map_err(|_| AppError::InvalidInput {
+        field: InputField::Session,
+    })?;
+    Ok(SessionKey {
+        provider: match session.provider {
+            ProviderView::Claude => Provider::Claude,
+            ProviderView::Codex => Provider::Codex,
+        },
+        session_id,
+    })
+}
+
+fn empty_section() -> SectionView {
+    SectionView {
+        sessions: Vec::new(),
+        total: 0,
+        more: false,
+    }
+}
+
+fn section_view(group: OverviewGroup, can_grow: bool) -> Result<SectionView, AppError> {
+    let sessions = sessions(group.entries)?;
+    Ok(SectionView {
+        more: can_grow && u64::try_from(sessions.len()).unwrap_or(u64::MAX) < group.total,
+        total: count(group.total),
+        sessions,
+    })
+}
+
+/// Counts beyond `u32::MAX` are not reachable in a local database; saturate rather than fail.
+fn count(value: u64) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+fn sessions(entries: Vec<OverviewEntry>) -> Result<Vec<SessionView>, AppError> {
+    entries.into_iter().map(session_view).collect()
 }
 
 pub fn health_view(health: &RuntimeHealth) -> HealthView {
@@ -111,7 +240,8 @@ fn millis(time: UnixMillis) -> Result<Millis, AppError> {
     Millis::new(time.0)
 }
 
-fn session_view(session: SessionSummary) -> Result<SessionView, AppError> {
+fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
+    let session = entry.session;
     let SessionKey {
         provider,
         session_id,
@@ -126,18 +256,8 @@ fn session_view(session: SessionSummary) -> Result<SessionView, AppError> {
             .metadata
             .configuration
             .map(|id| id.as_str().to_owned()),
-        state: match session.state {
-            AgentState::Unknown => AgentStateView::Unknown,
-            AgentState::ActivityObserved => AgentStateView::ActivityObserved,
-            AgentState::NeedsAttention(kind) => AgentStateView::NeedsAttention {
-                attention: attention(kind),
-            },
-            AgentState::ReadyToReview => AgentStateView::ReadyToReview,
-        },
-        lifecycle: match session.lifecycle {
-            SessionLifecycle::Observed => LifecycleView::Observed,
-            SessionLifecycle::Ended => LifecycleView::Ended,
-        },
+        state: agent_state(session.state),
+        lifecycle: lifecycle(session.lifecycle),
         last_seen_at: millis(session.last_seen_at)?,
         state_changed_at: session.state_changed_at.map(millis).transpose()?,
         last_activity: session
@@ -159,11 +279,72 @@ fn session_view(session: SessionSummary) -> Result<SessionView, AppError> {
                 })
             })
             .transpose()?,
-        freshness: match session.freshness {
-            SessionFreshness::LastKnown => FreshnessView::LastKnown,
-            SessionFreshness::LiveVerified => FreshnessView::LiveVerified,
-        },
+        freshness: freshness(session.freshness),
+        unread_notifications: entry.unread_notifications,
+        active_notifications: entry.active_notifications,
     })
+}
+
+fn agent_state(state: AgentState) -> AgentStateView {
+    match state {
+        AgentState::Unknown => AgentStateView::Unknown,
+        AgentState::ActivityObserved => AgentStateView::ActivityObserved,
+        AgentState::NeedsAttention(kind) => AgentStateView::NeedsAttention {
+            attention: attention(kind),
+        },
+        AgentState::ReadyToReview => AgentStateView::ReadyToReview,
+    }
+}
+
+fn lifecycle(lifecycle: SessionLifecycle) -> LifecycleView {
+    match lifecycle {
+        SessionLifecycle::Observed => LifecycleView::Observed,
+        SessionLifecycle::Ended => LifecycleView::Ended,
+    }
+}
+
+fn freshness(freshness: SessionFreshness) -> FreshnessView {
+    match freshness {
+        SessionFreshness::LastKnown => FreshnessView::LastKnown,
+        SessionFreshness::LiveVerified => FreshnessView::LiveVerified,
+    }
+}
+
+fn notification_kind(kind: NotificationKind) -> NotificationKindView {
+    match kind {
+        NotificationKind::NeedsAttention(kind) => NotificationKindView::NeedsAttention {
+            attention: attention(kind),
+        },
+        NotificationKind::ReadyToReview => NotificationKindView::ReadyToReview,
+    }
+}
+
+fn priority(priority: NotificationPriority) -> PriorityView {
+    match priority {
+        NotificationPriority::P1 => PriorityView::P1,
+        NotificationPriority::P2 => PriorityView::P2,
+    }
+}
+
+fn session_count(tally: SessionTally) -> SessionCountView {
+    SessionCountView {
+        provider: provider_view(tally.provider),
+        state: agent_state(tally.state),
+        lifecycle: lifecycle(tally.lifecycle),
+        freshness: freshness(tally.freshness),
+        count: count(tally.count),
+    }
+}
+
+fn notification_count(tally: NotificationCount) -> NotificationCountView {
+    NotificationCountView {
+        provider: provider_view(tally.provider),
+        kind: notification_kind(tally.kind),
+        priority: priority(tally.priority),
+        read: tally.read,
+        dismissed: tally.dismissed,
+        count: count(tally.count),
+    }
 }
 
 fn notification_item(notice: NotificationSummary) -> Result<NotificationItem, AppError> {
@@ -172,16 +353,8 @@ fn notification_item(notice: NotificationSummary) -> Result<NotificationItem, Ap
         receipt: Receipt::new(notice.receipt_order).map_err(|_| AppError::Storage)?,
         provider: provider_view(notice.session.provider),
         session_id: notice.session.session_id.as_str().to_owned(),
-        kind: match notice.kind {
-            NotificationKind::NeedsAttention(kind) => NotificationKindView::NeedsAttention {
-                attention: attention(kind),
-            },
-            NotificationKind::ReadyToReview => NotificationKindView::ReadyToReview,
-        },
-        priority: match notice.priority {
-            NotificationPriority::P1 => PriorityView::P1,
-            NotificationPriority::P2 => PriorityView::P2,
-        },
+        kind: notification_kind(notice.kind),
+        priority: priority(notice.priority),
         created_at: millis(notice.created_at)?,
         read_at: notice.read_at.map(millis).transpose()?,
         dismissed_at: notice.dismissed_at.map(millis).transpose()?,
