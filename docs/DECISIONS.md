@@ -52,7 +52,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-020 | No commits or pushes without user approval. | APPROVED WORKFLOW | Show what changed and why before source-control actions. |
 | DEC-021 | A Tauri-free `klauvie-app` crate owns DTOs, the RuntimeService actor and command logic; `klauvie-desktop` is a thin Tauri shell outside the default workspace members. | APPROVED 2026-12-06 | Bounded queue, timeouts, shutdown order and 64-bit-as-string rules in [DESKTOP.md](DESKTOP.md). |
 | DEC-022 | Desktop security baseline: strict production CSP, per-command capabilities for the main window only, no opener/shell/fs/http/dialog permission in the frontend. | APPROVED 2026-12-06 | **Open folder** opens a validated local workspace directory in Explorer from the backend on a user action only. Network paths are refused. |
-| DEC-023 | Connection health, capability contract level and user trust (`PanelTrust`) are independent. User trust never makes a capability VERIFIED. | APPROVED 2026-12-06 | Only contract-allowed and user-selected capabilities change state or notify. Trust is stored in SQLite (migration 004) and can be revoked. No hook file changes in the trust flow. |
+| DEC-023 | Connection health, capability contract level and user trust (`PanelTrust`) are independent. User trust never makes a capability VERIFIED. | APPROVED 2026-12-06 | Only contract-allowed and user-selected capabilities change state or notify. Trust is stored in SQLite (migration 004) and can be revoked. No hook file changes in the trust flow. Claude VS Code `Write`, `PermissionRequest` and `AskUserQuestion` enter the contract only after the live panel validation in T2b.1; until then they stay `ObservedOnly`. |
 | DEC-024 | Sessions that need attention or are ready to review are never hidden by paging; counters show real totals. | APPROVED 2026-12-06 | Separate `dashboard_overview` read; other sessions page by 50 up to 200. |
 
 ## 3. First-release scope: v0.1.0
@@ -264,16 +264,15 @@ For each implementation step:
 
 Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and state machine; KL-004 adapters, hook management and Windows IPC; KL-005 SQLite persistence, retention and runtime (live `Stop` verified on Claude Code and Codex VS Code panels).
 
-1. **KL-007 desktop foundation** (current): `klauvie-app`, dashboard overview read, PanelTrust backend, Tauri shell and CI, design tokens and shared components, production Dashboard with real runtime data, minimal trust approval UI, verification. See [DESKTOP.md](DESKTOP.md).
+1. **KL-007 desktop foundation** (current): `klauvie-app`, dashboard overview read, live provider capability validation on real VS Code panels (T2b.1), PanelTrust backend, Tauri shell and CI, design tokens and shared components, production Dashboard with real runtime data, minimal trust approval UI, verification. See [DESKTOP.md](DESKTOP.md).
 2. **KL-006b notification centre and popup design**, then implementation. Design comes first, one screen at a time.
 3. Integrations screen: hook setup, repair and removal with explicit consent ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
-4. Remaining live verification: CLI surfaces, Codex P1 signals, Claude VS Code P1 notifications.
+4. Remaining live verification: CLI surfaces and any panel capability that T2b.1 could not verify.
 5. Build and release an honest, usable Windows v0.1.0; ship improvements as tagged GitHub releases.
 
 ## 12. Open decisions (do not silently decide)
 
 - Final Vie artwork, precise animation and greeting sound (name, character concept and colour system are approved).
-- Whether Claude VS Code `Write`, `PermissionRequest` and `AskUserQuestion` may produce state and notifications before a live P1/P2 notification test (delivery is VERIFIED; notification production is PENDING).
 - Default history selection (7 days recommended), automatic launch with Windows, default audio state and volume.
 - Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
 - Exact input-control APIs and security contract for direct reply (research only).

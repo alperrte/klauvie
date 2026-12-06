@@ -64,9 +64,24 @@ Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kayd�
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
-| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Sahip kararı bekliyor** | Hayır | Hayır |
+| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **T2b.1 canlı doğrulamasına bağlı** | Hayır | Hayır |
 
-Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin P1/P2 bildirimine dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip karar verene kadar bu üç yetenek seçilemez.
+Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
+
+**T2b.1 · Sağlayıcı yeteneklerinin canlı doğrulaması.** Her yetenek için teslim, normalizasyon, domain durum geçişi ve bildirim üretimi ayrı ayrı kaydedilir. Beklenen sonuçlar:
+
+| Olay | Beklenen durum | Beklenen bildirim |
+| --- | --- | --- |
+| `Write` | Yalnızca etkinlik gözlemi (`ActivityObserved`) | Yok |
+| `PermissionRequest` | `NeedsAttention(Permission)` | P1 |
+| `AskUserQuestion` | `NeedsAttention(Question)` | P1 |
+| `Stop` | `ReadyToReview`; başarı anlamına gelmez | Mevcut sözleşmeye göre |
+
+- Kanıt yalnızca gerçek VS Code panelinden gelen olaylardır. Terminal (CLI) olayları panel doğrulaması sayılmaz.
+- Canlı doğrulama, birim ve entegrasyon testlerinden ayrı raporlanır. Otomatik testler canlı kanıtın yerine geçmez.
+- Codex'in desteklediği diğer sinyallerin doğrulama seviyeleri de kontrol edilir ve PROVIDER_COMPATIBILITY'ye işlenir.
+- Hook yapılandırması kullanıcı onayı olmadan değiştirilmez.
+- Başarılı doğrulamalardan sonra PROVIDER_COMPATIBILITY.md ve bu sözleşme tablosu güncellenir.
 
 **Kurallar:**
 
