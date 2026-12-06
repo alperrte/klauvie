@@ -5,10 +5,10 @@ use klauvie_core::{
     IngestOutcome, NotificationEvent, RegistryError, RegistryLimits, SessionRegistry,
     SignalEvidence,
 };
-use klauvie_domain::{ConfigurationId, Provider};
+use klauvie_domain::{ConfigurationId, NormalizedEvent, Provider};
 use klauvie_ipc::{Ack, Delivery, HEALTH_PROBE};
 
-use crate::ReceiverHealth;
+use crate::{EventCoordinator, PipelineError, ReceiverHealth};
 
 pub struct EventReceiver {
     registry: SessionRegistry,
@@ -109,31 +109,9 @@ impl EventReceiver {
         if body == HEALTH_PROBE {
             return result(Ack::Healthy);
         }
-        let Ok(observation) = decode_observation(body) else {
+        let Some((event, evidence, receipt)) = prepare(body, now, &self.panel_trust) else {
             return result(Ack::Rejected);
         };
-        let verified = self
-            .panel_trust
-            .iter()
-            .any(|trust| trust.covers(&observation));
-        let evidence = if verified {
-            SignalEvidence::LiveVerified
-        } else {
-            SignalEvidence::ObservedOnly
-        };
-        let receipt =
-            if verified && observation.kind == HookKind::Stop && observation.session_id.is_some() {
-                observation
-                    .configuration
-                    .clone()
-                    .map(|configuration| PanelDelivery {
-                        provider: observation.provider,
-                        configuration,
-                    })
-            } else {
-                None
-            };
-        let event = normalize_observation(observation, None, now);
         match self.registry.ingest_with_evidence(event, evidence) {
             Ok(applied) => {
                 let ack = match applied.outcome {
@@ -176,6 +154,88 @@ impl EventReceiver {
             .await?;
         Ok(delivery)
     }
+}
+
+/// Production pipeline boundary for authenticated hook observations.
+pub struct PersistentEventReceiver {
+    coordinator: EventCoordinator,
+    panel_trust: Vec<PanelTrust>,
+}
+
+impl PersistentEventReceiver {
+    pub fn new(coordinator: EventCoordinator, panel_trust: Vec<PanelTrust>) -> Self {
+        Self {
+            coordinator,
+            panel_trust,
+        }
+    }
+
+    pub fn coordinator(&self) -> &EventCoordinator {
+        &self.coordinator
+    }
+
+    pub fn into_coordinator(self) -> EventCoordinator {
+        self.coordinator
+    }
+
+    /// Call after IPC authentication. Status and post-commit notifications are read from the coordinator.
+    pub async fn accept_authenticated(
+        &self,
+        body: &[u8],
+        now: SystemTime,
+    ) -> Result<(Ack, Option<PanelDelivery>), PipelineError> {
+        if body == HEALTH_PROBE {
+            return Ok((Ack::Healthy, None));
+        }
+        let Some((event, evidence, receipt)) = prepare(body, now, &self.panel_trust) else {
+            return Ok((Ack::Rejected, None));
+        };
+        let ack = self.coordinator.submit(event, evidence)?.result().await?;
+        Ok((ack, if ack == Ack::Durable { receipt } else { None }))
+    }
+
+    #[cfg(windows)]
+    pub async fn receive_once(&self, endpoint: &mut klauvie_ipc::Endpoint) -> std::io::Result<()> {
+        endpoint
+            .receive_async(|body| async move {
+                match self.accept_authenticated(&body, SystemTime::now()).await {
+                    Ok((ack, _)) => ack,
+                    Err(error) => error.ack(),
+                }
+            })
+            .await
+    }
+}
+
+fn prepare(
+    body: &[u8],
+    now: SystemTime,
+    panel_trust: &[PanelTrust],
+) -> Option<(NormalizedEvent, SignalEvidence, Option<PanelDelivery>)> {
+    let observation = decode_observation(body).ok()?;
+    let verified = panel_trust.iter().any(|trust| trust.covers(&observation));
+    let evidence = if verified {
+        SignalEvidence::LiveVerified
+    } else {
+        SignalEvidence::ObservedOnly
+    };
+    let receipt =
+        if verified && observation.kind == HookKind::Stop && observation.session_id.is_some() {
+            observation
+                .configuration
+                .clone()
+                .map(|configuration| PanelDelivery {
+                    provider: observation.provider,
+                    configuration,
+                })
+        } else {
+            None
+        };
+    Some((
+        normalize_observation(observation, None, now),
+        evidence,
+        receipt,
+    ))
 }
 
 /// Read-only health check. A successful probe verifies the receiver, not panel delivery.

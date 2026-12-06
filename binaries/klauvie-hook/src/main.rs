@@ -61,6 +61,9 @@ impl HookOutcome {
             Self::InvalidObservation => "invalid_observation",
             Self::Delivery(delivery) => match delivery {
                 Delivery::Acknowledged(Ack::Accepted) => "accepted",
+                Delivery::Acknowledged(Ack::Durable) => "durable",
+                Delivery::Acknowledged(Ack::Queued) => "queued",
+                Delivery::Acknowledged(Ack::DurableDuplicate) => "durable_duplicate",
                 Delivery::Acknowledged(Ack::Duplicate) => "duplicate",
                 Delivery::Acknowledged(Ack::Rejected) => "rejected",
                 Delivery::Acknowledged(Ack::Busy) | Delivery::Busy => "busy",

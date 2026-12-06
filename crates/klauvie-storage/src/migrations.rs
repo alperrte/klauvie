@@ -9,10 +9,17 @@ use crate::{Result, StorageError, db, privacy};
 
 const APPLICATION_ID: i64 = 0x4b4c4155; // KLAU
 const V1: &str = include_str!("../migrations/001_initial.sql");
-const MIGRATIONS: &[Migration] = &[Migration {
-    sql: V1,
-    verify: verify_v1,
-}];
+const V2: &str = include_str!("../migrations/002_session_watermarks.sql");
+const MIGRATIONS: &[Migration] = &[
+    Migration {
+        sql: V1,
+        verify: verify_v1,
+    },
+    Migration {
+        sql: V2,
+        verify: verify_v2,
+    },
+];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
 struct Migration {
@@ -115,11 +122,19 @@ fn catalog(connection: &Connection) -> Result<Vec<String>> {
 }
 
 fn verify_v1(connection: &Connection) -> Result<()> {
-    let sql = V1.replace("\r\n", "\n");
+    verify_schema(connection, V1)
+}
+
+fn verify_v2(connection: &Connection) -> Result<()> {
+    verify_schema(connection, &format!("{V1}\n{V2}"))
+}
+
+fn verify_schema(connection: &Connection, sql: &str) -> Result<()> {
+    let sql = sql.replace("\r\n", "\n");
     let mut expected: Vec<_> = sql
         .split(';')
         .map(str::trim)
-        .filter(|sql| !sql.is_empty())
+        .filter(|sql| sql.starts_with("CREATE "))
         .collect();
     expected.sort_unstable();
     if catalog(connection)? != expected {
@@ -192,9 +207,15 @@ mod tests {
     #[test]
     fn failed_upgrade_preserves_a_consistent_backup_including_wal_data() {
         let root = tempfile::tempdir().unwrap();
-        let directory = root.path().join("private");
+        let directory = privacy::directory(&root.path().join("private")).unwrap();
         let path = directory.join("klauvie.db");
-        let mut storage = Storage::open(&directory).unwrap();
+        privacy::prepare_database(&path).unwrap();
+        let mut connection = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        migrate(&mut connection, &path, &MIGRATIONS[..1]).unwrap();
+        connection
+            .pragma_update(None, "journal_mode", "WAL")
+            .unwrap();
+        let mut storage = Storage { connection };
         storage
             .transaction(|tx| tx.set_retention_days(RetentionDays::Thirty))
             .unwrap();
@@ -262,6 +283,40 @@ mod tests {
         storage
             .transaction(|_| {
                 assert_eq!(second.transaction(|_| Ok(())), Err(StorageError::Busy));
+                Ok(())
+            })
+            .unwrap();
+    }
+
+    #[test]
+    fn watermark_is_seeded_from_the_highest_v1_sequence_per_session() {
+        let root = tempfile::tempdir().unwrap();
+        let directory = privacy::directory(&root.path().join("private")).unwrap();
+        let path = directory.join("klauvie.db");
+        privacy::prepare_database(&path).unwrap();
+        let mut connection = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+        migrate(&mut connection, &path, &MIGRATIONS[..1]).unwrap();
+        connection.execute_batch(
+            "INSERT INTO sessions(provider, provider_session_id, state, lifecycle, last_seen_utc)
+                 VALUES (1, 'shared-fixture', 0, 0, 0), (2, 'shared-fixture', 0, 0, 0);
+             INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc, trusted_sequence)
+                 VALUES (1, 'shared-fixture', 0, 0, 0, 20), (1, 'shared-fixture', 0, 0, 0, 8),
+                        (2, 'shared-fixture', 0, 0, 0, 5);"
+        ).unwrap();
+        drop(connection);
+
+        let mut upgraded = Storage::open(directory).unwrap();
+        upgraded
+            .transaction(|tx| {
+                use klauvie_domain::{Provider, SessionId, SessionKey};
+                for (provider, expected) in [(Provider::Claude, 20), (Provider::Codex, 5)] {
+                    let key = SessionKey {
+                        provider,
+                        session_id: SessionId::new("shared-fixture").unwrap(),
+                    };
+                    let machine = tx.session_checkpoint(&key)?.unwrap();
+                    assert_eq!(machine.latest_trusted_sequence(), Some(expected));
+                }
                 Ok(())
             })
             .unwrap();

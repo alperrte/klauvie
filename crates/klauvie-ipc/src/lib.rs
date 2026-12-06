@@ -14,6 +14,9 @@ pub enum Ack {
     Rejected,
     Busy,
     Healthy,
+    Durable,
+    Queued,
+    DurableDuplicate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

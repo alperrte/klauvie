@@ -193,5 +193,59 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
         assert!(offline.status.success());
         assert_eq!(String::from_utf8_lossy(&offline.stdout).trim(), "{}");
         assert_eq!(String::from_utf8_lossy(&offline.stderr).trim(), "klauvie-hook: unavailable");
+
+        use klauvie_integrations::{EventCoordinator, PersistentEventReceiver};
+        use klauvie_ipc::{Ack, IPC_BUDGET};
+        use klauvie_storage::{NotificationView, Storage};
+        let path = scratch.path().join("persistent");
+        let writer = EventCoordinator::start(Storage::open(&path).unwrap(), RegistryLimits::default()).unwrap();
+        let trust = PanelTrust::approve(Provider::Codex, config, vec![PanelCapability::Stop], true).unwrap();
+        let persistent = PersistentEventReceiver::new(writer, vec![trust]);
+        let mut endpoint = Endpoint::bind().unwrap();
+        let diagnostic = |payload| {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_klauvie-hook"));
+            command.args(["codex", "--configuration", &id]).env("KLAUVIE_HOOK_DIAGNOSTICS", "1");
+            through_shell(command, payload)
+        };
+        let normal = r#"{"hook_event_name":"UserPromptSubmit","session_id":"persistent","prompt":"SYNTHETIC_CONTENT_MARKER"}"#;
+        let assert_outcome = |child: Child, name: &str| {
+            let output = child.wait_with_output().unwrap();
+            assert!(output.status.success());
+            assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "{}");
+            assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), format!("klauvie-hook: {name}"));
+        };
+
+        let child = diagnostic(normal);
+        persistent.receive_once(&mut endpoint).await.unwrap();
+        assert_outcome(child, "queued");
+        let end = r#"{"hook_event_name":"Stop","session_id":"persistent","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}"#;
+        let started = Instant::now();
+        let child = diagnostic(end);
+        persistent.receive_once(&mut endpoint).await.unwrap();
+        assert_outcome(child, "durable");
+        eprintln!("Windows P2 process-to-durable ACK with a P3 predecessor: {:?}", started.elapsed());
+
+        let child = diagnostic(end);
+        let lost = endpoint.receive_async(|body| {
+            let receiver = &persistent;
+            async move {
+                let (ack, _) = receiver.accept_authenticated(&body, std::time::SystemTime::now()).await.unwrap();
+                assert_eq!(ack, Ack::Durable);
+                tokio::time::sleep(IPC_BUDGET * 2).await;
+                ack
+            }
+        }).await;
+        assert_eq!(lost.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert_outcome(child, "unknown_delivery");
+        drop(endpoint);
+        persistent.into_coordinator().shutdown().unwrap();
+        let storage = Storage::open(&path).unwrap();
+        let records = storage.events_after(None, None, 10).unwrap();
+        assert_eq!(records.len(), 3);
+        assert!(matches!(records[0].kind, klauvie_domain::EventKind::Activity(_)));
+        assert_eq!(records[1].kind, klauvie_domain::EventKind::Stop);
+        let notices = storage.notifications_after(NotificationView::History, None, 10).unwrap();
+        assert_eq!(notices.len(), 2);
+        assert_eq!(notices[1].receipt_order, records[2].receipt_order);
     });
 }

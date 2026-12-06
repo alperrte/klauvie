@@ -69,7 +69,7 @@ fn inserted(result: EventInsert) -> i64 {
 }
 
 #[test]
-fn initializes_v1_and_reopens_unicode_path_with_data() {
+fn initializes_schema_and_reopens_unicode_path_with_data() {
     let (_root, path, mut storage) = fixture();
     assert_eq!(storage.retention_days().unwrap(), RetentionDays::Seven);
     let session_key = key(Provider::Claude, "same-session");
@@ -111,7 +111,7 @@ fn initializes_v1_and_reopens_unicode_path_with_data() {
         .unwrap();
     assert_eq!(
         (version, migrations, vacuum, mode.as_str()),
-        (SCHEMA_VERSION, 1, 2, "wal")
+        (SCHEMA_VERSION, SCHEMA_VERSION, 2, "wal")
     );
     assert_eq!(reopened.retention_days().unwrap(), RetentionDays::Thirty);
     assert_eq!(
@@ -329,7 +329,7 @@ fn rejects_newer_and_altered_schemas_without_recreating_them() {
     let before = fs::read(&file).unwrap();
     assert!(matches!(
         Storage::open(&path),
-        Err(StorageError::UnsupportedSchema(2))
+        Err(StorageError::UnsupportedSchema(version)) if version == SCHEMA_VERSION + 1
     ));
     assert_eq!(fs::read(&file).unwrap(), before);
 

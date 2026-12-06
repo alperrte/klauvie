@@ -2,7 +2,7 @@ use klauvie_domain::{
     Activity, ActivityObservation, AgentState, ConfigurationId, Session, SessionId, SessionKey,
     SessionLifecycle, SessionMetadata, WorkspaceId,
 };
-use rusqlite::{Row, params};
+use rusqlite::{Connection, Row, params};
 
 use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
 
@@ -19,11 +19,7 @@ pub struct LastKnownSession {
 
 impl Storage {
     pub fn last_known_session(&self, key: &SessionKey) -> Result<Option<LastKnownSession>> {
-        let mut query = self.connection.prepare(&format!(
-            "SELECT {COLUMNS} FROM sessions WHERE provider = ?1 AND provider_session_id = ?2"
-        ))?;
-        let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
-        rows.next()?.map(decode).transpose()
+        last_known(&self.connection, key)
     }
 
     /// Page by the stable storage row ID, ascending.
@@ -42,6 +38,17 @@ impl Storage {
         }
         Ok(result)
     }
+}
+
+pub(crate) fn last_known(
+    connection: &Connection,
+    key: &SessionKey,
+) -> Result<Option<LastKnownSession>> {
+    let mut query = connection.prepare(&format!(
+        "SELECT {COLUMNS} FROM sessions WHERE provider = ?1 AND provider_session_id = ?2"
+    ))?;
+    let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
+    rows.next()?.map(decode).transpose()
 }
 
 impl WriteTransaction<'_> {

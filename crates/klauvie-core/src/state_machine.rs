@@ -61,6 +61,17 @@ impl SessionStateMachine {
         &self.session
     }
 
+    pub fn restore(session: Session, latest_sequence: Option<u64>) -> Self {
+        Self {
+            session,
+            latest_sequence,
+        }
+    }
+
+    pub fn latest_trusted_sequence(&self) -> Option<u64> {
+        self.latest_sequence
+    }
+
     pub fn observe(&mut self, event: &NormalizedEvent) -> Result<EventOrder, SessionMismatch> {
         let evidence = if event.kind == EventKind::Stop {
             SignalEvidence::LiveVerified

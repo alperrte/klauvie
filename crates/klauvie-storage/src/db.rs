@@ -12,6 +12,14 @@ pub struct Storage {
 }
 
 impl Storage {
+    /// The transactional coordinator can select a shorter contention budget.
+    pub fn set_busy_timeout(&mut self, timeout: Duration) -> Result<()> {
+        if timeout > BUSY_TIMEOUT {
+            return Err(StorageError::InvalidInput("busy timeout"));
+        }
+        self.connection.busy_timeout(timeout)?;
+        Ok(())
+    }
     /// Open a dedicated private data directory, creating it if its parent exists.
     pub fn open(data_directory: impl AsRef<Path>) -> Result<Self> {
         let directory = privacy::directory(data_directory.as_ref())?;

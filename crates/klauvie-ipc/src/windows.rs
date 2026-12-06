@@ -65,6 +65,15 @@ impl Endpoint {
 
     /// Processes one connection. The callback acknowledges application processing.
     pub async fn receive(&mut self, handle: impl FnOnce(&[u8]) -> Ack) -> io::Result<()> {
+        self.receive_async(|body| std::future::ready(handle(&body)))
+            .await
+    }
+
+    /// Accepts a bounded async response while the writer commits off the I/O runtime.
+    pub async fn receive_async<F: std::future::Future<Output = Ack>>(
+        &mut self,
+        handle: impl FnOnce(Vec<u8>) -> F,
+    ) -> io::Result<()> {
         let mut connection = Connection(Some(self.listener.accept().await?));
         let stream = connection.0.as_mut().ok_or(io::ErrorKind::NotConnected)?;
         timeout(IPC_BUDGET, protocol::receive(stream, &self.key, handle))

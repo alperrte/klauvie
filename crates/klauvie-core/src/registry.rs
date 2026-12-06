@@ -8,6 +8,9 @@ use klauvie_domain::{EventIdentity, EventKind, NormalizedEvent, Provider, Sessio
 
 use crate::{EventOrder, NotificationEvent, SessionMismatch, SessionStateMachine, SignalEvidence};
 
+mod durable;
+pub use durable::PersistedChange;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegistryLimits {
     pub sessions: usize,

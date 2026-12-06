@@ -1,4 +1,4 @@
-# KL-004 · IPC Windows
+# Windows IPC · KL-004 ve KL-005B
 
 Hook sağlayıcıdan en çok 1 MiB JSON alır. İletilen metaveri oturum kimliğini, çalışma dizinini ve sınıflandırılmış olay türünü içerir. Claude boş çıktı ve sıfır çıkış kodu alır. Codex, `Stop` dahil `{}` ve sıfır çıkış kodu alır. Her iki çıktı izin kararını sağlayıcıya bırakır.
 
@@ -6,7 +6,7 @@ Hook sağlayıcıdan en çok 1 MiB JSON alır. İletilen metaveri oturum kimliğ
 
 Windows Credential Manager’da yalnızca Klauvie’ye ayrılmış ve `Session` kalıcılığında adres ve 256 bit anahtar tutulur. Önceden açık hook süreçleri anahtarı ihtiyaç anında kendi Windows oturumlarından okur. Normal kapanış anahtarı siler. Beklenmedik kapanışta eski adres dinlenmez, yeni alıcı farklı adres ve anahtar üretir. Aynı Windows kullanıcısının aynı logon oturumundaki kötü amaçlı bir süreç anahtara erişebilir. Yönetici ve aynı logon yetkisi güven sınırının dışındadır. [Credential Manager oturum kalıcılığı](https://learn.microsoft.com/en-us/windows/win32/api/wincred/ns-wincred-credentialw)
 
-| Protokol v1 sırası | İçerik |
+| Protokol v1/v2 sırası | İçerik |
 | --- | --- |
 | İstemci → alıcı | Sürüm baytı ve rastgele istemci nonce’u |
 | Alıcı → istemci | Rastgele alıcı nonce’u ve BLAKE3 anahtarlı doğrulama etiketi |
@@ -17,6 +17,16 @@ Windows Credential Manager’da yalnızca Klauvie’ye ayrılmış ve `Session` 
 
 Karşılıklı doğrulama tamamlanınca alıcı sınırlı gövdeyi okur. Gövde etiketi doğrulanmadan uygulama içeriği ayrıştırılmaz. Etiketler yönü, sürümü ve oturumun nonce’larını kapsar. Bir bağlantı tek mesaj taşır. Alıcı bir bağlantı işler ve işletim sistemi aynı adlı pipe örneklerini sekizle sınırlar. Bu pay, Windows’un kapanan tanıtıcıları serbest bırakması için ayrılmıştır.
 
-`Accepted` olayın RAM’deki Registry’ye kabul edildiğini belirtir. `Duplicate`, `Rejected` ve `Busy` ayrı sonuçlardır. Windows bağlantı doygunluğu ayrıca `Delivery::Busy` döndürür. Kimliği doğrulanmış sağlık isteği `Healthy` döndürür ve olay kaydı oluşturmaz. Gövde gönderimi başlamışken ACK kaybolursa `UnknownDelivery` döner. Gönderim başlamadan süre dolarsa `Timeout` döner. Kalıcı SQLite kayıt ACK’i KL-005 konusudur.
+| Sonuç | Anlamı |
+| --- | --- |
+| `Durable` | SQLite transaction’ı tamamlandı ve Registry güncellendi. |
+| `Queued` | Olay sınırlı RAM kuyruğuna kabul edildi. Ani kapanma veya batch hatası halinde kaybolabilir. |
+| `DurableDuplicate` | Güvenilir sağlayıcı kimliğiyle mevcut kalıcı kayıt doğrulandı. Bildirim yeniden üretilmez. |
+| `Accepted` / `Duplicate` | KL-004 RAM alıcısının eski sonuçları. Kalıcılık anlamı taşımaz. |
+| `Busy` / `Rejected` | Geçici yetersizlik veya geçersiz girdi. Windows bağlantı doygunluğu ayrıca `Delivery::Busy` döndürür. |
+| `Healthy` | Yerel kanal sağlık isteğine yanıt verdi. Olay kaydı oluşmaz. |
+| `Timeout` / `UnknownDelivery` | Gönderim başlamadan süre doldu veya gönderim başladıktan sonra sonuç doğrulanamadı. |
+
+Yeni forwarder v2 ile başlar. Yeni alıcı v1 istemcileri de kabul eder ve onların tanıdığı kodları kullanır. v1 istemcide `Durable` ve `Queued` için `Accepted`, `DurableDuplicate` için `Duplicate` görünür. Yeni forwarder ile yalnızca v1 bilen eski alıcı arasında kimlik doğrulama el sıkışması başarısız olur ve hook fail-open çıkar. v2 sonuçları için forwarder ve alıcı birlikte yükseltilir. Gövde gönderildikten sonra ACK kaybolursa yazıcı commit’i tamamlamış olabilir. Forwarder teslimi tekrar denemez.
 
 Hook sürecinde Credential Manager ve bağlanma için 150 ms hedefi ve IPC işleminin tamamı için 500 ms bütçe kullanılır. Tokio pipe I/O’su iptal edilebilir. Bloklayan Windows çağrıları kısa ömürlü forwarder’ın ayrı iş parçacığında kalır, ana süreç 500 ms bütçesinde çıkar. Bu süre süreç başlangıcını ve sağlayıcının stdin yazımını içermez. Dolu pipe bağlantı kurulmadan önce bütçe içinde tekrar denenebilir. Mesaj gönderimi tekrar edilmez. Alıcı kapalıysa uygulama başlatılmaz ve disk kuyruğu oluşturulmaz.
