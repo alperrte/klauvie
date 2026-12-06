@@ -1,6 +1,6 @@
 # Klauvie
 
-**Your little AI coding companion.**
+**Your little coding buddy.**
 
 Klauvie is a planned open-source, local-first Windows desktop assistant for developers managing multiple **Claude Code** and **Codex** sessions in terminals and VS Code chat panels.
 
@@ -24,9 +24,10 @@ Working across several projects should not require constantly checking which AI 
 
 ## Roadmap and working agreements
 
-The immediate engineering task is a **compatibility probe** for Claude Code and Codex, across CLI and VS Code panels. Only verified capabilities will be described as supported.
+The Rust core, hook forwarder, local IPC and SQLite persistence are in place. Live `Stop` delivery has been verified on the Claude Code and Codex VS Code panels. The current work is the desktop app foundation and the session Dashboard. Only verified capabilities will be described as supported; see [provider compatibility](docs/PROVIDER_COMPATIBILITY.md).
 
 - [Product decisions](docs/DECISIONS.md)
+- [Desktop architecture](docs/DESKTOP.md)
 - [Contributor / AI agent rules](AGENTS.md)
 - [Development workflow](docs/DEVELOPMENT_WORKFLOW.md)
 

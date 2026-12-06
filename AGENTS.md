@@ -46,6 +46,6 @@ The project owner is **learning Rust**. Before implementing a task, explain its 
 - Before requesting approval, show changed files, expected behavior, tests and intended commit scope.
 - Do not modify unrelated repositories or global provider configurations without permission.
 
-## First engineering task
+## Current engineering focus
 
-Read the project documents, inspect the environment, and design a small **compatibility probe** for Claude Code/Codex CLI and VS Code panels. Mark unverified assumptions plainly. Do **not** bootstrap the entire application in one step.
+KL-007 desktop foundation: Tauri shell, shared UI components and the production Dashboard on real runtime data. Follow [docs/DESKTOP.md](docs/DESKTOP.md) and the current step in [docs/DECISIONS.md](docs/DECISIONS.md) §11. Work one approved task at a time. Do **not** build screens whose design has not been approved.

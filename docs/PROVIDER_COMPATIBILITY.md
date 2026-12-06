@@ -50,6 +50,8 @@ Onarımdan sonraki ilk canlı denemede alıcı farklı bir Windows kullanıcı h
 
 Adaptör sınıflandırmayı ve yerel alınma zamanını `NormalizedEvent` olarak aktarır. Registry’nin `ingest_with_evidence` API’si teslim sonucu ile varsa bildirim olayını ayrı taşır. Çağıran, yalnızca izole panel yüzeyine ayrılmış ve canlı sınanmış yapılandırmanın sağlayıcısını, kimliğini ve onaylı `PanelCapability` değerlerini `PanelTrust` ile bildirir. Gelen yapılandırma kimliği eşleştirme verisidir. Kaynak paneli doğrulayan kriptografik kanıt değildir. Eşleşmeyen, onaysız veya desteklenmeyen sinyaller geçmişe alınabilir. Aktif duruma veya bildirime dönüşmez.
 
+Bu tablodaki doğrulama seviyesi, kullanıcı güveni ve bağlantı sağlığı birbirinden bağımsızdır. Kullanıcı onayı bir yeteneği VERIFIED yapmaz. Masaüstü uygulamasının production'da hangi yetenekleri kabul ettiği [DESKTOP.md](DESKTOP.md) belgesindeki yetenek sözleşmesinde tanımlıdır.
+
 | Güvenilir ve uygulanabilir sinyal | Sonuç |
 | --- | --- |
 | `Stop` | P2 olayı. Uygun sırada `ReadyToReview` durumuna geçer. Sırası belirsizse bekleyen müdahale durumu korunur. |

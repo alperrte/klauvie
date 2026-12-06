@@ -40,7 +40,7 @@ Test each of these independently on Windows: Claude CLI, Claude VS Code panel, C
 
 ## Design handoff
 
-An approved design handoff should include component states, light/dark tokens, scaling, keyboard accessibility, reduced motion, popup behavior and CPU-conscious animations. Implementers should not replace the design without review.
+An approved design handoff should include component states, Warm Dark tokens (no light theme in the first release), scaling, keyboard accessibility, reduced motion, popup behavior and CPU-conscious animations. Implementers should not replace the design without review.
 
 ## Release discipline
 

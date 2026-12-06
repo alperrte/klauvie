@@ -2,10 +2,10 @@
 
 > **Project:** Klauvie Desktop  
 > **Document:** `DECISIONS.md` (initial project decision record)  
-> **Version:** 0.1  
-> **Last reviewed:** 2026-12-04  
+> **Version:** 0.2  
+> **Last reviewed:** 2026-12-06  
 > **Status:** Product decisions recorded; technical capabilities subject to compatibility tests  
-> **Next action:** Review and approve the initial repository files, then start the Rust compatibility probe collaboratively.
+> **Next action:** KL-007 desktop foundation: Tauri shell, shared UI components and the production Dashboard (see [DESKTOP.md](DESKTOP.md)).
 
 ## 1. Product vision
 
@@ -42,7 +42,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-010 | Mascot greets with 'Hey!' and a sound effect. | APPROVED | Sound controls and accessibility safeguards required. |
 | DEC-011 | Release first usable version, then make regular GitHub releases as features land. | APPROVED | Semantic versioning and changelog. |
 | DEC-012 | Architecture is a modular monolith. | APPROVED | Core separate from presentation and platform adapters. |
-| DEC-013 | Rust + Tauri 2 for desktop, React/TypeScript for UI. | APPROVED | Tailwind and Vite are suggested frontend tools. |
+| DEC-013 | Rust + Tauri 2 for desktop, React/TypeScript for UI. | APPROVED | 2026-12-06: Vite, Tailwind v4 and npm approved. No state, router or headless UI library. Warm Dark only; no light theme in the first release. See [DESKTOP.md](DESKTOP.md). |
 | DEC-014 | Use SQLite rather than PostgreSQL on desktop. | APPROVED | No DB server; portable and local. |
 | DEC-015 | Make VS Code extension optional. | APPROVED | Advanced IDE targeting can be a later release. |
 | DEC-016 | MIT open-source license. | APPROVED (prior plan) | Reconfirm on repository setup if needed. |
@@ -50,6 +50,10 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-018 | Direct reply from Klauvie alongside 'Go to session'. | RESEARCH / DEFERRED | Desired UX; **not a v0.1.0 capability**. See §6. |
 | DEC-019 | Initial distribution: GitHub Releases with Windows installer. | APPROVED | VS Code Marketplace and later platforms are separate milestones. |
 | DEC-020 | No commits or pushes without user approval. | APPROVED WORKFLOW | Show what changed and why before source-control actions. |
+| DEC-021 | A Tauri-free `klauvie-app` crate owns DTOs, the RuntimeService actor and command logic; `klauvie-desktop` is a thin Tauri shell outside the default workspace members. | APPROVED 2026-12-06 | Bounded queue, timeouts, shutdown order and 64-bit-as-string rules in [DESKTOP.md](DESKTOP.md). |
+| DEC-022 | Desktop security baseline: strict production CSP, per-command capabilities for the main window only, no opener/shell/fs/http/dialog permission in the frontend. | APPROVED 2026-12-06 | **Open folder** opens a validated local workspace directory in Explorer from the backend on a user action only. Network paths are refused. |
+| DEC-023 | Connection health, capability contract level and user trust (`PanelTrust`) are independent. User trust never makes a capability VERIFIED. | APPROVED 2026-12-06 | Only contract-allowed and user-selected capabilities change state or notify. Trust is stored in SQLite (migration 004) and can be revoked. No hook file changes in the trust flow. |
+| DEC-024 | Sessions that need attention or are ready to review are never hidden by paging; counters show real totals. | APPROVED 2026-12-06 | Separate `dashboard_overview` read; other sessions page by 50 up to 200. |
 
 ## 3. First-release scope: v0.1.0
 
@@ -83,7 +87,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 
 - On startup, Klauvie initializes the core and tray. Whether the dashboard opens automatically is a **RECOMMENDED** onboarding setting, not yet a final decision.
 - The dashboard's X control **hides to tray** rather than terminating the monitoring process.
-- Tray left-click opens/focuses the dashboard (**RECOMMENDED**); right-click offers **Open Klauvie**, **Pause notifications** (recommended), and **Exit** (approved).
+- Tray left-click opens/focuses the dashboard (**RECOMMENDED**); right-click offers **Open Klauvie**, **Pause notifications** (recommended), and **Exit** (approved). KL-007 ships **Open Klauvie** and **Exit** only. **Pause notifications** waits for backend support.
 - Exiting stops Klauvie only; it must not stop Claude Code, Codex or VS Code.
 - On relaunch, stale persisted session states must not be presented as definitely live without revalidation.
 
@@ -108,7 +112,8 @@ Her önemli bildirim ayrı korunur ve kullanıcı kapatana kadar görünür kala
 - The mascot must never cover the developer's work unnecessarily or steal keyboard focus.
 - UI movement should be brief and efficient; respect reduced-motion and mute preferences.
 - Fullscreen apps, focus assist, multiple monitors, display scaling and accessibility will be tested.
-- **OPEN DESIGN:** Mascot species/shape/name, colors, precise animation asset format, durations and sound identity will be decided with visual prototypes. Do not treat a placeholder mascot as the final design.
+- **APPROVED (2026-12-06, local design documents):** mascot name **Vie**, character concept and the Warm Dark colour system.
+- **OPEN DESIGN:** Final Vie artwork, animation asset format, durations and sound identity. Current Vie crops and the clover mark are provisional, not release assets.
 
 ### Retention and privacy — APPROVED
 
@@ -174,28 +179,25 @@ Permission approvals are **not** ordinary text replies. Keep them out of scope u
 ```text
 klauvie/
 ├── apps/
-│   └── desktop/                  # Tauri 2 + React/TypeScript
+│   └── desktop/                  # planned (KL-007): React/TypeScript UI
+│       └── src-tauri/            # klauvie-desktop: thin Tauri 2 shell, tray, commands
 ├── crates/
 │   ├── klauvie-domain/           # pure session/event/state types
-│   ├── klauvie-core/             # session registry, state transitions
-│   ├── klauvie-adapters/         # Claude and Codex integrations
-│   ├── klauvie-integrations/     # hook install/repair/uninstall
+│   ├── klauvie-core/             # session registry, state machine, notification policy
+│   ├── klauvie-adapters/         # Claude and Codex payload normalization
+│   ├── klauvie-integrations/     # hook plans, health checks, receiver, RuntimeHost
 │   ├── klauvie-ipc/              # authenticated local transport
-│   ├── klauvie-storage/          # SQLite repository + migrations
-│   ├── klauvie-notifications/    # policy, dedupe, queue
-│   └── klauvie-platform/         # Windows impl; Linux/macOS later
+│   ├── klauvie-storage/          # SQLite repository, migrations, retention, backups
+│   └── klauvie-app/              # planned (KL-007): Tauri-free DTOs, runtime actor, trust store
 ├── binaries/
 │   └── klauvie-hook/             # small event-forwarder executable
-├── tests/
-│   └── fixtures/
-├── docs/
-│   ├── DECISIONS.md
-│   ├── requirements.md          # later
-│   ├── architecture.md          # later
-│   ├── security.md              # later
-│   └── compatibility.md         # later
-└── .github/workflows/           # CI/release pipeline later
+├── spikes/
+│   └── agent-compatibility/      # KL-002 compatibility probe (separate workspace)
+├── docs/                         # decisions plus IPC, storage, hook, compatibility, desktop, CI
+└── .github/workflows/            # CI; release pipeline later
 ```
+
+Notification policy and dedupe live in `klauvie-core` and `klauvie-storage`. Platform-specific code stays behind traits inside the crate that needs it (for example the Windows IPC transport and the planned `FolderOpener`). A separate platform crate is created only when a second platform needs it.
 
 **Boundary rules:**
 
@@ -260,16 +262,18 @@ For each implementation step:
 
 ## 11. Next steps in the agreed order
 
-1. **Review and archive this `DECISIONS.md`** in the repository after explicit approval.
-2. **Bootstrap the existing GitHub repository** after explicit approval (license, repository rules, branch/CI expectations).
-3. **Prepare architecture documents** and derive requirements/tests from this decision log.
-4. **Teach and implement Rust fundamentals** with a small CLI compatibility probe before investing in polished Tauri UI.
-5. Validate real Claude/Codex hook event behavior in all four configurations.
-6. Build and release an honest, usable Windows v0.1.0; ship improvements as tagged GitHub releases.
+Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and state machine; KL-004 adapters, hook management and Windows IPC; KL-005 SQLite persistence, retention and runtime (live `Stop` verified on Claude Code and Codex VS Code panels).
+
+1. **KL-007 desktop foundation** (current): `klauvie-app`, dashboard overview read, PanelTrust backend, Tauri shell and CI, design tokens and shared components, production Dashboard with real runtime data, minimal trust approval UI, verification. See [DESKTOP.md](DESKTOP.md).
+2. **KL-006b notification centre and popup design**, then implementation. Design comes first, one screen at a time.
+3. Integrations screen: hook setup, repair and removal with explicit consent ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
+4. Remaining live verification: CLI surfaces, Codex P1 signals, Claude VS Code P1 notifications.
+5. Build and release an honest, usable Windows v0.1.0; ship improvements as tagged GitHub releases.
 
 ## 12. Open decisions (do not silently decide)
 
-- Mascot name, visual character, precise animation, greeting sound, and color system.
+- Final Vie artwork, precise animation and greeting sound (name, character concept and colour system are approved).
+- Whether Claude VS Code `Write`, `PermissionRequest` and `AskUserQuestion` may produce state and notifications before a live P1/P2 notification test (delivery is VERIFIED; notification production is PENDING).
 - Default history selection (7 days recommended), automatic launch with Windows, default audio state and volume.
 - Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
 - Exact input-control APIs and security contract for direct reply (research only).
@@ -281,7 +285,8 @@ For each implementation step:
 ### Product identity
 
 - **APPROVED:** The product name is **Klauvie**, replacing the earlier working name Claudy.
-- **PROVISIONAL:** Mascot nickname **Vie**; final character design and visual identity remain open.
+- **APPROVED (2026-12-06):** Mascot name **Vie** and the English tagline **"Your little coding buddy."** Final Vie artwork and the logo mark remain open.
+- **APPROVED (2026-12-06):** The application icon is the approved `icon.png` (local design references); Tauri icon sizes are generated from it without changes.
 - **PLANNED:** `klauvie.com` as a product website domain. Availability was reported by the user after a Hostinger lookup; ownership/registration is **not confirmed** here.
 - **APPROVED DIRECTION:** Add a lightweight informational website, planned with Astro + Tailwind and free GitHub Pages hosting. This must **not delay** the first usable Windows desktop release.
 
