@@ -1,0 +1,143 @@
+use klauvie_domain::{
+    Activity, ActivityObservation, AgentState, ConfigurationId, Session, SessionId, SessionKey,
+    SessionLifecycle, SessionMetadata, WorkspaceId,
+};
+use rusqlite::{Row, params};
+
+use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
+
+const COLUMNS: &str =
+    "id, provider, provider_session_id, configuration_id, workspace_id, state, attention,
+     lifecycle, last_seen_utc, state_changed_utc, last_activity_category, last_activity_utc";
+
+/// Previously persisted state. This value alone says nothing about current liveness.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastKnownSession {
+    pub id: i64,
+    pub session: Session,
+}
+
+impl Storage {
+    pub fn last_known_session(&self, key: &SessionKey) -> Result<Option<LastKnownSession>> {
+        let mut query = self.connection.prepare(&format!(
+            "SELECT {COLUMNS} FROM sessions WHERE provider = ?1 AND provider_session_id = ?2"
+        ))?;
+        let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
+        rows.next()?.map(decode).transpose()
+    }
+
+    /// Page by the stable storage row ID, ascending.
+    pub fn last_known_sessions(
+        &self,
+        after: Option<i64>,
+        limit: u32,
+    ) -> Result<Vec<LastKnownSession>> {
+        let mut query = self.connection.prepare(&format!(
+            "SELECT {COLUMNS} FROM sessions WHERE id > ?1 ORDER BY id LIMIT ?2"
+        ))?;
+        let mut rows = query.query(params![cursor(after)?, page_size(limit)?])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            result.push(decode(row)?);
+        }
+        Ok(result)
+    }
+}
+
+impl WriteTransaction<'_> {
+    /// Saves an authoritative core snapshot. An older last-seen timestamp cannot replace it.
+    pub fn save_session(&self, session: &Session) -> Result<()> {
+        let (state, detail) = match session.state {
+            AgentState::Unknown => (0, None),
+            AgentState::ActivityObserved => (1, None),
+            AgentState::NeedsAttention(kind) => (2, Some(attention(kind))),
+            AgentState::ReadyToReview => (3, None),
+        };
+        let lifecycle = match session.lifecycle {
+            SessionLifecycle::Observed => 0,
+            SessionLifecycle::Ended => 1,
+        };
+        let last_seen = to_utc(session.last_seen_at)?;
+        let changed = session.state_changed_at.map(to_utc).transpose()?;
+        let activity_time = session
+            .last_activity
+            .map(|item| to_utc(item.received_at))
+            .transpose()?;
+        if [changed, activity_time]
+            .into_iter()
+            .flatten()
+            .any(|time| time > last_seen)
+        {
+            return Err(StorageError::InvalidInput("session timestamp order"));
+        }
+        self.connection.execute(
+            "INSERT INTO sessions (provider, provider_session_id, configuration_id, workspace_id,
+                 state, attention, lifecycle, last_seen_utc, state_changed_utc,
+                 last_activity_category, last_activity_utc)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
+             ON CONFLICT (provider, provider_session_id) DO UPDATE SET
+                 configuration_id = excluded.configuration_id, workspace_id = excluded.workspace_id,
+                 state = excluded.state, attention = excluded.attention, lifecycle = excluded.lifecycle,
+                 last_seen_utc = excluded.last_seen_utc, state_changed_utc = excluded.state_changed_utc,
+                 last_activity_category = excluded.last_activity_category, last_activity_utc = excluded.last_activity_utc
+             WHERE excluded.last_seen_utc >= sessions.last_seen_utc",
+            params![
+                provider(session.key.provider),
+                session.key.session_id.as_str(),
+                session.metadata.configuration.as_ref().map(ConfigurationId::as_str),
+                session.metadata.workspace.as_ref().map(WorkspaceId::as_str),
+                state, detail, lifecycle, last_seen, changed,
+                session.last_activity.map(|item| category(item.activity.category)),
+                activity_time,
+            ],
+        )?;
+        Ok(())
+    }
+}
+
+fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
+    let state = match (row.get::<_, i64>(5)?, row.get::<_, Option<i64>>(6)?) {
+        (0, None) => AgentState::Unknown,
+        (1, None) => AgentState::ActivityObserved,
+        (2, Some(kind)) => AgentState::NeedsAttention(decode_attention(kind)?),
+        (3, None) => AgentState::ReadyToReview,
+        _ => return Err(StorageError::InvalidSchema),
+    };
+    let lifecycle = match row.get::<_, i64>(7)? {
+        0 => SessionLifecycle::Observed,
+        1 => SessionLifecycle::Ended,
+        _ => return Err(StorageError::InvalidSchema),
+    };
+    let last_activity = match (
+        row.get::<_, Option<i64>>(10)?,
+        row.get::<_, Option<i64>>(11)?,
+    ) {
+        (None, None) => None,
+        (Some(kind), Some(at)) => Some(ActivityObservation {
+            activity: Activity {
+                category: decode_category(kind)?,
+                tool_name: None,
+            },
+            received_at: from_utc(at)?,
+        }),
+        _ => return Err(StorageError::InvalidSchema),
+    };
+    Ok(LastKnownSession {
+        id: row.get(0)?,
+        session: Session {
+            key: SessionKey {
+                provider: decode_provider(row.get(1)?)?,
+                session_id: required_id(row, 2, SessionId::new)?,
+            },
+            metadata: SessionMetadata {
+                configuration: optional_id(row, 3, ConfigurationId::new)?,
+                workspace: optional_id(row, 4, WorkspaceId::new)?,
+            },
+            state,
+            lifecycle,
+            last_activity,
+            last_seen_at: from_utc(row.get(8)?)?,
+            state_changed_at: row.get::<_, Option<i64>>(9)?.map(from_utc).transpose()?,
+        },
+    })
+}

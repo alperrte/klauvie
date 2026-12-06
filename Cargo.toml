@@ -6,6 +6,7 @@ members = [
     "crates/klauvie-domain",
     "crates/klauvie-integrations",
     "crates/klauvie-ipc",
+    "crates/klauvie-storage",
 ]
 exclude = ["spikes/agent-compatibility"]
 resolver = "3"
