@@ -803,6 +803,8 @@ mod tests {
         let mut storage = Storage::open(&directory).unwrap();
         let (started, wait_for_transaction) = std::sync::mpsc::channel();
         let (unblock, wait_for_release) = std::sync::mpsc::channel();
+        let (closed, wait_for_storage_close) = std::sync::mpsc::channel();
+        let (finish, wait_for_shutdown) = std::sync::mpsc::channel();
         let worker_lease = lease.clone();
         let writer = thread::spawn(move || {
             let result = storage.transaction(|_| {
@@ -811,6 +813,8 @@ mod tests {
                 Ok(())
             });
             drop(storage);
+            closed.send(()).unwrap();
+            wait_for_shutdown.recv().unwrap();
             drop(worker_lease);
             result.unwrap();
         });
@@ -837,6 +841,14 @@ mod tests {
             Err(StorageError::Busy)
         );
         unblock.send(()).unwrap();
+        wait_for_storage_close
+            .recv_timeout(Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(
+            Storage::delete_all_local_data(&directory, klauvie_storage::DeleteConsent::Confirmed),
+            Err(StorageError::Busy)
+        );
+        finish.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         loop {
             if klauvie_storage::RuntimeLease::acquire(&directory)

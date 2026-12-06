@@ -406,7 +406,8 @@ impl RuntimeHost {
         if matches!(self.shutdown()?, ShutdownOutcome::Draining(_)) {
             return Err(RuntimeError::ShutdownPending);
         }
-        let removed = Storage::delete_all_local_data(self.lease.directory(), consent)?;
+        let lease = Arc::get_mut(&mut self.lease).ok_or(RuntimeError::ShutdownPending)?;
+        let removed = lease.delete_all_local_data(consent)?;
         self.pending_summary = None;
         self.quarantined = 0;
         self.startup_error = None;

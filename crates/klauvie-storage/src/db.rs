@@ -14,7 +14,7 @@ pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(500);
 pub(crate) const FILENAME: &str = "klauvie.db";
 pub(crate) const ACCESS_LOCK: &str = ".klauvie-access.lock";
 pub(crate) const LIFECYCLE_LOCK: &str = ".klauvie-lifecycle.lock";
-const INSTANCE_LOCK: &str = ".klauvie-runtime.lock";
+pub(crate) const INSTANCE_LOCK: &str = ".klauvie-runtime.lock";
 
 /// Owned by the host and any draining worker. Closing the last handle releases ownership.
 pub struct RuntimeLease {
@@ -25,6 +25,8 @@ pub struct RuntimeLease {
 impl RuntimeLease {
     pub fn acquire(directory: impl AsRef<Path>) -> Result<Option<Self>> {
         let directory = privacy::directory(directory.as_ref())?;
+        // Check for an external deletion before interpreting instance contention as an existing host.
+        let _access = lock(&directory, ACCESS_LOCK, true, true)?;
         match lock(&directory, INSTANCE_LOCK, false, true) {
             Ok(file) => Ok(Some(Self {
                 directory,
@@ -177,4 +179,25 @@ pub(crate) fn connect(path: &Path, access: OpenFlags) -> Result<Connection> {
     connection.pragma_update(None, "temp_store", "MEMORY")?;
     connection.pragma_update(None, "secure_delete", true)?;
     Ok(connection)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_external_delete_is_busy_instead_of_looking_like_an_existing_runtime() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("private");
+        drop(Storage::open(&path).unwrap());
+        let path = privacy::existing_directory(&path).unwrap();
+        let access = lock(&path, ACCESS_LOCK, false, false).unwrap();
+        let instance = lock(&path, INSTANCE_LOCK, true, true).unwrap();
+        assert!(matches!(
+            RuntimeLease::acquire(&path),
+            Err(StorageError::Busy)
+        ));
+        drop((instance, access));
+        assert!(RuntimeLease::acquire(&path).unwrap().is_some());
+    }
 }

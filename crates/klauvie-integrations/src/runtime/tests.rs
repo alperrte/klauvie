@@ -604,6 +604,10 @@ fn shutdown_drains_priority_and_normal_work_then_data_delete_checks_other_connec
     let (_temp, path) = fixture();
     let mut host = host(&path);
     let runtime = executor();
+    assert_eq!(
+        Storage::delete_all_local_data(&path, DeleteConsent::Confirmed),
+        Err(StorageError::Busy)
+    );
     let p3 = submit(
         &host,
         event("normal", EventKind::UserInputRequested, None),
@@ -640,6 +644,10 @@ fn shutdown_drains_priority_and_normal_work_then_data_delete_checks_other_connec
         Err(StorageError::Busy.into())
     );
     drop(storage);
+    assert_eq!(
+        Storage::delete_all_local_data(&path, DeleteConsent::Confirmed),
+        Err(StorageError::Busy)
+    );
     assert!(
         host.delete_all_local_data(DeleteConsent::Confirmed)
             .unwrap()

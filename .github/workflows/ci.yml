@@ -63,6 +63,15 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
+      - name: Windows panel-validation harness checks
+        if: runner.os == 'Windows'
+        run: |
+          cargo clippy --locked -p klauvie-integrations --features panel-validation --example persistent_panel --test management -- -D warnings
+          cargo clippy --locked -p klauvie-hook --features panel-validation -- -D warnings
+          cargo test --locked -p klauvie-integrations --features panel-validation --lib --test management --example persistent_panel
+          cargo build --release --locked -p klauvie-integrations --features panel-validation --example persistent_panel
+          cargo build --release --locked -p klauvie-hook --features panel-validation
+
       - name: Compatibility spike checks
         working-directory: spikes/agent-compatibility
         run: |

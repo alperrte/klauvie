@@ -12,7 +12,8 @@ use klauvie_domain::{
 };
 use klauvie_storage::{
     BackupOutcome, DeleteConsent, DismissalFilter, EventHistoryFilter, EventInsert, HistoryFilter,
-    NotificationHistoryFilter, ReadFilter, RetentionDays, Storage, StorageError, WriteTransaction,
+    NotificationHistoryFilter, ReadFilter, RetentionDays, RuntimeLease, Storage, StorageError,
+    WriteTransaction,
 };
 
 const NORMAL: EventKind = EventKind::Activity(Activity {
@@ -355,6 +356,79 @@ fn routine_backup_includes_committed_wal_rotates_at_72_hours_and_aborts_before_p
     );
     assert!(!first.path.exists());
     assert_eq!(storage.events_after(None, None, 10).unwrap().len(), 1);
+}
+
+#[test]
+fn external_delete_cannot_remove_data_between_runtime_lease_and_storage_open() {
+    let (_tmp, path, mut storage) = setup();
+    storage
+        .transaction(|tx| tx.set_retention_days(RetentionDays::Thirty))
+        .unwrap();
+    let saved = backup(&mut storage, day(20));
+    drop(storage);
+    let lease = RuntimeLease::acquire(&path).unwrap().unwrap();
+    assert!(RuntimeLease::acquire(&path).unwrap().is_none());
+    assert_eq!(
+        Storage::delete_all_local_data(&path, DeleteConsent::Confirmed),
+        Err(StorageError::Busy)
+    );
+    assert!(saved.path.is_file());
+    assert_eq!(
+        Storage::open(lease.directory())
+            .unwrap()
+            .retention_days()
+            .unwrap(),
+        RetentionDays::Thirty
+    );
+    drop(lease);
+    assert!(Storage::delete_all_local_data(&path, DeleteConsent::Confirmed).unwrap() >= 2);
+}
+
+#[test]
+fn publication_collision_preserves_three_unexpired_routine_backups() {
+    let (_tmp, path, mut storage) = setup();
+    let first = backup(&mut storage, day(20));
+    let stamp = |time: SystemTime| time.duration_since(UNIX_EPOCH).unwrap().as_micros();
+    let name = |time| path.join(format!("daily-{}.db", stamp(time)));
+    // Seed closely spaced copies to exercise the count cap independently of expiry.
+    for offset in [4, 8] {
+        fs::copy(
+            &first.path,
+            name(day(20) + Duration::from_secs(offset * 3600)),
+        )
+        .unwrap();
+    }
+    let previous = storage.routine_backups().unwrap();
+    assert_eq!(previous.len(), 3);
+    let target = name(day(22));
+    let mut polls = 0;
+    let failed = storage.backup_if_due(day(22), || {
+        polls += 1;
+        if polls == 2 {
+            fs::write(&target, b"publish collision").unwrap();
+        }
+        false
+    });
+    assert_eq!(
+        failed,
+        Err(StorageError::Io(std::io::ErrorKind::AlreadyExists))
+    );
+    assert_eq!(fs::read(&target).unwrap(), b"publish collision");
+    fs::remove_file(&target).unwrap();
+    assert_eq!(storage.routine_backups().unwrap(), previous);
+    assert!(fs::read_dir(&path).unwrap().all(|entry| {
+        !entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".daily-stage-")
+    }));
+
+    let new = backup(&mut storage, day(22));
+    let remaining = storage.routine_backups().unwrap();
+    assert_eq!(remaining.len(), 3);
+    assert_eq!(&remaining[..2], &previous[1..]);
+    assert_eq!(remaining[2], new);
 }
 
 #[test]

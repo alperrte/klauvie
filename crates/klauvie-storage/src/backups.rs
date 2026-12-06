@@ -10,7 +10,7 @@ use rusqlite::{
 };
 
 use crate::{
-    Result, Storage, StorageError, db, privacy,
+    Result, RuntimeLease, Storage, StorageError, db, privacy,
     values::{from_utc, to_utc},
 };
 
@@ -88,10 +88,6 @@ impl Storage {
                 backups.push((at, path));
             }
         }
-        while backups.len() > ROUTINE_BACKUP_LIMIT {
-            let (_, path) = backups.remove(0);
-            remove_set(&path)?;
-        }
         if crate::lifecycle::has_expired_data(&self.connection, now)? {
             return Ok(BackupOutcome::Deferred);
         }
@@ -99,6 +95,8 @@ impl Storage {
             .last()
             .is_some_and(|(at, _)| now_micros - at < DAILY_MICROS)
         {
+            // A previous successful publication may have been interrupted before its rotation.
+            rotate_routine(&backups)?;
             return Ok(BackupOutcome::NotDue);
         }
 
@@ -140,14 +138,15 @@ impl Storage {
             return Ok(BackupOutcome::Deferred);
         }
         staging.as_file().sync_all()?;
-        if backups.len() == ROUTINE_BACKUP_LIMIT {
-            remove_set(&backups[0].1)?;
-        }
         let path = self.directory.join(format!("daily-{now_micros}.db"));
         staging
             .persist_noclobber(&path)
             .map_err(|error| error.error)?;
         privacy::verify(&path, false)?;
+        #[cfg(unix)]
+        File::open(&self.directory)?.sync_all()?;
+        backups.push((now_micros, path.clone()));
+        rotate_routine(&backups)?;
         Ok(BackupOutcome::Created(RoutineBackup {
             path,
             created_at: from_utc(now_micros)?,
@@ -165,50 +164,76 @@ impl Storage {
         }
         let directory = privacy::existing_directory(directory.as_ref())?;
         let _exclusive = db::lock(&directory, db::ACCESS_LOCK, false, false)?;
-        let mut backups = Vec::new();
-        let mut main = Vec::new();
-        for item in fs::read_dir(&directory)? {
-            let path = item?.path();
-            let name = path
-                .file_name()
-                .and_then(|name| name.to_str())
-                .unwrap_or_default();
-            let base = strip_sidecar(name);
-            if base == db::FILENAME {
-                privacy::verify(&path, false)?;
-                main.push(path);
-            } else if routine_time(base).is_some()
-                || recovery_name(base)
-                || staging_name(base)
-                || migration_staging_name(base)
-            {
-                privacy::verify(&path, false)?;
-                backups.push(path);
-            }
-        }
-
-        let database = directory.join(db::FILENAME);
-        if main.contains(&database) {
-            let connection = db::connect(&database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-            connection.busy_timeout(Duration::ZERO)?;
-            // Switching out of WAL demands that other active SQLite connections release it.
-            let mode: String =
-                connection
-                    .pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
-            if !mode.eq_ignore_ascii_case("delete") {
-                return Err(StorageError::Busy);
-            }
-            connection.close().map_err(|(_, error)| error)?;
-        }
-
-        let mut removed = 0;
-        main.sort_unstable_by_key(|path| path == &database);
-        // Backups go first so a partial failure cannot leave valid old copies after main deletion.
-        for path in backups.into_iter().chain(main) {
-            removed += usize::from(remove_verified(&path)?);
-        }
-        Ok(removed)
+        let _no_runtime = db::lock(&directory, db::INSTANCE_LOCK, true, true)?;
+        delete_managed_files(&directory)
     }
+}
+
+impl RuntimeLease {
+    /// The owner must first shut down its runtime and reclaim the lease from all workers.
+    pub fn delete_all_local_data(&mut self, consent: DeleteConsent) -> Result<usize> {
+        if consent != DeleteConsent::Confirmed {
+            return Err(StorageError::ApprovalRequired);
+        }
+        let directory = privacy::existing_directory(self.directory())?;
+        let _exclusive = db::lock(&directory, db::ACCESS_LOCK, false, false)?;
+        delete_managed_files(&directory)
+    }
+}
+
+fn delete_managed_files(directory: &Path) -> Result<usize> {
+    let mut backups = Vec::new();
+    let mut main = Vec::new();
+    for item in fs::read_dir(directory)? {
+        let path = item?.path();
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let base = strip_sidecar(name);
+        if base == db::FILENAME {
+            privacy::verify(&path, false)?;
+            main.push(path);
+        } else if routine_time(base).is_some()
+            || recovery_name(base)
+            || staging_name(base)
+            || migration_staging_name(base)
+        {
+            privacy::verify(&path, false)?;
+            backups.push(path);
+        }
+    }
+
+    let database = directory.join(db::FILENAME);
+    if main.contains(&database) {
+        let connection = db::connect(&database, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        connection.busy_timeout(Duration::ZERO)?;
+        // Switching out of WAL demands that other active SQLite connections release it.
+        let mode: String =
+            connection.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
+        if !mode.eq_ignore_ascii_case("delete") {
+            return Err(StorageError::Busy);
+        }
+        connection.close().map_err(|(_, error)| error)?;
+    }
+
+    let mut removed = 0;
+    main.sort_unstable_by_key(|path| path == &database);
+    // Backups go first so a partial failure cannot leave valid old copies after main deletion.
+    for path in backups.into_iter().chain(main) {
+        removed += usize::from(remove_verified(&path)?);
+    }
+    Ok(removed)
+}
+
+fn rotate_routine(backups: &[(i64, PathBuf)]) -> Result<()> {
+    for (_, oldest) in backups
+        .iter()
+        .take(backups.len().saturating_sub(ROUTINE_BACKUP_LIMIT))
+    {
+        remove_set(oldest)?;
+    }
+    Ok(())
 }
 
 pub(crate) fn lifecycle_lock(directory: &Path) -> Result<File> {
