@@ -12,7 +12,7 @@ use klauvie_core::{
 use klauvie_domain::{EventKind, NormalizedEvent, Session, SessionKey};
 use klauvie_ipc::Ack;
 use klauvie_storage::{EventInsert, Storage, StorageError};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 mod lifecycle;
 use lifecycle::{Daily, MaintenanceRequest};
@@ -22,6 +22,7 @@ pub const QUEUE_CAPACITY: usize = 128;
 pub const NORMAL_QUEUE_CAPACITY: usize = 96;
 pub const NORMAL_BATCH_SIZE: usize = 16;
 pub const NORMAL_FLUSH: Duration = Duration::from_secs(1);
+pub const SHUTDOWN_BUDGET: Duration = Duration::from_secs(2);
 const FAIRNESS_LIMIT: usize = 8;
 const NOTIFICATION_CAPACITY: usize = 128;
 const SQLITE_CONTENDED_WAIT: Duration = Duration::from_millis(100);
@@ -31,6 +32,7 @@ pub enum PipelineError {
     Capacity,
     Stopped,
     Storage(StorageError),
+    ShutdownPending,
 }
 
 impl PipelineError {
@@ -68,51 +70,74 @@ pub struct PipelineStatus {
     pub notification_overflow: u64,
     pub last_maintenance_error: Option<StorageError>,
     pub maintenance_cycles: u64,
+    pub storage_health: StorageHealth,
+    pub maintenance_error: Option<StorageError>,
+    pub abandoned_normal_events: u64,
+    pub pending_important_events: usize,
+    pub durable_important_events: u64,
+    pub failed_important_events: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum StorageHealth {
+    #[default]
+    Healthy,
+    Busy(StorageError),
+    ManualRetryRequired(StorageError),
 }
 
 pub struct EventCoordinator {
     shared: Arc<Shared>,
-    writer: Option<JoinHandle<()>>,
+    writer: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl EventCoordinator {
     /// Takes exclusive ownership of the storage connection for this pipeline.
     pub fn start(storage: Storage, limits: RegistryLimits) -> io::Result<Self> {
-        Self::start_inner(storage, limits, false)
+        Self::start_inner(storage, limits, false, None)
     }
 
     /// Schedule one idle maintenance cycle on startup and approximately every 24 hours.
     pub fn start_with_lifecycle(storage: Storage, limits: RegistryLimits) -> io::Result<Self> {
-        Self::start_inner(storage, limits, true)
+        Self::start_inner(storage, limits, true, None)
+    }
+
+    pub(crate) fn start_runtime(
+        storage: Storage,
+        limits: RegistryLimits,
+        lease: Arc<klauvie_storage::RuntimeLease>,
+        revision: watch::Sender<u64>,
+    ) -> io::Result<Self> {
+        Self::start_inner(storage, limits, true, Some((lease, revision)))
     }
 
     fn start_inner(
         mut storage: Storage,
         limits: RegistryLimits,
         automatic: bool,
+        runtime: Option<(Arc<klauvie_storage::RuntimeLease>, watch::Sender<u64>)>,
     ) -> io::Result<Self> {
         storage
             .set_busy_timeout(SQLITE_CONTENDED_WAIT)
             .map_err(io::Error::other)?;
         let registry = SessionRegistry::new(limits).map_err(io::Error::other)?;
-        let shared = Arc::new(Shared {
-            state: Mutex::new(State {
-                queue: Schedule::default(),
-                registry,
-                notices: VecDeque::new(),
-                status: PipelineStatus::default(),
-                maintenance: None,
-                closed: false,
-            }),
-            changed: Condvar::new(),
-        });
+        let (lease, revision) = match runtime {
+            Some((lease, revision)) => (Some(lease), revision),
+            None => (None, watch::channel(0).0),
+        };
+        let shared = Arc::new(Shared::new(registry, revision));
         let worker = Arc::clone(&shared);
         let writer = thread::Builder::new()
             .name("klauvie-event-writer".into())
-            .spawn(move || run(&worker, &mut storage, automatic.then(Daily::new)))?;
+            .spawn(move || {
+                let _exit = WriterExit(&worker);
+                run(&worker, &mut storage, automatic.then(Daily::new));
+                drop(storage);
+                drop(lease);
+            })?;
         Ok(Self {
             shared,
-            writer: Some(writer),
+            writer: Mutex::new(Some(writer)),
         })
     }
 
@@ -128,9 +153,7 @@ impl EventCoordinator {
             _ => Priority::P3,
         };
         let mut state = self.shared.lock();
-        if state.closed {
-            return Err(PipelineError::Stopped);
-        }
+        state.ensure_writable()?;
         if state.queue.full(priority) {
             return Err(PipelineError::Capacity);
         }
@@ -148,6 +171,9 @@ impl EventCoordinator {
             queued_at: Instant::now(),
             completion,
         });
+        if priority != Priority::P3 {
+            state.status.pending_important_events += 1;
+        }
         self.shared.changed.notify_one();
         Ok(submission)
     }
@@ -166,9 +192,7 @@ impl EventCoordinator {
         action: MaintenanceAction,
     ) -> Result<MaintenanceWait, PipelineError> {
         let mut state = self.shared.lock();
-        if state.closed {
-            return Err(PipelineError::Stopped);
-        }
+        state.ensure_writable()?;
         if state.maintenance.is_some() {
             return Err(PipelineError::Capacity);
         }
@@ -190,24 +214,51 @@ impl EventCoordinator {
         self.shared.lock().notices.pop_front()
     }
 
-    /// Call outside the pipe runtime. The worker drains accepted jobs before returning.
-    pub fn shutdown(mut self) -> Result<PipelineStatus, PipelineError> {
-        self.close();
-        if let Some(writer) = self.writer.take() {
-            writer.join().map_err(|_| PipelineError::Stopped)?;
+    /// Close admission, drain priority work and flush normal work within the shutdown budget.
+    pub fn shutdown(self) -> Result<PipelineStatus, PipelineError> {
+        let deadline = self.begin_shutdown();
+        loop {
+            if let Some(status) = self.poll_shutdown()? {
+                return Ok(status);
+            }
+            if Instant::now() >= deadline {
+                return Err(PipelineError::ShutdownPending);
+            }
+            thread::sleep(Duration::from_millis(2));
         }
-        Ok(self.status())
     }
 
-    fn close(&self) {
-        self.shared.lock().closed = true;
+    pub fn begin_shutdown(&self) -> Instant {
+        let mut state = self.shared.lock();
+        let deadline = *state
+            .shutdown_at
+            .get_or_insert_with(|| Instant::now() + SHUTDOWN_BUDGET);
+        state.maintenance.take();
         self.shared.changed.notify_one();
+        deadline
+    }
+
+    /// Join only a completed thread. Pending work keeps the database and lease owned.
+    pub fn poll_shutdown(&self) -> Result<Option<PipelineStatus>, PipelineError> {
+        let mut handle = self
+            .writer
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        if let Some(writer) = handle.as_ref() {
+            if !writer.is_finished() {
+                return Ok(None);
+            }
+            let writer = handle.take().expect("finished writer exists");
+            // WriterExit records a panic as a critical failure before the thread completes.
+            let _ = writer.join();
+        }
+        Ok(Some(self.status()))
     }
 }
 
 impl Drop for EventCoordinator {
     fn drop(&mut self) {
-        self.close();
+        self.begin_shutdown();
     }
 }
 
@@ -217,6 +268,7 @@ impl std::fmt::Display for PipelineError {
             Self::Capacity => f.write_str("event queue is full"),
             Self::Stopped => f.write_str("event writer stopped"),
             Self::Storage(error) => error.fmt(f),
+            Self::ShutdownPending => f.write_str("event writer still draining"),
         }
     }
 }
@@ -226,9 +278,42 @@ impl std::error::Error for PipelineError {}
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
+    revision: watch::Sender<u64>,
+}
+
+struct WriterExit<'a>(&'a Shared);
+
+impl Drop for WriterExit<'_> {
+    fn drop(&mut self) {
+        if thread::panicking() {
+            let mut state = self.0.lock();
+            state.status.storage_health =
+                StorageHealth::ManualRetryRequired(StorageError::Io(io::ErrorKind::Other));
+            state.status.failed_important_events += state.status.pending_important_events as u64;
+            state.status.pending_important_events = 0;
+            state.queue.jobs.clear();
+            state.maintenance.take();
+        }
+    }
 }
 
 impl Shared {
+    fn new(registry: SessionRegistry, revision: watch::Sender<u64>) -> Self {
+        Self {
+            state: Mutex::new(State {
+                queue: Schedule::default(),
+                registry,
+                notices: VecDeque::new(),
+                status: PipelineStatus::default(),
+                maintenance: None,
+                maintenance_failure: None,
+                shutdown_at: None,
+            }),
+            changed: Condvar::new(),
+            revision,
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
@@ -236,16 +321,37 @@ impl Shared {
     fn next_work(&self, daily: Option<Instant>) -> Option<Work> {
         let mut state = self.lock();
         loop {
-            let closed = state.closed;
             let now = Instant::now();
-            if let Some(batch) = state.queue.take(now, closed) {
+            if matches!(
+                state.status.storage_health,
+                StorageHealth::ManualRetryRequired(_)
+            ) {
+                while let Some(job) = state.queue.jobs.pop_front() {
+                    if let Some(send) = job.completion {
+                        state.status.pending_important_events -= 1;
+                        state.status.failed_important_events += 1;
+                        let _ = send.send(state.ensure_writable().map(|()| Ack::Busy));
+                    } else {
+                        state.status.failed_normal_events += 1;
+                    }
+                }
+                state.maintenance.take();
+                return None;
+            }
+            if state.shutdown_at.is_some_and(|deadline| now >= deadline) {
+                let before = state.queue.jobs.len();
+                state.queue.jobs.retain(|job| job.priority != Priority::P3);
+                state.status.abandoned_normal_events += (before - state.queue.jobs.len()) as u64;
+            }
+            let closing = state.shutdown_at.is_some();
+            if let Some(batch) = state.queue.take(now, closing) {
                 return Some(Work::Events(batch));
+            }
+            if state.shutdown_at.is_some() {
+                return None;
             }
             if let Some(request) = state.maintenance.take() {
                 return Some(Work::Requested(request));
-            }
-            if closed {
-                return None;
             }
             if daily.is_some_and(|due| due <= now) {
                 return Some(Work::Daily);
@@ -270,6 +376,11 @@ impl Shared {
             };
         }
     }
+
+    fn publish_revision(&self) {
+        self.revision
+            .send_modify(|revision| *revision = revision.saturating_add(1));
+    }
 }
 
 struct State {
@@ -278,7 +389,28 @@ struct State {
     notices: VecDeque<NotificationEvent>,
     status: PipelineStatus,
     maintenance: Option<MaintenanceRequest>,
-    closed: bool,
+    maintenance_failure: Option<lifecycle::MaintenanceKind>,
+    shutdown_at: Option<Instant>,
+}
+
+impl State {
+    fn ensure_writable(&self) -> Result<(), PipelineError> {
+        if self.shutdown_at.is_some() {
+            return Err(PipelineError::Stopped);
+        }
+        if let StorageHealth::ManualRetryRequired(error) = &self.status.storage_health {
+            return Err(PipelineError::Storage(error.clone()));
+        }
+        Ok(())
+    }
+
+    fn record_storage_error(&mut self, error: &StorageError) {
+        match error {
+            StorageError::Busy => self.status.storage_health = StorageHealth::Busy(error.clone()),
+            _ if error.is_write_rejection() => {}
+            _ => self.status.storage_health = StorageHealth::ManualRetryRequired(error.clone()),
+        }
+    }
 }
 
 struct Job {
@@ -438,7 +570,9 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
     let mut state = shared.lock();
     match result {
         Ok(changes) => {
+            state.status.storage_health = StorageHealth::Healthy;
             state.status.committed_batches = state.status.committed_batches.saturating_add(1);
+            let mut completed = Vec::with_capacity(batch.len());
             for (job, change) in batch.into_iter().zip(changes) {
                 let ack = if let Some(change) = change {
                     let receipt = change.receipt_order();
@@ -457,15 +591,24 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
                     Ack::DurableDuplicate
                 };
                 if let Some(completion) = job.completion {
-                    let _ = completion.send(Ok(ack));
+                    state.status.pending_important_events -= 1;
+                    state.status.durable_important_events += 1;
+                    completed.push((completion, ack));
                 }
+            }
+            shared.publish_revision();
+            for (completion, ack) in completed {
+                let _ = completion.send(Ok(ack));
             }
         }
         Err(error) => {
+            state.record_storage_error(&error);
             let error = PipelineError::Storage(error);
             state.status.last_error = Some(error.clone());
             for job in batch {
                 if let Some(completion) = job.completion {
+                    state.status.pending_important_events -= 1;
+                    state.status.failed_important_events += 1;
                     let _ = completion.send(Err(error.clone()));
                 } else {
                     state.status.failed_normal_events =
@@ -573,5 +716,105 @@ mod tests {
             queue.take(now + NORMAL_FLUSH, false).unwrap().len(),
             NORMAL_BATCH_SIZE
         );
+    }
+
+    #[test]
+    fn expired_shutdown_drops_only_waiting_p3_and_cancels_maintenance() {
+        let shared = Shared::new(
+            SessionRegistry::new(RegistryLimits::default()).unwrap(),
+            watch::channel(0).0,
+        );
+        let (complete, cancelled) = oneshot::channel();
+        let coordinator = EventCoordinator {
+            shared: Arc::new(shared),
+            writer: Mutex::new(None),
+        };
+        {
+            let mut state = coordinator.shared.lock();
+            let now = Instant::now();
+            state.queue.jobs.extend([
+                job("normal", Priority::P3, now),
+                job("review", Priority::P2, now),
+                job("attention", Priority::P1, now),
+            ]);
+            state.maintenance = Some(MaintenanceRequest {
+                action: MaintenanceAction::Measure,
+                completion: complete,
+            });
+        }
+        coordinator.begin_shutdown();
+        coordinator.shared.lock().shutdown_at = Some(Instant::now());
+        let shared = &coordinator.shared;
+        for expected in ["attention", "review"] {
+            let Some(Work::Events(batch)) = shared.next_work(Some(Instant::now())) else {
+                panic!("important work must drain");
+            };
+            assert_eq!(ids(batch), [expected]);
+        }
+        assert!(cancelled.blocking_recv().is_err());
+        assert!(shared.next_work(Some(Instant::now())).is_none());
+        assert_eq!(coordinator.status().abandoned_normal_events, 1);
+    }
+
+    #[test]
+    fn shutdown_timeout_keeps_transaction_and_instance_lease_owned_until_completion() {
+        let temp = tempfile::tempdir().unwrap();
+        let directory = temp.path().join("data");
+        let lease = Arc::new(
+            klauvie_storage::RuntimeLease::acquire(&directory)
+                .unwrap()
+                .unwrap(),
+        );
+        let mut storage = Storage::open(&directory).unwrap();
+        let (started, wait_for_transaction) = std::sync::mpsc::channel();
+        let (unblock, wait_for_release) = std::sync::mpsc::channel();
+        let worker_lease = lease.clone();
+        let writer = thread::spawn(move || {
+            let result = storage.transaction(|_| {
+                started.send(()).unwrap();
+                wait_for_release.recv().unwrap();
+                Ok(())
+            });
+            drop(storage);
+            drop(worker_lease);
+            result.unwrap();
+        });
+        let coordinator = EventCoordinator {
+            shared: Arc::new(Shared::new(
+                SessionRegistry::new(RegistryLimits::default()).unwrap(),
+                watch::channel(0).0,
+            )),
+            writer: Mutex::new(Some(writer)),
+        };
+        wait_for_transaction.recv().unwrap();
+        drop(lease);
+        let started = Instant::now();
+        assert_eq!(coordinator.shutdown(), Err(PipelineError::ShutdownPending));
+        assert!(started.elapsed() >= SHUTDOWN_BUDGET);
+        assert!(started.elapsed() < SHUTDOWN_BUDGET + Duration::from_secs(1));
+        assert!(
+            klauvie_storage::RuntimeLease::acquire(&directory)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            Storage::delete_all_local_data(&directory, klauvie_storage::DeleteConsent::Confirmed),
+            Err(StorageError::Busy)
+        );
+        unblock.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if klauvie_storage::RuntimeLease::acquire(&directory)
+                .unwrap()
+                .is_some()
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "transaction and lease did not release"
+            );
+            thread::sleep(Duration::from_millis(2));
+        }
     }
 }

@@ -7,6 +7,7 @@ pub struct PersistedChange {
     machine: Option<SessionStateMachine>,
     order: EventOrder,
     notification: Option<NotificationEvent>,
+    verified: bool,
 }
 
 impl PersistedChange {
@@ -63,6 +64,12 @@ impl SessionRegistry {
             (None, EventOrder::Unsequenced, None)
         };
         Ok(PersistedChange {
+            verified: evidence == SignalEvidence::LiveVerified
+                && (order == EventOrder::InOrder
+                    || (order == EventOrder::Unsequenced
+                        && machine
+                            .as_ref()
+                            .is_some_and(|machine| machine.latest_trusted_sequence().is_none()))),
             event,
             receipt_order,
             machine,
@@ -79,6 +86,7 @@ impl SessionRegistry {
             machine,
             order,
             notification,
+            verified,
         } = change;
         debug_assert!(receipt_order > self.last_receipt_order);
         self.last_receipt_order = receipt_order;
@@ -108,12 +116,14 @@ impl SessionRegistry {
                 std::collections::btree_map::Entry::Occupied(mut entry) => {
                     let entry = entry.get_mut();
                     entry.machine = machine;
+                    entry.verified_this_run |= verified;
                     push_bounded(&mut entry.history, self.limits.events_per_session, record);
                 }
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     entry.insert(SessionEntry {
                         machine,
                         history: VecDeque::from([record]),
+                        verified_this_run: verified,
                     });
                 }
             }

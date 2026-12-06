@@ -18,7 +18,7 @@ mod values;
 pub use backups::{
     BackupOutcome, DAILY_INTERVAL, DeleteConsent, ROUTINE_BACKUP_LIMIT, RoutineBackup,
 };
-pub use db::{Storage, WriteTransaction};
+pub use db::{RuntimeLease, Storage, WriteTransaction};
 pub use error::{Result, StorageError};
 pub use events::{EventInsert, StoredEvent};
 pub use history::{

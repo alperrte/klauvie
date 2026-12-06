@@ -42,6 +42,16 @@ pub enum DeleteConsent {
 }
 
 impl Storage {
+    /// Migration copies contain unversioned deletion history. Expose only their count.
+    pub fn quarantined_recovery_count(&self) -> Result<usize> {
+        recovery_count(&self.directory)
+    }
+
+    /// All legacy migration copies lack proof of later user deletions. Never open or copy them.
+    pub fn validate_legacy_recovery_restore() -> Result<()> {
+        Err(StorageError::UnprovenRecovery)
+    }
+
     pub fn routine_backups(&self) -> Result<Vec<RoutineBackup>> {
         let _guard = lifecycle_lock(&self.directory)?;
         routine_paths(&self.directory)?
@@ -246,6 +256,25 @@ fn random_name(name: &str, prefix: &str, extension: &str) -> bool {
 
 fn recovery_name(name: &str) -> bool {
     random_name(name, "pre-migration-", ".db")
+}
+
+pub(crate) fn require_no_recovery(directory: &Path) -> Result<()> {
+    if recovery_count(directory)? > 0 {
+        return Err(StorageError::UnprovenRecovery);
+    }
+    Ok(())
+}
+
+fn recovery_count(directory: &Path) -> Result<usize> {
+    let mut count = 0;
+    for item in fs::read_dir(directory)? {
+        let item = item?;
+        if item.file_name().to_str().is_some_and(recovery_name) {
+            privacy::check_files(&item.path())?;
+            count += 1;
+        }
+    }
+    Ok(count)
 }
 
 fn staging_name(name: &str) -> bool {

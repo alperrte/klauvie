@@ -26,6 +26,15 @@ pub struct StoredNotification {
 }
 
 impl Storage {
+    pub fn pending_notification_count(&self) -> Result<u64> {
+        let count: i64 = self.connection.query_row(
+            "SELECT count(*) FROM notifications WHERE dismissed_at_utc IS NULL",
+            [],
+            |row| row.get(0),
+        )?;
+        u64::try_from(count).map_err(|_| StorageError::InvalidSchema)
+    }
+
     pub fn notification(&self, receipt_order: i64) -> Result<Option<StoredNotification>> {
         let mut query = self.connection.prepare(&format!(
             "SELECT {COLUMNS} FROM notifications WHERE receipt_order = ?1"

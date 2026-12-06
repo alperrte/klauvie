@@ -1,6 +1,7 @@
 use std::{
     cell::RefCell,
     fs::{self, File, TryLockError},
+    io,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -13,6 +14,37 @@ pub(crate) const BUSY_TIMEOUT: Duration = Duration::from_millis(500);
 pub(crate) const FILENAME: &str = "klauvie.db";
 pub(crate) const ACCESS_LOCK: &str = ".klauvie-access.lock";
 pub(crate) const LIFECYCLE_LOCK: &str = ".klauvie-lifecycle.lock";
+const INSTANCE_LOCK: &str = ".klauvie-runtime.lock";
+
+/// Owned by the host and any draining worker. Closing the last handle releases ownership.
+pub struct RuntimeLease {
+    directory: PathBuf,
+    _file: File,
+}
+
+impl RuntimeLease {
+    pub fn acquire(directory: impl AsRef<Path>) -> Result<Option<Self>> {
+        let directory = privacy::directory(directory.as_ref())?;
+        match lock(&directory, INSTANCE_LOCK, false, true) {
+            Ok(file) => Ok(Some(Self {
+                directory,
+                _file: file,
+            })),
+            Err(StorageError::Busy) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    #[cfg(windows)]
+    pub fn default_directory() -> Result<PathBuf> {
+        let local = std::env::var_os("LOCALAPPDATA").ok_or(StorageError::MissingLocalAppData)?;
+        Ok(privacy::directory(&Path::new(&local).join("Klauvie"))?.join("data"))
+    }
+
+    pub fn directory(&self) -> &Path {
+        &self.directory
+    }
+}
 
 pub struct Storage {
     pub(crate) connection: Connection,
@@ -34,6 +66,15 @@ impl Storage {
         let directory = privacy::directory(data_directory.as_ref())?;
         let access = lock(&directory, ACCESS_LOCK, true, true)?;
         let path = directory.join(FILENAME);
+        // An interrupted repair or an external deletion must not silently create a fresh DB.
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if meta.len() == 0 => crate::backups::require_no_recovery(&directory)?,
+            Ok(_) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                crate::backups::require_no_recovery(&directory)?;
+            }
+            Err(error) => return Err(error.into()),
+        }
         privacy::prepare_database(&path)?;
         if fs::metadata(&path)?.len() > 0 {
             let mut read_only = connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
@@ -57,10 +98,7 @@ impl Storage {
     /// Production data directory on Windows. Tests supply a dedicated temporary directory.
     #[cfg(windows)]
     pub fn open_default() -> Result<Self> {
-        let local_app_data =
-            std::env::var_os("LOCALAPPDATA").ok_or(StorageError::MissingLocalAppData)?;
-        let root = privacy::directory(&Path::new(&local_app_data).join("Klauvie"))?;
-        Self::open(root.join("data"))
+        Self::open(RuntimeLease::default_directory()?)
     }
 
     /// The closure can commit an event, its session summary and its notification atomically.

@@ -74,12 +74,28 @@ impl Endpoint {
         &mut self,
         handle: impl FnOnce(Vec<u8>) -> F,
     ) -> io::Result<()> {
-        let mut connection = Connection(Some(self.listener.accept().await?));
-        let stream = connection.0.as_mut().ok_or(io::ErrorKind::NotConnected)?;
-        timeout(IPC_BUDGET, protocol::receive(stream, &self.key, handle))
-            .await
-            .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
+        self.receive_connection(handle).await?
     }
+
+    /// Outer errors indicate listener failure. Inner errors concern one client only.
+    pub async fn receive_connection<F: std::future::Future<Output = Ack>>(
+        &mut self,
+        handle: impl FnOnce(Vec<u8>) -> F,
+    ) -> io::Result<io::Result<()>> {
+        receive_connection(&self.listener, &self.key, handle).await
+    }
+}
+
+async fn receive_connection<F: std::future::Future<Output = Ack>>(
+    listener: &Listener,
+    key: &protocol::Key,
+    handle: impl FnOnce(Vec<u8>) -> F,
+) -> io::Result<io::Result<()>> {
+    let mut connection = Connection(Some(listener.accept().await?));
+    let stream = connection.0.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+    Ok(timeout(IPC_BUDGET, protocol::receive(stream, key, handle))
+        .await
+        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())))
 }
 
 impl Drop for Endpoint {
@@ -261,6 +277,39 @@ mod tests {
     use super::*;
     use std::sync::atomic::AtomicU8;
     use tokio::io::AsyncWriteExt;
+
+    #[test]
+    fn isolated_pipe_keeps_listener_available_after_client_error() {
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let key = Zeroizing::new(protocol::random().unwrap());
+            let name = pipe_name(&protocol::random().unwrap());
+            let listener = listen(&name, &logon_sid().unwrap()).unwrap();
+            let mut bad = ClientOptions::new().open(&name).unwrap();
+            bad.write_u8(255).await.unwrap();
+            let result =
+                receive_connection(&listener, &key, |_| std::future::ready(Ack::Busy)).await;
+            assert!(
+                result.unwrap().is_err(),
+                "client error must not require listener retry"
+            );
+            drop(bad);
+
+            let mut client = ClientOptions::new().open(&name).unwrap();
+            let client_key = Zeroizing::new(*key);
+            let sent = tokio::spawn(async move {
+                protocol::send(&mut client, &client_key, b"fixture", &AtomicU8::new(0)).await
+            });
+            receive_connection(&listener, &key, |body| {
+                assert_eq!(body, b"fixture");
+                std::future::ready(Ack::Durable)
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(sent.await.unwrap().unwrap(), Ack::Durable);
+        });
+    }
 
     #[test]
     fn windows_pipe_authentication_limits_and_delivery() {

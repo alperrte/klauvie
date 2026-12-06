@@ -1,4 +1,4 @@
-use std::time::SystemTime;
+use std::{sync::Mutex, time::SystemTime};
 
 use klauvie_adapters::{HookEvent, HookKind, Tool, decode_observation, normalize_observation};
 use klauvie_core::{
@@ -26,6 +26,7 @@ pub enum PanelCapability {
 
 /// Caller attestation for a live-tested configuration dedicated to one panel surface.
 /// A configuration ID in an incoming hook is a correlation label, not proof of origin.
+#[derive(Clone)]
 pub struct PanelTrust {
     provider: Provider,
     configuration: ConfigurationId,
@@ -78,6 +79,7 @@ pub struct ReceiverResult {
 }
 
 /// Receipt for a correlated Stop from a configuration explicitly bound to a panel.
+#[derive(Debug)]
 pub struct PanelDelivery {
     pub(crate) provider: Provider,
     pub(crate) configuration: ConfigurationId,
@@ -160,13 +162,34 @@ impl EventReceiver {
 pub struct PersistentEventReceiver {
     coordinator: EventCoordinator,
     panel_trust: Vec<PanelTrust>,
+    providers: Mutex<[ProviderHealth; 2]>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ProviderHealth {
+    Unknown,
+    Configured,
+    AuthenticatedLocalTransport,
+    VerifiedPanelDelivery,
+}
+
+fn provider_index(provider: Provider) -> usize {
+    match provider {
+        Provider::Claude => 0,
+        Provider::Codex => 1,
+    }
 }
 
 impl PersistentEventReceiver {
     pub fn new(coordinator: EventCoordinator, panel_trust: Vec<PanelTrust>) -> Self {
+        let mut providers = [ProviderHealth::Unknown; 2];
+        for trust in &panel_trust {
+            providers[provider_index(trust.provider)] = ProviderHealth::Configured;
+        }
         Self {
             coordinator,
             panel_trust,
+            providers: Mutex::new(providers),
         }
     }
 
@@ -176,6 +199,35 @@ impl PersistentEventReceiver {
 
     pub fn into_coordinator(self) -> EventCoordinator {
         self.coordinator
+    }
+
+    pub fn provider_health(&self, provider: Provider) -> ProviderHealth {
+        self.providers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())[provider_index(provider)]
+    }
+
+    pub fn capability_verified(
+        &self,
+        provider: Provider,
+        configuration: &ConfigurationId,
+        capability: PanelCapability,
+    ) -> bool {
+        (provider == Provider::Claude || capability == PanelCapability::Stop)
+            && self.panel_trust.iter().any(|trust| {
+                trust.provider == provider
+                    && trust.configuration == *configuration
+                    && trust.capabilities.contains(&capability)
+            })
+    }
+
+    fn note_provider(&self, provider: Provider, health: ProviderHealth) {
+        let mut providers = self
+            .providers
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        let value = &mut providers[provider_index(provider)];
+        *value = (*value).max(health);
     }
 
     /// Call after IPC authentication. Status and post-commit notifications are read from the coordinator.
@@ -190,7 +242,12 @@ impl PersistentEventReceiver {
         let Some((event, evidence, receipt)) = prepare(body, now, &self.panel_trust) else {
             return Ok((Ack::Rejected, None));
         };
+        let provider = event.provider;
+        self.note_provider(provider, ProviderHealth::AuthenticatedLocalTransport);
         let ack = self.coordinator.submit(event, evidence)?.result().await?;
+        if ack == Ack::Durable && receipt.is_some() {
+            self.note_provider(provider, ProviderHealth::VerifiedPanelDelivery);
+        }
         Ok((ack, if ack == Ack::Durable { receipt } else { None }))
     }
 
@@ -204,6 +261,22 @@ impl PersistentEventReceiver {
                 }
             })
             .await
+    }
+
+    #[cfg(windows)]
+    pub(crate) async fn serve_once(
+        &self,
+        endpoint: &mut klauvie_ipc::Endpoint,
+    ) -> std::io::Result<()> {
+        let _connection = endpoint
+            .receive_connection(|body| async move {
+                match self.accept_authenticated(&body, SystemTime::now()).await {
+                    Ok((ack, _)) => ack,
+                    Err(error) => error.ack(),
+                }
+            })
+            .await?;
+        Ok(())
     }
 }
 

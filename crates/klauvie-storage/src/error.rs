@@ -10,11 +10,22 @@ pub enum StorageError {
     UnsupportedSchema(i64),
     InsecurePath,
     ApprovalRequired,
+    UnprovenRecovery,
     MissingLocalAppData,
     Busy,
     Io(io::ErrorKind),
     Database(rusqlite::ErrorCode),
     Migration { version: i64, cause: Box<Self> },
+}
+
+impl StorageError {
+    /// An invalid write can be rejected without declaring the SQLite connection broken.
+    pub fn is_write_rejection(&self) -> bool {
+        matches!(
+            self,
+            Self::InvalidInput(_) | Self::Database(rusqlite::ErrorCode::ConstraintViolation)
+        )
+    }
 }
 
 impl From<io::Error> for StorageError {
@@ -46,6 +57,9 @@ impl fmt::Display for StorageError {
             Self::InsecurePath => f.write_str("could not establish private database storage"),
             Self::ApprovalRequired => {
                 f.write_str("explicit approval is required to delete local data")
+            }
+            Self::UnprovenRecovery => {
+                f.write_str("recovery snapshot cannot prove current retention and deletion rules")
             }
             Self::MissingLocalAppData => f.write_str("LOCALAPPDATA is unavailable"),
             Self::Busy => f.write_str("database is busy"),
