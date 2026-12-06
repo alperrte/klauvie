@@ -71,6 +71,9 @@ jobs:
           cargo test --all-targets --locked
           cargo build --release --locked
 
+      - name: Verify checks left tracked files unchanged
+        run: git diff --exit-code
+
       - name: Save Cargo dependency cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

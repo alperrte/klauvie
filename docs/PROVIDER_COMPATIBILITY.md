@@ -1,5 +1,7 @@
 # KL-004 · Sağlayıcı uyumluluğu
 
+KL-005E’de sentetik hook süreçleriyle Windows IPC → coordinator → SQLite → ACK hattı doğrulandı. Gerçek Claude Code ve Codex VS Code panellerinde KL-004 `Stop` teslimi doğrulanmış durumda. Bu iki panelden KL-005 kalıcı runtime’a `Stop` → P2 → yeniden açılışta pending bildirim akışı **NOT VERIFIED**. Fixture sonuçları permission ve question yetenekleri için yeni panel kanıtı oluşturmaz.
+
 **VERIFIED** yalıtılmış canlı denemede alındığı gözlenen yeteneği belirtir. **DOCUMENTED** sağlayıcının belgelediği sözleşmeyi, **PENDING MANUAL VERIFICATION** bu kuruluma özgü canlı testin beklediğini, **UNKNOWN** yeterli kanıt olmadığını ve **UNSUPPORTED** belirtilen taşımanın bu mekanizmayı sunmadığını belirtir. Otomatik fixture testleriyle gerçek panel teslimi ayrı doğrulanır.
 
 | Olay veya yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |

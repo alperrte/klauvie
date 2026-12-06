@@ -55,6 +55,52 @@ fn submit(pipeline: &EventCoordinator, input: NormalizedEvent) -> Result<Ack, Pi
     wait(pipeline.submit(input, SignalEvidence::LiveVerified)?)
 }
 
+#[test]
+fn real_retention_keeps_watermark_and_receipt_order_for_remaining_session() {
+    let (_temp, path, first) = fixture();
+    let old = event("retained-session", EventKind::SessionEnd, Some(40));
+    let key = old.session_key().unwrap();
+    assert_eq!(submit(&first, old), Ok(Ack::Queued));
+    let now = std::time::SystemTime::now();
+    let mut latest_activity = event("retained-session", EventKind::UserInputRequested, None);
+    latest_activity.received_at = now;
+    assert_eq!(
+        wait(
+            first
+                .submit(latest_activity, SignalEvidence::ObservedOnly)
+                .unwrap()
+        ),
+        Ok(Ack::Queued)
+    );
+    let stopped = first.shutdown().unwrap();
+    assert_eq!(stopped.last_committed_receipt, Some(2));
+
+    let mut storage = Storage::open(&path).unwrap();
+    assert_eq!(storage.retention_step(now, 64).unwrap().removed_events, [1]);
+    assert_eq!(
+        storage
+            .last_known_session(&key)
+            .unwrap()
+            .unwrap()
+            .session
+            .lifecycle,
+        SessionLifecycle::Ended
+    );
+    drop(storage);
+
+    let restarted = start(&path);
+    let mut stale = event("retained-session", EventKind::Stop, Some(39));
+    stale.received_at = now + Duration::from_secs(1);
+    assert_eq!(submit(&restarted, stale), Ok(Ack::Durable));
+    assert_eq!(restarted.status().last_committed_receipt, Some(3));
+    assert_eq!(
+        restarted.session(&key).unwrap().lifecycle,
+        SessionLifecycle::Ended
+    );
+    assert!(restarted.next_notification().is_none());
+    restarted.shutdown().unwrap();
+}
+
 fn until(pipeline: &EventCoordinator, ready: impl Fn(&PipelineStatus) -> bool) -> PipelineStatus {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {

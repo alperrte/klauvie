@@ -177,7 +177,11 @@ impl Storage {
             if base == db::FILENAME {
                 privacy::verify(&path, false)?;
                 main.push(path);
-            } else if routine_time(base).is_some() || recovery_name(base) || staging_name(base) {
+            } else if routine_time(base).is_some()
+                || recovery_name(base)
+                || staging_name(base)
+                || migration_staging_name(base)
+            {
                 privacy::verify(&path, false)?;
                 backups.push(path);
             }
@@ -259,10 +263,21 @@ fn recovery_name(name: &str) -> bool {
 }
 
 pub(crate) fn require_no_recovery(directory: &Path) -> Result<()> {
-    if recovery_count(directory)? > 0 {
-        return Err(StorageError::UnprovenRecovery);
+    for item in fs::read_dir(directory)? {
+        let item = item?;
+        let name = item.file_name();
+        if name.to_str().is_some_and(|name| {
+            let base = strip_sidecar(name);
+            recovery_name(base) || routine_time(base).is_some() || migration_staging_name(base)
+        }) {
+            return Err(StorageError::UnprovenRecovery);
+        }
     }
     Ok(())
+}
+
+fn migration_staging_name(name: &str) -> bool {
+    random_name(name, "pre-migration-", ".tmp")
 }
 
 fn recovery_count(directory: &Path) -> Result<usize> {

@@ -66,12 +66,13 @@ impl Storage {
         let directory = privacy::directory(data_directory.as_ref())?;
         let access = lock(&directory, ACCESS_LOCK, true, true)?;
         let path = directory.join(FILENAME);
-        // An interrupted repair or an external deletion must not silently create a fresh DB.
+        privacy::check_files(&path)?;
+        // Preserve orphaned journals and recovery copies when the primary is missing or empty.
         match fs::symlink_metadata(&path) {
-            Ok(meta) if meta.len() == 0 => crate::backups::require_no_recovery(&directory)?,
+            Ok(meta) if meta.len() == 0 => require_no_recovery(&directory, &path)?,
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                crate::backups::require_no_recovery(&directory)?;
+                require_no_recovery(&directory, &path)?;
             }
             Err(error) => return Err(error.into()),
         }
@@ -119,6 +120,15 @@ impl Storage {
         transaction.commit()?;
         Ok(result)
     }
+}
+
+fn require_no_recovery(directory: &Path, path: &Path) -> Result<()> {
+    for suffix in ["-wal", "-shm", "-journal"] {
+        if privacy::sidecar(path, suffix).try_exists()? {
+            return Err(StorageError::UnprovenRecovery);
+        }
+    }
+    crate::backups::require_no_recovery(directory)
 }
 
 /// Writes are only exposed inside a storage transaction.

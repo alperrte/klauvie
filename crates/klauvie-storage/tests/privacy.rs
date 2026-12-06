@@ -33,7 +33,7 @@ fn protects_database_and_live_wal_artifacts() {
     #[cfg(windows)]
     {
         use windows_permissions::{
-            constants::{SeObjectType, SecurityInformation},
+            constants::{AceFlags, SeObjectType, SecurityInformation},
             utilities::current_process_sid,
             wrappers::GetNamedSecurityInfo,
         };
@@ -47,10 +47,90 @@ fn protects_database_and_live_wal_artifacts() {
             .unwrap();
             assert_eq!(security.owner(), Some(&*sid));
             let dacl = security.dacl().unwrap();
-            assert_eq!(dacl.get_ace(0).unwrap().sid(), Some(&*sid));
+            let entry = dacl.get_ace(0).unwrap();
+            assert_eq!(entry.sid(), Some(&*sid));
+            if file == &directory {
+                assert!(
+                    entry
+                        .flags()
+                        .contains(AceFlags::ObjectInherit | AceFlags::ContainerInherit)
+                );
+            } else {
+                assert!(entry.flags().contains(AceFlags::Inherited));
+            }
             assert!(dacl.get_ace(1).is_none());
         }
     }
+}
+
+#[test]
+fn opening_missing_primary_preserves_wal_and_recovery_files() {
+    let root = tempfile::tempdir().unwrap();
+    for name in [
+        "daily-1042.db",
+        "pre-migration-AbCd09.db",
+        "pre-migration-AbCd09.tmp",
+        "klauvie.db-wal",
+    ] {
+        let path = root.path().join(name.replace('.', "-"));
+        drop(Storage::open(&path).unwrap());
+        fs::remove_file(path.join("klauvie.db")).unwrap();
+        let artifact = path.join(name);
+        fs::write(&artifact, b"synthetic unverified artifact").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&artifact, fs::Permissions::from_mode(0o600)).unwrap();
+        }
+        assert!(matches!(
+            Storage::open(&path),
+            Err(StorageError::UnprovenRecovery)
+        ));
+        assert!(!path.join("klauvie.db").exists());
+        assert_eq!(
+            fs::read(artifact).unwrap(),
+            b"synthetic unverified artifact"
+        );
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_rejects_junction_and_accepts_private_unicode_long_path() {
+    let root = tempfile::tempdir().unwrap();
+    let real = root.path().join("real");
+    drop(Storage::open(&real).unwrap());
+    let junction = root.path().join("junction");
+    let status = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "$ErrorActionPreference='Stop'; New-Item -ItemType Junction -Path $env:KLAUVIE_TEST_JUNCTION -Target $env:KLAUVIE_TEST_DEST | Out-Null"])
+        .env("KLAUVIE_TEST_JUNCTION", &junction)
+        .env("KLAUVIE_TEST_DEST", &real)
+        .status().unwrap();
+    assert!(status.success());
+    assert!(matches!(
+        Storage::open(&junction),
+        Err(StorageError::InsecurePath)
+    ));
+    fs::remove_dir(&junction).unwrap();
+    assert!(real.join("klauvie.db").is_file());
+
+    let mut deep = root.path().to_owned();
+    for _ in 0..6 {
+        deep.push("Türkçe-çalışma-klasörü-korunan-veri-dizini-0123456789");
+        fs::create_dir(&deep).unwrap();
+    }
+    let directory = deep.join("kalıcı-veri");
+    assert!(directory.as_os_str().len() > 260);
+    let mut storage = Storage::open(&directory).unwrap();
+    storage
+        .transaction(|tx| tx.set_retention_days(RetentionDays::Thirty))
+        .unwrap();
+    drop(storage);
+    assert_eq!(
+        Storage::open(&directory).unwrap().retention_days().unwrap(),
+        RetentionDays::Thirty
+    );
 }
 
 #[test]

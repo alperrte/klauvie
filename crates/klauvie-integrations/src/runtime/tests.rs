@@ -140,6 +140,120 @@ fn empty_start_applies_v3_before_receiver_and_instance_is_exclusive() {
 }
 
 #[test]
+fn simultaneous_launches_admit_one_host_and_one_focus_request() {
+    let (_temp, path) = fixture();
+    drop(Storage::open(&path).unwrap());
+    let barrier = std::sync::Barrier::new(2);
+    let results = thread::scope(|scope| {
+        let launch = || {
+            barrier.wait();
+            RuntimeHost::launch_portable(&path, Vec::new()).unwrap()
+        };
+        let a = scope.spawn(launch);
+        let b = scope.spawn(launch);
+        [a.join().unwrap(), b.join().unwrap()]
+    });
+    let mut focus = 0;
+    for result in results {
+        match result {
+            Launch::Host(mut host) => {
+                assert!(host.running.is_some());
+                assert!(matches!(
+                    host.shutdown().unwrap(),
+                    ShutdownOutcome::Stopped(_)
+                ));
+            }
+            Launch::FocusExistingInstance => focus += 1,
+        }
+    }
+    assert_eq!(focus, 1);
+}
+
+#[test]
+fn runtime_starts_with_historical_v1_and_v2_databases() {
+    const V1: &str = include_str!("../../../klauvie-storage/migrations/001_initial.sql");
+    const V2: &str = include_str!("../../../klauvie-storage/migrations/002_session_watermarks.sql");
+    for version in [1, 2] {
+        let (_temp, path) = fixture();
+        drop(Storage::open(&path).unwrap());
+        let file = path.join("klauvie.db");
+        fs::OpenOptions::new()
+            .write(true)
+            .truncate(true)
+            .open(&file)
+            .unwrap();
+        let db = rusqlite::Connection::open(&file).unwrap();
+        db.execute_batch("PRAGMA auto_vacuum=INCREMENTAL;").unwrap();
+        db.execute_batch(V1).unwrap();
+        db.execute_batch(
+            "PRAGMA application_id=1263288661; PRAGMA user_version=1;
+            INSERT INTO schema_migrations VALUES (1); INSERT INTO settings VALUES (1, 30);",
+        )
+        .unwrap();
+        if version == 2 {
+            db.execute_batch(V2).unwrap();
+            db.execute_batch("PRAGMA user_version=2; INSERT INTO schema_migrations VALUES (2);")
+                .unwrap();
+        }
+        drop(db);
+        let mut runtime = self::host(&path);
+        assert!(
+            runtime.health().startup_error.is_none(),
+            "{:?}",
+            runtime.health()
+        );
+        assert_eq!(runtime.health().sqlite, StorageHealth::Healthy);
+        runtime.shutdown().unwrap();
+        let storage = Storage::open(&path).unwrap();
+        assert_eq!(
+            storage.retention_days().unwrap(),
+            klauvie_storage::RetentionDays::Thirty
+        );
+        assert_eq!(storage.quarantined_recovery_count().unwrap(), 1);
+    }
+}
+
+#[test]
+fn watch_coalesces_multiple_commits_and_millis_handles_negative_subunits() {
+    assert_eq!(
+        UnixMillis::try_from(UNIX_EPOCH - Duration::from_micros(1)).unwrap(),
+        UnixMillis(-1)
+    );
+    assert_eq!(
+        UnixMillis::try_from(UNIX_EPOCH - Duration::from_micros(1_001)).unwrap(),
+        UnixMillis(-2)
+    );
+    assert_eq!(
+        UnixMillis::try_from(UNIX_EPOCH + Duration::from_micros(1_999)).unwrap(),
+        UnixMillis(1)
+    );
+    let (_temp, path) = fixture();
+    let mut host = host(&path);
+    let runtime = executor();
+    runtime.block_on(async {
+        let mut watch = host.subscribe();
+        let base = *watch.borrow_and_update();
+        for index in 0..24 {
+            let fixture = event(&format!("revision-fixture-{index}"), EventKind::Stop, None);
+            assert_eq!(
+                submit(&host, fixture, SignalEvidence::LiveVerified)
+                    .result()
+                    .await
+                    .unwrap(),
+                Ack::Durable
+            );
+        }
+        let latest = *watch.borrow_and_update();
+        assert!(latest >= base + 24);
+        let snapshot = host.snapshot(None, None, None).await.unwrap();
+        assert!(snapshot.revision >= latest);
+        assert_eq!(snapshot.notifications.records.len(), 24);
+        assert_eq!(snapshot.sessions.records.len(), 24);
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
 fn recovery_preserves_state_watermarks_and_pending_without_replaying_live_alerts() {
     let (_temp, path) = fixture();
     let mut first = host(&path);

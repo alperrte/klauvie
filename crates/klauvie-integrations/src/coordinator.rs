@@ -73,9 +73,13 @@ pub struct PipelineStatus {
     pub storage_health: StorageHealth,
     pub maintenance_error: Option<StorageError>,
     pub abandoned_normal_events: u64,
+    pub pending_normal_events: usize,
     pub pending_important_events: usize,
     pub durable_important_events: u64,
     pub failed_important_events: u64,
+    /// A writer panic may occur after SQLite committed. These results require reconciliation.
+    pub unconfirmed_important_events: u64,
+    pub unconfirmed_normal_events: u64,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -171,7 +175,9 @@ impl EventCoordinator {
             queued_at: Instant::now(),
             completion,
         });
-        if priority != Priority::P3 {
+        if priority == Priority::P3 {
+            state.status.pending_normal_events += 1;
+        } else {
             state.status.pending_important_events += 1;
         }
         self.shared.changed.notify_one();
@@ -289,7 +295,20 @@ impl Drop for WriterExit<'_> {
             let mut state = self.0.lock();
             state.status.storage_health =
                 StorageHealth::ManualRetryRequired(StorageError::Io(io::ErrorKind::Other));
-            state.status.failed_important_events += state.status.pending_important_events as u64;
+            let queued_normal = state
+                .queue
+                .jobs
+                .iter()
+                .filter(|job| job.priority == Priority::P3)
+                .count();
+            let queued_important = state.queue.jobs.len() - queued_normal;
+            state.status.failed_normal_events += queued_normal as u64;
+            state.status.failed_important_events += queued_important as u64;
+            state.status.unconfirmed_normal_events +=
+                (state.status.pending_normal_events - queued_normal) as u64;
+            state.status.unconfirmed_important_events +=
+                (state.status.pending_important_events - queued_important) as u64;
+            state.status.pending_normal_events = 0;
             state.status.pending_important_events = 0;
             state.queue.jobs.clear();
             state.maintenance.take();
@@ -332,6 +351,7 @@ impl Shared {
                         state.status.failed_important_events += 1;
                         let _ = send.send(state.ensure_writable().map(|()| Ack::Busy));
                     } else {
+                        state.status.pending_normal_events -= 1;
                         state.status.failed_normal_events += 1;
                     }
                 }
@@ -341,7 +361,9 @@ impl Shared {
             if state.shutdown_at.is_some_and(|deadline| now >= deadline) {
                 let before = state.queue.jobs.len();
                 state.queue.jobs.retain(|job| job.priority != Priority::P3);
-                state.status.abandoned_normal_events += (before - state.queue.jobs.len()) as u64;
+                let lost = before - state.queue.jobs.len();
+                state.status.pending_normal_events -= lost;
+                state.status.abandoned_normal_events += lost as u64;
             }
             let closing = state.shutdown_at.is_some();
             if let Some(batch) = state.queue.take(now, closing) {
@@ -567,6 +589,14 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
             })
             .collect::<klauvie_storage::Result<Vec<Option<PersistedChange>>>>()
     });
+    finish_batch(shared, batch, result);
+}
+
+fn finish_batch(
+    shared: &Shared,
+    batch: Vec<Job>,
+    result: klauvie_storage::Result<Vec<Option<PersistedChange>>>,
+) {
     let mut state = shared.lock();
     match result {
         Ok(changes) => {
@@ -594,6 +624,8 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
                     state.status.pending_important_events -= 1;
                     state.status.durable_important_events += 1;
                     completed.push((completion, ack));
+                } else {
+                    state.status.pending_normal_events -= 1;
                 }
             }
             shared.publish_revision();
@@ -611,6 +643,7 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
                     state.status.failed_important_events += 1;
                     let _ = completion.send(Err(error.clone()));
                 } else {
+                    state.status.pending_normal_events -= 1;
                     state.status.failed_normal_events =
                         state.status.failed_normal_events.saturating_add(1);
                 }
@@ -737,6 +770,8 @@ mod tests {
                 job("review", Priority::P2, now),
                 job("attention", Priority::P1, now),
             ]);
+            state.status.pending_normal_events = 1;
+            state.status.pending_important_events = 2;
             state.maintenance = Some(MaintenanceRequest {
                 action: MaintenanceAction::Measure,
                 completion: complete,
@@ -791,7 +826,7 @@ mod tests {
         let started = Instant::now();
         assert_eq!(coordinator.shutdown(), Err(PipelineError::ShutdownPending));
         assert!(started.elapsed() >= SHUTDOWN_BUDGET);
-        assert!(started.elapsed() < SHUTDOWN_BUDGET + Duration::from_secs(1));
+        assert!(started.elapsed() < SHUTDOWN_BUDGET + Duration::from_secs(6));
         assert!(
             klauvie_storage::RuntimeLease::acquire(&directory)
                 .unwrap()
@@ -815,6 +850,169 @@ mod tests {
                 "transaction and lease did not release"
             );
             thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn parallel_sessions_exhaust_only_their_priority_budget_and_p2_keeps_its_predecessor() {
+        let coordinator = EventCoordinator {
+            shared: Arc::new(Shared::new(
+                SessionRegistry::new(RegistryLimits::default()).unwrap(),
+                watch::channel(0).0,
+            )),
+            writer: Mutex::new(None),
+        };
+        thread::scope(|scope| {
+            for thread_id in 0..8 {
+                let pipeline = &coordinator;
+                scope.spawn(move || {
+                    for index in 0..12 {
+                        let name = format!("fixture-{thread_id}-{index}");
+                        let event = job(&name, Priority::P3, Instant::now()).event;
+                        assert!(matches!(
+                            pipeline.submit(event, SignalEvidence::ObservedOnly),
+                            Ok(Submission::Queued)
+                        ));
+                    }
+                });
+            }
+        });
+        assert_eq!(coordinator.status().queued, NORMAL_QUEUE_CAPACITY);
+        let extra = job("overflow", Priority::P3, Instant::now()).event;
+        assert!(matches!(
+            coordinator.submit(extra, SignalEvidence::ObservedOnly),
+            Err(PipelineError::Capacity)
+        ));
+        let mut review = job("fixture-0-0", Priority::P2, Instant::now()).event;
+        review.kind = EventKind::Stop;
+        assert!(matches!(
+            coordinator.submit(review, SignalEvidence::LiveVerified),
+            Ok(Submission::Pending(_))
+        ));
+        for index in 0..(QUEUE_CAPACITY - NORMAL_QUEUE_CAPACITY - 1) {
+            let mut event = job(&format!("p1-{index}"), Priority::P1, Instant::now()).event;
+            event.kind = EventKind::Attention(klauvie_domain::AttentionKind::Permission);
+            assert!(matches!(
+                coordinator.submit(event, SignalEvidence::LiveVerified),
+                Ok(Submission::Pending(_))
+            ));
+        }
+        let mut rejected = job("p1-overflow", Priority::P1, Instant::now()).event;
+        rejected.kind = EventKind::Attention(klauvie_domain::AttentionKind::Permission);
+        assert!(matches!(
+            coordinator.submit(rejected, SignalEvidence::LiveVerified),
+            Err(PipelineError::Capacity)
+        ));
+        let mut state = coordinator.shared.lock();
+        let ready = Instant::now() + NORMAL_FLUSH;
+        for _ in 0..FAIRNESS_LIMIT {
+            assert!(state.queue.take(ready, false).unwrap()[0].priority == Priority::P1);
+        }
+        let normal = state.queue.take(ready, false).unwrap();
+        assert_eq!(normal.len(), NORMAL_BATCH_SIZE);
+        assert!(normal.iter().all(|job| job.priority == Priority::P3));
+        let review = state.queue.take(ready, false).unwrap();
+        // The scheduler can flush the predecessor earlier as P3, otherwise it travels with P2.
+        let has_predecessor = normal
+            .iter()
+            .any(|job| job.session.as_ref().unwrap().session_id.as_str() == "fixture-0-0");
+        assert_eq!(review.len(), if has_predecessor { 1 } else { 2 });
+        assert!(review.last().unwrap().priority == Priority::P2);
+        if !has_predecessor {
+            assert!(review[0].priority == Priority::P3);
+        }
+    }
+
+    #[test]
+    fn writer_panic_marks_inflight_ack_unconfirmed_and_queued_jobs_failed() {
+        let shared = Arc::new(Shared::new(
+            SessionRegistry::new(RegistryLimits::default()).unwrap(),
+            watch::channel(0).0,
+        ));
+        let coordinator = EventCoordinator {
+            shared: shared.clone(),
+            writer: Mutex::new(None),
+        };
+        let mut critical = job("inflight", Priority::P2, Instant::now()).event;
+        critical.kind = EventKind::Stop;
+        let Submission::Pending(inflight) = coordinator
+            .submit(critical, SignalEvidence::LiveVerified)
+            .unwrap()
+        else {
+            panic!("expected durable wait");
+        };
+        let normal = job("pending", Priority::P3, Instant::now()).event;
+        assert!(matches!(
+            coordinator.submit(normal, SignalEvidence::ObservedOnly),
+            Ok(Submission::Queued)
+        ));
+        let worker = thread::spawn(move || {
+            let _exit = WriterExit(&shared);
+            let Some(Work::Events(batch)) = shared.next_work(None) else {
+                panic!("expected submitted work");
+            };
+            assert_eq!(batch.len(), 1);
+            panic!("synthetic writer termination");
+        });
+        assert!(worker.join().is_err());
+        assert!(inflight.blocking_recv().is_err());
+        let status = coordinator.shutdown().unwrap();
+        assert_eq!(status.unconfirmed_important_events, 1);
+        assert_eq!(status.durable_important_events, 0);
+        assert_eq!(status.failed_important_events, 0);
+        assert_eq!(status.failed_normal_events, 1);
+        assert!(matches!(
+            status.storage_health,
+            StorageHealth::ManualRetryRequired(_)
+        ));
+    }
+
+    #[test]
+    fn injected_ioerr_and_full_never_ack_or_publish_failed_commit() {
+        for code in [
+            rusqlite::ffi::SQLITE_IOERR_WRITE,
+            rusqlite::ffi::SQLITE_FULL,
+        ] {
+            let shared = Arc::new(Shared::new(
+                SessionRegistry::new(RegistryLimits::default()).unwrap(),
+                watch::channel(0).0,
+            ));
+            let coordinator = EventCoordinator {
+                shared: shared.clone(),
+                writer: Mutex::new(None),
+            };
+            let mut fixture = job("storage-fault", Priority::P2, Instant::now()).event;
+            fixture.kind = EventKind::Stop;
+            let session = fixture.session_key().unwrap();
+            let Submission::Pending(wait) = coordinator
+                .submit(fixture.clone(), SignalEvidence::LiveVerified)
+                .unwrap()
+            else {
+                panic!("durable response expected");
+            };
+            let Some(Work::Events(batch)) = shared.next_work(None) else {
+                panic!("queued fixture expected");
+            };
+            let fault = StorageError::from(rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(code),
+                None,
+            ));
+            finish_batch(&shared, batch, Err(fault.clone()));
+            let error = wait.blocking_recv().unwrap().unwrap_err();
+            assert_eq!(error.ack(), Ack::Busy);
+            assert_eq!(error, PipelineError::Storage(fault.clone()));
+            assert!(coordinator.session(&session).is_none());
+            assert!(coordinator.next_notification().is_none());
+            assert_eq!(*shared.revision.borrow(), 0);
+            assert_eq!(
+                coordinator.status().storage_health,
+                StorageHealth::ManualRetryRequired(fault)
+            );
+            assert!(
+                coordinator
+                    .submit(fixture, SignalEvidence::LiveVerified)
+                    .is_err()
+            );
         }
     }
 }

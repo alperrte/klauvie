@@ -261,4 +261,41 @@ mod tests {
                 }
             });
     }
+
+    #[test]
+    fn authentication_tags_bind_direction_version_body_and_both_nonces() {
+        let exchange = Exchange {
+            key: &[7; 32],
+            version: VERSION,
+            client: [1; 32],
+            server: [2; 32],
+        };
+        let tag = exchange.tag(b'B', b"fixture");
+        assert_ne!(tag, exchange.tag(b'A', b"fixture"));
+        assert_ne!(tag, exchange.tag(b'B', b"changed fixture"));
+        assert_ne!(
+            tag,
+            Exchange {
+                server: [3; 32],
+                ..exchange
+            }
+            .tag(b'B', b"fixture")
+        );
+        assert_ne!(
+            tag,
+            Exchange {
+                client: [4; 32],
+                ..exchange
+            }
+            .tag(b'B', b"fixture")
+        );
+        assert_ne!(
+            tag,
+            Exchange {
+                version: LEGACY,
+                ..exchange
+            }
+            .tag(b'B', b"fixture")
+        );
+    }
 }

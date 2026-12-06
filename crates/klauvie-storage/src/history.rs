@@ -81,7 +81,39 @@ pub struct HistoryPage<T, C> {
     pub next: Option<C>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistorySnapshot {
+    pub sessions: HistoryPage<LastKnownSession, SessionCursor>,
+    pub notifications: HistoryPage<StoredNotification, NotificationCursor>,
+}
+
 impl Storage {
+    /// Both pages come from one read transaction even if another SQLite handle commits.
+    pub fn history_snapshot(
+        &self,
+        sessions: Option<SessionCursor>,
+        notifications: Option<NotificationCursor>,
+        notification_filter: &NotificationHistoryFilter,
+    ) -> Result<HistorySnapshot> {
+        self.read_consistent(|storage| {
+            Ok(HistorySnapshot {
+                sessions: storage.session_history(&HistoryFilter::default(), sessions, None)?,
+                notifications: storage.notification_history(
+                    notification_filter,
+                    notifications,
+                    None,
+                )?,
+            })
+        })
+    }
+
+    fn read_consistent<T>(&self, query: impl FnOnce(&Self) -> Result<T>) -> Result<T> {
+        let read = self.connection.unchecked_transaction()?;
+        let results = query(self)?;
+        read.commit()?;
+        Ok(results)
+    }
+
     pub fn event_history(
         &self,
         filter: &EventHistoryFilter,
@@ -223,6 +255,9 @@ impl Storage {
         Ok(HistoryPage { records, next })
     }
 }
+
+#[cfg(test)]
+mod snapshot_tests;
 
 fn max(connection: &Connection, sql: &str) -> Result<i64> {
     Ok(connection.query_row(sql, [], |row| row.get(0))?)

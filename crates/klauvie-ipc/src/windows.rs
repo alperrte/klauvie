@@ -320,6 +320,10 @@ mod tests {
                 Endpoint::bind().is_err(),
                 "first instance must reject a collision"
             );
+            let entry = credential(&logon_sid().unwrap()).unwrap();
+            let stored = Zeroizing::new(entry.get_secret().unwrap());
+            assert_eq!(stored.len(), CREDENTIAL_BYTES);
+            assert!(stored[..ADDRESS_BYTES] == endpoint.address);
             let name = pipe_name(&endpoint.address);
 
             let mut wrong = ClientOptions::new().open(&name).unwrap();
@@ -390,6 +394,7 @@ mod tests {
             let old_address = endpoint.address;
             let old_key = Zeroizing::new(*endpoint.key);
             drop(endpoint);
+            assert!(entry.get_secret().is_err());
             let before = Instant::now();
             assert_eq!(forward(b"fixture"), Delivery::Unavailable);
             eprintln!("Offline exit: {:?}", before.elapsed());

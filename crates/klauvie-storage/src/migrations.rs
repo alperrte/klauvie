@@ -7,6 +7,9 @@ use rusqlite::{
 
 use crate::{Result, StorageError, db, privacy};
 
+#[cfg(test)]
+mod regressions;
+
 const APPLICATION_ID: i64 = 0x4b4c4155; // KLAU
 const V1: &str = include_str!("../migrations/001_initial.sql");
 const V2: &str = include_str!("../migrations/002_session_watermarks.sql");
@@ -27,6 +30,7 @@ const MIGRATIONS: &[Migration] = &[
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
+#[derive(Clone, Copy)]
 struct Migration {
     sql: &'static str,
     verify: fn(&Connection) -> Result<()>,
@@ -163,21 +167,31 @@ fn verify_schema(connection: &Connection, sql: &str) -> Result<()> {
 fn backup(source: &Connection, directory: &Path) -> Result<PathBuf> {
     let output = tempfile::Builder::new()
         .prefix("pre-migration-")
-        .suffix(".db")
+        .suffix(".tmp")
         .tempfile_in(directory)?;
     privacy::verify(output.path(), false)?;
     {
         let mut dest = db::connect(output.path(), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        let backup = Backup::new(source, &mut dest)?;
-        // One step takes a consistent snapshot and does not retry indefinitely on a lock.
-        match backup.step(-1)? {
-            StepResult::Done => {}
-            _ => return Err(StorageError::Busy),
+        {
+            let backup = Backup::new(source, &mut dest)?;
+            match backup.step(-1)? {
+                StepResult::Done => {}
+                _ => return Err(StorageError::Busy),
+            }
         }
+        let mode: String =
+            dest.pragma_update_and_check(None, "journal_mode", "DELETE", |row| row.get(0))?;
+        if !mode.eq_ignore_ascii_case("delete") {
+            return Err(StorageError::Busy);
+        }
+        dest.close().map_err(|(_, error)| error)?;
     }
     privacy::check_files(output.path())?;
     output.as_file().sync_all()?;
-    let (_, path) = output.keep().map_err(|error| error.error)?;
+    let path = output.path().with_extension("db");
+    output
+        .persist_noclobber(&path)
+        .map_err(|error| error.error)?;
     Ok(path)
 }
 

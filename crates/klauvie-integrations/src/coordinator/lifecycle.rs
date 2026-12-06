@@ -2,8 +2,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use klauvie_storage::{
     ActivityClear, BackupOutcome, CLEANUP_CHUNK, Checkpoint, CleanupStep, DAILY_INTERVAL,
-    HistoryFilter, NotificationCursor, NotificationHistoryFilter, RetentionDays, SessionCursor,
-    Storage, StorageSize, VACUUM_PAGES, VacuumStep,
+    NotificationCursor, NotificationHistoryFilter, RetentionDays, SessionCursor, Storage,
+    StorageSize, VACUUM_PAGES, VacuumStep,
 };
 use tokio::sync::oneshot;
 
@@ -271,13 +271,11 @@ fn perform(
             notifications,
             notification_filter,
         } => {
-            let sessions = storage.session_history(&HistoryFilter::default(), sessions, None)?;
-            let notifications =
-                storage.notification_history(&notification_filter, notifications, None)?;
+            let data = storage.history_snapshot(sessions, notifications, &notification_filter)?;
             let state = shared.lock();
             MaintenanceResult::Snapshot(read_data(
-                sessions,
-                notifications,
+                data.sessions,
+                data.notifications,
                 *shared.revision.borrow(),
                 |key| {
                     state

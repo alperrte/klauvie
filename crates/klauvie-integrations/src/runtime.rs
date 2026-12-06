@@ -9,8 +9,8 @@ use std::{
 use klauvie_core::{NotificationEvent, RegistryLimits};
 use klauvie_domain::{ConfigurationId, Provider};
 use klauvie_storage::{
-    DeleteConsent, DismissalFilter, HistoryFilter, NotificationCursor, NotificationHistoryFilter,
-    RuntimeLease, SessionCursor, Storage, StorageError,
+    DeleteConsent, DismissalFilter, NotificationCursor, NotificationHistoryFilter, RuntimeLease,
+    SessionCursor, Storage, StorageError,
 };
 use tokio::sync::watch;
 
@@ -178,9 +178,10 @@ impl RuntimeHost {
     fn start(&mut self) -> Result<(), RuntimeError> {
         let storage = Storage::open(self.lease.directory())?;
         self.quarantined = storage.quarantined_recovery_count()?;
+        let data = storage.history_snapshot(None, None, &pending_filter())?;
         snapshot::read_data(
-            storage.session_history(&HistoryFilter::default(), None, None)?,
-            storage.notification_history(&pending_filter(), None, None)?,
+            data.sessions,
+            data.notifications,
             *self.revision.borrow(),
             |_| false,
         )?;

@@ -23,8 +23,8 @@ pub use error::{Result, StorageError};
 pub use events::{EventInsert, StoredEvent};
 pub use history::{
     DEFAULT_HISTORY_PAGE, DismissalFilter, EventCursor, EventHistoryFilter, HistoryFilter,
-    HistoryPage, MAX_HISTORY_PAGE, NotificationCursor, NotificationHistoryFilter, ReadFilter,
-    SessionCursor,
+    HistoryPage, HistorySnapshot, MAX_HISTORY_PAGE, NotificationCursor, NotificationHistoryFilter,
+    ReadFilter, SessionCursor,
 };
 pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep};
 pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};
