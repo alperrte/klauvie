@@ -6,7 +6,7 @@ use rusqlite::{Row, params};
 
 use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
 
-const COLUMNS: &str = "receipt_order, provider, provider_session_id, kind, priority, created_utc, read_at_utc, dismissed_at_utc";
+pub(crate) const COLUMNS: &str = "receipt_order, provider, provider_session_id, kind, priority, created_utc, read_at_utc, dismissed_at_utc";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotificationView {
@@ -66,10 +66,7 @@ impl WriteTransaction<'_> {
         kind: NotificationKind,
         created_at: SystemTime,
     ) -> Result<()> {
-        let (kind, priority) = match kind {
-            NotificationKind::ReadyToReview => (0, 2),
-            NotificationKind::NeedsAttention(detail) => (attention(detail), 1),
-        };
+        let (kind, priority) = (encode_kind(kind), encode_priority(kind.priority()));
         let inserted = self.connection.execute(
             "INSERT INTO notifications (receipt_order, provider, provider_session_id, kind, priority, created_utc)
              SELECT receipt_order, provider, provider_session_id, ?4, ?5, ?6 FROM session_events
@@ -102,7 +99,21 @@ impl WriteTransaction<'_> {
     }
 }
 
-fn decode(row: &Row<'_>) -> Result<StoredNotification> {
+pub(crate) fn encode_kind(kind: NotificationKind) -> i64 {
+    match kind {
+        NotificationKind::ReadyToReview => 0,
+        NotificationKind::NeedsAttention(detail) => attention(detail),
+    }
+}
+
+pub(crate) fn encode_priority(priority: NotificationPriority) -> i64 {
+    match priority {
+        NotificationPriority::P1 => 1,
+        NotificationPriority::P2 => 2,
+    }
+}
+
+pub(crate) fn decode(row: &Row<'_>) -> Result<StoredNotification> {
     let kind = match row.get::<_, i64>(3)? {
         0 => NotificationKind::ReadyToReview,
         kind => NotificationKind::NeedsAttention(decode_attention(kind)?),

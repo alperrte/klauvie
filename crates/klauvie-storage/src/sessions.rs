@@ -6,7 +6,7 @@ use rusqlite::{Connection, Row, params};
 
 use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
 
-const COLUMNS: &str =
+pub(crate) const COLUMNS: &str =
     "id, provider, provider_session_id, configuration_id, workspace_id, state, attention,
      lifecycle, last_seen_utc, state_changed_utc, last_activity_category, last_activity_utc";
 
@@ -102,7 +102,7 @@ impl WriteTransaction<'_> {
     }
 }
 
-fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
+pub(crate) fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
     let state = match (row.get::<_, i64>(5)?, row.get::<_, Option<i64>>(6)?) {
         (0, None) => AgentState::Unknown,
         (1, None) => AgentState::ActivityObserved,

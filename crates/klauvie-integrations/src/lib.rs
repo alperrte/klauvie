@@ -8,8 +8,8 @@ mod receiver;
 mod storage;
 
 pub use coordinator::{
-    EventCoordinator, NORMAL_BATCH_SIZE, NORMAL_FLUSH, NORMAL_QUEUE_CAPACITY, PipelineError,
-    PipelineStatus, QUEUE_CAPACITY, Submission,
+    EventCoordinator, MaintenanceAction, MaintenanceResult, MaintenanceWait, NORMAL_BATCH_SIZE,
+    NORMAL_FLUSH, NORMAL_QUEUE_CAPACITY, PipelineError, PipelineStatus, QUEUE_CAPACITY, Submission,
 };
 pub use discovery::{Configuration, DiscoveryInput, Scope, discover};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};

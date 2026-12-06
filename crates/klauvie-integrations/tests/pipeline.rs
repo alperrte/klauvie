@@ -413,3 +413,64 @@ fn persistent_receiver_keeps_panel_trust_and_does_not_create_probe_records() {
         .is_some()
     );
 }
+
+#[test]
+fn startup_maintenance_and_ingestion_share_the_writer_without_discarding_important_events() {
+    use klauvie_integrations::{MaintenanceAction, MaintenanceResult};
+    use std::time::SystemTime;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("data");
+    let mut storage = Storage::open(&path).unwrap();
+    let now = SystemTime::now();
+    let mut expired = event("anonymous", EventKind::Unknown, None);
+    expired.session_id = None;
+    expired.received_at = now - Duration::from_secs(15 * 86_400);
+    storage
+        .transaction(|tx| {
+            for _ in 0..130 {
+                tx.insert_event(&expired, SignalEvidence::ObservedOnly)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let pipeline =
+        EventCoordinator::start_with_lifecycle(storage, RegistryLimits::default()).unwrap();
+    let mut important = event(
+        "during-cleanup",
+        EventKind::Attention(AttentionKind::Question),
+        None,
+    );
+    let key = important.session_key().unwrap();
+    important.received_at = now;
+    let start = Instant::now();
+    assert_eq!(submit(&pipeline, important), Ok(Ack::Durable));
+    eprintln!(
+        "P1 submit-to-commit while startup cleanup was scheduled: {:?}",
+        start.elapsed()
+    );
+    let notice = pipeline.next_notification().unwrap();
+    assert_eq!(notice.session, key);
+    let status = until(&pipeline, |status| status.maintenance_cycles >= 1);
+    assert!(status.last_maintenance_error.is_none());
+    let measurements = pipeline
+        .request_maintenance(MaintenanceAction::Measure)
+        .unwrap()
+        .blocking_recv()
+        .unwrap()
+        .unwrap();
+    assert!(matches!(measurements, MaintenanceResult::Size(size) if size.database_bytes > 0));
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(path).unwrap();
+    let remaining = storage.events_after(None, None, 20).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].receipt_order as u64, notice.receipt_order);
+    assert!(
+        storage
+            .notification(remaining[0].receipt_order)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(storage.routine_backups().unwrap().len(), 1);
+}

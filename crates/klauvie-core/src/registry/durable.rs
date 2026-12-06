@@ -24,6 +24,20 @@ impl PersistedChange {
 }
 
 impl SessionRegistry {
+    /// Reflect a committed storage cleanup without changing remaining session states.
+    pub fn forget_persisted_history(&mut self, receipts: &[u64], expired_sessions: &[SessionKey]) {
+        for key in expired_sessions {
+            self.sessions.remove(key);
+        }
+        for entry in self.sessions.values_mut() {
+            entry
+                .history
+                .retain(|event| !receipts.contains(&event.receipt_order));
+        }
+        self.unassociated
+            .retain(|event| !receipts.contains(&event.receipt_order));
+    }
+
     /// Calculate the transition on one session loaded from the storage transaction.
     /// Trusted ID deduplication has already been decided by the storage transaction.
     pub fn plan_persisted(

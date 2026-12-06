@@ -10,6 +10,7 @@ use crate::{Result, StorageError, db, privacy};
 const APPLICATION_ID: i64 = 0x4b4c4155; // KLAU
 const V1: &str = include_str!("../migrations/001_initial.sql");
 const V2: &str = include_str!("../migrations/002_session_watermarks.sql");
+const V3: &str = include_str!("../migrations/003_history_indexes.sql");
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -18,6 +19,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V2,
         verify: verify_v2,
+    },
+    Migration {
+        sql: V3,
+        verify: verify_v3,
     },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -129,6 +134,10 @@ fn verify_v2(connection: &Connection) -> Result<()> {
     verify_schema(connection, &format!("{V1}\n{V2}"))
 }
 
+fn verify_v3(connection: &Connection) -> Result<()> {
+    verify_schema(connection, &format!("{V1}\n{V2}\n{V3}"))
+}
+
 fn verify_schema(connection: &Connection, sql: &str) -> Result<()> {
     let sql = sql.replace("\r\n", "\n");
     let mut expected: Vec<_> = sql
@@ -215,15 +224,14 @@ mod tests {
         connection
             .pragma_update(None, "journal_mode", "WAL")
             .unwrap();
-        let mut storage = Storage { connection };
-        storage
-            .transaction(|tx| tx.set_retention_days(RetentionDays::Thirty))
+        connection
+            .execute("UPDATE settings SET retention_days = 30", [])
             .unwrap();
         assert!(directory.join("klauvie.db-wal").exists());
         let v2 = "UPDATE settings SET retention_days = 7; CREATE TABLE test_v2 (id INTEGER); INVALID STATEMENT;";
         assert!(matches!(
             migrate(
-                &mut storage.connection,
+                &mut connection,
                 &path,
                 &[
                     Migration {
@@ -238,8 +246,14 @@ mod tests {
             ),
             Err(StorageError::Migration { version: 2, .. })
         ));
-        assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 1);
-        assert_eq!(storage.retention_days().unwrap(), RetentionDays::Thirty);
+        assert_eq!(validate(&connection, MIGRATIONS).unwrap(), 1);
+        assert_eq!(
+            connection
+                .query_row("SELECT retention_days FROM settings", [], |row| row
+                    .get::<_, i64>(0))
+                .unwrap(),
+            30
+        );
 
         let backups: Vec<_> = std::fs::read_dir(directory)
             .unwrap()

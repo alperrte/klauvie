@@ -9,7 +9,7 @@ use rusqlite::{OptionalExtension, Row, params};
 
 use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
 
-const COLUMNS: &str =
+pub(crate) const COLUMNS: &str =
     "receipt_order, provider, provider_session_id, kind, attention, activity_category, evidence,
      received_utc, trusted_occurred_utc, trusted_provider_event_id, trusted_sequence";
 
@@ -115,18 +115,7 @@ impl WriteTransaction<'_> {
             return Ok(EventInsert::Duplicate(existing));
         }
 
-        let (kind, detail, activity) = match event.kind {
-            EventKind::Unknown => (0, None, None),
-            EventKind::Stop => (1, None, None),
-            EventKind::Activity(item) => (2, None, Some(category(item.category))),
-            EventKind::Attention(kind) => (3, Some(attention(kind)), None),
-            EventKind::SessionStart => (4, None, None),
-            EventKind::SessionEnd => (5, None, None),
-            EventKind::SessionResume => (6, None, None),
-            EventKind::PermissionRequest => (7, None, None),
-            EventKind::UserInputRequested => (8, None, None),
-            EventKind::RateLimited => (9, None, None),
-        };
+        let (kind, detail, activity) = encode_kind(event.kind);
         let order = self.connection.query_row(
             "INSERT INTO session_events (provider, provider_session_id, kind, attention,
                 activity_category, evidence, received_utc, trusted_occurred_utc,
@@ -150,7 +139,22 @@ impl WriteTransaction<'_> {
     }
 }
 
-fn decode(row: &Row<'_>) -> Result<StoredEvent> {
+pub(crate) fn encode_kind(kind: EventKind) -> (i64, Option<i64>, Option<i64>) {
+    match kind {
+        EventKind::Unknown => (0, None, None),
+        EventKind::Stop => (1, None, None),
+        EventKind::Activity(item) => (2, None, Some(category(item.category))),
+        EventKind::Attention(kind) => (3, Some(attention(kind)), None),
+        EventKind::SessionStart => (4, None, None),
+        EventKind::SessionEnd => (5, None, None),
+        EventKind::SessionResume => (6, None, None),
+        EventKind::PermissionRequest => (7, None, None),
+        EventKind::UserInputRequested => (8, None, None),
+        EventKind::RateLimited => (9, None, None),
+    }
+}
+
+pub(crate) fn decode(row: &Row<'_>) -> Result<StoredEvent> {
     let kind = match row.get::<_, i64>(3)? {
         0 => EventKind::Unknown,
         1 => EventKind::Stop,

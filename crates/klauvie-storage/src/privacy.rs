@@ -7,19 +7,7 @@ use std::{
 use crate::{Result, StorageError};
 
 pub(crate) fn directory(path: &Path) -> Result<PathBuf> {
-    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
-        return Err(StorageError::InsecurePath);
-    }
-    let parent = path.parent().ok_or(StorageError::InsecurePath)?;
-    let leaf = path.file_name().ok_or(StorageError::InsecurePath)?;
-    let parent = parent.canonicalize()?;
-    #[cfg(windows)]
-    if !matches!(parent.components().next(), Some(Component::Prefix(prefix))
-        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
-    {
-        return Err(StorageError::InsecurePath);
-    }
-    let path = parent.join(leaf);
+    let path = canonical_leaf(path)?;
     let builder = fs::DirBuilder::new();
     #[cfg(unix)]
     let builder = {
@@ -40,8 +28,34 @@ pub(crate) fn directory(path: &Path) -> Result<PathBuf> {
     Ok(path)
 }
 
+pub(crate) fn existing_directory(path: &Path) -> Result<PathBuf> {
+    let path = canonical_leaf(path)?;
+    verify(&path, true)?;
+    Ok(path)
+}
+
+fn canonical_leaf(path: &Path) -> Result<PathBuf> {
+    if !path.is_absolute() || path.components().any(|part| part == Component::ParentDir) {
+        return Err(StorageError::InsecurePath);
+    }
+    let parent = path.parent().ok_or(StorageError::InsecurePath)?;
+    let leaf = path.file_name().ok_or(StorageError::InsecurePath)?;
+    let parent = parent.canonicalize()?;
+    #[cfg(windows)]
+    if !matches!(parent.components().next(), Some(Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+    {
+        return Err(StorageError::InsecurePath);
+    }
+    Ok(parent.join(leaf))
+}
+
 pub(crate) fn prepare_database(path: &Path) -> Result<()> {
     check_files(path)?;
+    prepare_file(path)
+}
+
+pub(crate) fn prepare_file(path: &Path) -> Result<()> {
     if !path.exists() {
         let mut options = OpenOptions::new();
         options.write(true).create_new(true);
@@ -59,7 +73,7 @@ pub(crate) fn prepare_database(path: &Path) -> Result<()> {
     verify(path, false)
 }
 
-fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+pub(crate) fn sidecar(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_os_string();
     name.push(suffix);
     PathBuf::from(name)

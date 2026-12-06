@@ -14,6 +14,10 @@ use klauvie_ipc::Ack;
 use klauvie_storage::{EventInsert, Storage, StorageError};
 use tokio::sync::oneshot;
 
+mod lifecycle;
+use lifecycle::{Daily, MaintenanceRequest};
+pub use lifecycle::{MaintenanceAction, MaintenanceResult, MaintenanceWait};
+
 pub const QUEUE_CAPACITY: usize = 128;
 pub const NORMAL_QUEUE_CAPACITY: usize = 96;
 pub const NORMAL_BATCH_SIZE: usize = 16;
@@ -62,6 +66,8 @@ pub struct PipelineStatus {
     pub failed_normal_events: u64,
     /// The durable notifications remain available by receipt in SQLite.
     pub notification_overflow: u64,
+    pub last_maintenance_error: Option<StorageError>,
+    pub maintenance_cycles: u64,
 }
 
 pub struct EventCoordinator {
@@ -71,7 +77,20 @@ pub struct EventCoordinator {
 
 impl EventCoordinator {
     /// Takes exclusive ownership of the storage connection for this pipeline.
-    pub fn start(mut storage: Storage, limits: RegistryLimits) -> io::Result<Self> {
+    pub fn start(storage: Storage, limits: RegistryLimits) -> io::Result<Self> {
+        Self::start_inner(storage, limits, false)
+    }
+
+    /// Schedule one idle maintenance cycle on startup and approximately every 24 hours.
+    pub fn start_with_lifecycle(storage: Storage, limits: RegistryLimits) -> io::Result<Self> {
+        Self::start_inner(storage, limits, true)
+    }
+
+    fn start_inner(
+        mut storage: Storage,
+        limits: RegistryLimits,
+        automatic: bool,
+    ) -> io::Result<Self> {
         storage
             .set_busy_timeout(SQLITE_CONTENDED_WAIT)
             .map_err(io::Error::other)?;
@@ -82,6 +101,7 @@ impl EventCoordinator {
                 registry,
                 notices: VecDeque::new(),
                 status: PipelineStatus::default(),
+                maintenance: None,
                 closed: false,
             }),
             changed: Condvar::new(),
@@ -89,7 +109,7 @@ impl EventCoordinator {
         let worker = Arc::clone(&shared);
         let writer = thread::Builder::new()
             .name("klauvie-event-writer".into())
-            .spawn(move || run(&worker, &mut storage))?;
+            .spawn(move || run(&worker, &mut storage, automatic.then(Daily::new)))?;
         Ok(Self {
             shared,
             writer: Some(writer),
@@ -138,6 +158,24 @@ impl EventCoordinator {
             queued: state.queue.jobs.len(),
             ..state.status.clone()
         }
+    }
+
+    /// The single maintenance slot runs behind ready event work.
+    pub fn request_maintenance(
+        &self,
+        action: MaintenanceAction,
+    ) -> Result<MaintenanceWait, PipelineError> {
+        let mut state = self.shared.lock();
+        if state.closed {
+            return Err(PipelineError::Stopped);
+        }
+        if state.maintenance.is_some() {
+            return Err(PipelineError::Capacity);
+        }
+        let (completion, receiver) = oneshot::channel();
+        state.maintenance = Some(MaintenanceRequest { action, completion });
+        self.shared.changed.notify_one();
+        Ok(receiver)
     }
 
     pub fn session(&self, key: &SessionKey) -> Option<Session> {
@@ -195,20 +233,34 @@ impl Shared {
         self.state.lock().unwrap_or_else(|error| error.into_inner())
     }
 
-    fn next_batch(&self) -> Option<Vec<Job>> {
+    fn next_work(&self, daily: Option<Instant>) -> Option<Work> {
         let mut state = self.lock();
         loop {
             let closed = state.closed;
             let now = Instant::now();
             if let Some(batch) = state.queue.take(now, closed) {
-                return Some(batch);
+                return Some(Work::Events(batch));
+            }
+            if let Some(request) = state.maintenance.take() {
+                return Some(Work::Requested(request));
             }
             if closed {
                 return None;
             }
-            state = if let Some(age) = state.queue.earliest_normal_age(now) {
+            if daily.is_some_and(|due| due <= now) {
+                return Some(Work::Daily);
+            }
+            let normal = state
+                .queue
+                .earliest_normal_age(now)
+                .map(|age| NORMAL_FLUSH.saturating_sub(age));
+            let wait = normal
+                .into_iter()
+                .chain(daily.map(|due| due.saturating_duration_since(now)))
+                .min();
+            state = if let Some(wait) = wait {
                 self.changed
-                    .wait_timeout(state, NORMAL_FLUSH.saturating_sub(age))
+                    .wait_timeout(state, wait)
                     .unwrap_or_else(|error| error.into_inner())
                     .0
             } else {
@@ -225,6 +277,7 @@ struct State {
     registry: SessionRegistry,
     notices: VecDeque<NotificationEvent>,
     status: PipelineStatus,
+    maintenance: Option<MaintenanceRequest>,
     closed: bool,
 }
 
@@ -322,81 +375,101 @@ impl Schedule {
     }
 }
 
-fn run(shared: &Shared, storage: &mut Storage) {
-    while let Some(batch) = shared.next_batch() {
-        let result = storage.transaction(|tx| {
-            batch
-                .iter()
-                .map(|job| {
-                    let receipt = match tx.insert_event(&job.event, job.evidence)? {
-                        EventInsert::Duplicate(_) => return Ok(None),
-                        EventInsert::Inserted(receipt) => receipt,
-                    };
-                    let previous = job
-                        .session
-                        .as_ref()
-                        .map(|key| tx.session_checkpoint(key))
-                        .transpose()?
-                        .flatten();
-                    let order = u64::try_from(receipt).map_err(|_| StorageError::InvalidSchema)?;
-                    let change = SessionRegistry::plan_persisted(
-                        job.event.clone(),
-                        job.evidence,
-                        order,
-                        previous,
-                    )
-                    .map_err(|_| StorageError::InvalidInput("session checkpoint"))?;
-                    if let Some(machine) = change.machine() {
-                        tx.save_checkpoint(machine)?;
-                    }
-                    if let Some(notice) = change.notification() {
-                        tx.insert_notification(
-                            receipt,
-                            &notice.session,
-                            notice.kind,
-                            job.event.received_at,
-                        )?;
-                    }
-                    Ok(Some(change))
-                })
-                .collect::<klauvie_storage::Result<Vec<Option<PersistedChange>>>>()
-        });
-        let mut state = shared.lock();
-        match result {
-            Ok(changes) => {
-                state.status.committed_batches = state.status.committed_batches.saturating_add(1);
-                for (job, change) in batch.into_iter().zip(changes) {
-                    let ack = if let Some(change) = change {
-                        let receipt = change.receipt_order();
-                        let notice = state.registry.apply_persisted(change);
-                        state.status.last_committed_receipt = Some(receipt);
-                        if let Some(notice) = notice {
-                            if state.notices.len() == NOTIFICATION_CAPACITY {
-                                state.status.notification_overflow =
-                                    state.status.notification_overflow.saturating_add(1);
-                            } else {
-                                state.notices.push_back(notice);
-                            }
-                        }
-                        Ack::Durable
-                    } else {
-                        Ack::DurableDuplicate
-                    };
-                    if let Some(completion) = job.completion {
-                        let _ = completion.send(Ok(ack));
-                    }
+enum Work {
+    Events(Vec<Job>),
+    Requested(MaintenanceRequest),
+    Daily,
+}
+
+fn run(shared: &Shared, storage: &mut Storage, mut daily: Option<Daily>) {
+    while let Some(work) = shared.next_work(daily.as_ref().map(Daily::due)) {
+        match work {
+            Work::Events(batch) => run_batch(shared, storage, batch),
+            Work::Requested(request) => {
+                lifecycle::run_request(shared, storage, &mut daily, request)
+            }
+            Work::Daily => {
+                if let Some(daily) = &mut daily {
+                    daily.step(shared, storage);
                 }
             }
-            Err(error) => {
-                let error = PipelineError::Storage(error);
-                state.status.last_error = Some(error.clone());
-                for job in batch {
-                    if let Some(completion) = job.completion {
-                        let _ = completion.send(Err(error.clone()));
-                    } else {
-                        state.status.failed_normal_events =
-                            state.status.failed_normal_events.saturating_add(1);
+        }
+    }
+}
+
+fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
+    let result = storage.transaction(|tx| {
+        batch
+            .iter()
+            .map(|job| {
+                let receipt = match tx.insert_event(&job.event, job.evidence)? {
+                    EventInsert::Duplicate(_) => return Ok(None),
+                    EventInsert::Inserted(receipt) => receipt,
+                };
+                let previous = job
+                    .session
+                    .as_ref()
+                    .map(|key| tx.session_checkpoint(key))
+                    .transpose()?
+                    .flatten();
+                let order = u64::try_from(receipt).map_err(|_| StorageError::InvalidSchema)?;
+                let change = SessionRegistry::plan_persisted(
+                    job.event.clone(),
+                    job.evidence,
+                    order,
+                    previous,
+                )
+                .map_err(|_| StorageError::InvalidInput("session checkpoint"))?;
+                if let Some(machine) = change.machine() {
+                    tx.save_checkpoint(machine)?;
+                }
+                if let Some(notice) = change.notification() {
+                    tx.insert_notification(
+                        receipt,
+                        &notice.session,
+                        notice.kind,
+                        job.event.received_at,
+                    )?;
+                }
+                Ok(Some(change))
+            })
+            .collect::<klauvie_storage::Result<Vec<Option<PersistedChange>>>>()
+    });
+    let mut state = shared.lock();
+    match result {
+        Ok(changes) => {
+            state.status.committed_batches = state.status.committed_batches.saturating_add(1);
+            for (job, change) in batch.into_iter().zip(changes) {
+                let ack = if let Some(change) = change {
+                    let receipt = change.receipt_order();
+                    let notice = state.registry.apply_persisted(change);
+                    state.status.last_committed_receipt = Some(receipt);
+                    if let Some(notice) = notice {
+                        if state.notices.len() == NOTIFICATION_CAPACITY {
+                            state.status.notification_overflow =
+                                state.status.notification_overflow.saturating_add(1);
+                        } else {
+                            state.notices.push_back(notice);
+                        }
                     }
+                    Ack::Durable
+                } else {
+                    Ack::DurableDuplicate
+                };
+                if let Some(completion) = job.completion {
+                    let _ = completion.send(Ok(ack));
+                }
+            }
+        }
+        Err(error) => {
+            let error = PipelineError::Storage(error);
+            state.status.last_error = Some(error.clone());
+            for job in batch {
+                if let Some(completion) = job.completion {
+                    let _ = completion.send(Err(error.clone()));
+                } else {
+                    state.status.failed_normal_events =
+                        state.status.failed_normal_events.saturating_add(1);
                 }
             }
         }

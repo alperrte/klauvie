@@ -9,6 +9,7 @@ pub enum StorageError {
     InvalidSchema,
     UnsupportedSchema(i64),
     InsecurePath,
+    ApprovalRequired,
     MissingLocalAppData,
     Busy,
     Io(io::ErrorKind),
@@ -43,6 +44,9 @@ impl fmt::Display for StorageError {
                 write!(f, "unsupported database schema version {version}")
             }
             Self::InsecurePath => f.write_str("could not establish private database storage"),
+            Self::ApprovalRequired => {
+                f.write_str("explicit approval is required to delete local data")
+            }
             Self::MissingLocalAppData => f.write_str("LOCALAPPDATA is unavailable"),
             Self::Busy => f.write_str("database is busy"),
             Self::Io(kind) => write!(f, "storage I/O failed: {kind}"),
