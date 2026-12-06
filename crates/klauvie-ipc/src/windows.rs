@@ -41,15 +41,47 @@ pub struct Endpoint {
     _lease: Listener,
 }
 
+/// A separate capability name for a disposable manual panel test.
+#[cfg(feature = "panel-validation")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelScope(String);
+
+#[cfg(feature = "panel-validation")]
+impl PanelScope {
+    pub fn new(id: &str) -> io::Result<Self> {
+        if id.len() != 32
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self(format!(".validation.{id}")))
+    }
+
+    pub fn forward(self, message: &[u8]) -> Delivery {
+        forward_scoped(message, self.0)
+    }
+}
+
 impl Endpoint {
     /// Called inside a Tokio I/O runtime.
     pub fn bind() -> io::Result<Self> {
+        Self::bind_scoped("")
+    }
+
+    #[cfg(feature = "panel-validation")]
+    pub fn bind_panel_validation(scope: &PanelScope) -> io::Result<Self> {
+        Self::bind_scoped(&scope.0)
+    }
+
+    fn bind_scoped(scope: &str) -> io::Result<Self> {
         let sid = logon_sid()?;
-        let lease = listen(&format!(r"\\.\pipe\Klauvie.lease.{sid}"), &sid)?;
+        let lease = listen(&format!(r"\\.\pipe\Klauvie.lease.{sid}{scope}"), &sid)?;
         let address = protocol::random()?;
         let key = Zeroizing::new(protocol::random()?);
         let listener = listen(&pipe_name(&address), &sid)?;
-        let credential = credential(&sid)?;
+        let credential = credential(&sid, scope)?;
         let mut secret = Zeroizing::new([0; CREDENTIAL_BYTES]);
         secret[..ADDRESS_BYTES].copy_from_slice(&address);
         secret[ADDRESS_BYTES..].copy_from_slice(&*key);
@@ -65,12 +97,37 @@ impl Endpoint {
 
     /// Processes one connection. The callback acknowledges application processing.
     pub async fn receive(&mut self, handle: impl FnOnce(&[u8]) -> Ack) -> io::Result<()> {
-        let mut connection = Connection(Some(self.listener.accept().await?));
-        let stream = connection.0.as_mut().ok_or(io::ErrorKind::NotConnected)?;
-        timeout(IPC_BUDGET, protocol::receive(stream, &self.key, handle))
+        self.receive_async(|body| std::future::ready(handle(&body)))
             .await
-            .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
     }
+
+    /// Accepts a bounded async response while the writer commits off the I/O runtime.
+    pub async fn receive_async<F: std::future::Future<Output = Ack>>(
+        &mut self,
+        handle: impl FnOnce(Vec<u8>) -> F,
+    ) -> io::Result<()> {
+        self.receive_connection(handle).await?
+    }
+
+    /// Outer errors indicate listener failure. Inner errors concern one client only.
+    pub async fn receive_connection<F: std::future::Future<Output = Ack>>(
+        &mut self,
+        handle: impl FnOnce(Vec<u8>) -> F,
+    ) -> io::Result<io::Result<()>> {
+        receive_connection(&self.listener, &self.key, handle).await
+    }
+}
+
+async fn receive_connection<F: std::future::Future<Output = Ack>>(
+    listener: &Listener,
+    key: &protocol::Key,
+    handle: impl FnOnce(Vec<u8>) -> F,
+) -> io::Result<io::Result<()>> {
+    let mut connection = Connection(Some(listener.accept().await?));
+    let stream = connection.0.as_mut().ok_or(io::ErrorKind::NotConnected)?;
+    Ok(timeout(IPC_BUDGET, protocol::receive(stream, key, handle))
+        .await
+        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())))
 }
 
 impl Drop for Endpoint {
@@ -118,8 +175,8 @@ fn listen(path: &str, sid: &str) -> io::Result<Listener> {
         .create_tokio_duplex::<Bytes>()
 }
 
-fn credential(sid: &str) -> io::Result<Entry> {
-    let target = format!("Klauvie.IPC.v1.{sid}");
+fn credential(sid: &str, scope: &str) -> io::Result<Entry> {
+    let target = format!("Klauvie.IPC.v1.{sid}{scope}");
     let modifiers = HashMap::from([("target", target.as_str()), ("persistence", "Session")]);
     Store::new()
         .and_then(|store| store.build("Klauvie.IPC", sid, Some(&modifiers)))
@@ -145,6 +202,10 @@ fn pipe_name(address: &[u8; ADDRESS_BYTES]) -> String {
 /// Intended for the short-lived hook process. One worker covers synchronous OS calls;
 /// the process exits on deadline even if Windows has not returned from such a call.
 pub fn forward(message: &[u8]) -> Delivery {
+    forward_scoped(message, String::new())
+}
+
+fn forward_scoped(message: &[u8], scope: String) -> Delivery {
     use std::sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -160,7 +221,7 @@ pub fn forward(message: &[u8]) -> Delivery {
     let worker_attempted = attempted.clone();
     if thread::Builder::new()
         .spawn(move || {
-            let _ = tx.send(forward_worker(&body, start, &worker_attempted));
+            let _ = tx.send(forward_worker(&body, start, &worker_attempted, &scope));
         })
         .is_err()
     {
@@ -183,9 +244,10 @@ fn forward_worker(
     message: &[u8],
     start: Instant,
     attempted: &std::sync::atomic::AtomicU8,
+    scope: &str,
 ) -> Delivery {
     let Ok(secret) = logon_sid()
-        .and_then(|sid| credential(&sid))
+        .and_then(|sid| credential(&sid, scope))
         .and_then(|entry| {
             entry
                 .get_secret()
@@ -254,6 +316,39 @@ mod tests {
     use tokio::io::AsyncWriteExt;
 
     #[test]
+    fn isolated_pipe_keeps_listener_available_after_client_error() {
+        let runtime = Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let key = Zeroizing::new(protocol::random().unwrap());
+            let name = pipe_name(&protocol::random().unwrap());
+            let listener = listen(&name, &logon_sid().unwrap()).unwrap();
+            let mut bad = ClientOptions::new().open(&name).unwrap();
+            bad.write_u8(255).await.unwrap();
+            let result =
+                receive_connection(&listener, &key, |_| std::future::ready(Ack::Busy)).await;
+            assert!(
+                result.unwrap().is_err(),
+                "client error must not require listener retry"
+            );
+            drop(bad);
+
+            let mut client = ClientOptions::new().open(&name).unwrap();
+            let client_key = Zeroizing::new(*key);
+            let sent = tokio::spawn(async move {
+                protocol::send(&mut client, &client_key, b"fixture", &AtomicU8::new(0)).await
+            });
+            receive_connection(&listener, &key, |body| {
+                assert_eq!(body, b"fixture");
+                std::future::ready(Ack::Durable)
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(sent.await.unwrap().unwrap(), Ack::Durable);
+        });
+    }
+
+    #[test]
     fn windows_pipe_authentication_limits_and_delivery() {
         let runtime = Builder::new_current_thread().enable_all().build().unwrap();
         runtime.block_on(async {
@@ -262,6 +357,10 @@ mod tests {
                 Endpoint::bind().is_err(),
                 "first instance must reject a collision"
             );
+            let entry = credential(&logon_sid().unwrap(), "").unwrap();
+            let stored = Zeroizing::new(entry.get_secret().unwrap());
+            assert_eq!(stored.len(), CREDENTIAL_BYTES);
+            assert!(stored[..ADDRESS_BYTES] == endpoint.address);
             let name = pipe_name(&endpoint.address);
 
             let mut wrong = ClientOptions::new().open(&name).unwrap();
@@ -332,6 +431,7 @@ mod tests {
             let old_address = endpoint.address;
             let old_key = Zeroizing::new(*endpoint.key);
             drop(endpoint);
+            assert!(entry.get_secret().is_err());
             let before = Instant::now();
             assert_eq!(forward(b"fixture"), Delivery::Unavailable);
             eprintln!("Offline exit: {:?}", before.elapsed());

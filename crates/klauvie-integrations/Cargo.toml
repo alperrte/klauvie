@@ -4,18 +4,32 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+panel-validation = ["klauvie-ipc/panel-validation"]
+
+[[example]]
+name = "persistent_panel"
+required-features = ["panel-validation"]
+
 [dependencies]
 blake3 = { version = "1", features = ["pure"] }
 klauvie-adapters = { path = "../klauvie-adapters" }
 klauvie-core = { path = "../klauvie-core" }
 klauvie-domain = { path = "../klauvie-domain" }
 klauvie-ipc = { path = "../klauvie-ipc" }
+klauvie-storage = { path = "../klauvie-storage" }
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
 tempfile = "3"
 toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-permissions = "0.2.4"
+tokio = { version = "1", features = ["macros", "net", "rt", "time"] }
 
 [target.'cfg(windows)'.dev-dependencies]
 tokio = { version = "1", features = ["net", "rt", "time"] }
+
+[dev-dependencies]
+rusqlite = "0.43"
+tokio = { version = "1", features = ["rt", "time"] }

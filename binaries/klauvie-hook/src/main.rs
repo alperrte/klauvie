@@ -61,6 +61,9 @@ impl HookOutcome {
             Self::InvalidObservation => "invalid_observation",
             Self::Delivery(delivery) => match delivery {
                 Delivery::Acknowledged(Ack::Accepted) => "accepted",
+                Delivery::Acknowledged(Ack::Durable) => "durable",
+                Delivery::Acknowledged(Ack::Queued) => "queued",
+                Delivery::Acknowledged(Ack::DurableDuplicate) => "durable_duplicate",
                 Delivery::Acknowledged(Ack::Duplicate) => "duplicate",
                 Delivery::Acknowledged(Ack::Rejected) => "rejected",
                 Delivery::Acknowledged(Ack::Busy) | Delivery::Busy => "busy",
@@ -87,10 +90,70 @@ fn forward(provider: Provider, configuration: Option<ConfigurationId>) -> HookOu
     let Ok(mut event) = parse_hook(provider, &input) else {
         return HookOutcome::InvalidInput;
     };
+    #[cfg(all(windows, feature = "panel-validation"))]
+    if event.kind != klauvie_adapters::HookKind::Stop {
+        return HookOutcome::InvalidObservation;
+    }
+    #[cfg(all(windows, feature = "panel-validation"))]
+    let Some((scope, folder)) = panel_route(event.workspace.as_ref().map(|id| id.as_str())) else {
+        return HookOutcome::InvalidObservation;
+    };
     drop(input);
     event.configuration = configuration;
     let Ok(observation) = encode_observation(&event) else {
         return HookOutcome::InvalidObservation;
     };
+    #[cfg(all(windows, feature = "panel-validation"))]
+    {
+        let outcome = HookOutcome::Delivery(scope.forward(&observation));
+        record_ack(&folder, outcome.label());
+        outcome
+    }
+    #[cfg(not(all(windows, feature = "panel-validation")))]
     HookOutcome::Delivery(klauvie_ipc::forward(&observation))
+}
+
+#[cfg(all(windows, feature = "panel-validation"))]
+fn panel_route(cwd: Option<&str>) -> Option<(klauvie_ipc::PanelScope, std::path::PathBuf)> {
+    use std::path::{Path, PathBuf};
+
+    let temporary = env::temp_dir().canonicalize().ok()?;
+    let executable = env::current_exe().ok()?.canonicalize().ok()?;
+    let parent = executable.parent()?;
+    let file = parent.join("panel-scope.txt");
+    let (scope, folder) = if parent.starts_with(&temporary) && file.try_exists().ok()? {
+        let mut scope = String::new();
+        std::fs::File::open(&file)
+            .ok()?
+            .take(34)
+            .read_to_string(&mut scope)
+            .ok()?;
+        (scope.trim().to_owned(), parent.to_owned())
+    } else {
+        (
+            env::var("KLAUVIE_PANEL_SCOPE").ok()?,
+            PathBuf::from(env::var_os("KLAUVIE_PANEL_EVIDENCE")?),
+        )
+    };
+    let folder = folder.canonicalize().ok()?;
+    let workspace = folder.join("workspace").canonicalize().ok()?;
+    if folder == temporary
+        || !folder.starts_with(&temporary)
+        || !workspace.starts_with(&folder)
+        || Path::new(cwd?).canonicalize().ok()? != workspace
+    {
+        return None;
+    }
+    Some((klauvie_ipc::PanelScope::new(&scope).ok()?, folder))
+}
+
+#[cfg(all(windows, feature = "panel-validation"))]
+fn record_ack(folder: &std::path::Path, label: &str) {
+    if let Ok(mut file) = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(folder.join("ack.txt"))
+    {
+        let _ = writeln!(file, "{label}");
+    }
 }

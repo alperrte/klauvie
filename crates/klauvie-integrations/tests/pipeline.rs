@@ -1,0 +1,522 @@
+use std::{
+    thread,
+    time::{Duration, Instant, UNIX_EPOCH},
+};
+
+use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
+use klauvie_core::{NotificationKind, NotificationPriority, RegistryLimits, SignalEvidence};
+use klauvie_domain::{
+    AgentState, AttentionKind, EventIdentity, EventKind, NormalizedEvent, Provider,
+    ProviderEventId, SessionId, SessionKey, SessionLifecycle, WorkspaceId,
+};
+use klauvie_integrations::{
+    EventCoordinator, NORMAL_FLUSH, PanelCapability, PanelTrust, PersistentEventReceiver,
+    PipelineError, PipelineStatus, Submission,
+};
+use klauvie_ipc::{Ack, HEALTH_PROBE};
+use klauvie_storage::{NotificationView, Storage, StorageError};
+use tokio::runtime::Builder;
+
+fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
+    NormalizedEvent {
+        provider: Provider::Claude,
+        session_id: Some(SessionId::new(id).unwrap()),
+        metadata: klauvie_domain::SessionMetadata {
+            configuration: None,
+            workspace: Some(WorkspaceId::new("synthetic-shared-workspace").unwrap()),
+        },
+        kind,
+        identity: EventIdentity::Missing,
+        received_at: UNIX_EPOCH + Duration::from_secs(sequence.unwrap_or(0)),
+        trusted_occurred_at: None,
+        trusted_sequence: sequence,
+    }
+}
+
+fn fixture() -> (tempfile::TempDir, std::path::PathBuf, EventCoordinator) {
+    let temp = tempfile::tempdir().unwrap();
+    let directory = temp.path().join("data");
+    let pipeline = start(&directory);
+    (temp, directory, pipeline)
+}
+
+fn start(path: &std::path::Path) -> EventCoordinator {
+    EventCoordinator::start(Storage::open(path).unwrap(), RegistryLimits::default()).unwrap()
+}
+
+fn wait(submission: Submission) -> Result<Ack, PipelineError> {
+    match submission {
+        Submission::Queued => Ok(Ack::Queued),
+        Submission::Pending(result) => result.blocking_recv().unwrap(),
+    }
+}
+
+fn submit(pipeline: &EventCoordinator, input: NormalizedEvent) -> Result<Ack, PipelineError> {
+    wait(pipeline.submit(input, SignalEvidence::LiveVerified)?)
+}
+
+#[test]
+fn real_retention_keeps_watermark_and_receipt_order_for_remaining_session() {
+    let (_temp, path, first) = fixture();
+    let old = event("retained-session", EventKind::SessionEnd, Some(40));
+    let key = old.session_key().unwrap();
+    assert_eq!(submit(&first, old), Ok(Ack::Queued));
+    let now = std::time::SystemTime::now();
+    let mut latest_activity = event("retained-session", EventKind::UserInputRequested, None);
+    latest_activity.received_at = now;
+    assert_eq!(
+        wait(
+            first
+                .submit(latest_activity, SignalEvidence::ObservedOnly)
+                .unwrap()
+        ),
+        Ok(Ack::Queued)
+    );
+    let stopped = first.shutdown().unwrap();
+    assert_eq!(stopped.last_committed_receipt, Some(2));
+
+    let mut storage = Storage::open(&path).unwrap();
+    assert_eq!(storage.retention_step(now, 64).unwrap().removed_events, [1]);
+    assert_eq!(
+        storage
+            .last_known_session(&key)
+            .unwrap()
+            .unwrap()
+            .session
+            .lifecycle,
+        SessionLifecycle::Ended
+    );
+    drop(storage);
+
+    let restarted = start(&path);
+    let mut stale = event("retained-session", EventKind::Stop, Some(39));
+    stale.received_at = now + Duration::from_secs(1);
+    assert_eq!(submit(&restarted, stale), Ok(Ack::Durable));
+    assert_eq!(restarted.status().last_committed_receipt, Some(3));
+    assert_eq!(
+        restarted.session(&key).unwrap().lifecycle,
+        SessionLifecycle::Ended
+    );
+    assert!(restarted.next_notification().is_none());
+    restarted.shutdown().unwrap();
+}
+
+fn until(pipeline: &EventCoordinator, ready: impl Fn(&PipelineStatus) -> bool) -> PipelineStatus {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let status = pipeline.status();
+        if ready(&status) {
+            return status;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "pipeline remained incomplete: {status:?}"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn important_events_and_notices_share_a_commit_and_only_trusted_ids_deduplicate() {
+    let (_temp, path, pipeline) = fixture();
+    let mut permission = event("a", EventKind::Attention(AttentionKind::Permission), None);
+    permission.identity =
+        EventIdentity::TrustedProvider(ProviderEventId::new("trusted-id").unwrap());
+    let key = permission.session_key().unwrap();
+    let started = Instant::now();
+    assert_eq!(submit(&pipeline, permission.clone()), Ok(Ack::Durable));
+    eprintln!("P1 durable submit-to-response: {:?}", started.elapsed());
+
+    assert_eq!(
+        submit(&pipeline, permission.clone()),
+        Ok(Ack::DurableDuplicate)
+    );
+    permission.identity = EventIdentity::Missing;
+    assert_eq!(submit(&pipeline, permission.clone()), Ok(Ack::Durable));
+    assert_eq!(submit(&pipeline, permission), Ok(Ack::Durable));
+    assert_eq!(
+        submit(&pipeline, event("a", EventKind::Stop, None)),
+        Ok(Ack::Durable)
+    );
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::NeedsAttention(AttentionKind::Permission)
+    );
+
+    let popped: Vec<_> = std::iter::from_fn(|| pipeline.next_notification()).collect();
+    assert_eq!(
+        popped
+            .iter()
+            .map(|notice| notice.kind.priority())
+            .collect::<Vec<_>>(),
+        [
+            NotificationPriority::P1,
+            NotificationPriority::P1,
+            NotificationPriority::P1,
+            NotificationPriority::P2
+        ]
+    );
+    assert_eq!(pipeline.shutdown().unwrap().committed_batches, 5);
+
+    let storage = Storage::open(path).unwrap();
+    let events = storage.events_after(Some(&key), None, 20).unwrap();
+    let notices = storage
+        .notifications_after(NotificationView::Active, None, 20)
+        .unwrap();
+    assert_eq!(events.len(), 4);
+    assert_eq!(notices.len(), 4);
+    for ((event, notice), published) in events.iter().zip(&notices).zip(popped) {
+        assert_eq!(event.receipt_order, notice.receipt_order);
+        assert_eq!(event.receipt_order as u64, published.receipt_order);
+    }
+}
+
+#[test]
+fn restart_restores_provider_watermark_from_session_even_after_event_removal() {
+    let (_temp, path, pipeline) = fixture();
+    let attention = event(
+        "same-workspace-a",
+        EventKind::Attention(AttentionKind::Question),
+        Some(40),
+    );
+    let key = attention.session_key().unwrap();
+    assert_eq!(submit(&pipeline, attention), Ok(Ack::Durable));
+    let first = pipeline.next_notification().unwrap().receipt_order;
+    pipeline.shutdown().unwrap();
+
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    raw.pragma_update(None, "foreign_keys", true).unwrap();
+    raw.execute(
+        "DELETE FROM session_events WHERE receipt_order = ?1",
+        [first as i64],
+    )
+    .unwrap();
+    drop(raw);
+    let pipeline = start(&path);
+
+    assert_eq!(
+        submit(
+            &pipeline,
+            event("same-workspace-a", EventKind::SessionEnd, Some(39))
+        ),
+        Ok(Ack::Queued)
+    );
+    assert_eq!(
+        submit(
+            &pipeline,
+            event("same-workspace-a", EventKind::Stop, Some(38))
+        ),
+        Ok(Ack::Durable)
+    );
+    assert_eq!(
+        submit(&pipeline, event("same-workspace-a", EventKind::Stop, None)),
+        Ok(Ack::Durable)
+    );
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    assert!(pipeline.next_notification().is_none());
+
+    // A different session cannot borrow the watermark, even in the same workspace.
+    let other = event("same-workspace-b", EventKind::Stop, Some(1));
+    let other_key = other.session_key().unwrap();
+    assert_eq!(submit(&pipeline, other), Ok(Ack::Durable));
+    assert_eq!(
+        pipeline.session(&other_key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    assert_eq!(pipeline.next_notification().unwrap().session, other_key);
+
+    for (kind, sequence) in [(EventKind::SessionEnd, 41), (EventKind::Stop, 42)] {
+        submit(&pipeline, event("same-workspace-a", kind, Some(sequence))).unwrap();
+    }
+    assert_eq!(
+        pipeline.session(&key).unwrap().lifecycle,
+        SessionLifecycle::Ended
+    );
+    assert!(pipeline.next_notification().is_none());
+    submit(
+        &pipeline,
+        event("same-workspace-a", EventKind::SessionResume, Some(43)),
+    )
+    .unwrap();
+    assert_eq!(
+        submit(
+            &pipeline,
+            event("same-workspace-a", EventKind::Stop, Some(44))
+        ),
+        Ok(Ack::Durable)
+    );
+    assert_eq!(
+        pipeline.next_notification().unwrap().kind,
+        NotificationKind::ReadyToReview
+    );
+    let live = pipeline.session(&key).unwrap();
+    assert_eq!(live.lifecycle, SessionLifecycle::Observed);
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(path).unwrap();
+    let history = storage.events_after(Some(&key), None, 20).unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|item| item.trusted_sequence)
+            .collect::<Vec<_>>(),
+        [
+            Some(39),
+            Some(38),
+            None,
+            Some(41),
+            Some(42),
+            Some(43),
+            Some(44)
+        ]
+    );
+    assert!(history[0].receipt_order as u64 > first);
+    assert_eq!(
+        storage.last_known_session(&key).unwrap().unwrap().session,
+        live
+    );
+}
+
+#[test]
+fn failed_commit_has_no_durable_ack_cache_or_notification_and_busy_is_bounded() {
+    let (_temp, path, pipeline) = fixture();
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    raw.execute_batch(
+        "CREATE TRIGGER synthetic_fail_at_commit AFTER INSERT ON notifications BEGIN
+          INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc)
+              VALUES (1, 'synthetic-missing-foreign-key', 0, 0, 0);
+         END;",
+    )
+    .unwrap();
+    let stop = event("a", EventKind::Stop, None);
+    let key = stop.session_key().unwrap();
+    let error = submit(&pipeline, stop.clone()).unwrap_err();
+    assert_eq!(error.ack(), Ack::Busy);
+    assert_eq!(pipeline.status().last_error, Some(error));
+    assert_eq!(pipeline.status().last_committed_receipt, None);
+    assert!(pipeline.session(&key).is_none());
+    assert!(pipeline.next_notification().is_none());
+    for table in ["sessions", "session_events", "notifications"] {
+        let count = raw
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap();
+        assert_eq!(count, 0);
+    }
+    raw.execute_batch("DROP TRIGGER synthetic_fail_at_commit; BEGIN IMMEDIATE;")
+        .unwrap();
+    let started = Instant::now();
+    assert_eq!(
+        submit(&pipeline, stop.clone()),
+        Err(PipelineError::Storage(StorageError::Busy))
+    );
+    eprintln!("SQLite writer lock reply: {:?}", started.elapsed());
+    assert!(pipeline.next_notification().is_none());
+    raw.execute_batch("ROLLBACK;").unwrap();
+
+    assert_eq!(submit(&pipeline, stop), Ok(Ack::Durable));
+    assert!(pipeline.next_notification().is_some());
+    pipeline.shutdown().unwrap();
+    assert!(
+        Storage::open(path)
+            .unwrap()
+            .last_known_session(&key)
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn normal_events_wait_for_a_batch_and_dropped_ack_wait_does_not_cancel_commit() {
+    let (_temp, path, pipeline) = fixture();
+    let started = Instant::now();
+    for _ in 0..4 {
+        assert_eq!(
+            submit(&pipeline, event("p3", EventKind::UserInputRequested, None)),
+            Ok(Ack::Queued)
+        );
+    }
+    assert_eq!(pipeline.status().committed_batches, 0);
+    let status = until(&pipeline, |status| status.last_committed_receipt == Some(4));
+    eprintln!(
+        "P3 four-event batch submit-to-commit: {:?}",
+        started.elapsed()
+    );
+    assert!(started.elapsed() >= NORMAL_FLUSH);
+    assert_eq!(status.committed_batches, 1);
+    assert!(pipeline.next_notification().is_none());
+
+    let mut stop = event("p2", EventKind::Stop, None);
+    stop.identity =
+        EventIdentity::TrustedProvider(ProviderEventId::new("lost-ack-fixture").unwrap());
+    let key = stop.session_key().unwrap();
+    let pending = pipeline
+        .submit(stop.clone(), SignalEvidence::LiveVerified)
+        .unwrap();
+    assert!(matches!(pending, Submission::Pending(_)));
+    drop(pending);
+    until(&pipeline, |status| status.last_committed_receipt == Some(5));
+    assert_eq!(submit(&pipeline, stop), Ok(Ack::DurableDuplicate));
+    assert_eq!(pipeline.next_notification().unwrap().session, key);
+    assert!(pipeline.next_notification().is_none());
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(path).unwrap();
+    assert_eq!(storage.events_after(None, None, 20).unwrap().len(), 5);
+    assert!(storage.notification(5).unwrap().is_some());
+}
+
+#[test]
+fn persistent_receiver_keeps_panel_trust_and_does_not_create_probe_records() {
+    let (_temp, path, pipeline) = fixture();
+    let id = configuration_from_argument(&"a".repeat(64)).unwrap();
+    let trust = PanelTrust::approve(
+        Provider::Claude,
+        id.clone(),
+        vec![
+            PanelCapability::Stop,
+            PanelCapability::ClaudePermissionRequest,
+        ],
+        true,
+    )
+    .unwrap();
+    let receiver = PersistentEventReceiver::new(pipeline, vec![trust]);
+    let runtime = Builder::new_current_thread().build().unwrap();
+    runtime.block_on(async {
+        assert_eq!(
+            receiver
+                .accept_authenticated(HEALTH_PROBE, UNIX_EPOCH)
+                .await
+                .unwrap()
+                .0,
+            Ack::Healthy
+        );
+        assert_eq!(
+            receiver
+                .accept_authenticated(b"{ malformed", UNIX_EPOCH)
+                .await
+                .unwrap()
+                .0,
+            Ack::Rejected
+        );
+        for (provider, event_name, config, ack) in [
+            (Provider::Codex, "Stop", Some(id.clone()), Ack::Queued),
+            (Provider::Claude, "Stop", None, Ack::Queued),
+            (
+                Provider::Claude,
+                "PermissionRequest",
+                Some(id.clone()),
+                Ack::Durable,
+            ),
+            (Provider::Claude, "Stop", Some(id.clone()), Ack::Durable),
+        ] {
+            let raw = format!(r#"{{"hook_event_name":"{event_name}","session_id":"fixture"}}"#);
+            let mut body = parse_hook(provider, raw.as_bytes()).unwrap();
+            body.configuration = config;
+            let result = receiver
+                .accept_authenticated(&encode_observation(&body).unwrap(), UNIX_EPOCH)
+                .await
+                .unwrap();
+            assert_eq!(result.0, ack);
+            assert_eq!(
+                result.1.is_some(),
+                ack == Ack::Durable && event_name == "Stop"
+            );
+        }
+    });
+    assert_eq!(
+        receiver
+            .coordinator()
+            .next_notification()
+            .unwrap()
+            .kind
+            .priority(),
+        NotificationPriority::P1
+    );
+    assert_eq!(
+        receiver
+            .coordinator()
+            .next_notification()
+            .unwrap()
+            .kind
+            .priority(),
+        NotificationPriority::P2
+    );
+    assert!(receiver.coordinator().next_notification().is_none());
+    receiver.into_coordinator().shutdown().unwrap();
+    let disk = Storage::open(path).unwrap();
+    assert_eq!(disk.events_after(None, None, 20).unwrap().len(), 4);
+    assert!(
+        disk.last_known_session(&SessionKey {
+            provider: Provider::Codex,
+            session_id: SessionId::new("fixture").unwrap(),
+        })
+        .unwrap()
+        .is_some()
+    );
+}
+
+#[test]
+fn startup_maintenance_and_ingestion_share_the_writer_without_discarding_important_events() {
+    use klauvie_integrations::{MaintenanceAction, MaintenanceResult};
+    use std::time::SystemTime;
+
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("data");
+    let mut storage = Storage::open(&path).unwrap();
+    let now = SystemTime::now();
+    let mut expired = event("anonymous", EventKind::Unknown, None);
+    expired.session_id = None;
+    expired.received_at = now - Duration::from_secs(15 * 86_400);
+    storage
+        .transaction(|tx| {
+            for _ in 0..130 {
+                tx.insert_event(&expired, SignalEvidence::ObservedOnly)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    let pipeline =
+        EventCoordinator::start_with_lifecycle(storage, RegistryLimits::default()).unwrap();
+    let mut important = event(
+        "during-cleanup",
+        EventKind::Attention(AttentionKind::Question),
+        None,
+    );
+    let key = important.session_key().unwrap();
+    important.received_at = now;
+    let start = Instant::now();
+    assert_eq!(submit(&pipeline, important), Ok(Ack::Durable));
+    eprintln!(
+        "P1 submit-to-commit while startup cleanup was scheduled: {:?}",
+        start.elapsed()
+    );
+    let notice = pipeline.next_notification().unwrap();
+    assert_eq!(notice.session, key);
+    let status = until(&pipeline, |status| status.maintenance_cycles >= 1);
+    assert!(status.last_maintenance_error.is_none());
+    let measurements = pipeline
+        .request_maintenance(MaintenanceAction::Measure)
+        .unwrap()
+        .blocking_recv()
+        .unwrap()
+        .unwrap();
+    assert!(matches!(measurements, MaintenanceResult::Size(size) if size.database_bytes > 0));
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(path).unwrap();
+    let remaining = storage.events_after(None, None, 20).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].receipt_order as u64, notice.receipt_order);
+    assert!(
+        storage
+            .notification(remaining[0].receipt_order)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(storage.routine_backups().unwrap().len(), 1);
+}

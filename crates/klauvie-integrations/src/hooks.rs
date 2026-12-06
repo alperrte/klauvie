@@ -87,6 +87,27 @@ pub struct HookPlan {
 }
 
 impl HookPlan {
+    /// A disposable panel test may create only one Stop hook in a fresh file.
+    #[cfg(feature = "panel-validation")]
+    pub fn prepare_panel_stop(
+        configuration: &Configuration,
+        forwarder: &Path,
+    ) -> Result<Self, HookError> {
+        let mut plan = Self::prepare(configuration, Action::Install, forwarder, &[])?;
+        if plan.target.contents.is_some() {
+            return Err(HookError::ConflictingHook);
+        }
+        let generated = parse_json(plan.replacement.as_deref())?;
+        let stop = generated
+            .pointer("/hooks/Stop")
+            .ok_or(HookError::InvalidSettings)?;
+        let mut replacement = serde_json::to_vec_pretty(&json!({ "hooks": { "Stop": stop } }))
+            .map_err(|_| HookError::InvalidSettings)?;
+        replacement.push(b'\n');
+        plan.replacement = Some(replacement);
+        Ok(plan)
+    }
+
     pub fn prepare(
         configuration: &Configuration,
         action: Action,

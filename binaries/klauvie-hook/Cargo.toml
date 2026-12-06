@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+panel-validation = ["klauvie-ipc/panel-validation"]
+
 [dependencies]
 klauvie-adapters = { path = "../../crates/klauvie-adapters" }
 klauvie-domain = { path = "../../crates/klauvie-domain" }
@@ -14,6 +17,7 @@ klauvie-core = { path = "../../crates/klauvie-core" }
 klauvie-integrations = { path = "../../crates/klauvie-integrations" }
 
 [target.'cfg(windows)'.dev-dependencies]
+klauvie-storage = { path = "../../crates/klauvie-storage" }
 serde_json = "1"
 tempfile = "3"
 tokio = { version = "1", features = ["net", "rt", "time"] }

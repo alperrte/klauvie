@@ -63,6 +63,15 @@ jobs:
       - name: Release build
         run: cargo build --release --locked
 
+      - name: Windows panel-validation harness checks
+        if: runner.os == 'Windows'
+        run: |
+          cargo clippy --locked -p klauvie-integrations --features panel-validation --example persistent_panel --test management -- -D warnings
+          cargo clippy --locked -p klauvie-hook --features panel-validation -- -D warnings
+          cargo test --locked -p klauvie-integrations --features panel-validation --lib --test management --example persistent_panel
+          cargo build --release --locked -p klauvie-integrations --features panel-validation --example persistent_panel
+          cargo build --release --locked -p klauvie-hook --features panel-validation
+
       - name: Compatibility spike checks
         working-directory: spikes/agent-compatibility
         run: |
@@ -70,6 +79,9 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --all-targets --locked
           cargo build --release --locked
+
+      - name: Verify checks left tracked files unchanged
+        run: git diff --exit-code
 
       - name: Save Cargo dependency cache
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.cargo-cache.outputs.cache-hit != 'true'

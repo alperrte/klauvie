@@ -1,0 +1,17 @@
+[package]
+name = "klauvie-storage"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+klauvie-core = { path = "../klauvie-core" }
+klauvie-domain = { path = "../klauvie-domain" }
+rusqlite = { version = "0.43", features = ["backup", "bundled"] }
+tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows-permissions = "0.2.4"
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["process"] }

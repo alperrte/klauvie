@@ -1,0 +1,34 @@
+#![forbid(unsafe_code)]
+
+mod backups;
+mod checkpoints;
+mod db;
+mod error;
+mod events;
+mod history;
+mod lifecycle;
+mod maintenance;
+mod migrations;
+mod notifications;
+mod privacy;
+mod sessions;
+mod settings;
+mod values;
+
+pub use backups::{
+    BackupOutcome, DAILY_INTERVAL, DeleteConsent, ROUTINE_BACKUP_LIMIT, RoutineBackup,
+};
+pub use db::{RuntimeLease, Storage, WriteTransaction};
+pub use error::{Result, StorageError};
+pub use events::{EventInsert, StoredEvent};
+pub use history::{
+    DEFAULT_HISTORY_PAGE, DismissalFilter, EventCursor, EventHistoryFilter, HistoryFilter,
+    HistoryPage, HistorySnapshot, MAX_HISTORY_PAGE, NotificationCursor, NotificationHistoryFilter,
+    ReadFilter, SessionCursor,
+};
+pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep};
+pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};
+pub use migrations::SCHEMA_VERSION;
+pub use notifications::{NotificationView, StoredNotification};
+pub use sessions::LastKnownSession;
+pub use settings::RetentionDays;

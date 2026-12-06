@@ -14,6 +14,9 @@ pub enum Ack {
     Rejected,
     Busy,
     Healthy,
+    Durable,
+    Queued,
+    DurableDuplicate,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +35,9 @@ mod protocol;
 mod windows;
 #[cfg(windows)]
 pub use windows::{Endpoint, forward};
+
+#[cfg(all(windows, feature = "panel-validation"))]
+pub use windows::PanelScope;
 
 #[cfg(not(windows))]
 pub fn forward(_: &[u8]) -> Delivery {

@@ -28,6 +28,41 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
+#[cfg(feature = "panel-validation")]
+#[test]
+fn panel_plan_preserves_approval_and_creates_only_one_stop_in_a_fresh_file() {
+    let (root, claude, exe) = fixture();
+    let directory = root.path().join(".codex");
+    fs::create_dir(&directory).unwrap();
+    let codex = Configuration::from_directory(Codex, Scope::User, &directory).unwrap();
+    for config in [claude, codex] {
+        let path = config.hooks_path();
+        let result = HookPlan::prepare_panel_stop(&config, &exe)
+            .unwrap()
+            .apply(false);
+        assert_eq!(
+            result.unwrap_err().to_string(),
+            HookError::ApprovalRequired.to_string()
+        );
+        assert!(!path.exists());
+        HookPlan::prepare_panel_stop(&config, &exe)
+            .unwrap()
+            .apply(true)
+            .unwrap();
+        let written = read(&path);
+        let hooks = written["hooks"].as_object().unwrap();
+        assert_eq!(hooks.len(), 1);
+        let stop = hooks["Stop"].as_array().unwrap();
+        assert_eq!(stop.len(), 1);
+        assert_eq!(stop[0]["hooks"].as_array().unwrap().len(), 1);
+        assert!(matches!(
+            HookPlan::prepare_panel_stop(&config, &exe),
+            Err(HookError::ConflictingHook)
+        ));
+        assert_eq!(read(&path), written);
+    }
+}
+
 #[test]
 fn discovery_queries_only_expected_directories_and_deduplicates() {
     let (root, config, _) = fixture();

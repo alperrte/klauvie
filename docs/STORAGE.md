@@ -1,0 +1,74 @@
+# KL-005 · SQLite deposu ve olay hattı
+
+`klauvie-storage` domain oturumlarını, normalize edilmiş olayları ve core bildirim türlerini yerel SQLite dosyasına yazar. Windows’ta `Storage::open_default()` veri dizini olarak `%LOCALAPPDATA%\Klauvie\data` ve dosya olarak `klauvie.db` kullanır. Testler `Storage::open` ile ayrı geçici dizinler açar.
+
+## Dosya izinleri ve migration
+
+Windows’ta yeni dizine yalnızca işlem sahibinin SID’sini içeren, alt dosyalara miras kalan korumalı DACL uygulanır. Açılışta dizin, veritabanı ve mevcut WAL, SHM ve journal dosyaları denetlenir. Unix’te aynı kullanıcıya ait dizinlerde `0700`, dosyalarda `0600` aranır. Uygunluğu doğrulanamayan bir dosya kullanıma açılmaz. Yerel dosya sistemi gerekir. Aynı Windows hesabındaki süreçler ve yönetici yetkisi bu sınırın dışındadır. Dosyalar ve yedekler uygulama düzeyinde şifrelenmez. [Windows dosya güvenliği](https://learn.microsoft.com/windows/win32/fileio/file-security-and-access-rights)
+
+Bağlantı WAL, `synchronous=FULL`, etkin foreign key, 500 ms busy timeout ve bellek içi geçici SQLite deposu kullanır. V1 kurulumunda ilk tablo oluşmadan incremental auto-vacuum etkinleştirilir. `application_id`, `user_version`, migration tablosu ve sürüme ait şema tanımı açılışta denetlenir. Mevcut bir DB önce salt okunur değerlendirilir ve daha yeni sürüm reddedilir. Şema komutları bir transaction içinde uygulanır. Mevcut sürüm yükseltilirken yazıcı kilidi tutulur ve ikinci bağlantı SQLite Backup API’siyle commit edilmiş sayfaları aynı özel dizindeki `pre-migration-*.db` dosyasına kopyalar. Hata halinde migration geri alınır ve varsa yedek korunur. [SQLite PRAGMA](https://www.sqlite.org/pragma.html) · [SQLite Backup API](https://sqlite.org/c3ref/backup_finish.html)
+
+## Rust sözleşmesi
+
+- `Storage::transaction` bir olay, son oturum özeti ve bildirimi atomik olarak yazabilir. İlk adım `insert_event` olabilir. Depo `Duplicate` döndürürse çağıran özet ve bildirim güncellemesini atlayabilir. Oturum foreign key’i commit sırasında doğrulanır.
+- Oturum kimliği sağlayıcı ve gerçek session ID çiftidir. Configuration ve workspace bilgilerinin ayrı sütunları vardır. `LastKnownSession` diskten yüklenen özeti ifade eder. Oturumun şu an etkin olup olmadığını çalışma zamanı yeniden doğrular.
+- SQLite olaylara kalıcı `receipt_order` atar. Sıra commit edilen olaylar için yeniden açılışta devam eder ve silinmiş değerler yeniden kullanılmaz. UTC zamanları Unix epoch’tan itibaren işaretli mikrosaniye olarak saklanır. Güvenilir sağlayıcı kimliği oturum kapsamında tekrar ayıklanır. Kimliksiz olaylar ayrı kalır. Aktivite kategorisi saklanır ve araç adı kalıcı veriye girmez.
+- Bildirim geçmişi ve dismissal yapılmamış aktif bildirimler ayrı sorgulanabilir. `read_at` ve `dismissed_at` birbirinden bağımsızdır. KL-005A/B’nin artan receipt tabanlı repository çağrıları dahili kullanım için kullanılabilir. Ayarlarda 7 ve 30 gün seçenekleri bulunur. Başlangıç değeri 7 gündür.
+
+## KL-005B · Transactional Event Pipeline
+
+`PersistentEventReceiver` kimliği doğrulanan hook gövdesini mevcut `PanelTrust` kurallarıyla değerlendirir. `EventCoordinator` SQLite bağlantısını tek yazıcı iş parçacığında tutar. Yazıcı SQLite’ın verdiği receipt ile mevcut core state machine’den bir oturum geçişi hesaplar. Olayı, özeti, güvenilir sıra eşiğini ve varsa bildirimi aynı transaction’da yazar. Başarılı commit sonrası Registry önbelleği ve canlı bildirim kuyruğu güncellenir. Commit hatasında Registry ve bildirim kuyruğu ilerlemez. `PipelineStatus` storage hatasını ve kayıp RAM batch sayısını bildirir.
+
+- V2, son güvenilir sağlayıcı sırasını oturum başına saklar. V1 yükseltmesinde mevcut olaylardaki en büyük güvenilir sıra değerinden doldurulur. Önceki olay satırı silinse bile oturum durduğu sürece eşik korunur. Registry, bir oturumun sonraki olayı geldiğinde özeti ve eşiği SQLite’tan alır. Yerel receipt sırası, sağlayıcı sırasından bağımsızdır.
+- Kuyrukta en çok 128 iş bulunur. Bunların en çok 96’sı normal iş olabilir. P1 ve P2 farklı oturumların P3 kayıtlarının önüne geçebilir. Aynı oturumdaki önceki P3 kayıtları önemli olayla tek transaction’da işlenir. Normal batch en çok 16 kaydı ve yaklaşık bir saniyelik beklemeyi hedefler. Sekiz önemli işten sonra süresi dolmuş normal batch’e, sekiz P1’den sonra uygun P2’ye sıra verilir. Geçerli transaction bitmeden öncelik değişmez.
+- SQLite kilit beklemesi yazıcıda 100 ms ile sınırlıdır. IPC sınırı 500 ms’dir. Yavaş disk I/O’su bu süreden uzun sürerse pipe beklemeyi kesebilir. Yazıcıdaki işlem kendi sonucuna kadar devam eder. Başarılı commit sonrasında ACK kopsa bile dayanıklı kayıt SQLite’ta kalır.
+- Canlı bildirim kuyruğu 128 öğe tutar. Doluysa taşma sayacı artar ve bildirim SQLite üzerinden okunabilir. B aşamasında panel doğrulama aracı için KL-004 RAM alıcısı da kullanılabilir. Kalıcı çalışma için `PersistentEventReceiver` seçilir. [IPC sonuçları](IPC.md)
+
+## KL-005C · Geçmiş ve veri yaşam döngüsü
+
+`event_history` en büyük receipt önce, `session_history` en son görülme zamanı ve eşitlikte en büyük satır kimliği önce döner. `notification_history` P1’i P2’den önce, her grubu azalan receipt sırasıyla döndürür. Üçü de varsayılan 50, en çok 200 kayıtlık tipli cursor kullanır. İlk sayfa en büyük görülebilir kimliği üst sınır olarak kaydeder. Bir sonraki çağrıda aynı filtre ve cursor kullanılır. Bu sınır yeni eklenen satırları dışarıda bırakır. Arada silinen veya filtreyi artık karşılamayan kayıtlar sayfadan çıkar. Son görülme zamanı değişen bir oturum yenilemede daha yukarıda görünebilir. Filtreler uzun süreli bir SQLite snapshot’ı tutmaz.
+
+Workspace filtresi oturumun **güncel** workspace alanını kullanır. Olay anındaki workspace için tarihsel bir iddia oluşturmaz. Oturuma bağlanmamış olaylar workspace filtresine girmez. Olaylar yerel alınma, bildirimler oluşturulma ve oturumlar son görülme zamanı üzerinden tarih aralığına girer. Alt sınır dahil, üst sınır hariçtir.
+
+Retention yerel UTC receipt zamanına göre 7 veya 30 günü dolduran olayları en fazla 64 satırlık transaction’larla temizler. Kapatılmamış P1/P2, okunmuş olsa bile korunur. Bildirimin bağlı olduğu olay ve oturum kalır. Örneğin aynı oturumdaki 9 günlük normal aktivite ile 9 günlük kapatılmış P2 silinebilir, 9 günlük okunmuş ama açık P1 ve bağlantıları saklanır. Olayı ve bildirimi kalmayan süresi dolmuş oturum silinebilir. Receipt değerleri yeniden kullanılmaz.
+
+`EventCoordinator::start_with_lifecycle` başlangıçta ve sonraki yaklaşık 24 saatlik aralıklarda retention, rutin yedek, pasif WAL checkpoint ve 64 sayfaya kadar incremental vacuum çalıştırır. Aynı yazıcı her adım arasında hazır olaylara öncelik verir. `request_maintenance` tek bekleyen bakım isteği alır ve tipli sonuç döndürür. Bakıma başlanmış bir dosya I/O çağrısı tamamlanana kadar sürebilir. Uzun süreli yoğunluk bakımı erteleyebilir. Zaman sınırları çalışan uygulamada bakım sırasında ve yeniden açılışta uygulanır.
+
+### Yedekler ve kullanıcı temizliği
+
+- Rutin yedekler aynı özel dizinde yaklaşık 24 saat arayla, en çok 3 dosya ve 72 saatlik yaş sınırıyla tutulur. SQLite Backup API, commit edilmiş WAL verisini 32 sayfalık adımlarla kopyalar. Hazır olay varsa geçici kopya temizlenir ve bakım sonraki boşluğa ertelenir. Tamamlanan dosya senkronize edildikten sonra yayımlanır. Kapasite rotasyonu başarılı yayımdan sonra eski kopyayı kaldırır. Yayımlama başarısızsa süresi dolmamış sağlam yedekler korunur.
+- Retention kayıt sildiğinde, 30 günden 7 güne geçildiğinde veya kullanıcı aktiviteyi temizlediğinde rutin yedekler SQLite değişikliği commit edilmeden önce kaldırılır. Veritabanı işlemi sonradan geri alınırsa silinen yedekler geri getirilmez. Yedek oluşturma ancak süresi dolmuş, silinebilir satırlar temizlendikten sonra devam eder.
+- `Clear Activity History`, başlangıç receipt sınırına kadar bildirimsiz olayları parça parça siler. Aktif ve kapatılmış bildirimlerin olayları, oturum özetleri ve saklanan ayarlar korunur. Yeni olaylar sonraki temizliğe kalır. Eski rutin yedekten temizlenen aktiviteye uygulama üzerinden geri dönülemez.
+- `Delete All Local Data` açık onay, kapalı runtime ve kapatılmış harici SQLite araçları gerektirir. Harici silme, SQLite erişim kilidini ve örnek kilidini kontrol eder. Başlatma veya kapanış sürüyorsa `Busy` döner. Runtime içinden onaylı silme, çalışan bileşenler kapandıktan sonra örnek kilidi elde tutularak yapılır. İşlem aktif bir SQLite aracının WAL kilidini de denetler. Yalnızca bu depoya ait DB ve yardımcı dosyalar, rutin yedekler ve migration yedekleri silinir. Kilit dosyaları koordinasyon için boş olarak kalır. Bir dosya sistemi hatasında işlem yeniden çağrılabilir.
+- Migration kurtarma yedekleri rutin rotasyona girmez. Eski biçim sonraki kullanıcı silmelerini kanıtlayamadığı için uygulama tüm `pre-migration-*.db` kopyalarını mantıksal karantinada tutar. Kurtarma onayı `UnprovenRecovery` döndürür. Ana veritabanı yoksa veya boşsa ve böyle bir kopya varsa açılış aynı teşhisle durur. Retention ve Clear Activity bu kopyaları açmadan ve değiştirmeden çalışır. Onaylı Delete All bunları da siler. Gelecekteki restore biçimi, hangi silmelerin uygulandığını bağımsız olarak doğrulamadan herhangi bir kopyayı kullanıcıya açamaz. Bu sınır Klauvie içindeki işlemleri kapsar ve adli silme garantisi vermez. [SQLite Backup API](https://sqlite.org/c3ref/backup_finish.html) · [SQLite bakım PRAGMA’ları](https://sqlite.org/pragma.html)
+
+## KL-005D · Runtime ve kurtarma
+
+`RuntimeHost::launch_default` Windows’ta sabit özel veri dizininde özel örnek kilidini SQLite açılmadan önce alır. Aynı dizine ikinci açılış `FocusExistingInstance` döndürür. Host dizin izinlerini ve şemayı doğrular, migration’ları tamamlar, son oturum ve bekleyen bildirim özetlerini hazırlar, tek yazıcıyı ve otomatik bakımı başlatır. Ardından yetkili Windows IPC alıcısını bağlar. `MonitoringReady` hem SQLite hem IPC hazırken görünür. `launch_portable` geçici veya özel bir dizinde depolama akışını çalıştırır ve IPC’nin kullanılamadığını bildirir.
+
+Yeniden açılışta özet ve watermark doğrudan SQLite’tan okunur. Oturumlar `LastKnown` görünür, en son kaydedilen agent state ve lifecycle değerlerini taşır. `LiveVerified` için bu çalıştırmada ilgili oturumdan onaylı kurala uyan, taze ve commit edilmiş olay gerekir. Bu işaret bir süreç liveness garantisi vermez. Son doğrulama bellek sınırında önbellekten çıkarsa özet tekrar `LastKnown` görünür. Sağlayıcı ve session ID oturum anahtarıdır, workspace ve configuration ayrı metaveridir.
+
+`snapshot` SQLite oturum ve bildirim sayfalarını tek yazıcı üzerinden ve aynı SQLite okuma transaction’ında alır. Başka bir SQLite bağlantısı arada commit etse de aynı yanıtın iki sayfası farklı commit’leri görmez. Varsayılan bildirim sayfası kapatılmamış P1/P2’yi içerir ve okunma zamanları korunur. Tarihsel sorgu ayrıca kapatılmış kayıtları ve zamanlarını döndürebilir. Başlangıçtaki bekleyen kayıtlar için host başına en fazla bir sessiz özet alınabilir. Yalnızca ayrı canlı kuyruktaki commit edilmiş yeni bildirimler ses veya animasyon için adaydır. UI canlı kuyruğu yetiştiremezse SQLite geçmişi üzerinden uzlaşabilir.
+
+UI önce `subscribe` ile revision kanalına bağlanır, sonra snapshot alır. Kanal değeri snapshot revision’ından yeniyse ilk sayfayı yeniden sorgular. Kanal aynı anda art arda commit’leri tek güncellemede birleştirebilir. Watch referansları bir `await` boyunca tutulmaz. Sıra host ömründe artar ve manuel Retry boyunca korunur. Her yeni süreçte abonelik ve ilk snapshot yeniden kurulur. SQLite’ın işaretli mikro-saniye formatı korunur. UI özetlerindeki bütün zaman alanları `UnixMillis` ile işaretli UTC Unix milisaniye olarak döner.
+
+Geçici SQLite kilidi `Busy` olarak görünür ve sonraki başarılı yazıda sağlık düzelir. Geçmişteki hatalar ayrıca teşhis için saklanır. Kritik arıza yeni kalıcı ACK’leri durdurur. Manuel `retry` mevcut kaynakların kapanmasını bekler, aynı dizini açar, onaysız reset, restore veya silme yapmaz. Bakım hatası ayrı teşhis alanında görünür. `ClearActivity` aynı yazıcının bakım API’sini kullanır.
+
+Dashboard gizleme hostu çalışır bırakır. Exit önce IPC’yi durdurur, yeni iletileri ve bakımı kapatır ve kabul edilmiş işleri ele alır. Yaklaşık iki saniye dolduğunda henüz başlamamış P3 kayıtlarından vazgeçilir. Başlamış SQL işlemi kendi sonucuna ulaşır. Yazıcı veya IPC henüz kapanmadıysa host `Draining` döndürür. Çağıran sonucu tekrar sorgulayabilir. Rapor bekleyen, kalıcı olarak doğrulanan ve başarısız işleri ayrı sayar. Yazıcı paniğinde henüz kuyruktaki işler başarısız sayılır. Yazıcının almış olduğu ve sonucu yayınlanmamış işler doğrulanmamış sayılır, çünkü SQLite commit etmiş olabilir. Kaynaklar kapanana kadar iş parçacıkları örnek kilidini tutar. Onaylı Delete All için hostun ve harici SQLite araçlarının bağlantıları kapanmış olmalıdır. Pencere odaklama ve tray uygulaması UI aşamasına aittir.
+
+## KL-005E · Hata ve kurtarma sınırları
+
+Migration kopyası aynı özel dizinde geçici `pre-migration-*.tmp` adıyla hazırlanır. Tamamlanan tek dosya senkronize edilir ve var olan bir yedeğin üzerine yazmadan `.db` olarak yayımlanır. Ana DB boş veya kayıpsa yönetilen bir günlük, rutin yedek ya da migration kopyası bulunması otomatik yeni DB oluşturmayı engeller. Yalnızca açıkça onaylanmış Delete All geçici migration kopyalarını da kapsar.
+
+Clear Activity geçmişi ana veritabanından ve eski rutin yedeklerden kaldırır. Eski metadata karantinadaki migration kopyalarında veya kesilmiş bir migration’ın geçici kopyasında fiziksel olarak kalabilir. Bu dosyalar yerel kullanıcı alanındadır ve Klauvie’den geri yüklenemez. Aynı kullanıcı, yönetici ve adli dosya kurtarma bu uygulama sınırının dışındadır.
+
+| Hata | Kalıcılık, ACK ve toparlanma |
+| --- | --- |
+| Yükseltmede `SQLITE_FULL` veya salt okunur bağlantı | Migration rollback yapar. Önceki şema, ayarlar ve commit edilmiş WAL verisini içeren kurtarma kopyası korunur. |
+| Commit öncesi ayrı sürecin beklenmedik çıkışı | Dört ilişkili kayıt da SQLite tarafından geri alınır. Registry ve ACK aşamasına ulaşılmaz. |
+| Commit sonrası süreç çıkışı veya kaybolan ACK | Dört kayıt da yeniden açılışta okunur. Teslim istemcide belirsiz olabilir. Güvenilir ID ile tekrar gelen kayıt ikinci bildirim üretmez. |
+| Runtime `SQLITE_BUSY` | Yazıcı kalıcı onay vermez. Bir sonraki başarılı yazı geçici sağlık durumunu temizler. |
+| Pipeline sınırında enjekte edilen `SQLITE_IOERR_WRITE` veya `SQLITE_FULL` | `Busy` ACK, değişmeyen Registry, revision ve bildirim kuyruğu, manuel Retry gerektiren sağlık durumu. Bu test fiziksel disk arızası üretmez. |
+| Başlamamış P3, kapanış süresi dolmuş | Kayıp sayılır. İşleme alınmış ve sonucu belirsiz işler ayrıca raporlanır. |
+
+Migration, ACL, IPC ve süreç kesintisi regresyonları geçici sentetik veriler kullanır. V1→V2→V3 fixture’ı, WAL’da commit edilmiş ayar ve okumaları, iki sağlayıcının eşleşen oturum kimliklerini, yabancı anahtarları ve yeniden açılışta tek migration geçmişini kontrol eder.

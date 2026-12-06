@@ -1,0 +1,334 @@
+use std::{
+    fs,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use klauvie_domain::{Provider, SessionId, SessionKey};
+use rusqlite::ErrorCode;
+
+use super::*;
+use crate::{NotificationView, RetentionDays, Storage};
+
+const BASE: &str = "
+    INSERT INTO sessions(provider, provider_session_id, workspace_id, state, attention, lifecycle, last_seen_utc)
+    VALUES (1, 'shared-fixture', 'workspace-fixture', 2, 1, 0, 10001),
+           (2, 'shared-fixture', 'workspace-fixture', 3, NULL, 0, 10001);
+    INSERT INTO session_events(provider, provider_session_id, kind, attention, evidence, received_utc,
+      trusted_provider_event_id, trusted_sequence)
+    VALUES (1, 'shared-fixture', 3, 1, 1, 10001, 'stable-fixture-id', 19),
+           (2, 'shared-fixture', 1, NULL, 1, 10001, 'stable-fixture-id', 8),
+           (1, 'shared-fixture', 0, NULL, 1, 10001, 'earlier-sequence', 5);";
+const PENDING: &str = "
+    INSERT INTO notifications VALUES (1, 1, 'shared-fixture', 1, 1, 10001, 12001, NULL);
+    INSERT INTO notifications VALUES (2, 2, 'shared-fixture', 2, 0, 10001, NULL, 13001);
+    UPDATE settings SET retention_days = 30;";
+const CRASH_EVENT: &str = "
+    INSERT INTO sessions(provider, provider_session_id, state, lifecycle, last_seen_utc)
+      VALUES (1, 'abrupt-exit-fixture', 3, 0, 14001);
+    INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc,
+      trusted_provider_event_id, trusted_sequence)
+      VALUES (1, 'abrupt-exit-fixture', 1, 1, 14001, 'crash-event', 21);
+    INSERT INTO session_sequence_watermarks VALUES (1, 'abrupt-exit-fixture', 21);
+    INSERT INTO notifications VALUES (last_insert_rowid(), 1, 'abrupt-exit-fixture', 2, 0, 14001, NULL, NULL);";
+
+fn fixture(version: usize) -> (tempfile::TempDir, PathBuf, Connection) {
+    let root = tempfile::tempdir().unwrap();
+    let directory = privacy::directory(&root.path().join("private")).unwrap();
+    let path = directory.join(db::FILENAME);
+    privacy::prepare_database(&path).unwrap();
+    let mut connection = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+    migrate(&mut connection, &path, &MIGRATIONS[..version]).unwrap();
+    (root, path, connection)
+}
+
+fn key(provider: Provider, id: &str) -> SessionKey {
+    SessionKey {
+        provider,
+        session_id: SessionId::new(id).unwrap(),
+    }
+}
+
+fn count(connection: &Connection, table: &str) -> i64 {
+    connection
+        .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+fn zero_foreign_key_errors(connection: &Connection) {
+    assert_eq!(count(connection, "pragma_foreign_key_check"), 0);
+}
+
+fn open_copy(path: &Path) -> Connection {
+    let copies: Vec<_> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .map(|item| item.unwrap().path())
+        .filter(|path| {
+            path.extension().is_some_and(|extension| extension == "db")
+                && path
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with("pre-migration-")
+        })
+        .collect();
+    assert_eq!(copies.len(), 1);
+    db::connect(&copies[0], OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap()
+}
+
+#[test]
+fn v1_wal_upgrade_through_v3_preserves_rows_links_and_atomic_backup() {
+    let (_root, path, old) = fixture(1);
+    old.execute_batch(BASE).unwrap();
+    old.pragma_update(None, "journal_mode", "WAL").unwrap();
+    old.execute_batch("PRAGMA wal_autocheckpoint=0; BEGIN IMMEDIATE;")
+        .unwrap();
+    old.execute_batch(PENDING).unwrap();
+    old.execute_batch("COMMIT;").unwrap();
+    assert!(fs::metadata(privacy::sidecar(&path, "-wal")).unwrap().len() > 32);
+
+    let directory = path.parent().unwrap();
+    let mut store = Storage::open(directory).unwrap();
+    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 3);
+    assert_eq!(store.retention_days().unwrap(), RetentionDays::Thirty);
+    let history = store
+        .notifications_after(NotificationView::History, None, 10)
+        .unwrap();
+    assert_eq!(history.len(), 2);
+    assert_eq!(history[0].session, key(Provider::Claude, "shared-fixture"));
+    assert_eq!(history[1].session, key(Provider::Codex, "shared-fixture"));
+    assert_eq!(
+        history[0].read_at,
+        Some(std::time::UNIX_EPOCH + Duration::from_micros(12001))
+    );
+    assert_eq!(
+        history[1].dismissed_at,
+        Some(std::time::UNIX_EPOCH + Duration::from_micros(13001))
+    );
+    let events = store.events_after(None, None, 10).unwrap();
+    assert_eq!(
+        events
+            .iter()
+            .map(|row| row.receipt_order)
+            .collect::<Vec<_>>(),
+        [1, 2, 3]
+    );
+    assert_eq!(
+        events[0].trusted_provider_event_id,
+        events[1].trusted_provider_event_id
+    );
+    assert_eq!(
+        events[0]
+            .trusted_provider_event_id
+            .as_ref()
+            .unwrap()
+            .as_str(),
+        "stable-fixture-id"
+    );
+    store
+        .transaction(|tx| {
+            for (provider, watermark) in [(Provider::Claude, 19), (Provider::Codex, 8)] {
+                let checkpoint = tx
+                    .session_checkpoint(&key(provider, "shared-fixture"))?
+                    .unwrap();
+                assert_eq!(checkpoint.latest_trusted_sequence(), Some(watermark));
+                assert_eq!(
+                    checkpoint
+                        .snapshot()
+                        .metadata
+                        .workspace
+                        .as_ref()
+                        .unwrap()
+                        .as_str(),
+                    "workspace-fixture"
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 1);
+    zero_foreign_key_errors(&backup);
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&backup, table), expected);
+    }
+    assert_eq!(
+        crate::settings::read(&backup).unwrap(),
+        RetentionDays::Thirty
+    );
+    let reads: (i64, i64) = backup
+        .query_row(
+            "SELECT a.read_at_utc, b.dismissed_at_utc FROM notifications a, notifications b
+         WHERE a.receipt_order = 1 AND b.receipt_order = 2",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(reads, (12001, 13001));
+    drop((store, backup, old));
+    let reopened = Storage::open(directory).unwrap();
+    assert_eq!(count(&reopened.connection, "schema_migrations"), 3);
+    assert_eq!(reopened.quarantined_recovery_count().unwrap(), 1);
+}
+
+#[test]
+fn v2_to_v3_rolls_back_after_full_and_read_only_errors() {
+    let (_root, path, mut old) = fixture(2);
+    old.pragma_update(None, "journal_mode", "WAL").unwrap();
+    let pages: i64 = old
+        .pragma_query_value(None, "page_count", |row| row.get(0))
+        .unwrap();
+    old.pragma_update(None, "max_page_count", pages).unwrap();
+    let mut test_migrations = MIGRATIONS.to_vec();
+    test_migrations[2].sql = "UPDATE settings SET retention_days = 30;
+        CREATE TABLE synthetic_extra(value BLOB);
+        INSERT INTO synthetic_extra VALUES(zeroblob(1048576));";
+    assert_eq!(
+        migrate(&mut old, &path, &test_migrations),
+        Err(StorageError::Migration {
+            version: 3,
+            cause: Box::new(StorageError::Database(ErrorCode::DiskFull))
+        })
+    );
+    assert_eq!(validate(&old, MIGRATIONS).unwrap(), 2);
+    assert_eq!(crate::settings::read(&old).unwrap(), RetentionDays::Seven);
+    assert_eq!(validate(&open_copy(&path), MIGRATIONS).unwrap(), 2);
+    drop(old);
+    let mut read_only = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert!(matches!(migrate(&mut read_only, &path, MIGRATIONS),
+        Err(StorageError::Migration { version: 3, cause }) if *cause == StorageError::Database(ErrorCode::ReadOnly)));
+    drop(read_only);
+    let storage = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 3);
+    assert_eq!(storage.retention_days().unwrap(), RetentionDays::Seven);
+}
+
+#[test]
+fn unsupported_or_damaged_v3_is_left_intact() {
+    for sql in [
+        "PRAGMA user_version = 4;",
+        "DELETE FROM schema_migrations WHERE version = 2;",
+        "PRAGMA application_id = 1;",
+        "DROP INDEX events_history_provider;",
+    ] {
+        let (_root, path, old) = fixture(3);
+        old.execute_batch(sql).unwrap();
+        drop(old);
+        let before = fs::read(&path).unwrap();
+        let result = Storage::open(path.parent().unwrap());
+        if sql.contains("user_version") {
+            assert!(matches!(result, Err(StorageError::UnsupportedSchema(4))));
+        } else {
+            assert!(matches!(result, Err(StorageError::InvalidSchema)));
+        }
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+fn child(path: &Path, operation: &str) -> Child {
+    Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg("migrations::regressions::fixture_child")
+        .arg("--ignored")
+        .env("KLAUVIE_REGRESSION_DB", path)
+        .env("KLAUVIE_REGRESSION_OPERATION", operation)
+        .stdin(Stdio::null())
+        .spawn()
+        .unwrap()
+}
+
+fn child_status(mut child: Child) -> i32 {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap() {
+            return status.code().unwrap();
+        }
+        if Instant::now() >= deadline {
+            child.kill().unwrap();
+            child.wait().unwrap();
+            panic!("fixture child exceeded time limit");
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+#[ignore = "launched by the isolated subprocess regression tests"]
+fn fixture_child() {
+    let path = PathBuf::from(std::env::var_os("KLAUVIE_REGRESSION_DB").unwrap());
+    let operation = std::env::var("KLAUVIE_REGRESSION_OPERATION").unwrap();
+    let directory = path.parent().unwrap();
+    match operation.as_str() {
+        "upgrade" => {
+            let start = Instant::now();
+            while !directory.join("synthetic-start").exists() {
+                assert!(start.elapsed() < Duration::from_secs(10));
+                thread::sleep(Duration::from_millis(5));
+            }
+            for _ in 0..10 {
+                match Storage::open(directory) {
+                    Ok(storage) => {
+                        assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 3);
+                        return;
+                    }
+                    Err(StorageError::Busy) => thread::sleep(Duration::from_millis(10)),
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            panic!("migration did not release the write lock");
+        }
+        "exit-before-commit" | "exit-after-commit" => {
+            let storage = Storage::open(directory).unwrap();
+            storage
+                .connection
+                .execute_batch("BEGIN IMMEDIATE;")
+                .unwrap();
+            storage.connection.execute_batch(CRASH_EVENT).unwrap();
+            if operation == "exit-after-commit" {
+                storage.connection.execute_batch("COMMIT;").unwrap();
+            }
+            // Real process exit with no Rust destructors, registry update or ACK.
+            std::process::exit(73);
+        }
+        _ => panic!("invalid fixture operation"),
+    }
+}
+
+#[test]
+fn two_processes_migrate_one_v2_database_only_once() {
+    let (_root, path, old) = fixture(2);
+    drop(old);
+    let first = child(&path, "upgrade");
+    let second = child(&path, "upgrade");
+    fs::write(path.parent().unwrap().join("synthetic-start"), []).unwrap();
+    let statuses = [child_status(first), child_status(second)];
+    assert_eq!(statuses, [0, 0]);
+    assert_eq!(validate(&open_copy(&path), MIGRATIONS).unwrap(), 2);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(count(&store.connection, "schema_migrations"), 3);
+    zero_foreign_key_errors(&store.connection);
+}
+
+#[test]
+fn abrupt_exit_rolls_back_before_commit_and_recovers_all_artifacts_after_commit() {
+    let (_root, path, old) = fixture(3);
+    drop(old);
+    for (operation, expected) in [("exit-before-commit", 0), ("exit-after-commit", 1)] {
+        assert_eq!(child_status(child(&path, operation)), 73);
+        let store = Storage::open(path.parent().unwrap()).unwrap();
+        for table in [
+            "sessions",
+            "session_events",
+            "session_sequence_watermarks",
+            "notifications",
+        ] {
+            assert_eq!(count(&store.connection, table), expected);
+        }
+        zero_foreign_key_errors(&store.connection);
+    }
+}

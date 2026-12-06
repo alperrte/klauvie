@@ -8,6 +8,9 @@ use klauvie_domain::{EventIdentity, EventKind, NormalizedEvent, Provider, Sessio
 
 use crate::{EventOrder, NotificationEvent, SessionMismatch, SessionStateMachine, SignalEvidence};
 
+mod durable;
+pub use durable::PersistedChange;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RegistryLimits {
     pub sessions: usize,
@@ -93,6 +96,8 @@ pub struct UnassociatedEvent {
 
 pub struct SessionSnapshot<'a> {
     pub session: &'a Session,
+    /// Verified by an eligible committed event since this registry was started.
+    pub verified_this_run: bool,
     history: &'a VecDeque<RecordedEvent>,
 }
 
@@ -105,12 +110,14 @@ impl SessionSnapshot<'_> {
 struct SessionEntry {
     machine: SessionStateMachine,
     history: VecDeque<RecordedEvent>,
+    verified_this_run: bool,
 }
 
 impl SessionEntry {
     fn snapshot(&self) -> SessionSnapshot<'_> {
         SessionSnapshot {
             session: self.machine.snapshot(),
+            verified_this_run: self.verified_this_run,
             history: &self.history,
         }
     }
@@ -211,6 +218,7 @@ impl SessionRegistry {
             .or_insert_with(|| SessionEntry {
                 machine: SessionStateMachine::new(key, event.received_at),
                 history: VecDeque::new(),
+                verified_this_run: false,
             });
         let (order, notice) = entry
             .machine
