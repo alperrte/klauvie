@@ -1,0 +1,25 @@
+//! Application layer between the desktop shell and the runtime. Has no Tauri dependency:
+//! the shell only registers commands that call `DashboardBackend`.
+#![forbid(unsafe_code)]
+
+pub mod dto;
+mod error;
+mod mapping;
+mod project_name;
+mod service;
+
+pub use error::{AppError, InputField};
+pub use project_name::project_name;
+pub use service::{
+    DashboardBackend, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
+};
+
+// Tauri keeps managed state behind `Send + Sync` and moves command results across threads.
+// These fail to compile if a later change breaks that.
+const _: fn() = || {
+    fn assert_thread_safe<T: Send + Sync>() {}
+    assert_thread_safe::<RuntimeService>();
+    assert_thread_safe::<dto::DashboardView>();
+    assert_thread_safe::<dto::HealthView>();
+    assert_thread_safe::<AppError>();
+};

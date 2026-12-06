@@ -1,0 +1,86 @@
+{
+  "revision": "9007199254740993",
+  "health": {
+    "phase": "monitoringReady",
+    "storage": "healthy",
+    "ipc": {
+      "kind": "retrying",
+      "attempt": 2,
+      "delayMs": 500
+    },
+    "claude": "verifiedPanelDelivery",
+    "codex": "unknown",
+    "maintenanceFailed": false,
+    "quarantinedRecoveryCopies": 0,
+    "startupFailed": false
+  },
+  "sessions": [
+    {
+      "provider": "claude",
+      "sessionId": "session-question",
+      "projectName": "demo-repo",
+      "workspace": "C:\\work\\demo-repo",
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "state": {
+        "kind": "needsAttention",
+        "attention": "question"
+      },
+      "lifecycle": "observed",
+      "lastSeenAt": 1765000000000,
+      "stateChangedAt": 1765000000000,
+      "lastActivity": {
+        "category": "fileEdit",
+        "toolName": "Write",
+        "at": 1764999990000
+      },
+      "freshness": "liveVerified"
+    },
+    {
+      "provider": "codex",
+      "sessionId": "session-ready",
+      "projectName": null,
+      "workspace": null,
+      "configurationId": null,
+      "state": {
+        "kind": "readyToReview"
+      },
+      "lifecycle": "ended",
+      "lastSeenAt": 1764990000000,
+      "stateChangedAt": null,
+      "lastActivity": null,
+      "freshness": "lastKnown"
+    }
+  ],
+  "moreSessions": false,
+  "notifications": [
+    {
+      "receipt": "9223372036854775807",
+      "provider": "claude",
+      "sessionId": "session-question",
+      "kind": {
+        "kind": "needsAttention",
+        "attention": "question"
+      },
+      "priority": "p1",
+      "createdAt": 1765000000000,
+      "readAt": null,
+      "dismissedAt": null
+    },
+    {
+      "receipt": "9007199254740993",
+      "provider": "codex",
+      "sessionId": "session-ready",
+      "kind": {
+        "kind": "readyToReview"
+      },
+      "priority": "p2",
+      "createdAt": 1764990000000,
+      "readAt": 1764990100000,
+      "dismissedAt": null
+    }
+  ],
+  "moreNotifications": true,
+  "pendingSummary": {
+    "count": 3
+  }
+}

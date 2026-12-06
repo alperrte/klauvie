@@ -1,0 +1,122 @@
+use std::fmt;
+
+use klauvie_integrations::{PipelineError, RuntimeError};
+use klauvie_storage::StorageError;
+use serde::Serialize;
+
+/// Which command argument failed validation. Never carries the rejected value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum InputField {
+    Receipt,
+}
+
+/// Errors crossing into the UI. Variants carry no paths, payloads or storage messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AppError {
+    /// The request queue is full or the runtime's maintenance slot stayed occupied.
+    Busy,
+    /// The answer did not arrive before the deadline. Started work is not cancelled.
+    Timeout,
+    /// Klauvie is closing and no longer accepts requests.
+    ShuttingDown,
+    /// Another Klauvie process owns the data directory.
+    AlreadyRunning,
+    /// The runtime could not start or is stopped. A manual retry may help.
+    RuntimeUnavailable,
+    InvalidInput {
+        field: InputField,
+    },
+    /// The referenced item is not part of the most recent dashboard view, for example a
+    /// receipt from an open drawer after the notification was dismissed elsewhere or left the
+    /// page. Nothing changed; the UI refetches the dashboard and drops the stale item.
+    NotFound,
+    /// Stored data could not be read or written.
+    Storage,
+    /// An invariant inside Klauvie was violated.
+    Internal,
+}
+
+impl fmt::Display for AppError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Busy => "Klauvie is busy",
+            Self::Timeout => "the request timed out",
+            Self::ShuttingDown => "Klauvie is shutting down",
+            Self::AlreadyRunning => "another Klauvie instance is running",
+            Self::RuntimeUnavailable => "the runtime is unavailable",
+            Self::InvalidInput { .. } => "invalid input",
+            Self::NotFound => "item not found",
+            Self::Storage => "local storage failed",
+            Self::Internal => "internal error",
+        })
+    }
+}
+
+impl std::error::Error for AppError {}
+
+impl From<RuntimeError> for AppError {
+    fn from(error: RuntimeError) -> Self {
+        match error {
+            RuntimeError::Pipeline(error) => error.into(),
+            RuntimeError::Storage(error) => error.into(),
+            RuntimeError::Writer(_)
+            | RuntimeError::Transport(_)
+            | RuntimeError::NotRunning
+            | RuntimeError::ShutdownPending => Self::RuntimeUnavailable,
+        }
+    }
+}
+
+impl From<PipelineError> for AppError {
+    fn from(error: PipelineError) -> Self {
+        match error {
+            PipelineError::Capacity => Self::Busy,
+            PipelineError::Storage(error) => error.into(),
+            PipelineError::Stopped | PipelineError::ShutdownPending => Self::RuntimeUnavailable,
+        }
+    }
+}
+
+impl From<StorageError> for AppError {
+    fn from(error: StorageError) -> Self {
+        match error {
+            StorageError::Busy => Self::Busy,
+            // Arguments are validated before they reach storage.
+            StorageError::InvalidInput(_) => Self::Internal,
+            _ => Self::Storage,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn runtime_errors_map_to_typed_kinds_without_details() {
+        assert_eq!(
+            AppError::from(RuntimeError::Pipeline(PipelineError::Capacity)),
+            AppError::Busy
+        );
+        assert_eq!(
+            AppError::from(RuntimeError::Storage(StorageError::Busy)),
+            AppError::Busy
+        );
+        assert_eq!(
+            AppError::from(RuntimeError::Storage(StorageError::InsecurePath)),
+            AppError::Storage
+        );
+        assert_eq!(
+            AppError::from(RuntimeError::NotRunning),
+            AppError::RuntimeUnavailable
+        );
+        assert_eq!(
+            AppError::from(RuntimeError::Pipeline(PipelineError::Storage(
+                StorageError::InvalidInput("receipt")
+            ))),
+            AppError::Internal
+        );
+    }
+}

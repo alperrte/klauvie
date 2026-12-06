@@ -2,6 +2,7 @@
 members = [
     "binaries/klauvie-hook",
     "crates/klauvie-adapters",
+    "crates/klauvie-app",
     "crates/klauvie-core",
     "crates/klauvie-domain",
     "crates/klauvie-integrations",
