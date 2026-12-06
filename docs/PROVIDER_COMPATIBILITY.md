@@ -1,6 +1,17 @@
 # KL-004 · Sağlayıcı uyumluluğu
 
-KL-005E’de sentetik hook süreçleriyle Windows IPC → coordinator → SQLite → ACK hattı doğrulandı. Gerçek Claude Code ve Codex VS Code panellerinde KL-004 `Stop` teslimi doğrulanmış durumda. Bu iki panelden KL-005 kalıcı runtime’a `Stop` → P2 → yeniden açılışta pending bildirim akışı **NOT VERIFIED**. Fixture sonuçları permission ve question yetenekleri için yeni panel kanıtı oluşturmaz.
+KL-005E’de sentetik hook süreçleriyle Windows IPC → coordinator → SQLite → ACK hattı doğrulandı. KL-005 son kabulünde Claude Code ve Codex VS Code panellerinden gerçek `Stop` olaylarıyla kalıcı hat ayrıca doğrulandı. Permission ve question için yeni canlı kanıt oluşmadı.
+
+## KL-005 · Son kabul testi
+
+| Gerçek panel | Test ortamı | Stop, IPC ve ACK | SQLite ve yeniden açılış |
+| --- | --- | --- | --- |
+| Claude Code VS Code | Mevcut VS Code profili, ayrı TEMP workspace ve projeye özel Stop | VERIFIED · Workspace ve oturum eşleşti, `LiveVerified`, `Durable` ACK | Tek P2 commit edildi. Aynı oturum `LastKnown` olarak döndü. Bekleyen P2 korundu, canlı kuyruğa tekrar eklenmedi. |
+| Codex VS Code | Önceden hazırlanmış izole VS Code profili ve geçici `CODEX_HOME` | VERIFIED · Workspace ve oturum eşleşti, `LiveVerified`, `Durable` ACK | Tek P2 commit edildi. Aynı oturum `LastKnown` olarak döndü. Bekleyen P2 korundu, canlı kuyruğa tekrar eklenmedi. |
+
+Normal VS Code profilindeki Codex TEMP projesi VS Code’da güvenilir görünmesine rağmen Codex panelinin Hooks listesinde proje kaydı görünmedi. Normal Codex yapılandırması değiştirilmeden izole kullanıcı hook’una dönüldü. Test harness’i `panel-validation` özelliği ile derlenir. Ayrı Windows IPC kapsamı ve TEMP veritabanı kullanır. Forwarder yalnızca hedef TEMP workspace’ten gelen `Stop` için çalışır. Çıktılar ham oturum kimliği veya konuşma içeriği yerine eşleşme ve ACK durumlarını içerir.
+
+GitHub Actions Windows ve Ubuntu kalite işleri KL-005E kabul SHA’sında geçti. [Çalışma 47598283472](https://github.com/alperrte/klauvie/actions/runs/47598283472)
 
 **VERIFIED** yalıtılmış canlı denemede alındığı gözlenen yeteneği belirtir. **DOCUMENTED** sağlayıcının belgelediği sözleşmeyi, **PENDING MANUAL VERIFICATION** bu kuruluma özgü canlı testin beklediğini, **UNKNOWN** yeterli kanıt olmadığını ve **UNSUPPORTED** belirtilen taşımanın bu mekanizmayı sunmadığını belirtir. Otomatik fixture testleriyle gerçek panel teslimi ayrı doğrulanır.
 

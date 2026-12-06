@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+panel-validation = []
+
 [target.'cfg(windows)'.dependencies]
 blake3 = { version = "1", features = ["pure"] }
 getrandom = "0.4"

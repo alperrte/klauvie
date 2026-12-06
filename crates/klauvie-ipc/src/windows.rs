@@ -41,15 +41,47 @@ pub struct Endpoint {
     _lease: Listener,
 }
 
+/// A separate capability name for a disposable manual panel test.
+#[cfg(feature = "panel-validation")]
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PanelScope(String);
+
+#[cfg(feature = "panel-validation")]
+impl PanelScope {
+    pub fn new(id: &str) -> io::Result<Self> {
+        if id.len() != 32
+            || !id
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+        {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        Ok(Self(format!(".validation.{id}")))
+    }
+
+    pub fn forward(self, message: &[u8]) -> Delivery {
+        forward_scoped(message, self.0)
+    }
+}
+
 impl Endpoint {
     /// Called inside a Tokio I/O runtime.
     pub fn bind() -> io::Result<Self> {
+        Self::bind_scoped("")
+    }
+
+    #[cfg(feature = "panel-validation")]
+    pub fn bind_panel_validation(scope: &PanelScope) -> io::Result<Self> {
+        Self::bind_scoped(&scope.0)
+    }
+
+    fn bind_scoped(scope: &str) -> io::Result<Self> {
         let sid = logon_sid()?;
-        let lease = listen(&format!(r"\\.\pipe\Klauvie.lease.{sid}"), &sid)?;
+        let lease = listen(&format!(r"\\.\pipe\Klauvie.lease.{sid}{scope}"), &sid)?;
         let address = protocol::random()?;
         let key = Zeroizing::new(protocol::random()?);
         let listener = listen(&pipe_name(&address), &sid)?;
-        let credential = credential(&sid)?;
+        let credential = credential(&sid, scope)?;
         let mut secret = Zeroizing::new([0; CREDENTIAL_BYTES]);
         secret[..ADDRESS_BYTES].copy_from_slice(&address);
         secret[ADDRESS_BYTES..].copy_from_slice(&*key);
@@ -143,8 +175,8 @@ fn listen(path: &str, sid: &str) -> io::Result<Listener> {
         .create_tokio_duplex::<Bytes>()
 }
 
-fn credential(sid: &str) -> io::Result<Entry> {
-    let target = format!("Klauvie.IPC.v1.{sid}");
+fn credential(sid: &str, scope: &str) -> io::Result<Entry> {
+    let target = format!("Klauvie.IPC.v1.{sid}{scope}");
     let modifiers = HashMap::from([("target", target.as_str()), ("persistence", "Session")]);
     Store::new()
         .and_then(|store| store.build("Klauvie.IPC", sid, Some(&modifiers)))
@@ -170,6 +202,10 @@ fn pipe_name(address: &[u8; ADDRESS_BYTES]) -> String {
 /// Intended for the short-lived hook process. One worker covers synchronous OS calls;
 /// the process exits on deadline even if Windows has not returned from such a call.
 pub fn forward(message: &[u8]) -> Delivery {
+    forward_scoped(message, String::new())
+}
+
+fn forward_scoped(message: &[u8], scope: String) -> Delivery {
     use std::sync::{
         Arc,
         atomic::{AtomicU8, Ordering},
@@ -185,7 +221,7 @@ pub fn forward(message: &[u8]) -> Delivery {
     let worker_attempted = attempted.clone();
     if thread::Builder::new()
         .spawn(move || {
-            let _ = tx.send(forward_worker(&body, start, &worker_attempted));
+            let _ = tx.send(forward_worker(&body, start, &worker_attempted, &scope));
         })
         .is_err()
     {
@@ -208,9 +244,10 @@ fn forward_worker(
     message: &[u8],
     start: Instant,
     attempted: &std::sync::atomic::AtomicU8,
+    scope: &str,
 ) -> Delivery {
     let Ok(secret) = logon_sid()
-        .and_then(|sid| credential(&sid))
+        .and_then(|sid| credential(&sid, scope))
         .and_then(|entry| {
             entry
                 .get_secret()
@@ -320,7 +357,7 @@ mod tests {
                 Endpoint::bind().is_err(),
                 "first instance must reject a collision"
             );
-            let entry = credential(&logon_sid().unwrap()).unwrap();
+            let entry = credential(&logon_sid().unwrap(), "").unwrap();
             let stored = Zeroizing::new(entry.get_secret().unwrap());
             assert_eq!(stored.len(), CREDENTIAL_BYTES);
             assert!(stored[..ADDRESS_BYTES] == endpoint.address);

@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+[features]
+panel-validation = ["klauvie-ipc/panel-validation"]
+
+[[example]]
+name = "persistent_panel"
+required-features = ["panel-validation"]
+
 [dependencies]
 blake3 = { version = "1", features = ["pure"] }
 klauvie-adapters = { path = "../klauvie-adapters" }

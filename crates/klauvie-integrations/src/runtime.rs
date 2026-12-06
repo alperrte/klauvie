@@ -150,6 +150,32 @@ impl RuntimeHost {
         Self::launch(directory, RuntimeTransport::Disabled, panel_trust)
     }
 
+    #[cfg(all(windows, feature = "panel-validation"))]
+    pub fn launch_panel_validation(
+        directory: impl AsRef<Path>,
+        scope: klauvie_ipc::PanelScope,
+        panel_trust: Vec<PanelTrust>,
+    ) -> Result<Launch, RuntimeError> {
+        let directory = directory.as_ref();
+        let temporary = std::env::temp_dir()
+            .canonicalize()
+            .map_err(StorageError::from)?;
+        let parent = directory
+            .parent()
+            .ok_or(StorageError::InsecurePath)?
+            .canonicalize()
+            .map_err(StorageError::from)?;
+        let leaf = directory.file_name().ok_or(StorageError::InsecurePath)?;
+        if parent == temporary || !parent.starts_with(&temporary) {
+            return Err(StorageError::InsecurePath.into());
+        }
+        Self::launch(
+            parent.join(leaf),
+            RuntimeTransport::PanelValidation(scope),
+            panel_trust,
+        )
+    }
+
     fn launch(
         directory: impl AsRef<Path>,
         transport: RuntimeTransport,
@@ -197,7 +223,8 @@ impl RuntimeHost {
             coordinator,
             self.panel_trust.clone(),
         ));
-        let transport = Transport::start(self.transport, receiver.clone(), self.lease.clone());
+        let transport =
+            Transport::start(self.transport.clone(), receiver.clone(), self.lease.clone());
         self.running = Some(Running {
             receiver,
             transport,

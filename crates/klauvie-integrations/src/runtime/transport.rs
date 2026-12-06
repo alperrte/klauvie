@@ -19,10 +19,12 @@ pub enum IpcHealth {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum RuntimeTransport {
     #[cfg(windows)]
     Native,
+    #[cfg(all(windows, feature = "panel-validation"))]
+    PanelValidation(klauvie_ipc::PanelScope),
     /// Portable storage host. Does not claim monitoring readiness.
     Disabled,
 }
@@ -41,7 +43,7 @@ impl Transport {
         lease: Arc<klauvie_storage::RuntimeLease>,
     ) -> Self {
         #[cfg(windows)]
-        if mode == RuntimeTransport::Native {
+        if mode != RuntimeTransport::Disabled {
             let mut transport = Self::unavailable(io::ErrorKind::NotConnected);
             set(&transport.health, IpcHealth::Disconnected);
             let health = Arc::clone(&transport.health);
@@ -53,7 +55,7 @@ impl Transport {
                         .enable_all()
                         .build();
                     match result {
-                        Ok(runtime) => runtime.block_on(serve(&receiver, &health, cancelled)),
+                        Ok(runtime) => runtime.block_on(serve(&receiver, &health, cancelled, mode)),
                         Err(error) => set(
                             &health,
                             IpcHealth::Unavailable {
@@ -160,13 +162,22 @@ async fn serve(
     receiver: &crate::PersistentEventReceiver,
     health: &Mutex<IpcHealth>,
     mut cancelled: tokio::sync::watch::Receiver<bool>,
+    mode: RuntimeTransport,
 ) {
     let mut attempt = 0u8;
     loop {
         if *cancelled.borrow() {
             break;
         }
-        let error = match klauvie_ipc::Endpoint::bind() {
+        let endpoint = match &mode {
+            RuntimeTransport::Native => klauvie_ipc::Endpoint::bind(),
+            #[cfg(feature = "panel-validation")]
+            RuntimeTransport::PanelValidation(scope) => {
+                klauvie_ipc::Endpoint::bind_panel_validation(scope)
+            }
+            RuntimeTransport::Disabled => return,
+        };
+        let error = match endpoint {
             Ok(mut endpoint) => {
                 set(health, IpcHealth::Ready);
                 loop {
