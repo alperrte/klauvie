@@ -1,10 +1,11 @@
 use std::time::{Duration, Instant, SystemTime};
 
-use klauvie_domain::{Provider, SessionKey};
+use klauvie_domain::{ConfigurationId, Provider, SessionKey};
 use klauvie_storage::{
     ActivityClear, BackupOutcome, CLEANUP_CHUNK, Checkpoint, CleanupStep, DAILY_INTERVAL,
-    NotificationCursor, NotificationHistoryFilter, OverviewRequest, RetentionDays, Sections,
-    SessionCursor, Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep,
+    NotificationCursor, NotificationHistoryFilter, OverviewRequest, PanelTrustRecord,
+    RetentionDays, Sections, SessionCursor, Storage, StorageError, StorageSize, VACUUM_PAGES,
+    VacuumStep,
 };
 use tokio::sync::oneshot;
 
@@ -51,6 +52,29 @@ pub enum MaintenanceAction {
         receipt: i64,
         at: SystemTime,
     },
+    /// Persist or remove one approval. Only `RuntimeHost::approve_panel_trust` and
+    /// `RuntimeHost::revoke_panel_trust` can build the change; they also check consent,
+    /// health and the capability contract and update the live trust list.
+    PanelTrust(PanelTrustChange),
+}
+
+/// A stored trust change. Its contents are private to this crate, so code outside it cannot
+/// queue one through `EventCoordinator::request_maintenance`.
+///
+/// ```compile_fail
+/// # use klauvie_integrations::{MaintenanceAction, PanelTrustChange};
+/// let _ = MaintenanceAction::PanelTrust(PanelTrustChange(todo!()));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelTrustChange(pub(crate) TrustChange);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TrustChange {
+    Approve(PanelTrustRecord),
+    Revoke {
+        provider: Provider,
+        configuration: ConfigurationId,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -69,6 +93,8 @@ pub enum MaintenanceResult {
     DashboardOverview(OverviewSnapshot),
     SessionNotifications(SessionNotificationsSnapshot),
     NotificationChanged(bool),
+    /// False when a revoked approval was not stored.
+    PanelTrustChanged(bool),
 }
 
 pub type MaintenanceWait = oneshot::Receiver<Result<MaintenanceResult, PipelineError>>;
@@ -196,6 +222,7 @@ fn execute(
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
+            | MaintenanceAction::PanelTrust(_)
     );
     let kind = action.kind();
     let result = perform(shared, storage, action);
@@ -342,6 +369,16 @@ fn perform(
         ),
         MaintenanceAction::Dismiss { receipt, at } => MaintenanceResult::NotificationChanged(
             storage.transaction(|tx| tx.dismiss_notification(receipt, at))?,
+        ),
+        MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Approve(record))) => {
+            storage.transaction(|tx| tx.upsert_panel_trust(&record))?;
+            MaintenanceResult::PanelTrustChanged(true)
+        }
+        MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Revoke {
+            provider,
+            configuration,
+        })) => MaintenanceResult::PanelTrustChanged(
+            storage.transaction(|tx| tx.delete_panel_trust(provider, &configuration))?,
         ),
     })
 }

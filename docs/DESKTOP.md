@@ -144,7 +144,7 @@ Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kayd�
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
-| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **T2b.1 canlı doğrulamasına bağlı** | Hayır | Hayır |
+| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | Hayır (v1). Canlı doğrulama ve durum kuralı kararı bekliyor, bkz. T2b.1 durumu | Hayır | Hayır |
 
 Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
 
@@ -176,10 +176,32 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 - Dizin taşınır veya silinirse kimlik değişir. Eski kayıt hiçbir olayla eşleşmez ve "geçersiz, yeniden onay gerekir" olarak gösterilir. Kaydı yalnızca kullanıcı kaldırır.
 - Hook değişip sağlık `Verified` olmaktan çıkarsa kayıt korunur, sağlık "onarım gerekir" gösterir.
 - Sözleşmede izni kalkan yetenek kendiliğinden etkisiz olur. Yeni izin verilen yetenek otomatik seçilmez.
-- Başlangıçta kayıtlar `launch_default` öncesi okunur ve sözleşmeyle kesiştirilir. Okuma hatasında güven listesi boş başlar ve hata sağlık şeridinde görünür.
+- Başlangıçta kayıtlar `RuntimeHost::start()` içinde, örnek kilidi alınıp SQLite açıldıktan sonra ve alıcı başlamadan önce okunur, sözleşmeyle kesiştirilir. `launch_default` öncesi okuma, kilitsiz ikinci bir DB açılışı gerektireceği için yapılmadı. Okuma hatasında güven listesi boş başlar ve hata `RuntimeHealth.panel_trust_error` alanında döner. Sağlık şeridinde gösterimi T13'e aittir.
 - Kalıcılık SQLite migration 004 `panel_trust` tablosundadır. İleri migration ve v3 yedeğinden dönüş test edilir.
 - Geri almada yeni olaylar hemen `ObservedOnly` olur. O yapılandırmanın oturumları silinmez, `LastKnown` olur ve "Bağlantıya güven geri alındı · son bilinen durum, artık güncellenmiyor" metni gösterilir. Açık bildirimler kalır ve kullanıcı tarafından yönetilir.
 - Runtime güven listesini yeniden başlatmadan değiştirebilir (`replace_panel_trust`). Bu değişiklik ayrı review alır. `unsafe` kullanılmaz.
+
+### T2c uygulaması (sözleşme sürümü 1)
+
+- Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 1`, `production_allowed(provider, surface, capability)`. Sürüm 1 yalnızca iki sağlayıcının VS Code paneli için `Stop`'a izin verir.
+- `RuntimeHost::approve_panel_trust` açık kullanıcı onayı, aynı yapılandırmanın `HealthCheck` sonucunun `Verified` olması ve her yeteneğin sözleşmede izinli olması koşullarını arar. Bir koşul eksikse tipli `TrustRejection` döner ve hiçbir kayıt yazılmaz. Sessiz daraltma yapılmaz. Aynı anahtarın onayı yenilenirse eski kaydın yerini alır.
+- `revoke_panel_trust` önce canlı listeyi daraltır, sonra SQLite'tan siler. Depo hatası olursa güven bu çalışma için geri alınmış kalır ve hata yeniden denenmek üzere döner. Kuyruktaki işler yazıcıda yeniden değerlendirilir. Güven dışı kalan anahtarların oturumları `LastKnown` olur, durumları ve bildirimleri korunur.
+- Başlangıçta her kayıt için bir `PanelTrustStatus` üretilir: `Valid`, dizin artık aynı kimliği vermiyorsa `NeedsReapproval`, bilinmeyen yetenek veya kodlama varsa `Unreadable`. Sözleşmenin artık izin vermediği yetenek `withdrawn` listesinde görünür ve etkisizdir.
+- Güven değişikliğinin tek giriş noktası bu iki API'dir. Bakım kuyruğundaki güven işlemi `MaintenanceAction::PanelTrust(PanelTrustChange)` biçimindedir. `PanelTrustChange` alanı crate dışına kapalıdır, bu yüzden crate dışındaki kod (`EventCoordinator::request_maintenance` dahil) bu işlemi oluşturamaz. Bu bir `compile_fail` doctest'iyle korunur. Genel `maintenance()` çağrısı bu işlemi yine `ApprovalRequired` ile reddeder.
+- **Bağlantı doğrulaması güvenden bağımsızdır.** Yapılandırma kimliği taşıyan her `Stop`, güvenilsin ya da güvenilmesin, alıcıda bir `PanelDelivery` makbuzu bırakır. Güvenilmeyen olay yine `ObservedOnly` işlenir: durum değişmez, bildirim üretilmez. `RuntimeHost::panel_delivery(&Configuration)` yalnızca o yapılandırmanın son makbuzunu verir (en fazla 64 yapılandırma tutulur, en eskisi düşer). Makbuz `ConnectionEvidence::from_confirmed_panel_delivery` ile kanıta, kanıt `HealthCheck` ile `Verified` sonucuna dönüşür. Makbuz, kanıt ve `Verified` sonucu güven vermez.
+- `HealthReport` kontrol edilen yapılandırmanın kimliğini taşır. Alan crate dışına kapalıdır. `HealthReport::verifies(&Configuration)` yalnızca aynı yapılandırmanın `Verified` sonucu için doğrudur. `approve_panel_trust` başka bir yapılandırmanın veya kimliksiz bir raporun sonucunu `HealthNotVerified` ile reddeder.
+- Coordinator'ın güven kapısı `(sağlayıcı, configuration_id, yetenek)` üçlüsüyle çalışır. Kuyruktaki her iş yazıcıda olayın yeteneğine göre yeniden değerlendirilir. Bu kural geri almada da yeteneklerin daraltılmasında da geçerlidir. Panel yeteneği olmayan olaylar (ör. `SessionStart`, `SessionEnd`) kapının açık olduğu durumda da yalnızca gözlemlenir. Bunlar zaten panel kanıtı olarak sayılmaz.
+
+### T2b.1 durumu
+
+- Canlı panel doğrulaması **henüz yapılmadı**. Bu adım kullanıcının izole VS Code panelinde işlem yapmasını gerektiriyor. Sonuç gelene kadar sözleşme sürümü 1 değişmez ve PROVIDER_COMPATIBILITY'deki PENDING satırları korunur.
+- Sentetik ön kontrol: Release forwarder, izole Claude yapılandırma kimliği ve `panel_receiver --trust-claude-panel` ile `UserPromptSubmit`, `PreToolUse(AskUserQuestion)`, `PermissionRequest`, `PostToolUse(Write)` ve `Stop` sırayla gönderildi. 5 kayıt teslim edildi ve beklenen türlere normalize edildi. Bildirimler P1, P1 ve P2 olarak üretildi. Sıfır taşıma hatası vardı. Bu sonuç canlı kanıt değildir.
+- **Sahip kararı gereken çelişki.** Claude olayları güvenilir sağlayıcı sırası taşımaz (`Unsequenced`). Mevcut state machine ve PROVIDER_COMPATIBILITY "Durum ve bildirim sözleşmesi" gereği sırası belirsiz `Stop`, bekleyen müdahaleyi temizlemez. Sırası belirsiz ikinci soru veya izin de ilkinin üzerine yazmaz. Ön kontrolde son durum `ReadyToReview` yerine `NeedsAttention(Question)` kaldı, `ReadyToReview` bildirimi yine üretildi. Bu yetenekler production'a alınırsa izin veya soru görmüş her Claude oturumu cevaplanıp bitse bile kalıcı olarak "Bekleyen" bölümünde kalır. Yukarıdaki T2b.1 beklenti tablosundaki "`Stop` → `ReadyToReview`" satırı bu kuralla çelişir. Çözüm seçenekleri (ör. aynı oturumda sonraki `Stop`'un müdahaleyi kapatması) state machine sözleşmesini değiştirir ve ayrı onay gerektirir.
+
+### Açık konular (backlog)
+
+- Güven geri alınırken yazıcının zaten aldığı bir batch için geri çekme yolu (`finish_batch`) kodda vardır ama deterministik bir testle sınanmadı.
+- `klauvie-storage` içindeki `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açıktır. Runtime çalışırken bu depoya yalnızca coordinator erişir. Ancak veritabanını kendisi açan bir kod, kayıt yazıp bir sonraki başlangıçta güven üretebilir. Bugün tek production yolu `RuntimeHost` üzerindendir. T9'da `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalıdır.
 
 ## Güvenlik
 

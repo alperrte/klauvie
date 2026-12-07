@@ -22,6 +22,17 @@ impl PersistedChange {
     pub fn notification(&self) -> Option<&NotificationEvent> {
         self.notification.as_ref()
     }
+
+    /// The hook configuration that delivered the event, when known.
+    pub fn configuration(&self) -> Option<&ConfigurationId> {
+        self.event.metadata.configuration.as_ref()
+    }
+
+    /// Keep the committed transition but do not count it as live verification, for example
+    /// when trust was revoked while the change was being written.
+    pub fn withdraw_verification(&mut self) {
+        self.verified = false;
+    }
 }
 
 impl SessionRegistry {
@@ -114,7 +125,11 @@ impl SessionRegistry {
                 order,
             };
             if verified {
-                self.remember_verified(key.clone(), receipt_order);
+                self.remember_verified(
+                    key.clone(),
+                    receipt_order,
+                    event.metadata.configuration.clone(),
+                );
             }
             match self.sessions.entry(key) {
                 std::collections::btree_map::Entry::Occupied(mut entry) => {
@@ -151,17 +166,22 @@ impl SessionRegistry {
 
     /// Remember the latest verifying receipt. When full, forget the key verified longest ago:
     /// that session is then shown as last known until it sends a new eligible event.
-    fn remember_verified(&mut self, key: SessionKey, receipt_order: u64) {
+    fn remember_verified(
+        &mut self,
+        key: SessionKey,
+        receipt_order: u64,
+        configuration: Option<ConfigurationId>,
+    ) {
         if self.verified.len() == self.limits.verified_sessions
             && !self.verified.contains_key(&key)
             && let Some(oldest) = self
                 .verified
                 .iter()
-                .min_by_key(|(_, receipt)| **receipt)
+                .min_by_key(|(_, (receipt, _))| *receipt)
                 .map(|(key, _)| key.clone())
         {
             self.verified.remove(&oldest);
         }
-        self.verified.insert(key, receipt_order);
+        self.verified.insert(key, (receipt_order, configuration));
     }
 }

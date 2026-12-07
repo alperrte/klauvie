@@ -71,4 +71,13 @@ Clear Activity geçmişi ana veritabanından ve eski rutin yedeklerden kaldırı
 | Pipeline sınırında enjekte edilen `SQLITE_IOERR_WRITE` veya `SQLITE_FULL` | `Busy` ACK, değişmeyen Registry, revision ve bildirim kuyruğu, manuel Retry gerektiren sağlık durumu. Bu test fiziksel disk arızası üretmez. |
 | Başlamamış P3, kapanış süresi dolmuş | Kayıp sayılır. İşleme alınmış ve sonucu belirsiz işler ayrıca raporlanır. |
 
+## Migration 004 · PanelTrust
+
+V4, `panel_trust` tablosunu ekler. Satır anahtarı `(provider, configuration_id)` çiftidir. Satırda kapsam, beyan edilen yüzey, yetenek bit maskesi, onay anındaki sözleşme sürümü, onay zamanı (UTC mikrosaniye) ve yapılandırma dizini tutulur. Yapılandırma kimliği 64 karakterlik küçük harf onaltılık değerdir. Kodlar ve sınırlar `CHECK` kısıtlarıyla korunur. Tablo `STRICT` ve `WITHOUT ROWID` tanımlıdır. Konuşma, kaynak veya hook içeriği saklanmaz. [Güven modeli](DESKTOP.md#paneltrust-üç-bağımsız-kavram)
+
+- Okuma en çok `MAX_PANEL_TRUST = 64` kayıt kabul eder. Daha fazlası `InvalidSchema` olarak raporlanır ve runtime güven listesini boş başlatır.
+- Bilinmeyen yetenek biti, kapsam veya yüzey kodu okumayı bozmaz. Runtime bu satırı `Unreadable` gösterir ve uygulamaz. Kayıttaki sözleşme sürümü bilgi amaçlıdır. Etkin yetenekler her açılışta güncel sözleşmeyle kesiştirilir.
+- Retention ve Clear Activity güven kayıtlarına dokunmaz. Onaylı Delete All, veritabanıyla birlikte bunları da siler.
+- V3→V4 yükseltmesi diğer sürümlerle aynı yedek ve geri alma akışını kullanır. Regresyon testleri boş tabloyu, V3 şemasını taşıyan migration kopyasını ve hatalı şema komutunda geri almayı kontrol eder.
+
 Migration, ACL, IPC ve süreç kesintisi regresyonları geçici sentetik veriler kullanır. V1→V2→V3 fixture’ı, WAL’da commit edilmiş ayar ve okumaları, iki sağlayıcının eşleşen oturum kimliklerini, yabancı anahtarları ve yeniden açılışta tek migration geçmişini kontrol eder.

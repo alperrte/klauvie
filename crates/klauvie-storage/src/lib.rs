@@ -13,6 +13,7 @@ mod notifications;
 mod privacy;
 mod sessions;
 mod settings;
+mod trust;
 mod values;
 
 pub use backups::{
@@ -34,3 +35,4 @@ pub use migrations::SCHEMA_VERSION;
 pub use notifications::{NotificationView, StoredNotification};
 pub use sessions::LastKnownSession;
 pub use settings::RetentionDays;
+pub use trust::{MAX_PANEL_TRUST, PanelTrustRecord};

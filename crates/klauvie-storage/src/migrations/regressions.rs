@@ -81,7 +81,7 @@ fn open_copy(path: &Path) -> Connection {
 }
 
 #[test]
-fn v1_wal_upgrade_through_v3_preserves_rows_links_and_atomic_backup() {
+fn v1_wal_upgrade_to_latest_preserves_rows_links_and_atomic_backup() {
     let (_root, path, old) = fixture(1);
     old.execute_batch(BASE).unwrap();
     old.pragma_update(None, "journal_mode", "WAL").unwrap();
@@ -93,7 +93,10 @@ fn v1_wal_upgrade_through_v3_preserves_rows_links_and_atomic_backup() {
 
     let directory = path.parent().unwrap();
     let mut store = Storage::open(directory).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 3);
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     assert_eq!(store.retention_days().unwrap(), RetentionDays::Thirty);
     let history = store
         .notifications_after(NotificationView::History, None, 10)
@@ -172,7 +175,10 @@ fn v1_wal_upgrade_through_v3_preserves_rows_links_and_atomic_backup() {
     assert_eq!(reads, (12001, 13001));
     drop((store, backup, old));
     let reopened = Storage::open(directory).unwrap();
-    assert_eq!(count(&reopened.connection, "schema_migrations"), 3);
+    assert_eq!(
+        count(&reopened.connection, "schema_migrations"),
+        SCHEMA_VERSION
+    );
     assert_eq!(reopened.quarantined_recovery_count().unwrap(), 1);
 }
 
@@ -204,30 +210,78 @@ fn v2_to_v3_rolls_back_after_full_and_read_only_errors() {
         Err(StorageError::Migration { version: 3, cause }) if *cause == StorageError::Database(ErrorCode::ReadOnly)));
     drop(read_only);
     let storage = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 3);
+    assert_eq!(
+        validate(&storage.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     assert_eq!(storage.retention_days().unwrap(), RetentionDays::Seven);
 }
 
 #[test]
-fn unsupported_or_damaged_v3_is_left_intact() {
+fn unsupported_or_damaged_latest_schema_is_left_intact() {
     for sql in [
-        "PRAGMA user_version = 4;",
+        "PRAGMA user_version = 5;",
         "DELETE FROM schema_migrations WHERE version = 2;",
         "PRAGMA application_id = 1;",
         "DROP INDEX events_history_provider;",
+        "DROP TABLE panel_trust;",
     ] {
-        let (_root, path, old) = fixture(3);
+        let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
         drop(old);
         let before = fs::read(&path).unwrap();
         let result = Storage::open(path.parent().unwrap());
         if sql.contains("user_version") {
-            assert!(matches!(result, Err(StorageError::UnsupportedSchema(4))));
+            assert!(matches!(result, Err(StorageError::UnsupportedSchema(5))));
         } else {
             assert!(matches!(result, Err(StorageError::InvalidSchema)));
         }
         assert_eq!(fs::read(&path).unwrap(), before);
     }
+}
+
+#[test]
+fn v3_upgrade_adds_empty_panel_trust_and_keeps_a_v3_backup() {
+    let (_root, path, old) = fixture(3);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    let directory = path.parent().unwrap();
+    let store = Storage::open(directory).unwrap();
+    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 4);
+    assert!(store.panel_trust().unwrap().is_empty());
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&store.connection, table), expected);
+    }
+    assert_eq!(store.retention_days().unwrap(), RetentionDays::Thirty);
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 3);
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&backup, table), expected);
+    }
+    assert!(backup.prepare("SELECT 1 FROM panel_trust").is_err());
+}
+
+#[test]
+fn failed_v4_upgrade_rolls_back_to_v3() {
+    let (_root, path, mut old) = fixture(3);
+    old.execute_batch(BASE).unwrap();
+    let mut test_migrations = MIGRATIONS.to_vec();
+    test_migrations[3].sql =
+        "CREATE TABLE panel_trust (provider INTEGER) STRICT; INVALID STATEMENT;";
+    assert!(matches!(
+        migrate(&mut old, &path, &test_migrations),
+        Err(StorageError::Migration { version: 4, .. })
+    ));
+    assert_eq!(validate(&old, MIGRATIONS).unwrap(), 3);
+    assert_eq!(count(&old, "sessions"), 2);
+    assert!(old.prepare("SELECT 1 FROM panel_trust").is_err());
+    assert_eq!(validate(&open_copy(&path), MIGRATIONS).unwrap(), 3);
+    drop(old);
+    let storage = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 4);
+    assert_eq!(count(&storage.connection, "sessions"), 2);
 }
 
 fn child(path: &Path, operation: &str) -> Child {
@@ -273,7 +327,10 @@ fn fixture_child() {
             for _ in 0..10 {
                 match Storage::open(directory) {
                     Ok(storage) => {
-                        assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 3);
+                        assert_eq!(
+                            validate(&storage.connection, MIGRATIONS).unwrap(),
+                            SCHEMA_VERSION
+                        );
                         return;
                     }
                     Err(StorageError::Busy) => thread::sleep(Duration::from_millis(10)),
@@ -310,7 +367,10 @@ fn two_processes_migrate_one_v2_database_only_once() {
     assert_eq!(statuses, [0, 0]);
     assert_eq!(validate(&open_copy(&path), MIGRATIONS).unwrap(), 2);
     let store = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(count(&store.connection, "schema_migrations"), 3);
+    assert_eq!(
+        count(&store.connection, "schema_migrations"),
+        SCHEMA_VERSION
+    );
     zero_foreign_key_errors(&store.connection);
 }
 

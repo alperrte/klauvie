@@ -426,3 +426,62 @@ fn verification_outlives_state_cache_eviction_within_its_own_bound() {
     assert!(!registry.is_verified(&key("b")));
     assert_eq!(registry.verified_sessions().len(), 2);
 }
+
+#[test]
+fn revoked_configuration_loses_verification_but_keeps_state() {
+    let mut registry = registry();
+    let with_configuration = |id: &str, configuration: Option<&str>, received| {
+        let mut event = stop(Provider::Claude, Some(id), received);
+        event.metadata.configuration = configuration.map(|id| ConfigurationId::new(id).unwrap());
+        event
+    };
+    let changes = [
+        with_configuration("revoked", Some("revoked-config"), 1),
+        with_configuration("kept", Some("kept-config"), 2),
+        with_configuration("unknown", None, 3),
+    ];
+    let keys: Vec<_> = changes.iter().map(|e| e.session_key().unwrap()).collect();
+    for (receipt, event) in changes.into_iter().enumerate() {
+        let change = SessionRegistry::plan_persisted(
+            event,
+            SignalEvidence::LiveVerified,
+            receipt as u64 + 1,
+            None,
+        )
+        .unwrap();
+        registry.apply_persisted(change);
+    }
+
+    // A change written while trust was being revoked keeps its transition, not its flag.
+    let mut late = SessionRegistry::plan_persisted(
+        with_configuration("late", Some("revoked-config"), 4),
+        SignalEvidence::LiveVerified,
+        4,
+        None,
+    )
+    .unwrap();
+    assert_eq!(late.configuration().unwrap().as_str(), "revoked-config");
+    late.withdraw_verification();
+    let late_key = stop(Provider::Claude, Some("late"), 0)
+        .session_key()
+        .unwrap();
+    assert!(registry.apply_persisted(late).is_some());
+    assert!(!registry.is_verified(&late_key));
+    assert_eq!(
+        registry.get(&late_key).unwrap().session.state,
+        AgentState::ReadyToReview
+    );
+
+    let forgotten = registry.forget_verified_unless(|provider, configuration| {
+        provider == Provider::Claude && configuration.is_some_and(|c| c.as_str() == "kept-config")
+    });
+    assert_eq!(forgotten, 2);
+    assert!(!registry.is_verified(&keys[0]));
+    assert!(registry.is_verified(&keys[1]));
+    assert!(!registry.is_verified(&keys[2]));
+    // State and history stay; the session is only no longer verified this run.
+    let revoked = registry.get(&keys[0]).unwrap();
+    assert_eq!(revoked.session.state, AgentState::ReadyToReview);
+    assert!(!revoked.verified_this_run);
+    assert_eq!(revoked.history().len(), 1);
+}

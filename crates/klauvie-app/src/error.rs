@@ -66,6 +66,8 @@ impl From<RuntimeError> for AppError {
             | RuntimeError::Transport(_)
             | RuntimeError::NotRunning
             | RuntimeError::ShutdownPending => Self::RuntimeUnavailable,
+            // No command reaches the trust API yet; T13 adds typed trust errors.
+            RuntimeError::Trust(_) => Self::Internal,
         }
     }
 }

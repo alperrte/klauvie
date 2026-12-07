@@ -32,15 +32,33 @@ pub enum ReceiverHealth {
     Unknown,
 }
 
+/// Only `HealthCheck` creates a report, bound to the configuration it checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HealthReport {
     pub status: ConnectionHealth,
     pub receiver: ReceiverHealth,
     pub provider_review_may_be_required: bool,
+    /// The checked configuration's identity; None before a result.
+    pub(crate) configuration: Option<blake3::Hash>,
 }
 
-/// Attestation supplied only by a trusted live panel verification workflow.
-/// Bound to the configuration bytes observed when delivery was confirmed.
+impl HealthReport {
+    /// True when this report verified the connection of `config` itself.
+    pub fn verifies(&self, config: &Configuration) -> bool {
+        self.status == ConnectionHealth::Verified
+            && self.configuration.is_some()
+            && self.configuration == identity(config)
+    }
+}
+
+/// `Configuration::wire_id` as a fixed-size value, so the report stays `Copy`.
+pub(crate) fn identity(config: &Configuration) -> Option<blake3::Hash> {
+    blake3::Hash::from_hex(config.wire_id()).ok()
+}
+
+/// Attestation from a confirmed panel delivery, such as `RuntimeHost::panel_delivery`.
+/// Bound to the configuration bytes observed when the evidence is created; create it right
+/// after the delivery. It verifies the connection only and grants no trust.
 pub struct ConnectionEvidence {
     path: PathBuf,
     fingerprint: blake3::Hash,
@@ -97,6 +115,7 @@ impl HealthCheck {
         thread::Builder::new().spawn(move || {
             let _permit = permit;
             let mut checked = inspect(&config, &forwarder, &overlapping, evidence);
+            checked.configuration = identity(&config);
             if stop.load(Ordering::Acquire) || Instant::now() >= deadline {
                 return;
             }
@@ -158,6 +177,7 @@ fn report(status: ConnectionHealth) -> HealthReport {
         status,
         receiver: ReceiverHealth::Unknown,
         provider_review_may_be_required: true,
+        configuration: None,
     }
 }
 

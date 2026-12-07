@@ -100,7 +100,8 @@ fn claude_verified_signals_emit_separate_p1_and_p2_without_clearing_attention() 
     ] {
         let result = accept(provider, config, name, extra);
         assert!(result.notification.is_none());
-        assert!(result.panel_delivery.is_none());
+        // An untrusted Stop still proves its own connection, but grants nothing.
+        assert_eq!(result.panel_delivery.is_some(), name == "Stop");
     }
 
     let mut accept_claude = |name, extra| accept(Provider::Claude, Some(id.clone()), name, extra);

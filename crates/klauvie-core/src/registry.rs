@@ -4,7 +4,9 @@ use std::{
     time::{Duration, SystemTime},
 };
 
-use klauvie_domain::{EventIdentity, EventKind, NormalizedEvent, Provider, Session, SessionKey};
+use klauvie_domain::{
+    ConfigurationId, EventIdentity, EventKind, NormalizedEvent, Provider, Session, SessionKey,
+};
 
 use crate::{EventOrder, NotificationEvent, SessionMismatch, SessionStateMachine, SignalEvidence};
 
@@ -130,9 +132,10 @@ impl SessionEntry {
 pub struct SessionRegistry {
     limits: RegistryLimits,
     sessions: BTreeMap<SessionKey, SessionEntry>,
-    /// Verified keys with the receipt that last verified them. Evicting a state cache entry
-    /// must not make a session look stale, so this set has its own, larger bound.
-    verified: BTreeMap<SessionKey, u64>,
+    /// Verified keys with the receipt and hook configuration that last verified them.
+    /// Evicting a state cache entry must not make a session look stale, so this set has its
+    /// own, larger bound.
+    verified: BTreeMap<SessionKey, (u64, Option<ConfigurationId>)>,
     unassociated: VecDeque<UnassociatedEvent>,
     last_receipt_order: u64,
     diagnostic_clock: Option<SystemTime>,
@@ -180,6 +183,18 @@ impl SessionRegistry {
 
     pub fn verified_sessions(&self) -> impl ExactSizeIterator<Item = &SessionKey> {
         self.verified.keys()
+    }
+
+    /// Forget verification whose configuration no longer passes `keep`, for example after the
+    /// user revoked trust. Session state and history are kept and become last known.
+    pub fn forget_verified_unless(
+        &mut self,
+        mut keep: impl FnMut(Provider, Option<&ConfigurationId>) -> bool,
+    ) -> usize {
+        let before = self.verified.len();
+        self.verified
+            .retain(|key, (_, configuration)| keep(key.provider, configuration.as_ref()));
+        before - self.verified.len()
     }
 
     pub fn unassociated_events(&self) -> impl ExactSizeIterator<Item = &UnassociatedEvent> {
