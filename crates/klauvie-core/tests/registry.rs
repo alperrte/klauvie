@@ -29,6 +29,7 @@ fn stop(provider: Provider, session: Option<&str>, received: u64) -> NormalizedE
         received_at: at(received),
         trusted_occurred_at: None,
         trusted_sequence: None,
+        turn: None,
     }
 }
 

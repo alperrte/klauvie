@@ -23,7 +23,12 @@ pub fn normalize_observation(
         HookKind::PreToolUse(Tool::AskUserQuestion)
         | HookKind::Notification(Notification::ElicitationPending)
         | HookKind::Elicitation => EventKind::Attention(AttentionKind::Question),
-        HookKind::PermissionRequest | HookKind::Notification(Notification::PermissionPrompt) => {
+        // Claude's `AskUserQuestion` also raises a permission request. The question is already
+        // reported by its own `PreToolUse`, so this request adds no second attention.
+        HookKind::PermissionRequest(Tool::AskUserQuestion) => {
+            EventKind::Activity(tool_activity(Tool::AskUserQuestion))
+        }
+        HookKind::PermissionRequest(_) | HookKind::Notification(Notification::PermissionPrompt) => {
             EventKind::Attention(AttentionKind::Permission)
         }
         HookKind::PreToolUse(tool)
@@ -44,6 +49,7 @@ pub fn normalize_observation(
         received_at,
         trusted_occurred_at: None,
         trusted_sequence: None,
+        turn: hook.turn,
     }
 }
 

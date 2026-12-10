@@ -30,6 +30,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         received_at: UNIX_EPOCH + Duration::from_secs(sequence.unwrap_or(0)),
         trusted_occurred_at: None,
         trusted_sequence: sequence,
+        turn: None,
     }
 }
 

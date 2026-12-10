@@ -184,20 +184,34 @@ mod tests {
 
     #[test]
     fn production_attestations_keep_only_contract_capabilities() {
+        let codex = |configuration, capabilities| {
+            PanelTrust::approve(Provider::Codex, configuration, capabilities, true).unwrap()
+        };
         let filtered = within_contract(vec![
-            trust(
+            codex(
                 id('a'),
+                vec![PanelCapability::Stop, PanelCapability::ClaudeWrite],
+            ),
+            codex(id('b'), vec![PanelCapability::ClaudePermissionRequest]),
+            trust(
+                id('c'),
                 vec![
                     PanelCapability::Stop,
-                    PanelCapability::ClaudeWrite,
-                    PanelCapability::ClaudeAskUserQuestion,
+                    PanelCapability::ClaudePermissionRequest,
                 ],
             ),
-            trust(id('b'), vec![PanelCapability::ClaudePermissionRequest]),
         ]);
-        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered.len(), 2);
         assert_eq!(*filtered[0].configuration(), id('a'));
         assert_eq!(filtered[0].capabilities(), [PanelCapability::Stop]);
+        assert_eq!(*filtered[1].configuration(), id('c'));
+        assert_eq!(
+            filtered[1].capabilities(),
+            [
+                PanelCapability::Stop,
+                PanelCapability::ClaudePermissionRequest
+            ]
+        );
     }
 
     #[test]

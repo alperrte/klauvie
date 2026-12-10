@@ -65,6 +65,7 @@ fn write(
         received_at: received,
         trusted_occurred_at: Some(day(100)),
         trusted_sequence: None,
+        turn: None,
     };
     tx.save_session(&Session {
         key: key.clone(),

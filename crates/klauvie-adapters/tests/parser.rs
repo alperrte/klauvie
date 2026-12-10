@@ -69,7 +69,10 @@ fn classifies_documented_event_names_per_provider() {
             ("UserPromptSubmit", HookKind::UserPromptSubmit),
             ("SessionStart", HookKind::SessionStart),
             ("SessionEnd", HookKind::SessionEnd),
-            ("PermissionRequest", HookKind::PermissionRequest),
+            (
+                "PermissionRequest",
+                HookKind::PermissionRequest(Tool::Other),
+            ),
             ("PreToolUse", HookKind::PreToolUse(Tool::Other)),
             ("PostToolUse", HookKind::PostToolUse(Tool::Other)),
             ("RequestUserInput", HookKind::Unknown),
@@ -156,4 +159,87 @@ fn rejects_malformed_inputs_and_never_replaces_invalid_session_id() {
     .unwrap();
     assert_eq!(event.session_id, None);
     assert!(event.workspace.is_some());
+}
+
+fn claude_event(json: &str) -> klauvie_domain::NormalizedEvent {
+    let hook = parse_hook(Claude, json.as_bytes()).unwrap();
+    klauvie_adapters::normalize_observation(hook, None, std::time::UNIX_EPOCH)
+}
+
+#[test]
+fn ask_user_question_permission_request_adds_no_second_attention() {
+    use klauvie_domain::{AttentionKind, EventKind};
+    let request = |tool: &str| {
+        claude_event(&format!(
+            r#"{{"hook_event_name":"PermissionRequest","session_id":"s","tool_name":"{tool}"}}"#
+        ))
+        .kind
+    };
+    // The question is reported by its own PreToolUse, so its permission request only observes.
+    assert!(matches!(
+        request("AskUserQuestion"),
+        EventKind::Activity(activity) if activity.tool_name == Some("AskUserQuestion")
+    ));
+    // Independent permission requests, including unknown and missing tools, still need attention.
+    for tool in ["Write", "Bash", "Unlisted", ""] {
+        assert_eq!(
+            request(tool),
+            EventKind::Attention(AttentionKind::Permission)
+        );
+    }
+    let without_tool = claude_event(r#"{"hook_event_name":"PermissionRequest","session_id":"s"}"#);
+    assert_eq!(
+        without_tool.kind,
+        EventKind::Attention(AttentionKind::Permission)
+    );
+}
+
+#[test]
+fn prompt_id_is_an_optional_claude_turn_that_never_orders_events() {
+    let with = |provider, id: &str| {
+        let json = format!(r#"{{"hook_event_name":"Stop","session_id":"s","prompt_id":"{id}"}}"#);
+        parse_hook(provider, json.as_bytes()).unwrap().turn
+    };
+    assert_eq!(with(Claude, "turn-1").unwrap().as_str(), "turn-1");
+    // Codex has its own turn ID that this change does not use.
+    assert_eq!(with(Codex, "turn-1"), None);
+    // Invalid values mean "no turn" and never reject the event.
+    assert_eq!(with(Claude, ""), None);
+    assert_eq!(with(Claude, &"x".repeat(513)), None);
+    assert_eq!(
+        parse_hook(Claude, br#"{"hook_event_name":"Stop","session_id":"s"}"#)
+            .unwrap()
+            .turn,
+        None
+    );
+    let event = claude_event(r#"{"hook_event_name":"Stop","session_id":"s","prompt_id":"turn-1"}"#);
+    assert_eq!(event.turn.unwrap().as_str(), "turn-1");
+    assert_eq!(event.trusted_sequence, None);
+    assert_eq!(event.identity, klauvie_domain::EventIdentity::Missing);
+}
+
+#[test]
+fn wire_carries_the_turn_only_for_claude_and_stays_compatible_without_it() {
+    let claude = parse_hook(
+        Claude,
+        br#"{"hook_event_name":"Stop","session_id":"s","prompt_id":"turn-1"}"#,
+    )
+    .unwrap();
+    let encoded = klauvie_adapters::encode_observation(&claude).unwrap();
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(claude));
+
+    // An event without a turn encodes exactly as before: no new field appears.
+    let plain = parse_hook(Claude, br#"{"hook_event_name":"Stop","session_id":"s"}"#).unwrap();
+    let encoded = String::from_utf8(klauvie_adapters::encode_observation(&plain).unwrap()).unwrap();
+    assert!(!encoded.contains("turn"));
+
+    for invalid in [
+        r#"{"provider":"Codex","session_id":"s","turn":"t","kind":"Stop"}"#,
+        r#"{"provider":"Claude","session_id":"s","turn":"","kind":"Stop"}"#,
+    ] {
+        assert_eq!(
+            klauvie_adapters::decode_observation(invalid.as_bytes()),
+            Err(ParseError::InvalidPayload)
+        );
+    }
 }

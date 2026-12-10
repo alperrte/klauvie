@@ -724,6 +724,7 @@ mod tests {
             received_at: std::time::UNIX_EPOCH,
             trusted_occurred_at: None,
             trusted_sequence: None,
+            turn: None,
         };
         Job {
             session: event.session_key(),

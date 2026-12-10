@@ -20,6 +20,7 @@ fn event(kind: EventKind, received: u64, sequence: Option<u64>) -> NormalizedEve
         received_at: at(received),
         trusted_occurred_at: None,
         trusted_sequence: sequence,
+        turn: None,
     }
 }
 

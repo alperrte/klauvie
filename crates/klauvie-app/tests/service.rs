@@ -54,6 +54,7 @@ fn event(id: &str, workspace: &str, kind: EventKind, sequence: u64) -> Normalize
         received_at: SystemTime::now(),
         trusted_occurred_at: None,
         trusted_sequence: Some(sequence),
+        turn: None,
     }
 }
 

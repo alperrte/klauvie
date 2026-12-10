@@ -67,6 +67,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         received_at: SystemTime::now(),
         trusted_occurred_at: None,
         trusted_sequence: sequence,
+        turn: None,
     }
 }
 
@@ -940,6 +941,12 @@ fn panel_configuration(root: &Path, name: &str) -> Configuration {
     Configuration::from_directory(Provider::Claude, Scope::User, &directory).unwrap()
 }
 
+fn codex_configuration(root: &Path, name: &str) -> Configuration {
+    let directory = root.join(name);
+    fs::create_dir(&directory).unwrap();
+    Configuration::from_directory(Provider::Codex, Scope::User, &directory).unwrap()
+}
+
 fn identity(configuration: &Configuration) -> ConfigurationId {
     ConfigurationId::new(&configuration.wire_id()).unwrap()
 }
@@ -1056,15 +1063,16 @@ fn panel_trust_requires_consent_verified_health_and_contract_and_stores_nothing_
                 true,
                 CapabilityNotAllowed,
             ),
+            // CLI surfaces allow nothing, whatever the provider's panel contract says.
             (
-                VsCodePanel,
+                Cli,
                 &[Stop, ClaudeWrite],
                 verified(&panel),
                 true,
                 CapabilityNotAllowed,
             ),
             (
-                VsCodePanel,
+                Cli,
                 &[ClaudePermissionRequest],
                 verified(&panel),
                 true,
@@ -1442,7 +1450,8 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
     let (temp, path) = fixture();
     let kept = panel_configuration(temp.path(), "kept");
     let moved = panel_configuration(temp.path(), "moved");
-    let narrowed = panel_configuration(temp.path(), "narrowed");
+    // Codex stays Stop-only: its Write selection is what a later contract has to withdraw.
+    let narrowed = codex_configuration(temp.path(), "narrowed");
     let (kept_id, moved_id, narrowed_id) = (identity(&kept), identity(&moved), identity(&narrowed));
     let unknown_id = ConfigurationId::new(&"b".repeat(64)).unwrap();
     let mut host = bare_host(&path);
@@ -1458,10 +1467,11 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
     // one with a capability bit this version does not know.
     let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
     let directory = narrowed.directory.to_str().unwrap();
-    for (id, capabilities) in [(narrowed_id.as_str(), 3), (unknown_id.as_str(), 16)] {
+    for (provider, id, capabilities) in [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 16)]
+    {
         raw.execute(
-            "INSERT INTO panel_trust VALUES (1, ?1, 1, 1, ?2, 2, 0, ?3)",
-            rusqlite::params![id, capabilities, directory],
+            "INSERT INTO panel_trust VALUES (?4, ?1, 1, 1, ?2, 2, 0, ?3)",
+            rusqlite::params![id, capabilities, directory, provider],
         )
         .unwrap();
     }
@@ -1488,9 +1498,9 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
 
     assert!(restored.capability_verified(Provider::Claude, &kept_id, PanelCapability::Stop));
     assert!(!restored.capability_verified(Provider::Claude, &moved_id, PanelCapability::Stop));
-    assert!(restored.capability_verified(Provider::Claude, &narrowed_id, PanelCapability::Stop));
+    assert!(restored.capability_verified(Provider::Codex, &narrowed_id, PanelCapability::Stop));
     assert!(!restored.capability_verified(
-        Provider::Claude,
+        Provider::Codex,
         &narrowed_id,
         PanelCapability::ClaudeWrite
     ));

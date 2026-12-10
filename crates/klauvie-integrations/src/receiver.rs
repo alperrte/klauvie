@@ -86,7 +86,9 @@ impl PanelTrust {
                 Provider::Claude,
                 HookKind::PreToolUse(Tool::Write) | HookKind::PostToolUse(Tool::Write),
             ) => PanelCapability::ClaudeWrite,
-            (Provider::Claude, HookKind::PermissionRequest) => {
+            (Provider::Claude, HookKind::PermissionRequest(tool))
+                if tool != Tool::AskUserQuestion =>
+            {
                 PanelCapability::ClaudePermissionRequest
             }
             (Provider::Claude, HookKind::PreToolUse(Tool::AskUserQuestion)) => {

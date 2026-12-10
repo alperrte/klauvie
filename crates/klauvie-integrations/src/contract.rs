@@ -9,7 +9,7 @@ use klauvie_domain::Provider;
 use crate::{PanelCapability, Scope};
 
 /// Increase when the table in [`production_allowed`] changes. Stored with each approval.
-pub const CAPABILITY_CONTRACT_VERSION: u16 = 1;
+pub const CAPABILITY_CONTRACT_VERSION: u16 = 2;
 
 /// Where the user says the configuration's events come from. A declaration, not evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -25,19 +25,17 @@ pub(crate) const ALL_CAPABILITIES: [PanelCapability; 4] = [
     PanelCapability::ClaudeAskUserQuestion,
 ];
 
-/// Contract version 1. Only `Stop` from a VS Code panel is live-verified for production.
-/// Claude `Write`, `PermissionRequest` and `AskUserQuestion` are added only after the
-/// T2b.1 live validation succeeds; CLI surfaces allow nothing.
+/// Contract version 2. `Stop` from a VS Code panel is live-verified for both providers.
+/// Claude `Write`, `PermissionRequest` and `AskUserQuestion` from a VS Code panel were
+/// live-verified together with the `prompt_id` turn resolution. Codex stays `Stop` only
+/// (its P1 is not verified) and CLI surfaces allow nothing.
 pub fn production_allowed(
     provider: Provider,
     surface: PanelSurface,
     capability: PanelCapability,
 ) -> bool {
-    let _ = provider;
-    matches!(
-        (surface, capability),
-        (PanelSurface::VsCodePanel, PanelCapability::Stop)
-    )
+    surface == PanelSurface::VsCodePanel
+        && (capability == PanelCapability::Stop || provider == Provider::Claude)
 }
 
 /// The capabilities of `capabilities` that the contract allows, in a stable order.
@@ -115,13 +113,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_one_allows_only_vs_code_stop() {
+    fn version_two_allows_claude_panel_signals_and_only_codex_stop() {
         for provider in [Provider::Claude, Provider::Codex] {
             for surface in [PanelSurface::VsCodePanel, PanelSurface::Cli] {
                 for capability in ALL_CAPABILITIES {
                     assert_eq!(
                         production_allowed(provider, surface, capability),
-                        surface == PanelSurface::VsCodePanel && capability == PanelCapability::Stop,
+                        surface == PanelSurface::VsCodePanel
+                            && (capability == PanelCapability::Stop
+                                || provider == Provider::Claude),
                         "{provider:?} {surface:?} {capability:?}"
                     );
                 }
@@ -136,6 +136,18 @@ mod tests {
                     PanelCapability::Stop,
                     PanelCapability::ClaudePermissionRequest
                 ]
+            ),
+            [
+                PanelCapability::Stop,
+                PanelCapability::ClaudePermissionRequest,
+                PanelCapability::ClaudeAskUserQuestion
+            ]
+        );
+        assert_eq!(
+            allowed_capabilities(
+                Provider::Codex,
+                PanelSurface::VsCodePanel,
+                &ALL_CAPABILITIES
             ),
             [PanelCapability::Stop]
         );
