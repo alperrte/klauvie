@@ -13,7 +13,7 @@ Normal VS Code profilindeki Codex TEMP projesi VS Code’da güvenilir görünme
 
 GitHub Actions Windows ve Ubuntu kalite işleri KL-005E kabul SHA’sında geçti. [Çalışma 47598283472](https://github.com/alperrte/klauvie/actions/runs/47598283472)
 
-**VERIFIED** yalıtılmış canlı denemede alındığı gözlenen yeteneği belirtir. **DOCUMENTED** sağlayıcının belgelediği sözleşmeyi, **PENDING MANUAL VERIFICATION** bu kuruluma özgü canlı testin beklediğini, **UNKNOWN** yeterli kanıt olmadığını ve **UNSUPPORTED** belirtilen taşımanın bu mekanizmayı sunmadığını belirtir. Otomatik fixture testleriyle gerçek panel teslimi ayrı doğrulanır.
+**VERIFIED** yalıtılmış canlı denemede alındığı gözlenen yeteneği belirtir. **DOCUMENTED** sağlayıcının belgelediği sözleşmeyi, **PENDING MANUAL VERIFICATION** bu kuruluma özgü canlı testin beklediğini, **UNKNOWN** yeterli kanıt olmadığını ve **UNSUPPORTED** belirtilen taşımanın bu mekanizmayı sunmadığını belirtir. **NOT VERIFIED** canlı denemede beklenen davranışın gözlenmediğini belirtir. Otomatik fixture testleriyle gerçek panel teslimi ayrı doğrulanır.
 
 | Olay veya yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
@@ -29,8 +29,9 @@ GitHub Actions Windows ve Ubuntu kalite işleri KL-005E kabul SHA’sında geçt
 | Otomatik pencereye yönlendirme | UNKNOWN | UNKNOWN | UNKNOWN | UNKNOWN |
 | KL-004 forwarder alıcı kapalıyken | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
 | KL-004 ile canlı `Stop` teslimi | PENDING MANUAL VERIFICATION | VERIFIED | PENDING MANUAL VERIFICATION | VERIFIED, izole Windows paneli ve aynı Windows kullanıcı bağlamında alıcı |
-| KL-004 ile `Write`, izin ve `AskUserQuestion` teslimi | PENDING MANUAL VERIFICATION | VERIFIED, normalleştirilmiş gözlemler | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
-| Yeni politika ile P1/P2 bildirimleri | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION, fixture testi geçti | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
+| KL-004 ile `Write`, izin ve `AskUserQuestion` teslimi | PENDING MANUAL VERIFICATION | VERIFIED, KL-004 ve T2b.1 | PENDING MANUAL VERIFICATION | PENDING MANUAL VERIFICATION |
+| Yeni politika ile P1/P2 bildirimleri | PENDING MANUAL VERIFICATION | VERIFIED üretim, T2b.1. `AskUserQuestion` akışında aynı müdahale için çift P1 | PENDING MANUAL VERIFICATION | VERIFIED, yalnızca `Stop` için P2, T2b.1 |
+| Müdahale çözüldükten sonra durum yaşam döngüsü | PENDING MANUAL VERIFICATION | NOT VERIFIED, T2b.1. `NeedsAttention` kalıcı kaldı | PENDING MANUAL VERIFICATION | VERIFIED, yalnızca `Stop` → `ReadyToReview`, T2b.1 |
 
 Claude `AskUserQuestion` araç öncesi çağrıyı, `Elicitation` MCP isteğini ve `Notification` belirli gecikmeli bildirimleri temsil eder. Her biri ayrı bir sinyaldir. Codex App Server, bağlı istemciye `item/tool/requestUserInput` gönderir. Bu sözleşme başka bir VS Code istemcisinin akışına erişim sağlamaz. Codex komut hook referansında genel soru bekleme olayı listelenmiyor. Shell komutları ve dosya değişiklikleri için belgelenen `PermissionRequest` kapsamı, genel kullanıcı girdisi kapsamından ayrıdır. [Claude hook referansı](https://code.claude.com/docs/en/hooks) · [Codex hook referansı](https://learn.chatgpt.com/docs/hooks) · [Codex App Server](https://learn.chatgpt.com/docs/app-server#server-requests)
 
@@ -45,6 +46,42 @@ Claude Code VS Code testlerinde her senaryo bir oturuma ulaştı. Basit yanıtta
 Codex testinde geçici kullanıcı kaynağındaki kayıtlar panelde göründü. İlk denemede manuel Trust sonrasında alıcı sıfır kayıt gösterdi. Aynı geçici `hooks.json` dosyasındaki eski komutun PowerShell ayrıştırıcısında hata verdiği yerelde tekrarlandı. Uçtan uca regresyon testi eski çağrının başarısız olduğunu, yeni çağrının hem PowerShell hem `cmd.exe` üzerinden gerçek forwarder’a ve kimlik doğrulamalı ACK’e ulaştığını gösteriyor. İlk denemede hook’un çalıştırılıp çalıştırılmadığı kesinleşmedi. [Codex hook keşfi ve Trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks) · [Codex Windows komut çalıştırıcısı](https://github.com/openai/codex/blob/main/codex-rs/hooks/src/engine/command_runner.rs)
 
 Onarımdan sonraki ilk canlı denemede alıcı farklı bir Windows kullanıcı hesabında çalıştığı için erişim sorunu vardı. Aynı sentetik komutla bu bağlamda `unavailable`, panelin hesabında `accepted` görüldü. 6 Aralık 2026’da alıcı panelin hesabında başlatıldı. Kullanıcının tek mesajıyla bir oturuma iki gerçek kayıt ulaştı. İlk kayıt `Activity(Other)`, ikinci kayıt `Stop` idi. Alıcı `configuration_matches=true`, `workspace_present=true`, `unassociated=0` ve `transport_errors=0` bildirdi. Alıcı gözlem modunda çalıştığı için bildirim sayısı sıfırdı. Bu deneme çalışma dizini alanının geldiğini doğruladı. Dizinin tam değeri rapora alınmadı.
+
+## T2b.1 · Claude VS Code canlı doğrulaması
+
+İzole Claude VS Code profilinde, release forwarder ve `panel_receiver --trust-claude-panel` ile üç senaryo çalıştırıldı (9 Aralık 2026). Toplam 12 olay, 6 bildirim ve 0 taşıma hatası alındı. Sonuçlar üç boyutta ayrı değerlendirilir:
+
+| Boyut | Sonuç | Gözlem |
+| --- | --- | --- |
+| Sinyal teslimi ve normalizasyon | VERIFIED | `Stop`, `Write` etkinliği, `PermissionRequest` ve `AskUserQuestion` alıcıya ulaştı ve beklenen türlere normalize edildi. Taşıma hatası yok. |
+| Bildirim üretimi | VERIFIED üretim, kusurlu eşleme | P1 ve P2 bildirimleri üretildi. `AskUserQuestion` akışında aynı kullanıcı müdahalesi için hem soru hem izin P1'i oluştu. |
+| Durum yaşam döngüsü | NOT VERIFIED | İzin onaylandıktan, `Write` etkinliği ve `Stop` geldikten sonra durum `NeedsAttention(Permission)` kaldı. Soru cevaplandıktan, `AskUserQuestion` etkinliği ve `Stop` geldikten sonra durum `NeedsAttention(Question)` kaldı. Beklenen son durum `ReadyToReview` idi. |
+
+Yaşam döngüsü sonucu mevcut state machine kuralının doğrudan sonucudur. Claude hook girdisi güvenilir sıra veya zaman damgası taşımaz, bu yüzden olaylar `Unsequenced` işlenir. Sırası belirsiz `Stop` veya etkinlik bekleyen müdahaleyi temizlemez (aşağıdaki tablo). Kural güvenli taraftadır, ancak cevaplanmış her müdahale kalıcı olarak "Bekleyen" görünür. Bu yüzden `Write`, `PermissionRequest` ve `AskUserQuestion` production sözleşmesine alınmaz. Sözleşme sürümü 1 yalnızca `Stop` içerir. T2b.1 tamamlanmadı.
+
+Belgelenmiş hook girdisinin sınırları [Claude hook referansı](https://code.claude.com/docs/en/hooks):
+
+- İzin diyaloğu onaylandığında veya reddedildiğinde çalışan bir hook yok. `PermissionDenied` yalnızca otomatik mod sınıflandırıcısının reddinde çalışır.
+- `PermissionRequest` girdisinde `tool_use_id` yok. `PreToolUse`, `PostToolUse` ve `PostToolUseFailure` bu alanı taşır.
+- Hiçbir hook girdisinde sıra numarası veya zaman damgası yok. Aynı olaydaki hook'lar paralel çalışır, ayrı süreçlerin alıcıya varış sırası garanti değildir.
+- Ortak alan `prompt_id` turu tanımlayan opak bir kimliktir. Adaptör bu alanı bugün saklamıyor ve canlı varlığı doğrulanmadı.
+- Belge, `AskUserQuestion` için ayrıca `PermissionRequest` çalıştığını söylemiyor. Canlı testte bu çift sinyal gözlendi.
+
+Çift P1 ve yaşam döngüsü için önerilen asgari düzeltme henüz onaylanmadı ve uygulanmadı. Öneri, müdahaleyi yalnızca aynı oturum ve aynı tura ait açık bir çözüm kanıtıyla kapatmaktır. Sırası belirsiz `Stop`'un bütün bekleyen müdahaleleri koşulsuz temizlemesi önerilmez.
+
+Örnek alıcının `verified_this_run=false` çıktısı bir doğrulama hatası değildir. Bu alan yalnızca kalıcı coordinator yolunda dolar. Örnek alıcı bellek içi `EventReceiver` yolunu kullanır. Bildirimlerin üretilmiş olması olayların `LiveVerified` kanıtla işlendiğini gösterir.
+
+### Codex VS Code (T2b.1, 10 Aralık 2026)
+
+İzole Codex yapılandırmasında `panel_receiver` örneği `--trust-stop` ile 120 saniye dinledi. Kullanıcı yeni sohbette kısa bir mesaj gönderdi. Sonuç:
+
+| Boyut | Sonuç | Gözlem |
+| --- | --- | --- |
+| Sinyal teslimi | VERIFIED | Bir oturuma 2 kayıt ulaştı: `UserPromptSubmit` (`Activity(Other)`) ve `Stop`. `configuration_matches=true`, `workspace_present=true`, `unassociated=0`, `transport_errors=0`. |
+| Bildirim üretimi | VERIFIED | `Stop` için tek P2 `ReadyToReview` bildirimi. `UserPromptSubmit` etkinliği bildirim üretmedi. |
+| Durum yaşam döngüsü | VERIFIED, yalnızca `Stop` | Son durum `ReadyToReview`. Codex'te P1 (`PermissionRequest`, soru) bu testte denenmedi. P1 doğrulanmış sayılmaz ve PENDING kalır. |
+
+Bu sonuç Codex'te yalnızca `Stop` yeteneğini kapsar. `verified_this_run=false` açıklaması Claude bölümündekiyle aynıdır. İzole VS Code penceresi ilk denemede görünmedi. Bu bir Klauvie veya hook sorunu değildi, test ortamı açılış sorunuydu ve ayrıca kayda alınmadı.
 
 ## Durum ve bildirim sözleşmesi
 
