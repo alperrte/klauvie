@@ -1,5 +1,18 @@
 [workspace]
 members = [
+    "apps/desktop/src-tauri",
+    "binaries/klauvie-hook",
+    "crates/klauvie-adapters",
+    "crates/klauvie-app",
+    "crates/klauvie-core",
+    "crates/klauvie-domain",
+    "crates/klauvie-integrations",
+    "crates/klauvie-ipc",
+    "crates/klauvie-storage",
+]
+# klauvie-desktop (Tauri, WebView2) is left out so plain `cargo build/test` on Ubuntu CI does not
+# need webkit2gtk. Build it explicitly with `-p klauvie-desktop` (Windows `desktop` CI job).
+default-members = [
     "binaries/klauvie-hook",
     "crates/klauvie-adapters",
     "crates/klauvie-app",

@@ -1,0 +1,118 @@
+import type { ComponentPropsWithRef, ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
+
+import { cn } from '../../lib/cn';
+import type { PaperTone } from '../../lib/paper';
+import { STATUS, statusLabel, type StatusKind } from '../../lib/status';
+import { Icon } from './Icon';
+import { ProviderMark, type Provider } from './ProviderMark';
+
+const PAPER_TONE_CLASS = {
+  warning: 'paper-tone-warning',
+  review: 'paper-tone-review',
+  active: 'paper-tone-active',
+  secondary: 'paper-tone-secondary',
+} as const;
+
+interface NoteContent {
+  tone: PaperTone;
+  provider: Provider;
+  /** Project name, the note's title line. */
+  title: string;
+  /** Vie's sentence. Voice only: it never carries information missing elsewhere. */
+  says?: string;
+  status: StatusKind;
+  /** Verified time label, if any ("12:04"). Unverified durations are never shown. */
+  time?: string;
+}
+
+function NoteBody({ provider, title, says, status, time }: Omit<NoteContent, 'tone'>) {
+  const spec = STATUS[status];
+  return (
+    <>
+      <span className="paper-who">
+        <ProviderMark provider={provider} surface="paper" />
+        <span className="min-w-0 truncate">{title}</span>
+      </span>
+      {says && <span className="paper-says block">{says}</span>}
+      <span className="paper-foot">
+        <span className="paper-status">
+          <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
+          <span>{statusLabel(status)}</span>
+        </span>
+        {time && <span className="paper-time tnum">{time}</span>}
+      </span>
+    </>
+  );
+}
+
+export interface PaperNoteProps extends NoteContent {
+  /** Position on the desk (0–2): sets the small hand-placed tilt. */
+  index?: number;
+  /** When set the note is a button (opens the session). */
+  onOpen?: () => void;
+  className?: string;
+}
+
+/** Post-it note on Vie's desk (D.4). The paper colour carries no meaning. */
+export function PaperNote({ tone, index = 0, onOpen, className, ...content }: PaperNoteProps) {
+  const classes = cn('paper-note', `paper-${tone}`, `paper-tilt-${index % 3}`, className);
+  if (onOpen) {
+    return (
+      <button type="button" className={classes} onClick={onOpen}>
+        <NoteBody {...content} />
+      </button>
+    );
+  }
+  return (
+    <div className={classes}>
+      <NoteBody {...content} />
+    </div>
+  );
+}
+
+export interface PaperSlipProps {
+  tone: PaperTone;
+  children: ReactNode;
+  className?: string;
+}
+
+/** Larger note used in the detail panel; holds Vie's sentence, status line and paper actions. */
+export function PaperSlip({ tone, children, className }: PaperSlipProps) {
+  return <div className={cn('paper-slip', `paper-${tone}`, className)}>{children}</div>;
+}
+
+export function PaperSays({ children }: { children: ReactNode }) {
+  return <p className="paper-says">{children}</p>;
+}
+
+export function PaperFoot({ status, children }: { status: StatusKind; children?: ReactNode }) {
+  const spec = STATUS[status];
+  return (
+    <div className="paper-foot">
+      <span className="paper-status">
+        <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
+        <span>{statusLabel(status)}</span>
+      </span>
+      {children}
+    </div>
+  );
+}
+
+export function PaperActions({ children }: { children: ReactNode }) {
+  return <div className="paper-actions">{children}</div>;
+}
+
+export interface PaperButtonProps extends Omit<ComponentPropsWithRef<'button'>, 'type'> {
+  icon?: LucideIcon;
+}
+
+/** Flat button in paper ink, used at the bottom edge of a slip (Okundu, Kapat). */
+export function PaperButton({ icon, className, children, ...rest }: PaperButtonProps) {
+  return (
+    <button {...rest} type="button" className={cn('paper-btn', className)}>
+      {icon && <Icon icon={icon} size={15} />}
+      {children}
+    </button>
+  );
+}

@@ -56,3 +56,4 @@ coverage/
 # Local-only design references and tool state (not part of the repository)
 /design/
 /.impeccable/
+/.playwright-mcp/

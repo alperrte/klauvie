@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Provisional app icon: the D.4 clover (Clover.tsx) in Vie lavender #d7c6f6 on Warm Dark #2d2629. -->
+  <rect x="32" y="32" width="960" height="960" rx="224" fill="#2d2629"/>
+  <g fill="#d7c6f6" transform="translate(512 512) scale(19) translate(-24 -24)">
+    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(45 24 24) translate(0 -1)"/>
+    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(135 24 24) translate(0 -1)"/>
+    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(225 24 24) translate(0 -1)"/>
+    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(315 24 24) translate(0 -1)"/>
+  </g>
+</svg>
