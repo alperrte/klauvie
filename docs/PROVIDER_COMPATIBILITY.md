@@ -54,20 +54,32 @@ Onarımdan sonraki ilk canlı denemede alıcı farklı bir Windows kullanıcı h
 | Boyut | Sonuç | Gözlem |
 | --- | --- | --- |
 | Sinyal teslimi ve normalizasyon | VERIFIED | `Stop`, `Write` etkinliği, `PermissionRequest` ve `AskUserQuestion` alıcıya ulaştı ve beklenen türlere normalize edildi. Taşıma hatası yok. |
-| Bildirim üretimi | VERIFIED üretim, kusurlu eşleme | P1 ve P2 bildirimleri üretildi. `AskUserQuestion` akışında aynı kullanıcı müdahalesi için hem soru hem izin P1'i oluştu. |
-| Durum yaşam döngüsü | NOT VERIFIED | İzin onaylandıktan, `Write` etkinliği ve `Stop` geldikten sonra durum `NeedsAttention(Permission)` kaldı. Soru cevaplandıktan, `AskUserQuestion` etkinliği ve `Stop` geldikten sonra durum `NeedsAttention(Question)` kaldı. Beklenen son durum `ReadyToReview` idi. |
+| Bildirim üretimi | VERIFIED üretim, kusurlu eşleme (ilk test) | P1 ve P2 bildirimleri üretildi. `AskUserQuestion` akışında aynı kullanıcı müdahalesi için hem soru hem izin P1'i oluştu. Düzeltme sonrası durum aşağıdaki "Düzeltme sonrası canlı doğrulama" bölümündedir. |
+| Durum yaşam döngüsü | NOT VERIFIED (ilk test) | İzin onaylandıktan, `Write` etkinliği ve `Stop` geldikten sonra durum `NeedsAttention(Permission)` kaldı. Soru cevaplandıktan, `AskUserQuestion` etkinliği ve `Stop` geldikten sonra durum `NeedsAttention(Question)` kaldı. Beklenen son durum `ReadyToReview` idi. Düzeltme sonrası VERIFIED, aşağıya bakın. |
 
-Yaşam döngüsü sonucu mevcut state machine kuralının doğrudan sonucudur. Claude hook girdisi güvenilir sıra veya zaman damgası taşımaz, bu yüzden olaylar `Unsequenced` işlenir. Sırası belirsiz `Stop` veya etkinlik bekleyen müdahaleyi temizlemez (aşağıdaki tablo). Kural güvenli taraftadır, ancak cevaplanmış her müdahale kalıcı olarak "Bekleyen" görünür. Bu yüzden `Write`, `PermissionRequest` ve `AskUserQuestion` production sözleşmesine alınmaz. Sözleşme sürümü 1 yalnızca `Stop` içerir. T2b.1 tamamlanmadı.
+Yaşam döngüsü sonucu mevcut state machine kuralının doğrudan sonucudur. Claude hook girdisi güvenilir sıra veya zaman damgası taşımaz, bu yüzden olaylar `Unsequenced` işlenir. Sırası belirsiz `Stop` veya etkinlik bekleyen müdahaleyi temizlemez (aşağıdaki tablo). Kural güvenli taraftadır, ancak cevaplanmış her müdahale kalıcı olarak "Bekleyen" görünür. Bu nedenle ilk testten sonra bu yetenekler production sözleşmesine alınmadı. Düzeltme ve ikinci canlı test sonrası durum aşağıdadır.
 
 Belgelenmiş hook girdisinin sınırları [Claude hook referansı](https://code.claude.com/docs/en/hooks):
 
 - İzin diyaloğu onaylandığında veya reddedildiğinde çalışan bir hook yok. `PermissionDenied` yalnızca otomatik mod sınıflandırıcısının reddinde çalışır.
 - `PermissionRequest` girdisinde `tool_use_id` yok. `PreToolUse`, `PostToolUse` ve `PostToolUseFailure` bu alanı taşır.
 - Hiçbir hook girdisinde sıra numarası veya zaman damgası yok. Aynı olaydaki hook'lar paralel çalışır, ayrı süreçlerin alıcıya varış sırası garanti değildir.
-- Ortak alan `prompt_id` turu tanımlayan opak bir kimliktir. Adaptör bu alanı bugün saklamıyor ve canlı varlığı doğrulanmadı.
-- Belge, `AskUserQuestion` için ayrıca `PermissionRequest` çalıştığını söylemiyor. Canlı testte bu çift sinyal gözlendi.
+- Ortak alan `prompt_id` turu tanımlayan opak bir kimliktir. Adaptör bu alanı artık opak `TurnId` olarak taşır (yalnızca Claude, yalnızca gruplama, sıralama değil). Canlı varlığı ve tutarlılığı ikinci testte doğrulandı.
+- Belge, `AskUserQuestion` için ayrıca `PermissionRequest` çalıştığını söylemiyor. Canlı testte bu çift sinyal gözlendi ve artık ikinci P1 üretmeden yalnızca etkinlik olarak işleniyor.
 
-Çift P1 ve yaşam döngüsü için önerilen asgari düzeltme henüz onaylanmadı ve uygulanmadı. Öneri, müdahaleyi yalnızca aynı oturum ve aynı tura ait açık bir çözüm kanıtıyla kapatmaktır. Sırası belirsiz `Stop`'un bütün bekleyen müdahaleleri koşulsuz temizlemesi önerilmez.
+Çift P1 ve yaşam döngüsü için asgari düzeltme sahip onayıyla uygulandı: `PermissionRequest(AskUserQuestion)` yalnızca etkinlik sayılır, bekleyen müdahale yalnızca dikkati açan turla aynı `prompt_id` turunun `Stop` olayıyla kapanır. Eksik veya eşleşmeyen tur durumu kilitli bırakır. Sırası belirsiz `Stop` koşulsuz temizlemez.
+
+#### Düzeltme sonrası canlı doğrulama (Claude VS Code, 10 Aralık 2026)
+
+İzole profil, release forwarder ve `panel_receiver --trust-claude-panel` ile iki ayrı oturum (izin ve `AskUserQuestion`) denendi. 10 kayıt, 4 bildirim, 0 taşıma hatası.
+
+| Boyut | Sonuç | Gözlem |
+| --- | --- | --- |
+| Bağımsız izin isteği | VERIFIED | `Write` izin isteği tek `Attention(Permission)` ve tek P1 üretti. Onaydan sonra `Stop` ile durum `ReadyToReview`, P2 üretildi. |
+| `AskUserQuestion` çift P1 | VERIFIED çözüldü | Tek `Attention(Question)` P1. İlişkili `PermissionRequest` iki etkinlik olarak işlendi, ikinci P1 yok. `Stop` sonrası `ReadyToReview`. |
+| Durum yaşam döngüsü (aynı tur `Stop`) | VERIFIED | İki oturumda da `Stop` sonrası durum `NeedsAttention` kalmadı. `prompt_id` alındı ve eşleşti. |
+
+Sınırlar: tur ortasında onay sonrası dikkat kapanmaz, kesilen turda `Stop` çalışmaz ve dikkat kalır, eşleşme durumu kalıcı değildir. Ayrıntılar DESKTOP.md backlog bölümündedir. Sözleşme sürümü 2 bu sonuca dayanır. Codex için yalnızca `Stop` ve P2 doğrulanmıştır, Codex P1 doğrulanmış sayılmaz.
 
 Örnek alıcının `verified_this_run=false` çıktısı bir doğrulama hatası değildir. Bu alan yalnızca kalıcı coordinator yolunda dolar. Örnek alıcı bellek içi `EventReceiver` yolunu kullanır. Bildirimlerin üretilmiş olması olayların `LiveVerified` kanıtla işlendiğini gösterir.
 
