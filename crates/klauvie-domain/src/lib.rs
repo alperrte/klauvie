@@ -9,7 +9,7 @@ pub use event::{
     Activity, ActivityCategory, AttentionKind, EventIdentity, EventKind, NormalizedEvent,
 };
 pub use identity::{
-    ConfigurationId, InvalidIdentifier, Provider, ProviderEventId, SessionId, SessionKey,
+    ConfigurationId, InvalidIdentifier, Provider, ProviderEventId, SessionId, SessionKey, TurnId,
     WorkspaceId,
 };
 pub use session::{ActivityObservation, Session, SessionMetadata};

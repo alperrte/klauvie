@@ -1,4 +1,4 @@
-use klauvie_domain::{ConfigurationId, Provider, SessionId, WorkspaceId};
+use klauvie_domain::{ConfigurationId, Provider, SessionId, TurnId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 use crate::{HookEvent, HookKind, ParseError, configuration_from_argument};
@@ -9,6 +9,8 @@ struct Observation<'a> {
     session_id: Option<&'a str>,
     workspace: Option<&'a str>,
     configuration: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    turn: Option<&'a str>,
     kind: HookKind,
 }
 
@@ -27,6 +29,7 @@ pub fn encode_observation(event: &HookEvent) -> Result<Vec<u8>, ParseError> {
         session_id: event.session_id.as_ref().map(SessionId::as_str),
         workspace: event.workspace.as_ref().map(WorkspaceId::as_str),
         configuration: event.configuration.as_ref().map(ConfigurationId::as_str),
+        turn: event.turn.as_ref().map(TurnId::as_str),
         kind: event.kind,
     })
     .map_err(|_| ParseError::InvalidPayload)
@@ -47,6 +50,8 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         session_id: Option<String>,
         workspace: Option<String>,
         configuration: Option<String>,
+        #[serde(default)]
+        turn: Option<String>,
         kind: HookKind,
     }
     let incoming: Incoming =
@@ -70,9 +75,20 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         .map(WorkspaceId::new)
         .transpose()
         .map_err(|_| ParseError::InvalidPayload)?;
+    // Only the Claude forwarder sets a turn.
+    let turn = incoming
+        .turn
+        .as_deref()
+        .map(TurnId::new)
+        .transpose()
+        .map_err(|_| ParseError::InvalidPayload)?;
+    if turn.is_some() && provider != Provider::Claude {
+        return Err(ParseError::InvalidPayload);
+    }
     Ok(HookEvent {
         provider,
         session_id,
+        turn,
         workspace,
         configuration: incoming
             .configuration

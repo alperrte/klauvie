@@ -1,0 +1,486 @@
+//! The JSON shape the desktop front end relies on. The sample files are shared with the
+//! TypeScript contract test. Regenerate them with `KLAUVIE_UPDATE_CONTRACT=1` after an
+//! intentional DTO change, then review the diff.
+
+use std::path::PathBuf;
+
+use klauvie_app::{
+    AppError, InputField,
+    dto::{
+        ActivityCategoryView, ActivityView, AgentStateView, AttentionView, DashboardView,
+        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome,
+        NotificationCountView, NotificationItem, NotificationKindView, NotificationList,
+        PendingSummaryView, PhaseView, PriorityView, ProviderFilter, ProviderHealthView,
+        ProviderView, Receipt, Revision, SectionKind, SectionView, SectionsView, SessionCountView,
+        SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
+    },
+};
+
+/// 2^53 + 1: the smallest integer a JavaScript number cannot hold exactly.
+const UNSAFE_IN_JS: u64 = (1 << 53) + 1;
+
+fn question_session() -> SessionView {
+    SessionView {
+        provider: ProviderView::Claude,
+        session_id: "session-question".into(),
+        project_name: Some("demo-repo".into()),
+        workspace: Some(r"C:\work\demo-repo".into()),
+        configuration_id: Some("a".repeat(64)),
+        state: AgentStateView::NeedsAttention {
+            attention: AttentionView::Question,
+        },
+        lifecycle: LifecycleView::Observed,
+        last_seen_at: Millis::new(1_765_000_000_000).unwrap(),
+        state_changed_at: Some(Millis::new(1_765_000_000_000).unwrap()),
+        last_activity: Some(ActivityView {
+            category: ActivityCategoryView::FileEdit,
+            tool_name: Some("Write"),
+            at: Millis::new(1_764_999_990_000).unwrap(),
+        }),
+        freshness: FreshnessView::LiveVerified,
+        unread_notifications: 1,
+        active_notifications: 1,
+    }
+}
+
+fn question_notification() -> NotificationItem {
+    NotificationItem {
+        receipt: Receipt::new(i64::MAX).unwrap(),
+        provider: ProviderView::Claude,
+        session_id: "session-question".into(),
+        kind: NotificationKindView::NeedsAttention {
+            attention: AttentionView::Question,
+        },
+        priority: PriorityView::P1,
+        created_at: Millis::new(1_765_000_000_000).unwrap(),
+        read_at: None,
+        dismissed_at: None,
+    }
+}
+
+fn empty_section() -> SectionView {
+    SectionView {
+        sessions: Vec::new(),
+        total: 0,
+        more: false,
+    }
+}
+
+fn sample() -> DashboardView {
+    DashboardView {
+        revision: Revision(UNSAFE_IN_JS),
+        health: HealthView {
+            phase: PhaseView::MonitoringReady,
+            storage: StorageHealthView::Healthy,
+            ipc: IpcHealthView::Retrying {
+                attempt: 2,
+                delay_ms: 500,
+            },
+            claude: ProviderHealthView::VerifiedPanelDelivery,
+            codex: ProviderHealthView::Unknown,
+            maintenance_failed: false,
+            quarantined_recovery_copies: 0,
+            startup_failed: false,
+        },
+        provider: ProviderFilter::All,
+        sections: SectionsView {
+            waiting: SectionView {
+                sessions: vec![question_session()],
+                total: 201,
+                more: true,
+            },
+            review: empty_section(),
+            activity: SectionView {
+                sessions: vec![SessionView {
+                    provider: ProviderView::Claude,
+                    session_id: "session-activity".into(),
+                    project_name: Some("demo-repo".into()),
+                    workspace: Some(r"C:\work\demo-repo".into()),
+                    configuration_id: None,
+                    state: AgentStateView::ActivityObserved,
+                    lifecycle: LifecycleView::Observed,
+                    last_seen_at: Millis::new(1_764_980_000_000).unwrap(),
+                    state_changed_at: Some(Millis::new(1_764_970_000_000).unwrap()),
+                    last_activity: None,
+                    freshness: FreshnessView::LiveVerified,
+                    unread_notifications: 0,
+                    active_notifications: 0,
+                }],
+                total: 1,
+                more: false,
+            },
+            last_known: empty_section(),
+            other: SectionView {
+                sessions: vec![SessionView {
+                    provider: ProviderView::Codex,
+                    session_id: "session-ready".into(),
+                    project_name: None,
+                    workspace: None,
+                    configuration_id: None,
+                    state: AgentStateView::ReadyToReview,
+                    lifecycle: LifecycleView::Ended,
+                    last_seen_at: Millis::new(1_764_990_000_000).unwrap(),
+                    state_changed_at: None,
+                    last_activity: None,
+                    freshness: FreshnessView::LastKnown,
+                    unread_notifications: 0,
+                    active_notifications: 1,
+                }],
+                total: 260,
+                more: true,
+            },
+        },
+        session_counts: vec![
+            SessionCountView {
+                provider: ProviderView::Claude,
+                state: AgentStateView::NeedsAttention {
+                    attention: AttentionView::Question,
+                },
+                lifecycle: LifecycleView::Observed,
+                freshness: FreshnessView::LiveVerified,
+                count: 1,
+            },
+            SessionCountView {
+                provider: ProviderView::Codex,
+                state: AgentStateView::ReadyToReview,
+                lifecycle: LifecycleView::Ended,
+                freshness: FreshnessView::LastKnown,
+                count: 200,
+            },
+        ],
+        notification_counts: vec![
+            NotificationCountView {
+                provider: ProviderView::Claude,
+                kind: NotificationKindView::NeedsAttention {
+                    attention: AttentionView::Question,
+                },
+                priority: PriorityView::P1,
+                read: false,
+                dismissed: false,
+                count: 1,
+            },
+            NotificationCountView {
+                provider: ProviderView::Codex,
+                kind: NotificationKindView::ReadyToReview,
+                priority: PriorityView::P2,
+                read: true,
+                dismissed: true,
+                count: 4,
+            },
+        ],
+        notifications: vec![
+            question_notification(),
+            NotificationItem {
+                receipt: Receipt::new(UNSAFE_IN_JS as i64).unwrap(),
+                provider: ProviderView::Codex,
+                session_id: "session-ready".into(),
+                kind: NotificationKindView::ReadyToReview,
+                priority: PriorityView::P2,
+                created_at: Millis::new(1_764_990_000_000).unwrap(),
+                read_at: Some(Millis::new(1_764_990_100_000).unwrap()),
+                dismissed_at: None,
+            },
+        ],
+        more_notifications: true,
+        pending_summary: Some(PendingSummaryView { count: 3 }),
+    }
+}
+
+fn drawer_sample() -> SessionNotificationsView {
+    SessionNotificationsView {
+        revision: Revision(UNSAFE_IN_JS),
+        provider: ProviderView::Claude,
+        session_id: "session-question".into(),
+        session: Some(question_session()),
+        active: vec![question_notification()],
+        active_total: 1,
+        more_active: false,
+        dismissed: vec![NotificationItem {
+            receipt: Receipt::new(7).unwrap(),
+            provider: ProviderView::Claude,
+            session_id: "session-question".into(),
+            kind: NotificationKindView::ReadyToReview,
+            priority: PriorityView::P2,
+            created_at: Millis::new(1_764_990_000_000).unwrap(),
+            read_at: Some(Millis::new(1_764_990_100_000).unwrap()),
+            dismissed_at: Some(Millis::new(1_764_990_200_000).unwrap()),
+        }],
+        dismissed_total: 51,
+        more_dismissed: true,
+    }
+}
+
+fn sample_path(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/contract/{name}.sample.json"))
+}
+
+#[test]
+fn dashboard_json_matches_the_shared_sample() {
+    matches_sample("dashboard", &sample());
+}
+
+#[test]
+fn session_notifications_json_matches_the_shared_sample() {
+    matches_sample("session-notifications", &drawer_sample());
+}
+
+fn matches_sample(name: &str, value: &impl serde::Serialize) {
+    let mut json = serde_json::to_string_pretty(value).unwrap();
+    json.push('\n');
+    let path = sample_path(name);
+    if std::env::var_os("KLAUVIE_UPDATE_CONTRACT").is_some_and(|value| value == "1") {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &json).unwrap();
+    }
+    let stored = std::fs::read_to_string(&path)
+        .expect("missing sample; run with KLAUVIE_UPDATE_CONTRACT=1")
+        .replace("\r\n", "\n");
+    assert_eq!(
+        stored, json,
+        "DTO shape changed; regenerate and review the sample"
+    );
+}
+
+#[test]
+fn sixty_four_bit_values_travel_as_decimal_strings() {
+    let json = serde_json::to_value(sample()).unwrap();
+    assert_eq!(json["revision"], "9007199254740993");
+    assert_eq!(json["notifications"][0]["receipt"], "9223372036854775807");
+    assert_eq!(json["notifications"][1]["receipt"], "9007199254740993");
+    assert_eq!(
+        serde_json::to_value(Revision(u64::MAX)).unwrap(),
+        "18446744073709551615"
+    );
+    // Fields inside tagged variants are camelCase too.
+    assert_eq!(json["health"]["ipc"]["delayMs"], 500);
+    assert!(json["health"]["ipc"].get("delay_ms").is_none());
+    // Timestamps stay numbers because they are below 2^53.
+    assert!(json["sections"]["waiting"]["sessions"][0]["lastSeenAt"].is_i64());
+    assert_eq!(json["sections"]["waiting"]["total"], 201);
+    assert!(json["sections"].get("last_known").is_none());
+    assert_eq!(
+        json["sections"]["lastKnown"]["sessions"],
+        serde_json::json!([])
+    );
+
+    for value in [i64::MAX, UNSAFE_IN_JS as i64, 1] {
+        let receipt = Receipt::new(value).unwrap();
+        let text = serde_json::to_string(&receipt).unwrap();
+        let back: Receipt = serde_json::from_str(&text).unwrap();
+        assert_eq!(back, receipt);
+    }
+    // A receipt sent as a JSON number is refused; the front end must keep it a string.
+    assert!(serde_json::from_str::<Receipt>("42").is_err());
+    assert!(serde_json::from_str::<Receipt>("\"0\"").is_err());
+}
+
+#[test]
+fn errors_are_tagged_and_carry_no_detail() {
+    assert_eq!(
+        serde_json::to_value(AppError::Busy).unwrap(),
+        serde_json::json!({ "kind": "busy" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::InvalidInput {
+            field: InputField::Receipt
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "invalidInput", "field": "receipt" })
+    );
+    assert_eq!(
+        serde_json::to_value(MutationOutcome { changed: true }).unwrap(),
+        serde_json::json!({ "changed": true })
+    );
+}
+
+#[test]
+fn drawer_carries_its_session_and_both_lists() {
+    let json = serde_json::to_value(drawer_sample()).unwrap();
+    assert_eq!(json["revision"], "9007199254740993");
+    assert_eq!(json["sessionId"], "session-question");
+    assert_eq!(json["active"][0]["receipt"], "9223372036854775807");
+    assert_eq!(json["dismissed"][0]["receipt"], "7");
+    assert_eq!(json["dismissedTotal"], 51);
+    assert_eq!(json["moreDismissed"], true);
+    let mut missing = drawer_sample();
+    missing.session = None;
+    assert!(serde_json::to_value(missing).unwrap()["session"].is_null());
+}
+
+/// The inputs the front end sends. Unknown or snake_case fields are refused.
+#[test]
+fn inputs_deserialize_from_their_wire_names() {
+    use serde_json::from_str;
+    for (text, filter) in [
+        ("\"all\"", ProviderFilter::All),
+        ("\"claude\"", ProviderFilter::Claude),
+        ("\"codex\"", ProviderFilter::Codex),
+    ] {
+        assert_eq!(from_str::<ProviderFilter>(text).unwrap(), filter);
+    }
+    for (text, section) in [
+        ("\"waiting\"", SectionKind::Waiting),
+        ("\"review\"", SectionKind::Review),
+        ("\"activity\"", SectionKind::Activity),
+        ("\"lastKnown\"", SectionKind::LastKnown),
+        ("\"other\"", SectionKind::Other),
+    ] {
+        assert_eq!(from_str::<SectionKind>(text).unwrap(), section);
+    }
+    assert_eq!(
+        from_str::<NotificationList>("\"active\"").unwrap(),
+        NotificationList::Active
+    );
+    assert_eq!(
+        from_str::<NotificationList>("\"dismissed\"").unwrap(),
+        NotificationList::Dismissed
+    );
+    assert!(from_str::<SectionKind>("\"last_known\"").is_err());
+    assert!(from_str::<ProviderFilter>("\"Claude\"").is_err());
+
+    let session: SessionRef =
+        from_str(r#"{ "provider": "codex", "sessionId": "session-ready" }"#).unwrap();
+    assert_eq!(
+        session,
+        SessionRef {
+            provider: ProviderView::Codex,
+            session_id: "session-ready".into(),
+        }
+    );
+    assert!(from_str::<SessionRef>(r#"{ "provider": "codex", "session_id": "x" }"#).is_err());
+    assert!(
+        from_str::<SessionRef>(r#"{ "provider": "codex", "sessionId": "x", "path": "C:\\" }"#)
+            .is_err()
+    );
+}
+
+fn wire<T: serde::Serialize>(value: T) -> serde_json::Value {
+    serde_json::to_value(value).unwrap()
+}
+
+/// Every value the front end switches on, so a rename anywhere breaks this test.
+#[test]
+fn every_enum_value_keeps_its_wire_name() {
+    use serde_json::json;
+    let attention = |attention| AgentStateView::NeedsAttention { attention };
+    for (value, expected) in [
+        (wire(ProviderView::Claude), json!("claude")),
+        (wire(ProviderView::Codex), json!("codex")),
+        (wire(ProviderFilter::All), json!("all")),
+        (wire(ProviderFilter::Claude), json!("claude")),
+        (wire(ProviderFilter::Codex), json!("codex")),
+        (wire(SectionKind::Waiting), json!("waiting")),
+        (wire(SectionKind::Review), json!("review")),
+        (wire(SectionKind::Activity), json!("activity")),
+        (wire(SectionKind::LastKnown), json!("lastKnown")),
+        (wire(SectionKind::Other), json!("other")),
+        (wire(NotificationList::Active), json!("active")),
+        (wire(NotificationList::Dismissed), json!("dismissed")),
+        (wire(AttentionView::Question), json!("question")),
+        (wire(AttentionView::Permission), json!("permission")),
+        (wire(AttentionView::Other), json!("other")),
+        (wire(AgentStateView::Unknown), json!({ "kind": "unknown" })),
+        (
+            wire(AgentStateView::ActivityObserved),
+            json!({ "kind": "activityObserved" }),
+        ),
+        (
+            wire(attention(AttentionView::Permission)),
+            json!({ "kind": "needsAttention", "attention": "permission" }),
+        ),
+        (
+            wire(AgentStateView::ReadyToReview),
+            json!({ "kind": "readyToReview" }),
+        ),
+        (wire(LifecycleView::Observed), json!("observed")),
+        (wire(LifecycleView::Ended), json!("ended")),
+        (wire(FreshnessView::LastKnown), json!("lastKnown")),
+        (wire(FreshnessView::LiveVerified), json!("liveVerified")),
+        (wire(ActivityCategoryView::FileRead), json!("fileRead")),
+        (wire(ActivityCategoryView::FileEdit), json!("fileEdit")),
+        (
+            wire(ActivityCategoryView::CommandExecution),
+            json!("commandExecution"),
+        ),
+        (wire(ActivityCategoryView::Search), json!("search")),
+        (
+            wire(ActivityCategoryView::ToolActivity),
+            json!("toolActivity"),
+        ),
+        (wire(ActivityCategoryView::Other), json!("other")),
+        (
+            wire(NotificationKindView::NeedsAttention {
+                attention: AttentionView::Other,
+            }),
+            json!({ "kind": "needsAttention", "attention": "other" }),
+        ),
+        (
+            wire(NotificationKindView::ReadyToReview),
+            json!({ "kind": "readyToReview" }),
+        ),
+        (wire(PriorityView::P1), json!("p1")),
+        (wire(PriorityView::P2), json!("p2")),
+        (wire(PhaseView::Starting), json!("starting")),
+        (wire(PhaseView::MonitoringReady), json!("monitoringReady")),
+        (wire(PhaseView::Degraded), json!("degraded")),
+        (wire(PhaseView::ShuttingDown), json!("shuttingDown")),
+        (wire(PhaseView::Stopped), json!("stopped")),
+        (wire(StorageHealthView::Healthy), json!("healthy")),
+        (wire(StorageHealthView::Busy), json!("busy")),
+        (
+            wire(StorageHealthView::ManualRetryRequired),
+            json!("manualRetryRequired"),
+        ),
+        (wire(IpcHealthView::Ready), json!({ "kind": "ready" })),
+        (
+            wire(IpcHealthView::Disconnected),
+            json!({ "kind": "disconnected" }),
+        ),
+        (
+            wire(IpcHealthView::Retrying {
+                attempt: 1,
+                delay_ms: 250,
+            }),
+            json!({ "kind": "retrying", "attempt": 1, "delayMs": 250 }),
+        ),
+        (
+            wire(IpcHealthView::Unavailable),
+            json!({ "kind": "unavailable" }),
+        ),
+        (wire(ProviderHealthView::Unknown), json!("unknown")),
+        (wire(ProviderHealthView::Configured), json!("configured")),
+        (
+            wire(ProviderHealthView::AuthenticatedLocalTransport),
+            json!("authenticatedLocalTransport"),
+        ),
+        (
+            wire(ProviderHealthView::VerifiedPanelDelivery),
+            json!("verifiedPanelDelivery"),
+        ),
+        (wire(AppError::Busy), json!({ "kind": "busy" })),
+        (wire(AppError::Timeout), json!({ "kind": "timeout" })),
+        (
+            wire(AppError::ShuttingDown),
+            json!({ "kind": "shuttingDown" }),
+        ),
+        (
+            wire(AppError::AlreadyRunning),
+            json!({ "kind": "alreadyRunning" }),
+        ),
+        (
+            wire(AppError::RuntimeUnavailable),
+            json!({ "kind": "runtimeUnavailable" }),
+        ),
+        (wire(AppError::NotFound), json!({ "kind": "notFound" })),
+        (
+            wire(AppError::InvalidInput {
+                field: InputField::Session,
+            }),
+            json!({ "kind": "invalidInput", "field": "session" }),
+        ),
+        (wire(AppError::Storage), json!({ "kind": "storage" })),
+        (wire(AppError::Internal), json!({ "kind": "internal" })),
+    ] {
+        assert_eq!(value, expected);
+    }
+}

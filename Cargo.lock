@@ -216,6 +216,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "klauvie-app"
+version = "0.1.0"
+dependencies = [
+ "klauvie-core",
+ "klauvie-domain",
+ "klauvie-integrations",
+ "klauvie-storage",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "klauvie-core"
 version = "0.1.0"
 dependencies = [

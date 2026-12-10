@@ -46,7 +46,7 @@ Retention yerel UTC receipt zamanına göre 7 veya 30 günü dolduran olayları 
 
 `RuntimeHost::launch_default` Windows’ta sabit özel veri dizininde özel örnek kilidini SQLite açılmadan önce alır. Aynı dizine ikinci açılış `FocusExistingInstance` döndürür. Host dizin izinlerini ve şemayı doğrular, migration’ları tamamlar, son oturum ve bekleyen bildirim özetlerini hazırlar, tek yazıcıyı ve otomatik bakımı başlatır. Ardından yetkili Windows IPC alıcısını bağlar. `MonitoringReady` hem SQLite hem IPC hazırken görünür. `launch_portable` geçici veya özel bir dizinde depolama akışını çalıştırır ve IPC’nin kullanılamadığını bildirir.
 
-Yeniden açılışta özet ve watermark doğrudan SQLite’tan okunur. Oturumlar `LastKnown` görünür, en son kaydedilen agent state ve lifecycle değerlerini taşır. `LiveVerified` için bu çalıştırmada ilgili oturumdan onaylı kurala uyan, taze ve commit edilmiş olay gerekir. Bu işaret bir süreç liveness garantisi vermez. Son doğrulama bellek sınırında önbellekten çıkarsa özet tekrar `LastKnown` görünür. Sağlayıcı ve session ID oturum anahtarıdır, workspace ve configuration ayrı metaveridir.
+Yeniden açılışta özet ve watermark doğrudan SQLite’tan okunur. Oturumlar `LastKnown` görünür, en son kaydedilen agent state ve lifecycle değerlerini taşır. `LiveVerified` için bu çalıştırmada ilgili oturumdan onaylı kurala uyan, taze ve commit edilmiş olay gerekir. Bu işaret bir süreç liveness garantisi vermez. Doğrulanmış oturumlar durum önbelleğinden (256) ayrı, en çok 4.096 anahtarlık bir sette tutulur. Durum önbelleğinden çıkan bir oturum doğrulanmış kalır. Set dolarsa en uzun süre önce doğrulanan anahtar unutulur ve o oturum yeni bir uygun olaya kadar tekrar `LastKnown` görünür. Sağlayıcı ve session ID oturum anahtarıdır, workspace ve configuration ayrı metaveridir.
 
 `snapshot` SQLite oturum ve bildirim sayfalarını tek yazıcı üzerinden ve aynı SQLite okuma transaction’ında alır. Başka bir SQLite bağlantısı arada commit etse de aynı yanıtın iki sayfası farklı commit’leri görmez. Varsayılan bildirim sayfası kapatılmamış P1/P2’yi içerir ve okunma zamanları korunur. Tarihsel sorgu ayrıca kapatılmış kayıtları ve zamanlarını döndürebilir. Başlangıçtaki bekleyen kayıtlar için host başına en fazla bir sessiz özet alınabilir. Yalnızca ayrı canlı kuyruktaki commit edilmiş yeni bildirimler ses veya animasyon için adaydır. UI canlı kuyruğu yetiştiremezse SQLite geçmişi üzerinden uzlaşabilir.
 
@@ -70,5 +70,14 @@ Clear Activity geçmişi ana veritabanından ve eski rutin yedeklerden kaldırı
 | Runtime `SQLITE_BUSY` | Yazıcı kalıcı onay vermez. Bir sonraki başarılı yazı geçici sağlık durumunu temizler. |
 | Pipeline sınırında enjekte edilen `SQLITE_IOERR_WRITE` veya `SQLITE_FULL` | `Busy` ACK, değişmeyen Registry, revision ve bildirim kuyruğu, manuel Retry gerektiren sağlık durumu. Bu test fiziksel disk arızası üretmez. |
 | Başlamamış P3, kapanış süresi dolmuş | Kayıp sayılır. İşleme alınmış ve sonucu belirsiz işler ayrıca raporlanır. |
+
+## Migration 004 · PanelTrust
+
+V4, `panel_trust` tablosunu ekler. Satır anahtarı `(provider, configuration_id)` çiftidir. Satırda kapsam, beyan edilen yüzey, yetenek bit maskesi, onay anındaki sözleşme sürümü, onay zamanı (UTC mikrosaniye) ve yapılandırma dizini tutulur. Yapılandırma kimliği 64 karakterlik küçük harf onaltılık değerdir. Kodlar ve sınırlar `CHECK` kısıtlarıyla korunur. Tablo `STRICT` ve `WITHOUT ROWID` tanımlıdır. Konuşma, kaynak veya hook içeriği saklanmaz. [Güven modeli](DESKTOP.md#paneltrust-üç-bağımsız-kavram)
+
+- Okuma en çok `MAX_PANEL_TRUST = 64` kayıt kabul eder. Daha fazlası `InvalidSchema` olarak raporlanır ve runtime güven listesini boş başlatır.
+- Bilinmeyen yetenek biti, kapsam veya yüzey kodu okumayı bozmaz. Runtime bu satırı `Unreadable` gösterir ve uygulamaz. Kayıttaki sözleşme sürümü bilgi amaçlıdır. Etkin yetenekler her açılışta güncel sözleşmeyle kesiştirilir.
+- Retention ve Clear Activity güven kayıtlarına dokunmaz. Onaylı Delete All, veritabanıyla birlikte bunları da siler.
+- V3→V4 yükseltmesi diğer sürümlerle aynı yedek ve geri alma akışını kullanır. Regresyon testleri boş tabloyu, V3 şemasını taşıyan migration kopyasını ve hatalı şema komutunda geri almayı kontrol eder.
 
 Migration, ACL, IPC ve süreç kesintisi regresyonları geçici sentetik veriler kullanır. V1→V2→V3 fixture’ı, WAL’da commit edilmiş ayar ve okumaları, iki sağlayıcının eşleşen oturum kimliklerini, yabancı anahtarları ve yeniden açılışta tek migration geçmişini kontrol eder.

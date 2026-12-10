@@ -58,6 +58,8 @@ identifier!(SessionId);
 identifier!(ConfigurationId);
 identifier!(WorkspaceId);
 identifier!(ProviderEventId);
+// A provider turn (one user prompt and the agent's work on it): opaque, never an event ID.
+identifier!(TurnId);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct SessionKey {

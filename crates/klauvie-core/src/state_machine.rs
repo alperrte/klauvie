@@ -2,7 +2,7 @@ use std::{fmt, time::SystemTime};
 
 use klauvie_domain::{
     ActivityObservation, AgentState, EventKind, NormalizedEvent, Session, SessionKey,
-    SessionLifecycle, SessionMetadata,
+    SessionLifecycle, SessionMetadata, TurnId,
 };
 
 use crate::NotificationKind;
@@ -39,6 +39,10 @@ impl std::error::Error for SessionMismatch {}
 pub struct SessionStateMachine {
     session: Session,
     latest_sequence: Option<u64>,
+    /// The turn of the attention that set `NeedsAttention`. A `Stop` of the same turn is the only
+    /// evidence that resolves it. Not persisted: after a restart attention stays until a sequenced
+    /// event replaces it.
+    attention_turn: Option<TurnId>,
 }
 
 impl SessionStateMachine {
@@ -54,6 +58,7 @@ impl SessionStateMachine {
                 state_changed_at: None,
             },
             latest_sequence: None,
+            attention_turn: None,
         }
     }
 
@@ -65,6 +70,7 @@ impl SessionStateMachine {
         Self {
             session,
             latest_sequence,
+            attention_turn: None,
         }
     }
 
@@ -134,7 +140,14 @@ impl SessionStateMachine {
         let mut next = self.session.state;
         let notice = match event.kind {
             EventKind::Stop => {
-                if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
+                // A turn can end only after its blocking dialog was resolved, so a `Stop` that names
+                // the attention's own turn resolves it. A `Stop` without a turn, or of another turn,
+                // proves nothing about an unsequenced attention.
+                let resolves_attention = event.turn.is_some() && event.turn == self.attention_turn;
+                if !matches!(next, AgentState::NeedsAttention(_))
+                    || order == EventOrder::InOrder
+                    || resolves_attention
+                {
                     next = AgentState::ReadyToReview;
                 }
                 Some(NotificationKind::ReadyToReview)
@@ -160,6 +173,7 @@ impl SessionStateMachine {
             EventKind::Attention(kind) => {
                 if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
                     next = AgentState::NeedsAttention(kind);
+                    self.attention_turn = event.turn.clone();
                 }
                 Some(NotificationKind::NeedsAttention(kind))
             }
@@ -170,6 +184,9 @@ impl SessionStateMachine {
             }
             _ => None,
         };
+        if !matches!(next, AgentState::NeedsAttention(_)) {
+            self.attention_turn = None;
+        }
         if next != self.session.state {
             self.session.state = next;
             self.session.state_changed_at = Some(event.received_at);

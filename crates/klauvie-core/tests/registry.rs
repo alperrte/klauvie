@@ -4,7 +4,9 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use klauvie_core::{EventOrder, IngestOutcome, RegistryError, RegistryLimits, SessionRegistry};
+use klauvie_core::{
+    EventOrder, IngestOutcome, RegistryError, RegistryLimits, SessionRegistry, SignalEvidence,
+};
 use klauvie_domain::{
     AgentState, ConfigurationId, EventIdentity, EventKind, NormalizedEvent, Provider,
     ProviderEventId, SessionId, SessionLifecycle, SessionMetadata, WorkspaceId,
@@ -27,6 +29,7 @@ fn stop(provider: Provider, session: Option<&str>, received: u64) -> NormalizedE
         received_at: at(received),
         trusted_occurred_at: None,
         trusted_sequence: None,
+        turn: None,
     }
 }
 
@@ -354,10 +357,132 @@ fn default_capacity_bounds_total_associated_history() {
             unassociated_ttl: Duration::from_secs(601),
             ..RegistryLimits::default()
         },
+        RegistryLimits {
+            verified_sessions: 0,
+            ..RegistryLimits::default()
+        },
+        RegistryLimits {
+            verified_sessions: 4097,
+            ..RegistryLimits::default()
+        },
     ] {
         assert!(matches!(
             SessionRegistry::new(limits),
             Err(RegistryError::InvalidLimits)
         ));
     }
+}
+
+#[test]
+fn verification_outlives_state_cache_eviction_within_its_own_bound() {
+    let mut registry = SessionRegistry::new(RegistryLimits {
+        sessions: 2,
+        verified_sessions: 3,
+        ..RegistryLimits::default()
+    })
+    .unwrap();
+    let mut receipt = 0;
+    let mut apply = |registry: &mut SessionRegistry, id: &str, evidence, received| {
+        receipt += 1;
+        let change = SessionRegistry::plan_persisted(
+            stop(Provider::Claude, Some(id), received),
+            evidence,
+            receipt,
+            None,
+        )
+        .unwrap();
+        registry.apply_persisted(change);
+    };
+    let key = |id: &str| stop(Provider::Claude, Some(id), 0).session_key().unwrap();
+
+    for (index, id) in ["a", "b", "c"].into_iter().enumerate() {
+        apply(
+            &mut registry,
+            id,
+            SignalEvidence::LiveVerified,
+            index as u64 + 1,
+        );
+    }
+    // The state cache holds two sessions; the oldest one left it but is still verified.
+    assert_eq!(registry.sessions().len(), 2);
+    assert!(registry.get(&key("a")).is_none());
+    assert!(registry.is_verified(&key("a")));
+    assert_eq!(registry.verified_sessions().len(), 3);
+
+    // Unverified evidence does not add a key, but a returning session keeps its flag.
+    apply(&mut registry, "a", SignalEvidence::ObservedOnly, 4);
+    apply(&mut registry, "x", SignalEvidence::ObservedOnly, 5);
+    assert!(registry.get(&key("a")).unwrap().verified_this_run);
+    assert!(!registry.is_verified(&key("x")));
+
+    // A full verified set forgets the key verified longest ago, here "a" (receipt 1).
+    apply(&mut registry, "d", SignalEvidence::LiveVerified, 6);
+    assert!(!registry.is_verified(&key("a")));
+    assert!(registry.is_verified(&key("b")));
+    assert!(registry.is_verified(&key("d")));
+    assert_eq!(registry.verified_sessions().len(), 3);
+
+    // Retention removes an expired session from both sets.
+    registry.forget_persisted_history(&[], &[key("b")]);
+    assert!(!registry.is_verified(&key("b")));
+    assert_eq!(registry.verified_sessions().len(), 2);
+}
+
+#[test]
+fn revoked_configuration_loses_verification_but_keeps_state() {
+    let mut registry = registry();
+    let with_configuration = |id: &str, configuration: Option<&str>, received| {
+        let mut event = stop(Provider::Claude, Some(id), received);
+        event.metadata.configuration = configuration.map(|id| ConfigurationId::new(id).unwrap());
+        event
+    };
+    let changes = [
+        with_configuration("revoked", Some("revoked-config"), 1),
+        with_configuration("kept", Some("kept-config"), 2),
+        with_configuration("unknown", None, 3),
+    ];
+    let keys: Vec<_> = changes.iter().map(|e| e.session_key().unwrap()).collect();
+    for (receipt, event) in changes.into_iter().enumerate() {
+        let change = SessionRegistry::plan_persisted(
+            event,
+            SignalEvidence::LiveVerified,
+            receipt as u64 + 1,
+            None,
+        )
+        .unwrap();
+        registry.apply_persisted(change);
+    }
+
+    // A change written while trust was being revoked keeps its transition, not its flag.
+    let mut late = SessionRegistry::plan_persisted(
+        with_configuration("late", Some("revoked-config"), 4),
+        SignalEvidence::LiveVerified,
+        4,
+        None,
+    )
+    .unwrap();
+    assert_eq!(late.configuration().unwrap().as_str(), "revoked-config");
+    late.withdraw_verification();
+    let late_key = stop(Provider::Claude, Some("late"), 0)
+        .session_key()
+        .unwrap();
+    assert!(registry.apply_persisted(late).is_some());
+    assert!(!registry.is_verified(&late_key));
+    assert_eq!(
+        registry.get(&late_key).unwrap().session.state,
+        AgentState::ReadyToReview
+    );
+
+    let forgotten = registry.forget_verified_unless(|provider, configuration| {
+        provider == Provider::Claude && configuration.is_some_and(|c| c.as_str() == "kept-config")
+    });
+    assert_eq!(forgotten, 2);
+    assert!(!registry.is_verified(&keys[0]));
+    assert!(registry.is_verified(&keys[1]));
+    assert!(!registry.is_verified(&keys[2]));
+    // State and history stay; the session is only no longer verified this run.
+    let revoked = registry.get(&keys[0]).unwrap();
+    assert_eq!(revoked.session.state, AgentState::ReadyToReview);
+    assert!(!revoked.verified_this_run);
+    assert_eq!(revoked.history().len(), 1);
 }

@@ -1,5 +1,5 @@
 use std::{
-    collections::VecDeque,
+    collections::{BTreeSet, VecDeque},
     io,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread::{self, JoinHandle},
@@ -9,14 +9,17 @@ use std::{
 use klauvie_core::{
     NotificationEvent, PersistedChange, RegistryLimits, SessionRegistry, SignalEvidence,
 };
-use klauvie_domain::{EventKind, NormalizedEvent, Session, SessionKey};
+use klauvie_domain::{ConfigurationId, EventKind, NormalizedEvent, Provider, Session, SessionKey};
 use klauvie_ipc::Ack;
 use klauvie_storage::{EventInsert, Storage, StorageError};
 use tokio::sync::{oneshot, watch};
 
+use crate::{PanelCapability, receiver::event_capability};
+
 mod lifecycle;
+pub(crate) use lifecycle::TrustChange;
 use lifecycle::{Daily, MaintenanceRequest};
-pub use lifecycle::{MaintenanceAction, MaintenanceResult, MaintenanceWait};
+pub use lifecycle::{MaintenanceAction, MaintenanceResult, MaintenanceWait, PanelTrustChange};
 
 pub const QUEUE_CAPACITY: usize = 128;
 pub const NORMAL_QUEUE_CAPACITY: usize = 96;
@@ -184,6 +187,25 @@ impl EventCoordinator {
         Ok(submission)
     }
 
+    /// Limit live verification to these trusted capabilities. Queued events outside them commit
+    /// as observed only, and sessions verified by configurations no longer listed become last
+    /// known. Coordinators without a gate keep the caller's evidence unchanged.
+    pub(crate) fn set_trust_gate(&self, gate: TrustGate) {
+        let mut state = self.shared.lock();
+        let forgotten = state
+            .registry
+            .forget_verified_unless(|provider, configuration| {
+                configuration.is_some_and(|configuration| {
+                    gate.iter()
+                        .any(|(known, id, _)| *known == provider && id == configuration)
+                })
+            });
+        state.trust_gate = Some(gate);
+        if forgotten != 0 {
+            self.shared.publish_revision();
+        }
+    }
+
     pub fn status(&self) -> PipelineStatus {
         let state = self.shared.lock();
         PipelineStatus {
@@ -322,6 +344,7 @@ impl Shared {
             state: Mutex::new(State {
                 queue: Schedule::default(),
                 registry,
+                trust_gate: None,
                 notices: VecDeque::new(),
                 status: PipelineStatus::default(),
                 maintenance: None,
@@ -366,7 +389,18 @@ impl Shared {
                 state.status.abandoned_normal_events += lost as u64;
             }
             let closing = state.shutdown_at.is_some();
-            if let Some(batch) = state.queue.take(now, closing) {
+            if let Some(mut batch) = state.queue.take(now, closing) {
+                for job in &mut batch {
+                    if job.evidence == SignalEvidence::LiveVerified
+                        && !trusted(
+                            &state.trust_gate,
+                            &job.event,
+                            job.event.metadata.configuration.as_ref(),
+                        )
+                    {
+                        job.evidence = SignalEvidence::ObservedOnly;
+                    }
+                }
                 return Some(Work::Events(batch));
             }
             if state.shutdown_at.is_some() {
@@ -408,6 +442,8 @@ impl Shared {
 struct State {
     queue: Schedule,
     registry: SessionRegistry,
+    /// Trusted capabilities; None when the caller decides evidence alone.
+    trust_gate: Option<TrustGate>,
     notices: VecDeque<NotificationEvent>,
     status: PipelineStatus,
     maintenance: Option<MaintenanceRequest>,
@@ -592,6 +628,23 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
     finish_batch(shared, batch, result);
 }
 
+/// Trusted `(provider, configuration, capability)` triples.
+pub(crate) type TrustGate = BTreeSet<(Provider, ConfigurationId, PanelCapability)>;
+
+fn trusted(
+    gate: &Option<TrustGate>,
+    event: &NormalizedEvent,
+    configuration: Option<&ConfigurationId>,
+) -> bool {
+    gate.as_ref().is_none_or(|gate| {
+        configuration
+            .zip(event_capability(event))
+            .is_some_and(|(configuration, capability)| {
+                gate.contains(&(event.provider, configuration.clone(), capability))
+            })
+    })
+}
+
 fn finish_batch(
     shared: &Shared,
     batch: Vec<Job>,
@@ -604,7 +657,11 @@ fn finish_batch(
             state.status.committed_batches = state.status.committed_batches.saturating_add(1);
             let mut completed = Vec::with_capacity(batch.len());
             for (job, change) in batch.into_iter().zip(changes) {
-                let ack = if let Some(change) = change {
+                let ack = if let Some(mut change) = change {
+                    // Trust was revoked or narrowed while this batch was being written.
+                    if !trusted(&state.trust_gate, &job.event, change.configuration()) {
+                        change.withdraw_verification();
+                    }
                     let receipt = change.receipt_order();
                     let notice = state.registry.apply_persisted(change);
                     state.status.last_committed_receipt = Some(receipt);
@@ -667,6 +724,7 @@ mod tests {
             received_at: std::time::UNIX_EPOCH,
             trusted_occurred_at: None,
             trusted_sequence: None,
+            turn: None,
         };
         Job {
             session: event.session_key(),

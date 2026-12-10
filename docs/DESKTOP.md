@@ -1,0 +1,255 @@
+# KL-007 · Masaüstü uygulama katmanı
+
+> **Durum:** Onaylı mimari, 2026-12-06. Uygulama KL-007 task'larında yapılıyor. Bu belgedeki yapılar henüz kodda yoksa **planlı** sayılır. Uygulanan her parça kendi testleriyle doğrulanınca bu belge güncellenir.
+
+Bu belge Tauri 2 masaüstü kabuğunu ve Tauri'den bağımsız uygulama katmanını tanımlar. Hook IPC'si [IPC.md](IPC.md), kalıcılık ve runtime [STORAGE.md](STORAGE.md), sağlayıcı kanıtı [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md) belgesindedir. Görsel tasarım yerel `design/` belgelerindedir ve depoya girmez. Bu belgedeki ilk ekran tasarımı Dashboard v0.2.1'dir.
+
+## Katmanlar
+
+```text
+apps/desktop/src          React 19 + TypeScript (Vite), WebView2
+      │ invoke / listen("dashboard://changed")
+apps/desktop/src-tauri    klauvie-desktop: pencere, tray, komut kaydı, capability
+      │
+crates/klauvie-app        Tauri'siz: DTO, RuntimeService aktörü, doğrulama, PanelTrust kalıcılığı
+      │
+klauvie-integrations::RuntimeHost → core, domain, storage
+```
+
+- `klauvie-app` Tauri'ye bağımlı değildir. Windows ve Ubuntu CI'da derlenir ve test edilir. Komut mantığı buradadır. Tauri komutları ince sarmalayıcıdır.
+- `klauvie-desktop` workspace üyesidir ama kök `default-members` listesinde yer almaz. Yalnızca Windows `desktop` CI işinde `-p klauvie-desktop` ile derlenir. Ubuntu işi webkit2gtk gerektirmez.
+- UI SQLite'a, hook dosyalarına veya dosya sistemine doğrudan erişmez.
+- Frontend: Vite, Tailwind v4, `lucide-react`, yerel paketlenmiş DM Sans ve JetBrains Mono. Paket yöneticisi npm, kurulum `npm ci`. State kütüphanesi, router ve headless UI kütüphanesi yoktur. DTO tipleri elle yazılır, bir contract JSON testi Rust ile uyumu korur.
+
+## RuntimeService sözleşmesi
+
+`RuntimeHost` tek bakım slotuna sahiptir. Eşzamanlı `snapshot` çağrısı `Capacity` döndürebilir. Bu yüzden host'a tek bir aktör iş parçacığı sahip olur.
+
+| Konu | Kural |
+| --- | --- |
+| Kuyruk | Sınırlı `mpsc`, kapasite 32. Doluysa `AppError::Busy` döner. Sınırsız bekleme yoktur. |
+| Okuma birleştirme | Bekleyen bir `get_dashboard` varken gelen yeni istek aynı sonucu bekler (single-flight). |
+| Zaman aşımı | Okuma 5 sn, bakım 10 sn. Aşılırsa `AppError::Timeout` döner. Başlamış işlem kesilmez, sonucu atılır. Okundu ve Kapat idempotenttir. |
+| Eski yanıt | Frontend istek kimliği ve revision ile eski yanıtı atar. |
+| Kapanış | Yeni istekler `ShuttingDown` alır. Kuyruktakiler aynı hatayla yanıtlanır. `shutdown()` aktör iş parçacığında çalışır (≤ 2 sn). Tauri `ExitRequested` en çok 3 sn bekletilir. |
+| Revision olayı | Revision değişimleri 16 ms içinde birleştirilir ve `dashboard://changed` olarak yayılır. Frontend önce dinler, sonra ilk görünümü alır ([STORAGE.md](STORAGE.md) sırası). |
+| Bekleyen özet | Aktör tek seferlik `take_silent_pending_summary()` sonucunu saklar. Frontend `acknowledge_pending_summary()` çağırana kadar her görünümde döner. Yeni süreçte yeniden hesaplanır. |
+| Zaman damgası | Okundu ve Kapat zamanı backend'de alınır. İstemciden zaman kabul edilmez. |
+
+**64 bit değerler.** `revision` (u64) ve `receipt` (i64) JSON'da ondalık string olarak taşınır. Frontend bunları opak kimlik olarak kullanır ve yalnızca `BigInt` ile karşılaştırır. Milisaniye zaman damgaları `Number.MAX_SAFE_INTEGER` altında kalır ve sayı olarak taşınır. Rust tarafı bu sınırı denetler. Sınır değerleri tur testiyle korunur.
+
+**Oturum ve bildirim eşlemesi.** `NotificationSummary.session` alanı oturum anahtarını taşır. Eşleme bu alanla yapılır ve gerçek `launch_portable` host'uyla test edilir.
+
+## Dashboard görünümü ve sayfalama
+
+Oturum sayfası `last_seen_utc DESC` sırasıyla 50 kayıt döndürür. Uzun süredir yanıt bekleyen bir oturum bu sayfanın dışına düşebilir. Bu yüzden storage'a iki okuma eklendi (T2b):
+
+- `Storage::dashboard_overview()`: Dashboard'un bölümleri, sayaçları ve bildirim listesi.
+- `Storage::session_notifications()`: tek oturumun çekmece bildirimleri.
+
+Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::dashboard_overview(provider, windows)` ve `RuntimeHost::session_notifications(session, active, dismissed)`. Mevcut `snapshot()` değişmedi; varsayılan 50 kalır.
+
+**Tek tutarlı okuma.** Bölümler, sayaçlar ve bildirim listesi tek bir SQLite okuma işleminde okunur. Okumalar yazmayla aynı tek writer iş parçacığında, tek bakım slotunda sırayla çalışır. Bu yüzden bir okuma, yarım kalmış bir yazmayı göremez ve bir revision'ın verisi başka bir revision'ınkiyle karışmaz. Eşzamanlı bir yazarla "okuma sırasında yazma" testi deterministik kurulamaz: iki işlem aynı anda çalışamadığı için böyle bir ara durum oluşmaz. Tutarlılık yapı gereği sağlanır, zamanlamaya bağlı bir testle değil.
+
+**Bölümler.** Her oturum Rust'ta tek bir bölüme atanır (`DashboardSection::of`). Kurallar sırayla uygulanır:
+
+| Kural | Bölüm | Sıra |
+| --- | --- | --- |
+| Bitmiş ya da durumu bilinmiyor | Diğer (`other`) | `last_seen` DESC, id DESC |
+| Bu süreçte doğrulanmamış | Son bilinen (`lastKnown`) | Önce `NeedsAttention`, sonra `last_seen` DESC, id DESC |
+| Canlı `NeedsAttention` | Bekleyen (`waiting`) | En eski bekleyen önce: `coalesce(state_changed, last_seen)` ASC, id ASC |
+| Canlı `ReadyToReview` | İncelemeye hazır (`review`) | Aynı anahtar DESC, id DESC |
+| Canlı `ActivityObserved` | Etkinlik (`activity`) | `last_seen` DESC, id DESC |
+
+"Canlı", bu süreçte doğrulanmış oturum setidir. Eşit zaman damgalarında satır kimliği sırayı belirler.
+
+**Pencereler: değiştir, birleştirme.**
+
+- Her bölümün kendi penceresi vardır. Pencere, bölümün başından kaç oturum okunacağını belirler. Her yanıt, bir öncekinin **yerine geçer**; istemci listeleri birleştirmez.
+- Cursor ve `restarted` bayrağı yoktur. "Daha fazla göster" pencereyi büyütür ve görünümü baştan yeniden okur. Bu yüzden arada bir değişiklik olsa bile kayan sayfalama çift kayıt ya da atlama üretmez ve ilerleme hiçbir zaman engellenmez.
+- Aktör pencereleri saklar. Revision değişiminde ve yenilemede korunurlar. Host yeniden başlatılınca korunur, sağlayıcı filtresi değişince başlangıç değerine döner. Aynı sağlayıcıyı yeniden seçmek pencereleri değiştirmez.
+
+| Liste | Başlangıç | Artış | En çok |
+| --- | --- | --- | --- |
+| Bekleyen, İncelemeye hazır, Son bilinen | 200 | 200 | 1.000 |
+| Etkinlik, Diğer | 50 | 50 | 200 |
+| Çekmece: açık ve kapatılmış bildirimler (ayrı ayrı) | 50 | 50 | 1.000 |
+
+- Her bölüm gerçek toplamı (`total`) ve `more` bayrağını taşır. `more`, pencere en çok değerin altındaysa ve yüklenen sayı toplamdan azsa doğrudur.
+- En çok değerin ötesi listelenmez, yalnızca sayılır. UI bunu "Daha eski N oturum gösterilmiyor" satırıyla söyler.
+- **Bilinen sınır:** Tek bir bölümde 1.000'den fazla oturum olursa fazlası yalnızca toplamda görünür. 200'den fazla öncelikli oturumun hepsi 1.000'e kadar erişilebilir; bu, servis testiyle 452 oturumla doğrulanır.
+
+**Sağlayıcı filtresi.**
+
+- `select_provider(all | claude | codex)` bölümleri ve bildirim listesini filtreler. Toplamlar seçilen sağlayıcıya göre hesaplanır. Bu yüzden "Tümü" görünümünün ilk penceresinde hiç Codex oturumu olmasa bile Codex seçilince Codex'in kendi toplamı ve listesi gelir; boş bir Claude sayfası gösterilmez.
+- `session_counts` ve `notification_counts` her filtrede bütün sağlayıcıları kapsar. Her satır kendi sağlayıcısını taşır, böylece rozetler ek okuma gerektirmez.
+
+**Oturum çekmecesi.**
+
+- Dashboard bildirim listesi en çok 50 öğe taşır. Bu yüzden bir oturumun bildirimleri o listede olmayabilir.
+- Çekmece kendi okumasını yapar: o oturumun açık ve kapatılmış bildirimleri, gerçek toplamları ve okunmamış sayısı. Sorgular `notifications_by_session` indeksini kullanır; satır başına ayrı sorgu yoktur.
+- Başka bir oturum açılınca çekmece pencereleri 50'ye döner.
+- **Receipt doğrulaması:** Okundu ve Kapat, yalnızca son Dashboard görünümündeki ya da son çekmece görünümündeki receipt'leri kabul eder. Kapatılmış bir bildirim çekmecede kaldığı için hâlâ okundu yapılabilir. Diğer receipt'ler `NotFound` döner.
+- Oturum girdisi (`{provider, sessionId}`) domain kurucusundan geçer. Geçersizse `InvalidInput { field: session }` döner.
+
+**Neden 256 ve 4.096.**
+
+- `RegistryLimits.sessions` = 256, çekirdekteki durum önbelleğinin sınırıdır (oturum başına durum makinesi ve olay geçmişi). Bu önbellekten çıkarılan bir oturum, eskiden canlı setten de düşüyor ve doğrulanmış olduğu halde `LastKnown` görünüyordu. Bu bulgu T2b review'unda düzeltildi.
+- Doğrulanmış oturumlar artık ayrı bir sette tutulur: `RegistryLimits.verified_sessions` = 4.096 (anahtar başına birkaç yüz bayt, toplam 2 MiB'ın altında). Set dolarsa en uzun süre önce doğrulanan anahtar unutulur; o oturum yeni bir uygun olay gönderene kadar `LastKnown` görünür.
+- Storage aynı sınırı `MAX_LIVE_SESSIONS` = 4.096 ile denetler. Limit doğrulaması `verified_sessions` değerinin bu sınırı aşmasına izin vermez.
+- Bu davranış 300 canlı oturumla runtime testinde korunur.
+
+**Sayaçlar.**
+
+- `session_counts`: sağlayıcı × ajan durumu × yaşam döngüsü × freshness kırılımında `GROUP BY` sayımları. Freshness canlı setten hesaplanır.
+- `notification_counts`: saklanan bütün bildirimler için sağlayıcı × tür × öncelik × okundu × kapatıldı kırılımı. Okunmamış ve aktif sayılar bu kırılımdan türetilir.
+- Sayfadaki öğe sayısı hiçbir zaman sayaç olarak kullanılmaz.
+- Her oturum kartı kendi okunmamış ve aktif bildirim sayısını taşır. Eşleme oturum anahtarıyla yapılır.
+
+**Sorgular ve indeksler.**
+
+- Yeni indeks ya da migration eklenmedi; migration 004 T2c'ye ayrılmıştır.
+- Her bölüm iki sorguyla okunur: biri penceredeki satırları, diğeri bölümün toplamını getirir. Satır başına ayrı sorgu yoktur. Kartların bildirim sayıları satır sorgusunun içinde, yalnızca penceredeki satırlar için hesaplanır.
+- Canlı anahtarlar önce benzersiz `(provider, provider_session_id)` indeksiyle satır kimliğine çevrilir (önbelleğe alınmış ifadeyle nokta sorguları). Ardından tek bir JSON parametresiyle (`json_each`) verilir; böylece SQL metni canlı setten bağımsız kalır.
+- `EXPLAIN QUERY PLAN` bir testle korunur:
+  - Her bölümün ve çekmecenin bildirim sayıları `notifications_by_session` indeksini kullanır.
+  - Sağlayıcı filtresiz Son bilinen bölümü (`NOT IN`) ve `GROUP BY` sayımları `sessions` tablosunu tarar, çünkü `state` için indeks yoktur. Ölçümler bu taramanın 10.000 oturumda bile kabul edilebilir kaldığını gösterdiği için yeni indeks eklenmedi.
+
+**Ölçüm** (release, 20 koşu medyanı; tek geliştirici makinesi, `overview_timing`):
+
+| Oturum | Pencereler | Canlı anahtar yok | 256 canlı anahtar | Sınırda canlı anahtar |
+| --- | --- | --- | --- | --- |
+| 100 | Varsayılan | 0,60 ms | 0,72 ms (100) | — |
+| 1.000 | Varsayılan | 1,73 ms | 2,39 ms | 3,14 ms (1.000) |
+| 1.000 | En büyük | 2,89 ms | 3,24 ms | 3,26 ms (1.000) |
+| 10.000 | Varsayılan | 8,93 ms | 12,84 ms | 29,16 ms (4.096) |
+| 10.000 | En büyük | 14,68 ms | 25,22 ms | 39,68 ms (4.096) |
+
+- Çekmece okuması her boyutta 0,1 ms'nin altında kalır.
+- Önceki ölçüm (tek öncelik listesi ve 50 diğer oturum, 10.000 oturum, 256 canlı anahtar): 8,38 ms. Artış, varsayılan görünümün artık 250 yerine en çok 700 satır okumasından gelir; satır başı maliyet değişmedi.
+- 4.096 canlı anahtar ve en büyük pencereler, pratikte beklenmeyen bir üst sınırdır.
+
+## PanelTrust: üç bağımsız kavram
+
+| Kavram | Kaynak | Anlamı | Anlamı değil |
+| --- | --- | --- | --- |
+| Bağlantı sağlığı (`HealthCheck`) | Klauvie'nin canlı yerel kontrolü | Hook bu yapılandırmada Klauvie'ye ulaşıyor. | Yetenek doğrulaması veya kullanıcı güveni |
+| Yetenek sözleşmesi | [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md) ve koddaki sabit tablo | Sağlayıcı ve yüzey için kanıtlanmış davranış | Kullanıcı onayıyla değişmez. |
+| Kullanıcı güveni (`PanelTrust` kaydı) | Kullanıcının açık eylemi | Sözleşmenin izin verdiği yeteneklerin durum ve bildirim üretmesine izin | Bir yeteneği VERIFIED yapmaz. Olayın panelden geldiğini kanıtlamaz. |
+
+Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kaydı vardır, yetenek sözleşmede production için izinlidir ve kayıtta seçilidir. Diğer olaylar `ObservedOnly` kalır.
+
+**Production için izinli yetenekler (sözleşme sürümü 2):**
+
+| Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
+| --- | --- | --- | --- | --- |
+| `Stop` | Hayır | **Evet** | Hayır | **Evet** |
+| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex P1 doğrulanmadı |
+
+Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
+
+**T2b.1 · Sağlayıcı yeteneklerinin canlı doğrulaması.** Her yetenek için teslim, normalizasyon, domain durum geçişi ve bildirim üretimi ayrı ayrı kaydedilir. Beklenen sonuçlar:
+
+| Olay | Beklenen durum | Beklenen bildirim |
+| --- | --- | --- |
+| `Write` | Yalnızca etkinlik gözlemi (`ActivityObserved`) | Yok |
+| `PermissionRequest` | `NeedsAttention(Permission)` | P1 |
+| `AskUserQuestion` | `NeedsAttention(Question)` | P1 |
+| `Stop` | `ReadyToReview`; başarı anlamına gelmez | Mevcut sözleşmeye göre |
+
+- Kanıt yalnızca gerçek VS Code panelinden gelen olaylardır. Terminal (CLI) olayları panel doğrulaması sayılmaz.
+- Canlı doğrulama, birim ve entegrasyon testlerinden ayrı raporlanır. Otomatik testler canlı kanıtın yerine geçmez.
+- Codex'in desteklediği diğer sinyallerin doğrulama seviyeleri de kontrol edilir ve PROVIDER_COMPATIBILITY'ye işlenir.
+- Hook yapılandırması kullanıcı onayı olmadan değiştirilmez.
+- Başarılı doğrulamalardan sonra PROVIDER_COMPATIBILITY.md ve bu sözleşme tablosu güncellenir.
+
+**Kurallar:**
+
+- Onay ekranı izinli olmayan yetenekleri seçilebilir göstermez. Bunlar "henüz doğrulanmadı" bilgisiyle listelenir.
+- `HealthCheck=Verified` onay için ön koşuldur, tek başına güven vermez.
+- Yüzey (VS Code paneli / CLI) kullanıcının beyanıdır. Sözleşme satırı bu beyana göre seçilir. UI bunu yalnızca teknik ayrıntılarda "(beyan)" etiketiyle gösterir.
+- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği [HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md) kurallarıyla ve ayrı onayla yapılır.
+
+**Yaşam döngüsü:**
+
+- Kayıt anahtarı `(provider, configuration_id)`. `configuration_id`, `Configuration::wire_id()` değeridir. Kayıtta seçilen yetenekler, beyan edilen yüzey, sözleşme sürümü, onay zamanı ve dizin tutulur. İçerik tutulmaz.
+- Dizin taşınır veya silinirse kimlik değişir. Eski kayıt hiçbir olayla eşleşmez ve "geçersiz, yeniden onay gerekir" olarak gösterilir. Kaydı yalnızca kullanıcı kaldırır.
+- Hook değişip sağlık `Verified` olmaktan çıkarsa kayıt korunur, sağlık "onarım gerekir" gösterir.
+- Sözleşmede izni kalkan yetenek kendiliğinden etkisiz olur. Yeni izin verilen yetenek otomatik seçilmez.
+- Başlangıçta kayıtlar `RuntimeHost::start()` içinde, örnek kilidi alınıp SQLite açıldıktan sonra ve alıcı başlamadan önce okunur, sözleşmeyle kesiştirilir. `launch_default` öncesi okuma, kilitsiz ikinci bir DB açılışı gerektireceği için yapılmadı. Okuma hatasında güven listesi boş başlar ve hata `RuntimeHealth.panel_trust_error` alanında döner. Sağlık şeridinde gösterimi T13'e aittir.
+- Kalıcılık SQLite migration 004 `panel_trust` tablosundadır. İleri migration ve v3 yedeğinden dönüş test edilir.
+- Geri almada yeni olaylar hemen `ObservedOnly` olur. O yapılandırmanın oturumları silinmez, `LastKnown` olur ve "Bağlantıya güven geri alındı · son bilinen durum, artık güncellenmiyor" metni gösterilir. Açık bildirimler kalır ve kullanıcı tarafından yönetilir.
+- Runtime güven listesini yeniden başlatmadan değiştirebilir (`replace_panel_trust`). Bu değişiklik ayrı review alır. `unsafe` kullanılmaz.
+
+### T2c uygulaması (sözleşme sürümü 2)
+
+- Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 2`, `production_allowed(provider, surface, capability)`. Sürüm 2, VS Code paneli için Claude'da `Stop`, `Write`, `PermissionRequest` ve `AskUserQuestion`'a, Codex'te yalnızca `Stop`'a izin verir. CLI yüzeyleri hiçbir şeye izin vermez. Sürüm 1'de kayıtlı onaylar otomatik genişlemez, yeni yetenekler için yeniden onay gerekir.
+- `RuntimeHost::approve_panel_trust` açık kullanıcı onayı, aynı yapılandırmanın `HealthCheck` sonucunun `Verified` olması ve her yeteneğin sözleşmede izinli olması koşullarını arar. Bir koşul eksikse tipli `TrustRejection` döner ve hiçbir kayıt yazılmaz. Sessiz daraltma yapılmaz. Aynı anahtarın onayı yenilenirse eski kaydın yerini alır.
+- `revoke_panel_trust` önce canlı listeyi daraltır, sonra SQLite'tan siler. Depo hatası olursa güven bu çalışma için geri alınmış kalır ve hata yeniden denenmek üzere döner. Kuyruktaki işler yazıcıda yeniden değerlendirilir. Güven dışı kalan anahtarların oturumları `LastKnown` olur, durumları ve bildirimleri korunur.
+- Başlangıçta her kayıt için bir `PanelTrustStatus` üretilir: `Valid`, dizin artık aynı kimliği vermiyorsa `NeedsReapproval`, bilinmeyen yetenek veya kodlama varsa `Unreadable`. Sözleşmenin artık izin vermediği yetenek `withdrawn` listesinde görünür ve etkisizdir.
+- Güven değişikliğinin tek giriş noktası bu iki API'dir. Bakım kuyruğundaki güven işlemi `MaintenanceAction::PanelTrust(PanelTrustChange)` biçimindedir. `PanelTrustChange` alanı crate dışına kapalıdır, bu yüzden crate dışındaki kod (`EventCoordinator::request_maintenance` dahil) bu işlemi oluşturamaz. Bu bir `compile_fail` doctest'iyle korunur. Genel `maintenance()` çağrısı bu işlemi yine `ApprovalRequired` ile reddeder.
+- **Bağlantı doğrulaması güvenden bağımsızdır.** Yapılandırma kimliği taşıyan her `Stop`, güvenilsin ya da güvenilmesin, alıcıda bir `PanelDelivery` makbuzu bırakır. Güvenilmeyen olay yine `ObservedOnly` işlenir: durum değişmez, bildirim üretilmez. `RuntimeHost::panel_delivery(&Configuration)` yalnızca o yapılandırmanın son makbuzunu verir (en fazla 64 yapılandırma tutulur, en eskisi düşer). Makbuz `ConnectionEvidence::from_confirmed_panel_delivery` ile kanıta, kanıt `HealthCheck` ile `Verified` sonucuna dönüşür. Makbuz, kanıt ve `Verified` sonucu güven vermez.
+- `HealthReport` kontrol edilen yapılandırmanın kimliğini taşır. Alan crate dışına kapalıdır. `HealthReport::verifies(&Configuration)` yalnızca aynı yapılandırmanın `Verified` sonucu için doğrudur. `approve_panel_trust` başka bir yapılandırmanın veya kimliksiz bir raporun sonucunu `HealthNotVerified` ile reddeder.
+- Coordinator'ın güven kapısı `(sağlayıcı, configuration_id, yetenek)` üçlüsüyle çalışır. Kuyruktaki her iş yazıcıda olayın yeteneğine göre yeniden değerlendirilir. Bu kural geri almada da yeteneklerin daraltılmasında da geçerlidir. Panel yeteneği olmayan olaylar (ör. `SessionStart`, `SessionEnd`) kapının açık olduğu durumda da yalnızca gözlemlenir. Bunlar zaten panel kanıtı olarak sayılmaz.
+
+### T2b.1 durumu
+
+**T2b.1, MVP kapsamı açısından tamamlandı (sahip onayı, 10 Aralık 2026).** Doğrulanan: Claude VS Code için `Stop`, `Write`, `PermissionRequest`, `AskUserQuestion` ve yaşam döngüsü; Codex VS Code için `Stop` ve P2. Doğrulanmamış olarak kalanlar (backlog): Codex P1 (izin ve soru) ve Claude CLI yüzeyi. Bunlar sözleşmede izinli değildir.
+
+- Claude VS Code canlı testi 9 Aralık 2026'da yapıldı: teslim ve bildirim üretimi VERIFIED, durum yaşam döngüsü NOT VERIFIED. Codex VS Code canlı testi 10 Aralık 2026'da yapıldı: `Stop` için teslim, P2 bildirimi ve `ReadyToReview` durumu VERIFIED, Codex P1 doğrulanmadı.
+- **Düzeltme ve ikinci canlı test (10 Aralık 2026).** Sahip iki asgari düzeltmeyi onayladı: (1) `PermissionRequest(AskUserQuestion)` artık yalnızca etkinlik gözlemidir, ikinci P1 üretmez. Bağımsız izin istekleri (diğer araçlar, bilinmeyen veya araçsız) P1 üretmeye devam eder. (2) Claude `prompt_id` değeri opak `TurnId` olarak taşınır. `NeedsAttention`, yalnızca dikkati açan turla aynı turun `Stop` olayıyla kapanır. Tur eksik veya eşleşmiyorsa durum kilitli kalır (güvenli varsayılan). Sırası belirsiz `Stop` koşulsuz temizlemez. Canlı sonuç: izin koşusunda tek `Permission` P1 ve `Stop` sonrası `ReadyToReview`; `AskUserQuestion` koşusunda tek `Question` P1 ve `Stop` sonrası `ReadyToReview`. 0 taşıma hatası. Bu sonuçla sözleşme sürümü 2'ye geçildi.
+- **Bilinen sınırlar:** Onaydan sonra dikkat, turun sonundaki `Stop`'a kadar sürer (tur ortasında kapanmaz). Kullanıcı turu keserse `Stop` çalışmaz ve dikkat kalır. `attention_turn` kalıcı değildir, uygulama yeniden başlayınca dikkat bir sonraki sıralı olaya kadar kalır. Dikkatten önce gelen aynı turun `Stop`'u o dikkati kapatmaz (`PermissionRequest` hook'u diyaloğu beklettiği için olası sayılmıyor).
+- Sentetik ön kontrol: Release forwarder, izole Claude yapılandırma kimliği ve `panel_receiver --trust-claude-panel` ile `UserPromptSubmit`, `PreToolUse(AskUserQuestion)`, `PermissionRequest`, `PostToolUse(Write)` ve `Stop` sırayla gönderildi. 5 kayıt teslim edildi ve beklenen türlere normalize edildi. Bildirimler P1, P1 ve P2 olarak üretildi. Sıfır taşıma hatası vardı. Bu sonuç canlı kanıt değildir.
+- **Çözülmüş çelişki (tarihçe).** Claude olayları güvenilir sağlayıcı sırası taşımaz (`Unsequenced`). Mevcut state machine ve PROVIDER_COMPATIBILITY "Durum ve bildirim sözleşmesi" gereği sırası belirsiz `Stop`, bekleyen müdahaleyi temizlemez. Sırası belirsiz ikinci soru veya izin de ilkinin üzerine yazmaz. Ön kontrolde son durum `ReadyToReview` yerine `NeedsAttention(Question)` kaldı, `ReadyToReview` bildirimi yine üretildi. Bu yetenekler production'a alınırsa izin veya soru görmüş her Claude oturumu cevaplanıp bitse bile kalıcı olarak "Bekleyen" bölümünde kalır. Yukarıdaki T2b.1 beklenti tablosundaki "`Stop` → `ReadyToReview`" satırı bu kuralla çelişir. Canlı test bu çelişkiyi gerçek panelde doğruladı. Sahip, sırası belirsiz `Stop`'un bütün bekleyen müdahaleleri koşulsuz temizlemesini reddetti. Aynı oturum ve tura ait açık çözüm kanıtına dayanan bir düzeltme state machine sözleşmesini değiştirir ve ayrı onay gerektirir.
+
+### Açık konular (backlog)
+
+- Codex P1 (izin/soru bildirimi) canlı doğrulanmadı. Sözleşmede Codex yalnızca `Stop`.
+- Claude CLI yüzeyi doğrulanmadı. Sözleşmede CLI hiçbir yeteneğe izin vermez.
+
+- Claude'da izin onayı sonrası dikkatin turun ortasında kapanması ve kesilen turun (hook yok) dikkatinin sonsuza kadar kalması için güvenilir bir çözüm kanıtı yoktur. Hook belgeleri diyalog çözümü için olay sunmuyor.
+- `attention_turn` kalıcı değildir. Yeniden başlatma sonrası bekleyen dikkat, tur eşleşmesi olmadan kapanmaz.
+- `Notification(permission_prompt)` hâlâ yalnızca gözlemdir. Bağımsız izin isteğinin ikinci kez (hem `PermissionRequest` hem `Notification`) bildirilmesi bu yüzden engellenmiştir.
+
+- Güven geri alınırken yazıcının zaten aldığı bir batch için geri çekme yolu (`finish_batch`) kodda vardır ama deterministik bir testle sınanmadı.
+- `klauvie-storage` içindeki `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açıktır. Runtime çalışırken bu depoya yalnızca coordinator erişir. Ancak veritabanını kendisi açan bir kod, kayıt yazıp bir sonraki başlangıçta güven üretebilir. Bugün tek production yolu `RuntimeHost` üzerindendir. T9'da `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalıdır.
+
+## Güvenlik
+
+**CSP (production):**
+
+```text
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
+connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+```
+
+- Uzak URL ve CDN yoktur. Vite HMR gevşekliği yalnızca `devCsp` içindedir. Production CSP'de `localhost`, `unsafe-eval` ve script için `unsafe-inline` bulunmadığı test edilir. CSP, `tauri build` ile üretilen WebView2 derlemesinde ayrıca doğrulanır.
+- `withGlobalTauri: false`, `freezePrototype: true`.
+
+**Capability.** Yalnızca `main` penceresi. `core:default` verilmez. Gereken olay izinleri ve uygulama komutları tek tek açılır. Opener, shell, fs, http ve dialog izni yoktur. Capability dosyası snapshot testiyle korunur.
+
+**Komut girdileri.** Her girdi Rust'ta domain kurucularıyla doğrulanır. Hatalar tipli DTO'dur ve yol veya sır içermez.
+
+**Klasör açma (`open_workspace_folder`).** Frontend yalnızca `{provider, sessionId}` gönderir. Yol hook'tan gelmiş olduğu için güvenilmez kabul edilir. Komut yalnızca kullanıcı tıklaması veya Enter ile çağrılır. Aynı oturum için saniyede bir çağrı kabul edilir.
+
+| Yol | Sonuç |
+| --- | --- |
+| Boş, göreli, aygıt yolu (`\\.\`, `CON`, `NUL` …) | Reddedilir. |
+| UNC veya ağ sürücüsü | Reddedilir: "Ağ konumları güvenlik nedeniyle açılmıyor". |
+| Symlink veya junction | Kanonik hedef aynı kurallardan geçerse ve dizinse açılır. Kanonik yol gösterilmez ve loglanmaz. |
+| Var olmayan yol veya dosya | Reddedilir: "Klasör bulunamadı". |
+| Yerel dizin | `explorer.exe`, kanonik yol tek argüman olarak verilerek `Command::new` ile başlatılır. Shell ve `cmd /c` kullanılmaz. |
+
+Bu davranış `FolderOpener` platform trait'inin Windows uygulamasıdır. `tauri-plugin-opener` kullanılmaz. Klasör açma dışında süreç başlatılmaz.
+
+**Tek örnek.** `tauri-plugin-single-instance` ikinci GUI kopyasını yakalayıp ilk pencereyi öne getirir. Runtime örnek kilidi veri dizinini korur. Sıra: plugin, pencere, `launch_default`. Kilit yine de `FocusExistingInstance` döndürürse uygulama "Klauvie zaten çalışıyor" hatasını gösterir ve yeniden denemeye izin verir.
+
+## Pencere ve tray
+
+En küçük boyut 800×600, açılış 1280×800. Kapatma pencereyi tray'e gizler. Tray menüsü: Klauvie'yi aç ve Çıkış. Sol tık pencereyi açar. UI yalnızca Warm Dark temasını kullanır.
+
+## Varlıklar
+
+- Uygulama ikonu onaylı `icon.png` dosyasından `tauri icon` ile üretilir. Geometri ve renk değişmez.
+- Vie kırpmaları, yonca SVG'si ve CC/Cx harf rozetleri geçicidir. Hepsi `apps/desktop/src/assets/provisional/` modülünde durur ve release varlığı sayılmaz. Bu varlıklarla yapılan bir release, notlarında bunu belirtir. CC/Cx sağlayıcı logosu değildir.
+- Production derlemesinde sahte oturum, fixture veya demo paneli yoktur. `dist` taraması bunu denetler.

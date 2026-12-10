@@ -131,9 +131,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             for (index, snapshot) in registry.sessions().enumerate() {
                 let label = index + 1;
                 println!(
-                    "test_session={label} configuration_matches={} workspace_present={}",
+                    "test_session={label} configuration_matches={} workspace_present={} state={:?} verified_this_run={}",
                     snapshot.session.metadata.configuration.as_ref() == Some(&id),
-                    snapshot.session.metadata.workspace.is_some()
+                    snapshot.session.metadata.workspace.is_some(),
+                    snapshot.session.state,
+                    snapshot.verified_this_run
                 );
                 for record in snapshot.history() {
                     println!(

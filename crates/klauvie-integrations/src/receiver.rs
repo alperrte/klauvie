@@ -1,11 +1,17 @@
-use std::{sync::Mutex, time::SystemTime};
+use std::{
+    collections::{BTreeSet, VecDeque},
+    sync::{Arc, Mutex, RwLock},
+    time::SystemTime,
+};
 
 use klauvie_adapters::{HookEvent, HookKind, Tool, decode_observation, normalize_observation};
 use klauvie_core::{
     IngestOutcome, NotificationEvent, RegistryError, RegistryLimits, SessionRegistry,
     SignalEvidence,
 };
-use klauvie_domain::{ConfigurationId, NormalizedEvent, Provider};
+use klauvie_domain::{
+    Activity, AttentionKind, ConfigurationId, EventKind, NormalizedEvent, Provider,
+};
 use klauvie_ipc::{Ack, Delivery, HEALTH_PROBE};
 
 use crate::{EventCoordinator, PipelineError, ReceiverHealth};
@@ -16,7 +22,7 @@ pub struct EventReceiver {
 }
 
 /// Exact hook signals eligible for activation after live panel verification.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum PanelCapability {
     Stop,
     ClaudeWrite,
@@ -48,6 +54,26 @@ impl PanelTrust {
         })
     }
 
+    pub fn provider(&self) -> Provider {
+        self.provider
+    }
+
+    pub fn configuration(&self) -> &ConfigurationId {
+        &self.configuration
+    }
+
+    pub fn capabilities(&self) -> &[PanelCapability] {
+        &self.capabilities
+    }
+
+    /// The same approval limited to `capabilities`; None when nothing is left.
+    pub(crate) fn restricted(&self, capabilities: Vec<PanelCapability>) -> Option<Self> {
+        (!capabilities.is_empty()).then(|| Self {
+            capabilities,
+            ..self.clone()
+        })
+    }
+
     fn covers(&self, event: &HookEvent) -> bool {
         if self.provider != event.provider
             || event.configuration.as_ref() != Some(&self.configuration)
@@ -60,7 +86,9 @@ impl PanelTrust {
                 Provider::Claude,
                 HookKind::PreToolUse(Tool::Write) | HookKind::PostToolUse(Tool::Write),
             ) => PanelCapability::ClaudeWrite,
-            (Provider::Claude, HookKind::PermissionRequest) => {
+            (Provider::Claude, HookKind::PermissionRequest(tool))
+                if tool != Tool::AskUserQuestion =>
+            {
                 PanelCapability::ClaudePermissionRequest
             }
             (Provider::Claude, HookKind::PreToolUse(Tool::AskUserQuestion)) => {
@@ -72,13 +100,37 @@ impl PanelTrust {
     }
 }
 
+/// The capability a live-verified event can only have come from, following `PanelTrust::covers`.
+/// Used to withdraw verification after trust narrows, never to grant it; None is untrusted.
+pub(crate) fn event_capability(event: &NormalizedEvent) -> Option<PanelCapability> {
+    match (event.provider, event.kind) {
+        (_, EventKind::Stop) => Some(PanelCapability::Stop),
+        (
+            Provider::Claude,
+            EventKind::Activity(Activity {
+                tool_name: Some("Write"),
+                ..
+            }),
+        ) => Some(PanelCapability::ClaudeWrite),
+        (Provider::Claude, EventKind::Attention(AttentionKind::Permission)) => {
+            Some(PanelCapability::ClaudePermissionRequest)
+        }
+        (Provider::Claude, EventKind::Attention(AttentionKind::Question)) => {
+            Some(PanelCapability::ClaudeAskUserQuestion)
+        }
+        _ => None,
+    }
+}
+
 pub struct ReceiverResult {
     pub ack: Ack,
     pub notification: Option<NotificationEvent>,
     pub panel_delivery: Option<PanelDelivery>,
 }
 
-/// Receipt for a correlated Stop from a configuration explicitly bound to a panel.
+/// Receipt for an authenticated Stop that named its configuration and session. It confirms
+/// that the configuration's hook reached Klauvie, whether or not the configuration is trusted;
+/// it grants no trust. Only this crate can create one.
 #[derive(Debug)]
 pub struct PanelDelivery {
     pub(crate) provider: Provider,
@@ -161,9 +213,15 @@ impl EventReceiver {
 /// Production pipeline boundary for authenticated hook observations.
 pub struct PersistentEventReceiver {
     coordinator: EventCoordinator,
-    panel_trust: Vec<PanelTrust>,
+    /// Replaced as a whole; readers keep the list they started with.
+    panel_trust: RwLock<Arc<[PanelTrust]>>,
     providers: Mutex<[ProviderHealth; 2]>,
+    /// Configurations with a confirmed delivery in this run, oldest first.
+    deliveries: Mutex<VecDeque<(Provider, ConfigurationId)>>,
 }
+
+/// Remembered delivery confirmations; the oldest is forgotten first.
+const MAX_PANEL_DELIVERIES: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ProviderHealth {
@@ -181,16 +239,53 @@ fn provider_index(provider: Provider) -> usize {
 }
 
 impl PersistentEventReceiver {
+    /// Installs the coordinator's trust gate: from now on only configurations in the current
+    /// trust list can commit live-verified changes.
     pub fn new(coordinator: EventCoordinator, panel_trust: Vec<PanelTrust>) -> Self {
-        let mut providers = [ProviderHealth::Unknown; 2];
-        for trust in &panel_trust {
-            providers[provider_index(trust.provider)] = ProviderHealth::Configured;
-        }
-        Self {
+        coordinator.set_trust_gate(trust_keys(&panel_trust));
+        let receiver = Self {
             coordinator,
-            panel_trust,
-            providers: Mutex::new(providers),
+            panel_trust: RwLock::new(Arc::from([])),
+            providers: Mutex::new([ProviderHealth::Unknown; 2]),
+            deliveries: Mutex::new(VecDeque::new()),
+        };
+        receiver.store_trust(panel_trust);
+        receiver
+    }
+
+    /// Replace the trust list without restarting. Events prepared afterwards use the new list.
+    /// Queued or in-flight changes for a capability no longer listed commit without live
+    /// verification; sessions of configurations no longer listed become last known. State and
+    /// notifications are kept. Only `RuntimeHost` changes trust, through its approval methods.
+    pub(crate) fn replace_panel_trust(&self, panel_trust: Vec<PanelTrust>) {
+        let keys = trust_keys(&panel_trust);
+        let narrowed = trust_keys(&self.trust()).difference(&keys).next().is_some();
+        if !narrowed {
+            // Widening: open the gate before events can be prepared as verified.
+            self.coordinator.set_trust_gate(keys);
+            self.store_trust(panel_trust);
+        } else {
+            // Narrowing: stop preparing verified events before the gate sweeps the rest.
+            self.store_trust(panel_trust);
+            self.coordinator.set_trust_gate(keys);
         }
+    }
+
+    fn store_trust(&self, panel_trust: Vec<PanelTrust>) {
+        for trust in &panel_trust {
+            self.note_provider(trust.provider, ProviderHealth::Configured);
+        }
+        *self
+            .panel_trust
+            .write()
+            .unwrap_or_else(|error| error.into_inner()) = Arc::from(panel_trust);
+    }
+
+    fn trust(&self) -> Arc<[PanelTrust]> {
+        self.panel_trust
+            .read()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone()
     }
 
     pub fn coordinator(&self) -> &EventCoordinator {
@@ -214,11 +309,41 @@ impl PersistentEventReceiver {
         capability: PanelCapability,
     ) -> bool {
         (provider == Provider::Claude || capability == PanelCapability::Stop)
-            && self.panel_trust.iter().any(|trust| {
+            && self.trust().iter().any(|trust| {
                 trust.provider == provider
                     && trust.configuration == *configuration
                     && trust.capabilities.contains(&capability)
             })
+    }
+
+    /// A fresh receipt when `configuration`'s hook delivered a Stop in this run.
+    pub(crate) fn delivery(
+        &self,
+        provider: Provider,
+        configuration: &ConfigurationId,
+    ) -> Option<PanelDelivery> {
+        self.deliveries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .iter()
+            .any(|(known, id)| *known == provider && id == configuration)
+            .then(|| PanelDelivery {
+                provider,
+                configuration: configuration.clone(),
+            })
+    }
+
+    fn note_delivery(&self, delivery: &PanelDelivery) {
+        let key = (delivery.provider, delivery.configuration.clone());
+        let mut deliveries = self
+            .deliveries
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        deliveries.retain(|known| *known != key);
+        if deliveries.len() == MAX_PANEL_DELIVERIES {
+            deliveries.pop_front();
+        }
+        deliveries.push_back(key);
     }
 
     fn note_provider(&self, provider: Provider, health: ProviderHealth) {
@@ -239,16 +364,22 @@ impl PersistentEventReceiver {
         if body == HEALTH_PROBE {
             return Ok((Ack::Healthy, None));
         }
-        let Some((event, evidence, receipt)) = prepare(body, now, &self.panel_trust) else {
+        let Some((event, evidence, receipt)) = prepare(body, now, &self.trust()) else {
             return Ok((Ack::Rejected, None));
         };
         let provider = event.provider;
         self.note_provider(provider, ProviderHealth::AuthenticatedLocalTransport);
         let ack = self.coordinator.submit(event, evidence)?.result().await?;
-        if ack == Ack::Durable && receipt.is_some() {
-            self.note_provider(provider, ProviderHealth::VerifiedPanelDelivery);
+        // An untrusted Stop is observed only and queued; its delivery still confirms the
+        // connection, without state or notifications.
+        let receipt = receipt.filter(|_| matches!(ack, Ack::Durable | Ack::Queued));
+        if let Some(delivery) = &receipt {
+            self.note_delivery(delivery);
+            if ack == Ack::Durable && evidence == SignalEvidence::LiveVerified {
+                self.note_provider(provider, ProviderHealth::VerifiedPanelDelivery);
+            }
         }
-        Ok((ack, if ack == Ack::Durable { receipt } else { None }))
+        Ok((ack, receipt))
     }
 
     #[cfg(windows)]
@@ -280,6 +411,20 @@ impl PersistentEventReceiver {
     }
 }
 
+fn trust_keys(
+    panel_trust: &[PanelTrust],
+) -> BTreeSet<(Provider, ConfigurationId, PanelCapability)> {
+    panel_trust
+        .iter()
+        .flat_map(|trust| {
+            trust
+                .capabilities
+                .iter()
+                .map(|capability| (trust.provider, trust.configuration.clone(), *capability))
+        })
+        .collect()
+}
+
 fn prepare(
     body: &[u8],
     now: SystemTime,
@@ -292,18 +437,18 @@ fn prepare(
     } else {
         SignalEvidence::ObservedOnly
     };
-    let receipt =
-        if verified && observation.kind == HookKind::Stop && observation.session_id.is_some() {
-            observation
-                .configuration
-                .clone()
-                .map(|configuration| PanelDelivery {
-                    provider: observation.provider,
-                    configuration,
-                })
-        } else {
-            None
-        };
+    // Independent of trust: connection health may be confirmed before approval.
+    let receipt = if observation.kind == HookKind::Stop && observation.session_id.is_some() {
+        observation
+            .configuration
+            .clone()
+            .map(|configuration| PanelDelivery {
+                provider: observation.provider,
+                configuration,
+            })
+    } else {
+        None
+    };
     Some((
         normalize_observation(observation, None, now),
         evidence,

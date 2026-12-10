@@ -46,6 +46,7 @@ fn event(key: &SessionKey, kind: EventKind, offset: u64) -> NormalizedEvent {
         received_at: UNIX_EPOCH + Duration::from_micros(offset),
         trusted_occurred_at: None,
         trusted_sequence: None,
+        turn: None,
     }
 }
 

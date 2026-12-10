@@ -9,6 +9,7 @@ use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
 pub(crate) const COLUMNS: &str =
     "id, provider, provider_session_id, configuration_id, workspace_id, state, attention,
      lifecycle, last_seen_utc, state_changed_utc, last_activity_category, last_activity_utc";
+pub(crate) const COLUMN_COUNT: usize = 12;
 
 /// Previously persisted state. This value alone says nothing about current liveness.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -102,19 +103,27 @@ impl WriteTransaction<'_> {
     }
 }
 
-pub(crate) fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
-    let state = match (row.get::<_, i64>(5)?, row.get::<_, Option<i64>>(6)?) {
+pub(crate) fn decode_state(state: i64, attention: Option<i64>) -> Result<AgentState> {
+    Ok(match (state, attention) {
         (0, None) => AgentState::Unknown,
         (1, None) => AgentState::ActivityObserved,
         (2, Some(kind)) => AgentState::NeedsAttention(decode_attention(kind)?),
         (3, None) => AgentState::ReadyToReview,
         _ => return Err(StorageError::InvalidSchema),
-    };
-    let lifecycle = match row.get::<_, i64>(7)? {
-        0 => SessionLifecycle::Observed,
-        1 => SessionLifecycle::Ended,
-        _ => return Err(StorageError::InvalidSchema),
-    };
+    })
+}
+
+pub(crate) fn decode_lifecycle(lifecycle: i64) -> Result<SessionLifecycle> {
+    match lifecycle {
+        0 => Ok(SessionLifecycle::Observed),
+        1 => Ok(SessionLifecycle::Ended),
+        _ => Err(StorageError::InvalidSchema),
+    }
+}
+
+pub(crate) fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
+    let state = decode_state(row.get(5)?, row.get(6)?)?;
+    let lifecycle = decode_lifecycle(row.get(7)?)?;
     let last_activity = match (
         row.get::<_, Option<i64>>(10)?,
         row.get::<_, Option<i64>>(11)?,

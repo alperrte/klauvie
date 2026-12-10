@@ -1,0 +1,465 @@
+//! JSON contract shared with the desktop UI. Field names are camelCase and enums are tagged
+//! with `kind`. 64-bit identifiers travel as decimal strings because JavaScript numbers lose
+//! precision above 2^53 - 1. The UI treats them as opaque values and compares with BigInt.
+
+use std::fmt;
+
+use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
+
+use crate::{AppError, InputField};
+
+/// Largest integer a JavaScript number represents exactly: 2^53 - 1.
+pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
+
+/// Monotonic dashboard data revision. Serialized as a decimal string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Revision(pub u64);
+
+impl Serialize for Revision {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+/// A notification's receipt order: always positive. Serialized as a decimal string.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Receipt(i64);
+
+impl Receipt {
+    pub fn new(value: i64) -> Result<Self, AppError> {
+        if value > 0 {
+            Ok(Self(value))
+        } else {
+            Err(AppError::InvalidInput {
+                field: InputField::Receipt,
+            })
+        }
+    }
+
+    /// Accepts only the canonical form the UI received: ASCII digits, no sign, no leading zero.
+    pub fn parse(text: &str) -> Result<Self, AppError> {
+        let invalid = AppError::InvalidInput {
+            field: InputField::Receipt,
+        };
+        let canonical = !text.is_empty()
+            && text.len() <= 19
+            && text.bytes().all(|byte| byte.is_ascii_digit())
+            && !text.starts_with('0');
+        if !canonical {
+            return Err(invalid);
+        }
+        text.parse::<i64>().map_err(|_| invalid).and_then(Self::new)
+    }
+
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+impl fmt::Display for Receipt {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl Serialize for Receipt {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for Receipt {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+
+        impl de::Visitor<'_> for Visitor {
+            type Value = Receipt;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a positive decimal string")
+            }
+
+            fn visit_str<E: de::Error>(self, text: &str) -> Result<Receipt, E> {
+                Receipt::parse(text).map_err(|_| E::custom("invalid receipt"))
+            }
+        }
+
+        deserializer.deserialize_str(Visitor)
+    }
+}
+
+/// Milliseconds since the Unix epoch, within JavaScript's exact integer range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(transparent)]
+pub struct Millis(i64);
+
+impl Millis {
+    pub fn new(value: i64) -> Result<Self, AppError> {
+        if (-MAX_SAFE_INTEGER..=MAX_SAFE_INTEGER).contains(&value) {
+            Ok(Self(value))
+        } else {
+            Err(AppError::Storage)
+        }
+    }
+
+    pub fn get(self) -> i64 {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderView {
+    Claude,
+    Codex,
+}
+
+/// The dashboard's provider filter. Sections and the notification list follow it; the
+/// session and notification counts always cover every provider.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderFilter {
+    #[default]
+    All,
+    Claude,
+    Codex,
+}
+
+/// Dashboard sections. A session belongs to exactly one, decided in Rust.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SectionKind {
+    /// Live sessions that need attention, the longest-waiting first.
+    Waiting,
+    /// Live sessions ready to review, the most recent first.
+    Review,
+    /// Live sessions with observed activity, the most recently seen first.
+    Activity,
+    /// Unfinished sessions Klauvie has not verified since it started: needing attention
+    /// first, then the most recently seen.
+    LastKnown,
+    /// Ended sessions and sessions in an unknown state, the most recently seen first.
+    Other,
+}
+
+/// A session named by the UI. Validated in Rust before use.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SessionRef {
+    pub provider: ProviderView,
+    pub session_id: String,
+}
+
+/// The two notification lists of the session drawer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NotificationList {
+    Active,
+    Dismissed,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AttentionView {
+    Question,
+    Permission,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum AgentStateView {
+    Unknown,
+    ActivityObserved,
+    NeedsAttention { attention: AttentionView },
+    ReadyToReview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LifecycleView {
+    Observed,
+    Ended,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FreshnessView {
+    LastKnown,
+    LiveVerified,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ActivityCategoryView {
+    FileRead,
+    FileEdit,
+    CommandExecution,
+    Search,
+    ToolActivity,
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityView {
+    pub category: ActivityCategoryView,
+    /// A static allowlisted tool name chosen by the adapter.
+    pub tool_name: Option<&'static str>,
+    pub at: Millis,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionView {
+    pub provider: ProviderView,
+    pub session_id: String,
+    /// Last folder name of the workspace, derived in Rust.
+    pub project_name: Option<String>,
+    /// Raw workspace value reported by the hook. Untrusted; display only.
+    pub workspace: Option<String>,
+    pub configuration_id: Option<String>,
+    pub state: AgentStateView,
+    pub lifecycle: LifecycleView,
+    pub last_seen_at: Millis,
+    pub state_changed_at: Option<Millis>,
+    pub last_activity: Option<ActivityView>,
+    pub freshness: FreshnessView,
+    /// This session's notifications that are neither read nor dismissed.
+    pub unread_notifications: u32,
+    /// This session's notifications that are not dismissed.
+    pub active_notifications: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum NotificationKindView {
+    NeedsAttention { attention: AttentionView },
+    ReadyToReview,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PriorityView {
+    P1,
+    P2,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationItem {
+    pub receipt: Receipt,
+    /// The notification belongs to the session with this provider and id.
+    pub provider: ProviderView,
+    pub session_id: String,
+    pub kind: NotificationKindView,
+    pub priority: PriorityView,
+    pub created_at: Millis,
+    pub read_at: Option<Millis>,
+    pub dismissed_at: Option<Millis>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PhaseView {
+    Starting,
+    MonitoringReady,
+    Degraded,
+    ShuttingDown,
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StorageHealthView {
+    Healthy,
+    Busy,
+    ManualRetryRequired,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+// `rename_all` renames variants only; `rename_all_fields` also renames `delay_ms`.
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum IpcHealthView {
+    Ready,
+    Disconnected,
+    Retrying { attempt: u8, delay_ms: u32 },
+    Unavailable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ProviderHealthView {
+    Unknown,
+    Configured,
+    AuthenticatedLocalTransport,
+    VerifiedPanelDelivery,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthView {
+    pub phase: PhaseView,
+    pub storage: StorageHealthView,
+    pub ipc: IpcHealthView,
+    pub claude: ProviderHealthView,
+    pub codex: ProviderHealthView,
+    pub maintenance_failed: bool,
+    pub quarantined_recovery_copies: u32,
+    pub startup_failed: bool,
+}
+
+/// Notifications that arrived while Klauvie was closed. Shown once per process start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingSummaryView {
+    pub count: u32,
+}
+
+/// How many stored sessions share these values. Covers every stored session, so filter
+/// badges show real totals rather than the number of loaded cards.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionCountView {
+    pub provider: ProviderView,
+    pub state: AgentStateView,
+    pub lifecycle: LifecycleView,
+    pub freshness: FreshnessView,
+    pub count: u32,
+}
+
+/// How many stored notifications share these values, read and dismissed ones included.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NotificationCountView {
+    pub provider: ProviderView,
+    pub kind: NotificationKindView,
+    pub priority: PriorityView,
+    pub read: bool,
+    pub dismissed: bool,
+    pub count: u32,
+}
+
+/// The first sessions of one section, in the section's order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionView {
+    pub sessions: Vec<SessionView>,
+    /// Sessions in this section for the selected provider, loaded or not.
+    pub total: u32,
+    /// `show_more_sessions` for this section would list more of them. False when every
+    /// session is listed or the window reached its maximum; `total` still counts the rest.
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SectionsView {
+    pub waiting: SectionView,
+    pub review: SectionView,
+    pub activity: SectionView,
+    pub last_known: SectionView,
+    pub other: SectionView,
+}
+
+/// One consistent dashboard read: every list and count comes from the same revision.
+/// Each view replaces the previous one; the UI never merges two views.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardView {
+    pub revision: Revision,
+    pub health: HealthView,
+    /// The filter this view was read with.
+    pub provider: ProviderFilter,
+    pub sections: SectionsView,
+    /// Every stored session, whatever the provider filter.
+    pub session_counts: Vec<SessionCountView>,
+    /// Every stored notification, whatever the provider filter.
+    pub notification_counts: Vec<NotificationCountView>,
+    /// Notifications of the selected provider that are not dismissed, P1 first.
+    pub notifications: Vec<NotificationItem>,
+    pub more_notifications: bool,
+    pub pending_summary: Option<PendingSummaryView>,
+}
+
+/// One session's notifications for its drawer, read at one revision. Independent of the
+/// dashboard's notification list, so no notification of the session is left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionNotificationsView {
+    pub revision: Revision,
+    pub provider: ProviderView,
+    pub session_id: String,
+    /// None when the session is no longer stored.
+    pub session: Option<SessionView>,
+    /// Not dismissed: P1 first, then the newest first.
+    pub active: Vec<NotificationItem>,
+    pub active_total: u32,
+    pub more_active: bool,
+    /// Dismissed: the newest first. They can still be marked read.
+    pub dismissed: Vec<NotificationItem>,
+    pub dismissed_total: u32,
+    pub more_dismissed: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MutationOutcome {
+    /// False when the notification was already read or dismissed (idempotent).
+    pub changed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn invalid() -> AppError {
+        AppError::InvalidInput {
+            field: InputField::Receipt,
+        }
+    }
+
+    #[test]
+    fn receipt_accepts_only_canonical_positive_decimals() {
+        assert_eq!(Receipt::parse("1").unwrap().get(), 1);
+        assert_eq!(
+            Receipt::parse("9223372036854775807").unwrap().get(),
+            i64::MAX
+        );
+        assert_eq!(
+            Receipt::parse("9007199254740993").unwrap().get(),
+            (1 << 53) + 1
+        );
+        for text in [
+            "",
+            "0",
+            "-1",
+            "+1",
+            "01",
+            " 1",
+            "1 ",
+            "1.0",
+            "1e3",
+            "0x10",
+            "9223372036854775808",
+            "99999999999999999999",
+            "١",
+        ] {
+            assert_eq!(Receipt::parse(text), Err(invalid()), "{text:?}");
+        }
+        assert_eq!(Receipt::new(0), Err(invalid()));
+        assert_eq!(Receipt::new(i64::MIN), Err(invalid()));
+    }
+
+    #[test]
+    fn millis_stays_inside_the_exact_javascript_range() {
+        assert!(Millis::new(MAX_SAFE_INTEGER).is_ok());
+        assert!(Millis::new(-MAX_SAFE_INTEGER).is_ok());
+        assert_eq!(Millis::new(MAX_SAFE_INTEGER + 1), Err(AppError::Storage));
+        assert_eq!(Millis::new(i64::MIN), Err(AppError::Storage));
+    }
+}

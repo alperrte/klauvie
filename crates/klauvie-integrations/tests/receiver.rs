@@ -100,7 +100,8 @@ fn claude_verified_signals_emit_separate_p1_and_p2_without_clearing_attention() 
     ] {
         let result = accept(provider, config, name, extra);
         assert!(result.notification.is_none());
-        assert!(result.panel_delivery.is_none());
+        // An untrusted Stop still proves its own connection, but grants nothing.
+        assert_eq!(result.panel_delivery.is_some(), name == "Stop");
     }
 
     let mut accept_claude = |name, extra| accept(Provider::Claude, Some(id.clone()), name, extra);
@@ -112,21 +113,24 @@ fn claude_verified_signals_emit_separate_p1_and_p2_without_clearing_attention() 
     let question = accept_claude("PreToolUse", r#","tool_name":"AskUserQuestion""#);
     let request = accept_claude("PermissionRequest", r#","tool_name":"AskUserQuestion""#);
     let next_request = accept_claude("PermissionRequest", r#","tool_name":"AskUserQuestion""#);
+    let independent = accept_claude("PermissionRequest", r#","tool_name":"Write""#);
     let stop = accept_claude(
         "Stop",
         r#","last_assistant_message":"SYNTHETIC_CONTENT_MARKER""#,
     );
-    for result in [&write, &question, &request, &next_request] {
+    for result in [&write, &question, &request, &next_request, &independent] {
         assert!(result.panel_delivery.is_none());
     }
+    // The question already notified through its own PreToolUse: its permission requests add
+    // no second P1, but a request for another tool is a genuinely independent P1.
+    assert!(request.notification.is_none());
+    assert!(next_request.notification.is_none());
     assert!(stop.panel_delivery.is_some());
-    let notices =
-        [question, request, next_request, stop].map(|result| result.notification.unwrap());
+    let notices = [question, independent, stop].map(|result| result.notification.unwrap());
     assert_eq!(
         notices.each_ref().map(|notice| notice.kind),
         [
             NotificationKind::NeedsAttention(AttentionKind::Question),
-            NotificationKind::NeedsAttention(AttentionKind::Permission),
             NotificationKind::NeedsAttention(AttentionKind::Permission),
             NotificationKind::ReadyToReview,
         ]

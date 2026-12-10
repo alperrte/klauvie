@@ -19,6 +19,7 @@ fn event(kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         received_at: UNIX_EPOCH + Duration::from_secs(sequence.unwrap_or(0)),
         trusted_occurred_at: None,
         trusted_sequence: sequence,
+        turn: None,
     }
 }
 
@@ -150,4 +151,130 @@ fn important_results_are_separate_and_duplicates_do_not_notify() {
     let mut read_notices = vec![first, second];
     read_notices.clear();
     assert_eq!(registry.get(&before.key).unwrap().session, &before);
+}
+
+mod turns {
+    use super::*;
+    use klauvie_domain::TurnId;
+
+    const VERIFIED: SignalEvidence = SignalEvidence::LiveVerified;
+
+    fn claude(kind: EventKind, turn: Option<&str>) -> NormalizedEvent {
+        NormalizedEvent {
+            provider: Provider::Claude,
+            session_id: Some(SessionId::new("turn-session").unwrap()),
+            turn: turn.map(|turn| TurnId::new(turn).unwrap()),
+            ..event(kind, None)
+        }
+    }
+
+    fn state_after(
+        registry: &mut SessionRegistry,
+        kind: EventKind,
+        turn: Option<&str>,
+    ) -> (AgentState, Option<NotificationKind>) {
+        let event = claude(kind, turn);
+        let key = event.session_key().unwrap();
+        let result = registry.ingest_with_evidence(event, VERIFIED).unwrap();
+        (
+            registry.get(&key).unwrap().session.state,
+            result.notification.map(|notice| notice.kind),
+        )
+    }
+
+    const PERMISSION: EventKind = EventKind::Attention(AttentionKind::Permission);
+    const QUESTION: EventKind = EventKind::Attention(AttentionKind::Question);
+
+    #[test]
+    fn stop_of_the_same_turn_resolves_permission_and_question() {
+        for kind in [AttentionKind::Permission, AttentionKind::Question] {
+            let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+            let attention = EventKind::Attention(kind);
+            assert_eq!(
+                state_after(&mut registry, attention, Some("a")).0,
+                AgentState::NeedsAttention(kind)
+            );
+            // Activity after the answer does not resolve it. Only the turn's Stop does.
+            assert_eq!(
+                state_after(&mut registry, ACTIVITY, Some("a")).0,
+                AgentState::NeedsAttention(kind)
+            );
+            assert_eq!(
+                state_after(&mut registry, EventKind::Stop, Some("a")),
+                (
+                    AgentState::ReadyToReview,
+                    Some(NotificationKind::ReadyToReview)
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn stop_without_matching_turn_never_clears_attention() {
+        let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+        state_after(&mut registry, PERMISSION, Some("a"));
+        for turn in [None, Some("b"), Some("A")] {
+            let (state, notice) = state_after(&mut registry, EventKind::Stop, turn);
+            assert_eq!(state, AgentState::NeedsAttention(AttentionKind::Permission));
+            // The Stop itself is still reported.
+            assert_eq!(notice, Some(NotificationKind::ReadyToReview));
+        }
+
+        // Attention without a turn is never resolved by a Stop without a turn.
+        let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+        state_after(&mut registry, QUESTION, None);
+        for turn in [None, Some("a")] {
+            assert_eq!(
+                state_after(&mut registry, EventKind::Stop, turn).0,
+                AgentState::NeedsAttention(AttentionKind::Question)
+            );
+        }
+    }
+
+    #[test]
+    fn a_later_turn_is_resolved_only_by_its_own_stop() {
+        let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+        state_after(&mut registry, PERMISSION, Some("a"));
+        state_after(&mut registry, EventKind::Stop, Some("a"));
+        // The earlier turn's Stop must not close attention of the next turn.
+        state_after(&mut registry, QUESTION, Some("b"));
+        assert_eq!(
+            state_after(&mut registry, EventKind::Stop, Some("a")).0,
+            AgentState::NeedsAttention(AttentionKind::Question)
+        );
+        assert_eq!(
+            state_after(&mut registry, EventKind::Stop, Some("b")).0,
+            AgentState::ReadyToReview
+        );
+    }
+
+    #[test]
+    fn unsequenced_second_attention_keeps_the_first_turn() {
+        let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+        state_after(&mut registry, QUESTION, Some("a"));
+        // The ambiguous second attention does not replace the first, nor its turn.
+        assert_eq!(
+            state_after(&mut registry, PERMISSION, Some("b")).0,
+            AgentState::NeedsAttention(AttentionKind::Question)
+        );
+        assert_eq!(
+            state_after(&mut registry, EventKind::Stop, Some("b")).0,
+            AgentState::NeedsAttention(AttentionKind::Question)
+        );
+        assert_eq!(
+            state_after(&mut registry, EventKind::Stop, Some("a")).0,
+            AgentState::ReadyToReview
+        );
+    }
+
+    #[test]
+    fn independent_permission_requests_in_one_turn_each_notify() {
+        let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+        for _ in 0..2 {
+            assert_eq!(
+                state_after(&mut registry, PERMISSION, Some("a")).1,
+                Some(NotificationKind::NeedsAttention(AttentionKind::Permission))
+            );
+        }
+    }
 }

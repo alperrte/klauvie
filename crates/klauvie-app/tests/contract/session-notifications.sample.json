@@ -1,0 +1,60 @@
+{
+  "revision": "9007199254740993",
+  "provider": "claude",
+  "sessionId": "session-question",
+  "session": {
+    "provider": "claude",
+    "sessionId": "session-question",
+    "projectName": "demo-repo",
+    "workspace": "C:\\work\\demo-repo",
+    "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "state": {
+      "kind": "needsAttention",
+      "attention": "question"
+    },
+    "lifecycle": "observed",
+    "lastSeenAt": 1765000000000,
+    "stateChangedAt": 1765000000000,
+    "lastActivity": {
+      "category": "fileEdit",
+      "toolName": "Write",
+      "at": 1764999990000
+    },
+    "freshness": "liveVerified",
+    "unreadNotifications": 1,
+    "activeNotifications": 1
+  },
+  "active": [
+    {
+      "receipt": "9223372036854775807",
+      "provider": "claude",
+      "sessionId": "session-question",
+      "kind": {
+        "kind": "needsAttention",
+        "attention": "question"
+      },
+      "priority": "p1",
+      "createdAt": 1765000000000,
+      "readAt": null,
+      "dismissedAt": null
+    }
+  ],
+  "activeTotal": 1,
+  "moreActive": false,
+  "dismissed": [
+    {
+      "receipt": "7",
+      "provider": "claude",
+      "sessionId": "session-question",
+      "kind": {
+        "kind": "readyToReview"
+      },
+      "priority": "p2",
+      "createdAt": 1764990000000,
+      "readAt": 1764990100000,
+      "dismissedAt": 1764990200000
+    }
+  ],
+  "dismissedTotal": 51,
+  "moreDismissed": true
+}

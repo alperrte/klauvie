@@ -14,6 +14,7 @@ const APPLICATION_ID: i64 = 0x4b4c4155; // KLAU
 const V1: &str = include_str!("../migrations/001_initial.sql");
 const V2: &str = include_str!("../migrations/002_session_watermarks.sql");
 const V3: &str = include_str!("../migrations/003_history_indexes.sql");
+const V4: &str = include_str!("../migrations/004_panel_trust.sql");
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -26,6 +27,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V3,
         verify: verify_v3,
+    },
+    Migration {
+        sql: V4,
+        verify: verify_v4,
     },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -140,6 +145,18 @@ fn verify_v2(connection: &Connection) -> Result<()> {
 
 fn verify_v3(connection: &Connection) -> Result<()> {
     verify_schema(connection, &format!("{V1}\n{V2}\n{V3}"))
+}
+
+fn verify_v4(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!(
+            "{V1}
+{V2}
+{V3}
+{V4}"
+        ),
+    )
 }
 
 fn verify_schema(connection: &Connection, sql: &str) -> Result<()> {

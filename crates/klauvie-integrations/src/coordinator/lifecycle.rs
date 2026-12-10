@@ -1,14 +1,19 @@
 use std::time::{Duration, Instant, SystemTime};
 
+use klauvie_domain::{ConfigurationId, Provider, SessionKey};
 use klauvie_storage::{
     ActivityClear, BackupOutcome, CLEANUP_CHUNK, Checkpoint, CleanupStep, DAILY_INTERVAL,
-    NotificationCursor, NotificationHistoryFilter, RetentionDays, SessionCursor, Storage,
-    StorageSize, VACUUM_PAGES, VacuumStep,
+    NotificationCursor, NotificationHistoryFilter, OverviewRequest, PanelTrustRecord,
+    RetentionDays, Sections, SessionCursor, Storage, StorageError, StorageSize, VACUUM_PAGES,
+    VacuumStep,
 };
 use tokio::sync::oneshot;
 
 use super::{NORMAL_FLUSH, PipelineError, Priority, Shared};
-use crate::runtime::snapshot::{DataSnapshot, read_data};
+use crate::runtime::snapshot::{
+    DataSnapshot, OverviewSnapshot, SessionNotificationsSnapshot, read_data, read_overview,
+    read_session_notifications,
+};
 
 const RETRY_IDLE: Duration = Duration::from_secs(2);
 
@@ -27,6 +32,18 @@ pub enum MaintenanceAction {
         notifications: Option<NotificationCursor>,
         notification_filter: NotificationHistoryFilter,
     },
+    /// Read-only, like `Snapshot`. Each window is 1..=`MAX_OVERVIEW_WINDOW`.
+    DashboardOverview {
+        provider: Option<Provider>,
+        windows: Sections<u32>,
+        notification_filter: NotificationHistoryFilter,
+    },
+    /// Read-only. Both windows are 1..=`MAX_SESSION_NOTIFICATIONS`.
+    SessionNotifications {
+        session: SessionKey,
+        active: u32,
+        dismissed: u32,
+    },
     MarkRead {
         receipt: i64,
         at: SystemTime,
@@ -34,6 +51,29 @@ pub enum MaintenanceAction {
     Dismiss {
         receipt: i64,
         at: SystemTime,
+    },
+    /// Persist or remove one approval. Only `RuntimeHost::approve_panel_trust` and
+    /// `RuntimeHost::revoke_panel_trust` can build the change; they also check consent,
+    /// health and the capability contract and update the live trust list.
+    PanelTrust(PanelTrustChange),
+}
+
+/// A stored trust change. Its contents are private to this crate, so code outside it cannot
+/// queue one through `EventCoordinator::request_maintenance`.
+///
+/// ```compile_fail
+/// # use klauvie_integrations::{MaintenanceAction, PanelTrustChange};
+/// let _ = MaintenanceAction::PanelTrust(PanelTrustChange(todo!()));
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PanelTrustChange(pub(crate) TrustChange);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum TrustChange {
+    Approve(PanelTrustRecord),
+    Revoke {
+        provider: Provider,
+        configuration: ConfigurationId,
     },
 }
 
@@ -50,7 +90,11 @@ pub enum MaintenanceResult {
     Vacuum(VacuumStep),
     Size(StorageSize),
     Snapshot(DataSnapshot),
+    DashboardOverview(OverviewSnapshot),
+    SessionNotifications(SessionNotificationsSnapshot),
     NotificationChanged(bool),
+    /// False when a revoked approval was not stored.
+    PanelTrustChanged(bool),
 }
 
 pub type MaintenanceWait = oneshot::Receiver<Result<MaintenanceResult, PipelineError>>;
@@ -178,6 +222,7 @@ fn execute(
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
+            | MaintenanceAction::PanelTrust(_)
     );
     let kind = action.kind();
     let result = perform(shared, storage, action);
@@ -192,6 +237,8 @@ fn execute(
         }
     }
     match &result {
+        // A rejected read request says nothing about the database.
+        Err(StorageError::InvalidInput(_)) if !writes_data => {}
         Err(error) if data_operation => state.record_storage_error(error),
         Ok(_) if writes_data => state.status.storage_health = super::StorageHealth::Healthy,
         _ => {}
@@ -277,12 +324,44 @@ fn perform(
                 data.sessions,
                 data.notifications,
                 *shared.revision.borrow(),
-                |key| {
-                    state
-                        .registry
-                        .get(key)
-                        .is_some_and(|entry| entry.verified_this_run)
-                },
+                |key| state.registry.is_verified(key),
+            )?)
+        }
+        MaintenanceAction::DashboardOverview {
+            provider,
+            windows,
+            notification_filter,
+        } => {
+            // Commits and registry changes happen only on this writer thread, so the live set
+            // and revision taken here still match the data read below.
+            let (live, revision) = {
+                let state = shared.lock();
+                let live: Vec<_> = state.registry.verified_sessions().cloned().collect();
+                (live, *shared.revision.borrow())
+            };
+            let data = storage.dashboard_overview(&OverviewRequest {
+                live: &live,
+                provider,
+                windows,
+                notifications: &notification_filter,
+            })?;
+            MaintenanceResult::DashboardOverview(read_overview(data, revision, provider)?)
+        }
+        MaintenanceAction::SessionNotifications {
+            session,
+            active,
+            dismissed,
+        } => {
+            let data = storage.session_notifications(&session, active, dismissed)?;
+            let (live, revision) = {
+                let state = shared.lock();
+                (
+                    state.registry.is_verified(&session),
+                    *shared.revision.borrow(),
+                )
+            };
+            MaintenanceResult::SessionNotifications(read_session_notifications(
+                data, revision, live,
             )?)
         }
         MaintenanceAction::MarkRead { receipt, at } => MaintenanceResult::NotificationChanged(
@@ -290,6 +369,16 @@ fn perform(
         ),
         MaintenanceAction::Dismiss { receipt, at } => MaintenanceResult::NotificationChanged(
             storage.transaction(|tx| tx.dismiss_notification(receipt, at))?,
+        ),
+        MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Approve(record))) => {
+            storage.transaction(|tx| tx.upsert_panel_trust(&record))?;
+            MaintenanceResult::PanelTrustChanged(true)
+        }
+        MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Revoke {
+            provider,
+            configuration,
+        })) => MaintenanceResult::PanelTrustChanged(
+            storage.transaction(|tx| tx.delete_panel_trust(provider, &configuration))?,
         ),
     })
 }

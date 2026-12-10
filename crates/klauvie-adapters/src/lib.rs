@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 
-use klauvie_domain::{ConfigurationId, Provider, SessionId, WorkspaceId};
+use klauvie_domain::{ConfigurationId, Provider, SessionId, TurnId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
 mod normalize;
@@ -37,7 +37,7 @@ pub enum HookKind {
     PreToolUse(Tool),
     PostToolUse(Tool),
     PostToolUseFailure(Tool),
-    PermissionRequest,
+    PermissionRequest(Tool),
     Notification(Notification),
     Elicitation,
     ElicitationResult,
@@ -56,6 +56,8 @@ pub struct HookEvent {
     pub session_id: Option<SessionId>,
     pub workspace: Option<WorkspaceId>,
     pub configuration: Option<ConfigurationId>,
+    /// Claude `prompt_id`: an opaque turn identifier, never prompt content.
+    pub turn: Option<TurnId>,
     pub kind: HookKind,
 }
 
@@ -71,6 +73,7 @@ struct Payload {
     session_id: Option<String>,
     cwd: Option<String>,
     tool_name: Option<String>,
+    prompt_id: Option<String>,
     notification_type: Option<String>,
     error: Option<String>,
 }
@@ -100,7 +103,7 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         (_, "PreToolUse") => HookKind::PreToolUse(tool()),
         (_, "PostToolUse") => HookKind::PostToolUse(tool()),
         (Provider::Claude, "PostToolUseFailure") => HookKind::PostToolUseFailure(tool()),
-        (_, "PermissionRequest") => HookKind::PermissionRequest,
+        (_, "PermissionRequest") => HookKind::PermissionRequest(tool()),
         (_, "SessionStart") => HookKind::SessionStart,
         (_, "SessionEnd") => HookKind::SessionEnd,
         (Provider::Claude, "Notification") => {
@@ -133,6 +136,11 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
             .cwd
             .as_deref()
             .and_then(|cwd| WorkspaceId::new(cwd).ok()),
+        // Only Claude's `prompt_id` is carried. A missing or invalid value means no turn.
+        turn: (provider == Provider::Claude)
+            .then_some(payload.prompt_id.as_deref())
+            .flatten()
+            .and_then(|id| TurnId::new(id).ok()),
         kind,
     })
 }

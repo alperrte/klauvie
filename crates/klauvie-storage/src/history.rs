@@ -256,8 +256,17 @@ impl Storage {
     }
 }
 
+mod overview;
+#[cfg(test)]
+mod overview_tests;
 #[cfg(test)]
 mod snapshot_tests;
+
+pub use overview::{
+    DashboardOverview, DashboardSection, MAX_LIVE_SESSIONS, MAX_OVERVIEW_WINDOW,
+    MAX_SESSION_NOTIFICATIONS, NotificationCount, OverviewRequest, OverviewSection,
+    OverviewSession, Sections, SessionCount, SessionNotifications,
+};
 
 fn max(connection: &Connection, sql: &str) -> Result<i64> {
     Ok(connection.query_row(sql, [], |row| row.get(0))?)

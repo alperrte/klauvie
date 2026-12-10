@@ -1,6 +1,6 @@
 use std::time::SystemTime;
 
-use crate::{Provider, ProviderEventId, SessionId, SessionKey, SessionMetadata};
+use crate::{Provider, ProviderEventId, SessionId, SessionKey, SessionMetadata, TurnId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
@@ -61,6 +61,8 @@ pub struct NormalizedEvent {
     pub trusted_occurred_at: Option<SystemTime>,
     /// Only set when the adapter has verified a monotonic order within the session.
     pub trusted_sequence: Option<u64>,
+    /// The provider turn the event belongs to. It groups events and never orders them.
+    pub turn: Option<TurnId>,
 }
 
 impl NormalizedEvent {

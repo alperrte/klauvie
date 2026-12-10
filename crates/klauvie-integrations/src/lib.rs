@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod contract;
 mod coordinator;
 mod discovery;
 mod health;
@@ -8,10 +9,13 @@ mod receiver;
 mod runtime;
 mod storage;
 
+pub use contract::{
+    CAPABILITY_CONTRACT_VERSION, PanelSurface, allowed_capabilities, production_allowed,
+};
 pub use coordinator::{
     EventCoordinator, MaintenanceAction, MaintenanceResult, MaintenanceWait, NORMAL_BATCH_SIZE,
-    NORMAL_FLUSH, NORMAL_QUEUE_CAPACITY, PipelineError, PipelineStatus, QUEUE_CAPACITY,
-    SHUTDOWN_BUDGET, StorageHealth, Submission,
+    NORMAL_FLUSH, NORMAL_QUEUE_CAPACITY, PanelTrustChange, PipelineError, PipelineStatus,
+    QUEUE_CAPACITY, SHUTDOWN_BUDGET, StorageHealth, Submission,
 };
 pub use discovery::{Configuration, DiscoveryInput, Scope, discover};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
@@ -21,7 +25,8 @@ pub use receiver::{
     ProviderHealth, ReceiverResult, probe_receiver,
 };
 pub use runtime::{
-    DataSnapshot, HostIntent, IpcHealth, Launch, NotificationSummary, RuntimeError, RuntimeHealth,
-    RuntimeHost, RuntimePhase, SessionFreshness, SessionSummary, ShutdownOutcome,
-    SilentPendingSummary, UnixMillis,
+    DataSnapshot, HostIntent, IpcHealth, Launch, NotificationSummary, OverviewEntry, OverviewGroup,
+    OverviewSnapshot, PanelTrustStatus, PanelTrustValidity, RuntimeError, RuntimeHealth,
+    RuntimeHost, RuntimePhase, SessionFreshness, SessionNotificationsSnapshot, SessionSummary,
+    SessionTally, ShutdownOutcome, SilentPendingSummary, TrustRejection, UnixMillis,
 };

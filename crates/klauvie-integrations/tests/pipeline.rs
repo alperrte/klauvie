@@ -30,6 +30,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         received_at: UNIX_EPOCH + Duration::from_secs(sequence.unwrap_or(0)),
         trusted_occurred_at: None,
         trusted_sequence: sequence,
+        turn: None,
     }
 }
 
@@ -416,16 +417,15 @@ fn persistent_receiver_keeps_panel_trust_and_does_not_create_probe_records() {
         ] {
             let raw = format!(r#"{{"hook_event_name":"{event_name}","session_id":"fixture"}}"#);
             let mut body = parse_hook(provider, raw.as_bytes()).unwrap();
+            let bound = config.is_some();
             body.configuration = config;
             let result = receiver
                 .accept_authenticated(&encode_observation(&body).unwrap(), UNIX_EPOCH)
                 .await
                 .unwrap();
             assert_eq!(result.0, ack);
-            assert_eq!(
-                result.1.is_some(),
-                ack == Ack::Durable && event_name == "Stop"
-            );
+            // A receipt proves the connection of its configuration, trusted or not.
+            assert_eq!(result.1.is_some(), bound && event_name == "Stop");
         }
     });
     assert_eq!(

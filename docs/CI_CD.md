@@ -41,7 +41,14 @@ Aynı dört Cargo komutunu `spikes/agent-compatibility` dizininde de çalıştı
 
 ## Yeni crate veya arayüz ekleme
 
-Yeni Rust crate'ini kök `Cargo.toml` dosyasındaki workspace üyelerine ekleyin. Kök sanal workspace olduğu için Cargo kontrolleri varsayılan olarak tüm üyeleri kapsar. Tauri ve React/TypeScript eklendiğinde frontend kontrollerini kendi lockfile'ı ile, Windows paketleme kontrollerini ayrı bir işte tanımlayın.
+Yeni Rust crate'ini kök `Cargo.toml` dosyasındaki workspace üyelerine ekleyin. Tauri kabuğu eklenene kadar kök sanal workspace'teki Cargo kontrolleri bütün üyeleri kapsar.
+
+KL-007 ile şu düzen gelir ([DESKTOP.md](DESKTOP.md)):
+
+- Kökte `default-members` tanımlanır ve `klauvie-desktop` bu listeye girmez. Mevcut Windows ve Ubuntu Rust adımları `--workspace` kullanmadığı için değişmeden kalır. Ubuntu işi Tauri derlemez, webkit2gtk gerektirmez. Ubuntu işinde `cargo metadata` ile derlenen paketler listelenir ve `klauvie-desktop` bulunmadığı doğrulanır. `Cargo.lock` tek dosya olarak kalır.
+- `klauvie-app` Tauri'den bağımsızdır ve iki işletim sisteminde de mevcut adımlarla test edilir.
+- Yeni `frontend` işi `apps/desktop` içinde kendi `package-lock.json` dosyasıyla `npm ci`, lint, tip kontrolü, Vitest ve production derlemesi çalıştırır.
+- Yeni Windows `desktop` işi `-p klauvie-desktop` için Clippy ve test çalıştırır, `tauri build --no-bundle` ile derler.
 
 ## Gelecekteki yayın akışı
 

@@ -14,7 +14,7 @@ use klauvie_ipc::{Ack, HEALTH_PROBE};
 use klauvie_storage::SCHEMA_VERSION;
 
 use super::*;
-use crate::Submission;
+use crate::{ConnectionHealth, ReceiverHealth, Scope, Submission};
 
 fn fixture() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
@@ -67,6 +67,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         received_at: SystemTime::now(),
         trusted_occurred_at: None,
         trusted_sequence: sequence,
+        turn: None,
     }
 }
 
@@ -302,6 +303,7 @@ fn recovery_preserves_state_watermarks_and_pending_without_replaying_live_alerts
                 Ack::Durable
             );
         }
+        // SessionEnd is no panel capability, so the trust gate commits it as observed only.
         assert_eq!(
             submit(
                 &first,
@@ -352,13 +354,16 @@ fn recovery_preserves_state_watermarks_and_pending_without_replaying_live_alerts
             old.state,
             AgentState::NeedsAttention(AttentionKind::Permission)
         );
-        let ended = recovered
+        let observed_end = recovered
             .sessions
             .records
             .iter()
             .find(|entry| entry.key.session_id.as_str() == "c")
             .unwrap();
-        assert_eq!(ended.lifecycle, klauvie_domain::SessionLifecycle::Ended);
+        assert_eq!(
+            observed_end.lifecycle,
+            klauvie_domain::SessionLifecycle::Observed
+        );
         assert_eq!(
             recovered.notifications.records[0].priority,
             NotificationPriority::P1
@@ -728,4 +733,822 @@ fn automatic_and_manual_privacy_cleanup_leave_legacy_copies_quarantined() {
     ));
     assert!(!path.join("klauvie.db").exists());
     assert_eq!(fs::read(legacy).unwrap(), original);
+}
+
+#[test]
+fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
+    let (_temp, path) = fixture();
+    let base = SystemTime::now() - Duration::from_secs(3_600);
+    let mut storage = Storage::open(&path).unwrap();
+    storage
+        .transaction(|tx| {
+            for n in 0..205_u64 {
+                let at = base + Duration::from_secs(n);
+                tx.save_session(&klauvie_domain::Session {
+                    key: klauvie_domain::SessionKey {
+                        provider: Provider::Claude,
+                        session_id: SessionId::new(&format!("seed-{n}")).unwrap(),
+                    },
+                    metadata: klauvie_domain::SessionMetadata::default(),
+                    lifecycle: klauvie_domain::SessionLifecycle::Observed,
+                    state: AgentState::ReadyToReview,
+                    last_activity: None,
+                    last_seen_at: at,
+                    state_changed_at: Some(at),
+                })?;
+            }
+            Ok(())
+        })
+        .unwrap();
+    drop(storage);
+    let mut host = host(&path);
+    // The startup retention step publishes a revision; let it pass before reading.
+    until(|| receiver(&host).coordinator().status().maintenance_cycles > 0);
+    let windows = Sections {
+        waiting: 200,
+        review: 200,
+        activity: 50,
+        last_known: 200,
+        other: 50,
+    };
+    let runtime = executor();
+    runtime.block_on(async {
+        let first = host.dashboard_overview(None, windows).await.unwrap();
+        let last_known = &first.sections.last_known;
+        assert_eq!((last_known.entries.len(), last_known.total), (200, 205));
+        assert_eq!(first.sections.review.total, 0);
+        assert!(
+            last_known
+                .entries
+                .iter()
+                .all(|entry| entry.session.freshness == SessionFreshness::LastKnown)
+        );
+        // A larger window replaces the first overview and reaches every session.
+        let larger = Sections {
+            last_known: 400,
+            ..windows
+        };
+        let all = host.dashboard_overview(None, larger).await.unwrap();
+        assert_eq!(all.revision, first.revision);
+        assert_eq!(all.sections.last_known.entries.len(), 205);
+
+        // More live sessions than the registry keeps state machines for.
+        let live = 300_usize;
+        assert!(live > klauvie_core::RegistryLimits::default().sessions);
+        for n in 0..live {
+            let attention = event(
+                &format!("live-{n}"),
+                EventKind::Attention(AttentionKind::Permission),
+                None,
+            );
+            assert_eq!(
+                submit(&host, attention, SignalEvidence::LiveVerified)
+                    .result()
+                    .await
+                    .unwrap(),
+                Ack::Durable
+            );
+        }
+        let after = host.dashboard_overview(None, windows).await.unwrap();
+        assert!(after.revision > first.revision);
+        let waiting = &after.sections.waiting;
+        assert_eq!((waiting.entries.len(), waiting.total), (200, 300));
+        // The longest-waiting session was the first one evicted from the state cache.
+        let oldest = &waiting.entries[0];
+        assert_eq!(oldest.session.key.session_id.as_str(), "live-0");
+        assert!(
+            waiting
+                .entries
+                .iter()
+                .all(|entry| entry.session.freshness == SessionFreshness::LiveVerified)
+        );
+        assert_eq!(
+            oldest.session.state,
+            AgentState::NeedsAttention(AttentionKind::Permission)
+        );
+        assert_eq!(
+            (oldest.unread_notifications, oldest.active_notifications),
+            (1, 1)
+        );
+        assert_eq!(after.sections.last_known.total, 205);
+        let verified: u64 = after
+            .session_counts
+            .iter()
+            .filter(|count| count.freshness == SessionFreshness::LiveVerified)
+            .map(|count| count.count)
+            .sum();
+        let stored: u64 = after.session_counts.iter().map(|c| c.count).sum();
+        assert_eq!((verified, stored), (300, 505));
+
+        // The global list holds the newest notices; the drawer still reaches the oldest one.
+        let key = oldest.session.key.clone();
+        assert!(!after.notifications.records.is_empty());
+        assert!(
+            after
+                .notifications
+                .records
+                .iter()
+                .all(|notice| notice.session != key)
+        );
+        let drawer = host
+            .session_notifications(key.clone(), 50, 50)
+            .await
+            .unwrap();
+        assert_eq!(drawer.revision, after.revision);
+        assert_eq!(
+            drawer.session.as_ref().unwrap().freshness,
+            SessionFreshness::LiveVerified
+        );
+        assert_eq!((drawer.active.len(), drawer.active_total), (1, 1));
+        assert_eq!((drawer.dismissed.len(), drawer.dismissed_total), (0, 0));
+        let receipt = drawer.active[0].receipt_order;
+        assert_eq!(
+            host.maintenance(MaintenanceAction::Dismiss {
+                receipt,
+                at: SystemTime::now(),
+            })
+            .await
+            .unwrap(),
+            MaintenanceResult::NotificationChanged(true)
+        );
+        let dismissed = host.session_notifications(key, 50, 50).await.unwrap();
+        assert_eq!((dismissed.active_total, dismissed.dismissed_total), (0, 1));
+        assert_eq!(dismissed.dismissed[0].receipt_order, receipt);
+        assert!(dismissed.dismissed[0].read_at.is_none());
+
+        // The provider filter scopes sections and the notification list, not the counts.
+        let claude = host.dashboard_overview(None, windows).await.unwrap();
+        let codex = host
+            .dashboard_overview(Some(Provider::Codex), windows)
+            .await
+            .unwrap();
+        assert_eq!(codex.provider, Some(Provider::Codex));
+        assert_eq!(codex.sections, Sections::default());
+        assert!(codex.notifications.records.is_empty());
+        assert_eq!(codex.session_counts, claude.session_counts);
+
+        // Invalid windows are the caller's mistake, not a storage failure.
+        assert!(matches!(
+            host.dashboard_overview(
+                None,
+                Sections {
+                    waiting: 0,
+                    ..windows
+                }
+            )
+            .await,
+            Err(RuntimeError::Pipeline(PipelineError::Storage(
+                StorageError::InvalidInput("overview window")
+            )))
+        ));
+        assert!(matches!(
+            host.session_notifications(oldest.session.key.clone(), 0, 50)
+                .await,
+            Err(RuntimeError::Pipeline(PipelineError::Storage(
+                StorageError::InvalidInput("session notification window")
+            )))
+        ));
+        assert_eq!(host.health().sqlite, StorageHealth::Healthy);
+
+        // The existing snapshot keeps its last-seen page and freshness rules.
+        let snapshot = host.snapshot(None, None, None).await.unwrap();
+        assert_eq!(snapshot.sessions.records.len(), 50);
+        assert_eq!(
+            snapshot.sessions.records[0].key.session_id.as_str(),
+            "live-299"
+        );
+        assert!(
+            snapshot
+                .sessions
+                .records
+                .iter()
+                .all(|session| session.freshness == SessionFreshness::LiveVerified)
+        );
+    });
+    host.shutdown().unwrap();
+}
+
+fn bare_host(path: &Path) -> Box<RuntimeHost> {
+    let Launch::Host(host) = RuntimeHost::launch_portable(path, Vec::new()).unwrap() else {
+        panic!("expected instance ownership");
+    };
+    host
+}
+
+fn panel_configuration(root: &Path, name: &str) -> Configuration {
+    let directory = root.join(name);
+    fs::create_dir(&directory).unwrap();
+    Configuration::from_directory(Provider::Claude, Scope::User, &directory).unwrap()
+}
+
+fn codex_configuration(root: &Path, name: &str) -> Configuration {
+    let directory = root.join(name);
+    fs::create_dir(&directory).unwrap();
+    Configuration::from_directory(Provider::Codex, Scope::User, &directory).unwrap()
+}
+
+fn identity(configuration: &Configuration) -> ConfigurationId {
+    ConfigurationId::new(&configuration.wire_id()).unwrap()
+}
+
+/// What a successful `HealthCheck` of `configuration` reports.
+fn verified(configuration: &Configuration) -> HealthReport {
+    HealthReport {
+        status: ConnectionHealth::Verified,
+        receiver: ReceiverHealth::Authenticated,
+        provider_review_may_be_required: false,
+        configuration: crate::health::identity(configuration),
+    }
+}
+
+async fn approve_stop(host: &mut RuntimeHost, configuration: &Configuration) {
+    host.approve_panel_trust(
+        configuration,
+        PanelSurface::VsCodePanel,
+        &[PanelCapability::Stop],
+        verified(configuration),
+        true,
+        SystemTime::now(),
+    )
+    .await
+    .unwrap();
+}
+
+fn stop_wire(configuration: &ConfigurationId, session: &str) -> Vec<u8> {
+    let hook = format!(r#"{{"hook_event_name":"Stop","session_id":"{session}"}}"#);
+    let mut body = parse_hook(Provider::Claude, hook.as_bytes()).unwrap();
+    body.configuration = Some(configuration.clone());
+    encode_observation(&body).unwrap()
+}
+
+async fn deliver(host: &RuntimeHost, configuration: &ConfigurationId, session: &str) -> Ack {
+    receiver(host)
+        .accept_authenticated(&stop_wire(configuration, session), SystemTime::now())
+        .await
+        .unwrap()
+        .0
+}
+
+fn session<'a>(data: &'a DataSnapshot, id: &str) -> &'a SessionSummary {
+    data.sessions
+        .records
+        .iter()
+        .find(|entry| entry.key.session_id.as_str() == id)
+        .unwrap()
+}
+
+/// Observed-only events are normal priority and commit within `NORMAL_FLUSH`.
+async fn committed(host: &RuntimeHost, ids: &[&str]) -> DataSnapshot {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let data = host.snapshot(None, None, None).await.unwrap();
+        if ids.iter().all(|id| {
+            data.sessions
+                .records
+                .iter()
+                .any(|entry| entry.key.session_id.as_str() == *id)
+        }) {
+            return data;
+        }
+        assert!(Instant::now() < deadline, "events were not committed");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn status<'a>(host: &'a RuntimeHost, configuration: &ConfigurationId) -> &'a PanelTrustStatus {
+    host.panel_trust_status()
+        .iter()
+        .find(|status| status.configuration == *configuration)
+        .unwrap()
+}
+
+#[test]
+fn panel_trust_requires_consent_verified_health_and_contract_and_stores_nothing_otherwise() {
+    use PanelCapability::{ClaudePermissionRequest, ClaudeWrite, Stop};
+    use PanelSurface::{Cli, VsCodePanel};
+    use TrustRejection::{CapabilityNotAllowed, HealthNotVerified, NotApproved};
+    let (temp, path) = fixture();
+    let panel = panel_configuration(temp.path(), "claude");
+    let other = panel_configuration(temp.path(), "other");
+    let id = identity(&panel);
+    let mut host = bare_host(&path);
+    let runtime = executor();
+    runtime.block_on(async {
+        let mut configured = verified(&panel);
+        configured.status = ConnectionHealth::Configured;
+        let mut unbound = verified(&panel);
+        unbound.configuration = None;
+        let cases: [(
+            PanelSurface,
+            &[PanelCapability],
+            HealthReport,
+            bool,
+            TrustRejection,
+        ); 8] = [
+            (VsCodePanel, &[Stop], verified(&panel), false, NotApproved),
+            (VsCodePanel, &[Stop], configured, true, HealthNotVerified),
+            // A verified connection of another configuration is no evidence for this one.
+            (
+                VsCodePanel,
+                &[Stop],
+                verified(&other),
+                true,
+                HealthNotVerified,
+            ),
+            (VsCodePanel, &[Stop], unbound, true, HealthNotVerified),
+            (
+                VsCodePanel,
+                &[],
+                verified(&panel),
+                true,
+                CapabilityNotAllowed,
+            ),
+            // CLI surfaces allow nothing, whatever the provider's panel contract says.
+            (
+                Cli,
+                &[Stop, ClaudeWrite],
+                verified(&panel),
+                true,
+                CapabilityNotAllowed,
+            ),
+            (
+                Cli,
+                &[ClaudePermissionRequest],
+                verified(&panel),
+                true,
+                CapabilityNotAllowed,
+            ),
+            (Cli, &[Stop], verified(&panel), true, CapabilityNotAllowed),
+        ];
+        for (surface, capabilities, health, consent, expected) in cases {
+            assert_eq!(
+                host.approve_panel_trust(
+                    &panel,
+                    surface,
+                    capabilities,
+                    health,
+                    consent,
+                    SystemTime::now()
+                )
+                .await,
+                Err(RuntimeError::Trust(expected))
+            );
+        }
+        let record = PanelTrustRecord {
+            provider: Provider::Claude,
+            configuration: id.clone(),
+            scope: 1,
+            surface: 1,
+            capabilities: 1,
+            contract_version: 1,
+            approved_at: SystemTime::now(),
+            directory: panel.directory.to_str().unwrap().to_owned(),
+        };
+        // Code outside this crate cannot build these; the guard still refuses them here.
+        for change in [
+            TrustChange::Approve(record),
+            TrustChange::Revoke {
+                provider: Provider::Claude,
+                configuration: id.clone(),
+            },
+        ] {
+            let action = MaintenanceAction::PanelTrust(PanelTrustChange(change));
+            assert_eq!(
+                host.maintenance(action).await,
+                Err(RuntimeError::Storage(StorageError::ApprovalRequired))
+            );
+        }
+        assert!(host.panel_trust_status().is_empty());
+        assert_eq!(deliver(&host, &id, "untrusted").await, Ack::Queued);
+        let data = committed(&host, &["untrusted"]).await;
+        assert_ne!(session(&data, "untrusted").state, AgentState::ReadyToReview);
+        assert!(data.notifications.records.is_empty());
+    });
+    host.shutdown().unwrap();
+    assert!(
+        Storage::open(&path)
+            .unwrap()
+            .panel_trust()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn approved_stop_is_reviewable_and_revoke_keeps_last_known_state_and_notifications() {
+    let (temp, path) = fixture();
+    let panel = panel_configuration(temp.path(), "claude");
+    let id = identity(&panel);
+    let mut host = bare_host(&path);
+    let runtime = executor();
+    runtime.block_on(async {
+        assert_eq!(deliver(&host, &id, "before").await, Ack::Queued);
+        approve_stop(&mut host, &panel).await;
+        let approved = status(&host, &id);
+        assert_eq!(approved.validity, PanelTrustValidity::Valid);
+        assert_eq!(approved.surface, Some(PanelSurface::VsCodePanel));
+        assert_eq!(approved.active, [PanelCapability::Stop]);
+        assert!(host.capability_verified(Provider::Claude, &id, PanelCapability::Stop));
+        assert!(!host.capability_verified(Provider::Claude, &id, PanelCapability::ClaudeWrite));
+        assert_eq!(deliver(&host, &id, "after").await, Ack::Durable);
+        let data = committed(&host, &["before", "after"]).await;
+        assert_eq!(session(&data, "after").state, AgentState::ReadyToReview);
+        assert_eq!(
+            session(&data, "after").freshness,
+            SessionFreshness::LiveVerified
+        );
+        assert_eq!(
+            session(&data, "before").freshness,
+            SessionFreshness::LastKnown
+        );
+        assert_eq!(data.notifications.records.len(), 1);
+        assert!(host.next_live_notification().is_some());
+
+        assert_eq!(
+            host.revoke_panel_trust(Provider::Claude, &id).await,
+            Ok(true)
+        );
+        assert!(host.panel_trust_status().is_empty());
+        assert!(!host.capability_verified(Provider::Claude, &id, PanelCapability::Stop));
+        let revoked = host.snapshot(None, None, None).await.unwrap();
+        let kept = session(&revoked, "after");
+        assert_eq!(kept.state, AgentState::ReadyToReview);
+        assert_eq!(kept.freshness, SessionFreshness::LastKnown);
+        assert_eq!(revoked.notifications.records.len(), 1);
+        assert_eq!(revoked.notifications.records[0].read_at, None);
+        assert_eq!(revoked.notifications.records[0].dismissed_at, None);
+
+        assert_eq!(deliver(&host, &id, "after").await, Ack::Queued);
+        let mut direct = event("direct", EventKind::Stop, None);
+        direct.metadata.configuration = Some(id.clone());
+        submit(&host, direct, SignalEvidence::LiveVerified)
+            .result()
+            .await
+            .unwrap();
+        let later = host.snapshot(None, None, None).await.unwrap();
+        assert_ne!(session(&later, "direct").state, AgentState::ReadyToReview);
+        assert!(
+            later
+                .sessions
+                .records
+                .iter()
+                .all(|entry| entry.freshness == SessionFreshness::LastKnown)
+        );
+        assert_eq!(later.notifications.records.len(), 1);
+        assert!(host.next_live_notification().is_none());
+        assert_eq!(
+            host.revoke_panel_trust(Provider::Claude, &id).await,
+            Ok(false)
+        );
+    });
+    host.shutdown().unwrap();
+    drop(host);
+    let restored = bare_host(&path);
+    assert!(restored.panel_trust_status().is_empty());
+    assert!(!restored.capability_verified(Provider::Claude, &id, PanelCapability::Stop));
+}
+
+/// A host with launch attestations, which unlike stored approvals may select Write today.
+fn attested_host(
+    path: &Path,
+    configurations: &[&ConfigurationId],
+    capabilities: &[PanelCapability],
+) -> Box<RuntimeHost> {
+    let trust = configurations
+        .iter()
+        .map(|configuration| attest(configuration, capabilities))
+        .collect();
+    let Launch::Host(host) = RuntimeHost::launch_portable(path, trust).unwrap() else {
+        panic!("expected instance ownership");
+    };
+    host
+}
+
+fn attest(configuration: &ConfigurationId, capabilities: &[PanelCapability]) -> PanelTrust {
+    PanelTrust::approve(
+        Provider::Claude,
+        configuration.clone(),
+        capabilities.to_vec(),
+        true,
+    )
+    .unwrap()
+}
+
+/// A Claude Write as the receiver normalizes it. Normal priority, so it waits in the queue.
+fn write(id: &str, configuration: &ConfigurationId) -> NormalizedEvent {
+    let mut write = event(
+        id,
+        EventKind::Activity(klauvie_domain::Activity {
+            category: klauvie_domain::ActivityCategory::FileEdit,
+            tool_name: Some("Write"),
+        }),
+        None,
+    );
+    write.metadata.configuration = Some(configuration.clone());
+    write
+}
+
+#[test]
+fn revoke_downgrades_events_already_queued() {
+    use PanelCapability::{ClaudeWrite, Stop};
+    let (temp, path) = fixture();
+    let revoked = identity(&panel_configuration(temp.path(), "revoked"));
+    let trusted = identity(&panel_configuration(temp.path(), "trusted"));
+    let mut host = attested_host(&path, &[&revoked, &trusted], &[Stop, ClaudeWrite]);
+    let runtime = executor();
+    runtime.block_on(async {
+        for (id, configuration) in [("queued-revoked", &revoked), ("queued-trusted", &trusted)] {
+            // Normal events wait up to `NORMAL_FLUSH` in the queue before the writer takes them.
+            assert!(matches!(
+                submit(
+                    &host,
+                    write(id, configuration),
+                    SignalEvidence::LiveVerified
+                ),
+                Submission::Queued
+            ));
+        }
+        // A launch attestation has no stored record to remove.
+        assert_eq!(
+            host.revoke_panel_trust(Provider::Claude, &revoked).await,
+            Ok(false)
+        );
+        let data = committed(&host, &["queued-revoked", "queued-trusted"]).await;
+        assert_eq!(
+            session(&data, "queued-revoked").freshness,
+            SessionFreshness::LastKnown
+        );
+        assert_eq!(
+            session(&data, "queued-trusted").freshness,
+            SessionFreshness::LiveVerified
+        );
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
+fn narrowing_capabilities_downgrades_queued_events_of_the_removed_capability() {
+    use PanelCapability::{ClaudeWrite, Stop};
+    let (temp, path) = fixture();
+    let narrowed = identity(&panel_configuration(temp.path(), "narrowed"));
+    let kept = identity(&panel_configuration(temp.path(), "kept"));
+    let mut host = attested_host(&path, &[&narrowed, &kept], &[Stop, ClaudeWrite]);
+    let runtime = executor();
+    runtime.block_on(async {
+        assert_eq!(
+            deliver(&host, &narrowed, "narrowed-stop").await,
+            Ack::Durable
+        );
+        for (id, configuration) in [("narrowed-write", &narrowed), ("kept-write", &kept)] {
+            assert!(matches!(
+                submit(
+                    &host,
+                    write(id, configuration),
+                    SignalEvidence::LiveVerified
+                ),
+                Submission::Queued
+            ));
+        }
+        // Same keys, fewer capabilities: Write is withdrawn from one configuration only.
+        receiver(&host).replace_panel_trust(vec![
+            attest(&narrowed, &[Stop]),
+            attest(&kept, &[Stop, ClaudeWrite]),
+        ]);
+        let data = committed(&host, &["narrowed-write", "kept-write"]).await;
+        assert_eq!(
+            session(&data, "narrowed-write").freshness,
+            SessionFreshness::LastKnown
+        );
+        assert_eq!(
+            session(&data, "kept-write").freshness,
+            SessionFreshness::LiveVerified
+        );
+        // The capability that remains still verifies, and its session stays live.
+        assert_eq!(
+            session(&data, "narrowed-stop").freshness,
+            SessionFreshness::LiveVerified
+        );
+        assert_eq!(
+            deliver(&host, &narrowed, "narrowed-later").await,
+            Ack::Durable
+        );
+        assert!(matches!(
+            submit(
+                &host,
+                write("narrowed-write", &narrowed),
+                SignalEvidence::LiveVerified
+            ),
+            Submission::Queued
+        ));
+    });
+    host.shutdown().unwrap();
+}
+
+/// Run a real `HealthCheck` of `configuration` to its final report.
+fn health_check(
+    configuration: &Configuration,
+    forwarder: &Path,
+    evidence: Option<crate::ConnectionEvidence>,
+) -> HealthReport {
+    let mut check = crate::HealthCheck::start(
+        configuration.clone(),
+        forwarder.to_owned(),
+        vec![],
+        evidence,
+        Duration::from_secs(2),
+        || ReceiverHealth::Authenticated,
+    )
+    .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let report = check.poll();
+        if report.status != ConnectionHealth::Checking {
+            return report;
+        }
+        assert!(Instant::now() < deadline, "health check did not finish");
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+#[test]
+fn untrusted_delivery_verifies_only_its_own_connection_and_grants_nothing() {
+    let (temp, path) = fixture();
+    let panel = panel_configuration(temp.path(), "claude");
+    let other = panel_configuration(temp.path(), "other");
+    let id = identity(&panel);
+    let forwarder = temp.path().join("klauvie-hook.exe");
+    fs::write(&forwarder, b"synthetic forwarder path").unwrap();
+    for configuration in [&panel, &other] {
+        crate::HookPlan::prepare(configuration, crate::Action::Install, &forwarder, &[])
+            .unwrap()
+            .apply(true)
+            .unwrap();
+    }
+    let mut host = bare_host(&path);
+    let runtime = executor();
+    runtime.block_on(async {
+        assert!(host.panel_delivery(&panel).is_none());
+        assert_eq!(
+            health_check(&panel, &forwarder, None).status,
+            ConnectionHealth::Configured
+        );
+
+        // No trust yet: the Stop is only observed, yet the receiver keeps its delivery receipt.
+        assert_eq!(deliver(&host, &id, "untrusted").await, Ack::Queued);
+        let data = committed(&host, &["untrusted"]).await;
+        let observed = session(&data, "untrusted");
+        assert_ne!(observed.state, AgentState::ReadyToReview);
+        assert_eq!(observed.freshness, SessionFreshness::LastKnown);
+        assert!(data.notifications.records.is_empty());
+        assert!(host.next_live_notification().is_none());
+        assert!(host.panel_trust_status().is_empty());
+        assert!(!host.capability_verified(Provider::Claude, &id, PanelCapability::Stop));
+        assert!(host.panel_delivery(&other).is_none());
+
+        let delivery = host.panel_delivery(&panel).unwrap();
+        let evidence =
+            crate::ConnectionEvidence::from_confirmed_panel_delivery(&panel, delivery).unwrap();
+        let report = health_check(&panel, &forwarder, Some(evidence));
+        assert_eq!(report.status, ConnectionHealth::Verified);
+        assert!(report.verifies(&panel));
+        assert!(!report.verifies(&other));
+        // Verifying the connection changes nothing by itself.
+        assert!(host.panel_trust_status().is_empty());
+        assert_eq!(deliver(&host, &id, "still-untrusted").await, Ack::Queued);
+        assert!(host.next_live_notification().is_none());
+
+        // The receipt of one configuration cannot verify another one.
+        let delivery = host.panel_delivery(&panel).unwrap();
+        assert!(
+            crate::ConnectionEvidence::from_confirmed_panel_delivery(&other, delivery).is_err()
+        );
+
+        host.approve_panel_trust(
+            &panel,
+            PanelSurface::VsCodePanel,
+            &[PanelCapability::Stop],
+            report,
+            true,
+            SystemTime::now(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(deliver(&host, &id, "trusted").await, Ack::Durable);
+        let data = committed(&host, &["trusted"]).await;
+        assert_eq!(session(&data, "trusted").state, AgentState::ReadyToReview);
+        assert_eq!(
+            session(&data, "untrusted").freshness,
+            SessionFreshness::LastKnown
+        );
+        assert_eq!(data.notifications.records.len(), 1);
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
+fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
+    let (temp, path) = fixture();
+    let kept = panel_configuration(temp.path(), "kept");
+    let moved = panel_configuration(temp.path(), "moved");
+    // Codex stays Stop-only: its Write selection is what a later contract has to withdraw.
+    let narrowed = codex_configuration(temp.path(), "narrowed");
+    let (kept_id, moved_id, narrowed_id) = (identity(&kept), identity(&moved), identity(&narrowed));
+    let unknown_id = ConfigurationId::new(&"b".repeat(64)).unwrap();
+    let mut host = bare_host(&path);
+    let runtime = executor();
+    runtime.block_on(async {
+        approve_stop(&mut host, &kept).await;
+        approve_stop(&mut host, &moved).await;
+    });
+    host.shutdown().unwrap();
+    drop(host);
+    fs::rename(temp.path().join("moved"), temp.path().join("elsewhere")).unwrap();
+    // Written outside the API: a record that also selected Write under a later contract, and
+    // one with a capability bit this version does not know.
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    let directory = narrowed.directory.to_str().unwrap();
+    for (provider, id, capabilities) in [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 16)]
+    {
+        raw.execute(
+            "INSERT INTO panel_trust VALUES (?4, ?1, 1, 1, ?2, 2, 0, ?3)",
+            rusqlite::params![id, capabilities, directory, provider],
+        )
+        .unwrap();
+    }
+    drop(raw);
+
+    let mut restored = bare_host(&path);
+    assert_eq!(restored.health().panel_trust_error, None);
+    assert_eq!(restored.panel_trust_status().len(), 4);
+    let valid = status(&restored, &kept_id);
+    assert_eq!(valid.validity, PanelTrustValidity::Valid);
+    assert_eq!(valid.active, [PanelCapability::Stop]);
+    let stale = status(&restored, &moved_id);
+    assert_eq!(stale.validity, PanelTrustValidity::NeedsReapproval);
+    assert_eq!(stale.selected, [PanelCapability::Stop]);
+    assert!(stale.active.is_empty());
+    let narrow = status(&restored, &narrowed_id);
+    assert_eq!(narrow.validity, PanelTrustValidity::Valid);
+    assert_eq!(narrow.contract_version, 2);
+    assert_eq!(narrow.active, [PanelCapability::Stop]);
+    assert_eq!(narrow.withdrawn_by_contract, [PanelCapability::ClaudeWrite]);
+    let unreadable = status(&restored, &unknown_id);
+    assert_eq!(unreadable.validity, PanelTrustValidity::Unreadable);
+    assert!(unreadable.active.is_empty());
+
+    assert!(restored.capability_verified(Provider::Claude, &kept_id, PanelCapability::Stop));
+    assert!(!restored.capability_verified(Provider::Claude, &moved_id, PanelCapability::Stop));
+    assert!(restored.capability_verified(Provider::Codex, &narrowed_id, PanelCapability::Stop));
+    assert!(!restored.capability_verified(
+        Provider::Codex,
+        &narrowed_id,
+        PanelCapability::ClaudeWrite
+    ));
+    assert!(!restored.capability_verified(Provider::Claude, &unknown_id, PanelCapability::Stop));
+    runtime.block_on(async {
+        assert_eq!(deliver(&restored, &kept_id, "kept").await, Ack::Durable);
+        assert_eq!(deliver(&restored, &moved_id, "moved").await, Ack::Queued);
+        // The user removes an invalid record; nothing else does.
+        assert_eq!(
+            restored
+                .revoke_panel_trust(Provider::Claude, &moved_id)
+                .await,
+            Ok(true)
+        );
+    });
+    restored.shutdown().unwrap();
+    assert_eq!(
+        Storage::open(&path).unwrap().panel_trust().unwrap().len(),
+        3
+    );
+}
+
+#[test]
+fn unreadable_approvals_start_without_trust_and_report_the_error() {
+    let (temp, path) = fixture();
+    drop(Storage::open(&path).unwrap());
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    let directory = temp.path().to_str().unwrap();
+    // One more row than a store may hold makes the whole list unreadable.
+    for index in 0..=64 {
+        raw.execute(
+            "INSERT INTO panel_trust VALUES (1, ?1, 1, 1, 1, 1, 0, ?2)",
+            rusqlite::params![format!("{index:064x}"), directory],
+        )
+        .unwrap();
+    }
+    drop(raw);
+    let mut host = bare_host(&path);
+    assert_eq!(
+        host.health().panel_trust_error,
+        Some(StorageError::InvalidSchema)
+    );
+    assert_eq!(host.health().startup_error, None);
+    assert!(host.panel_trust_status().is_empty());
+    let id = ConfigurationId::new(&format!("{:064x}", 0)).unwrap();
+    assert_eq!(
+        executor().block_on(deliver(&host, &id, "unread")),
+        Ack::Queued
+    );
+    host.shutdown().unwrap();
 }
