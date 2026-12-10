@@ -1,0 +1,123 @@
+/*
+ * Klauvie Warm Dark tokens.
+ * §2.3 values are copied verbatim from design/UI_DESIGN.md §2.3; D.4 additions from §2.4.
+ * Change a value only together with the design document.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Warm Dark (UI_DESIGN §2.3) */
+  --background: #2d2629;
+  --sidebar: #332b2e;
+  --surface: #3b3135;
+  --hover: #463a3f;
+  --border: #504348;
+  --text-primary: #f1e8df;
+  --text-secondary: #beb0ae;
+
+  /* Semantic status (§2.3) */
+  --status-success: #98cdaa;
+  --status-error: #f2a2a8;
+  --status-warning: #ebc58d;
+  --status-active: #a6c6e0;
+  --status-review: #d7c6f6;
+
+  /* Vie (§2.3) */
+  --vie-body: #d7c6f6;
+  --vie-highlight: #ede5fb;
+  --vie-shadow: #b39ad9;
+  --vie-blush: #f6b4c8;
+  --vie-eye: #3a2f4a;
+
+  /* Typography (§2.3) */
+  --font-sans: 'DM Sans', sans-serif;
+  --font-mono: 'JetBrains Mono', monospace;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-base: 14px;
+  --font-size-card-title: 16px;
+  --font-size-section-title: 20px;
+  --font-size-page-title: 24px;
+
+  /* Spacing (§2.3) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+
+  /* Component measurements (§2.3) */
+  --sidebar-width: 224px;
+  --header-height: 64px;
+  --content-padding: 24px;
+  --card-gap: 16px;
+  --control-height: 40px;
+  --nav-item-height: 44px;
+  --radius-card: 12px;
+  --radius-control: 10px;
+
+  /* D.4 additions (UI_DESIGN §2.4) */
+  --divider: color-mix(in srgb, var(--border) 70%, var(--background));
+  --p1-frame: color-mix(in srgb, var(--status-warning) 45%, var(--border));
+  --sel-frame: color-mix(in srgb, var(--status-review) 75%, var(--border));
+  --cc: #d5a78f;
+  --cx: #a9b8ca;
+  --cc-bg: color-mix(in srgb, var(--cc) 15%, var(--background));
+  --cx-bg: color-mix(in srgb, var(--cx) 15%, var(--background));
+  --scrollbar-thumb: #948787;
+
+  /* Paper (post-it) system (§2.4). Tone classes in components.css set the --paper-* set. */
+  --paper-ink: #2d2629;
+  --paper-cx-ink: #3d5573;
+  --paper-peach: #f3cbae;
+  --paper-lavender: #e3d7f8;
+  --paper-cream: #f1e8df;
+
+  /* Motion (§2.4) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --duration-popover-in: 140ms;
+  --duration-popover-out: 100ms;
+  --duration-chevron: 160ms;
+
+  --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.18);
+  --shadow-paper: 0 1px 1px rgba(0, 0, 0, 0.18), 0 8px 18px -6px rgba(0, 0, 0, 0.45);
+  --shadow-drawer: -12px 0 32px rgba(0, 0, 0, 0.32);
+}
+
+/*
+ * Tailwind theme: only project tokens exist as utilities. The default palette is removed so
+ * no off-system colour can slip in.
+ */
+@theme inline {
+  --color-*: initial;
+  --color-background: var(--background);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-hover: var(--hover);
+  --color-border: var(--border);
+  --color-divider: var(--divider);
+  --color-ink: var(--text-primary);
+  --color-ink-muted: var(--text-secondary);
+  --color-success: var(--status-success);
+  --color-error: var(--status-error);
+  --color-warning: var(--status-warning);
+  --color-active: var(--status-active);
+  --color-review: var(--status-review);
+  --color-vie: var(--vie-body);
+  --color-cc: var(--cc);
+  --color-cx: var(--cx);
+  --color-cc-bg: var(--cc-bg);
+  --color-cx-bg: var(--cx-bg);
+  --color-transparent: transparent;
+
+  --font-*: initial;
+  --font-sans: var(--font-sans);
+  --font-mono: var(--font-mono);
+
+  --radius-card: var(--radius-card);
+  --radius-control: var(--radius-control);
+
+  --ease-out: var(--ease-out);
+}

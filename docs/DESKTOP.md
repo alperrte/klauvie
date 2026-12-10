@@ -2,7 +2,7 @@
 
 > **Durum:** Onaylı mimari, 2026-12-06. Uygulama KL-007 task'larında yapılıyor. Bu belgedeki yapılar henüz kodda yoksa **planlı** sayılır. Uygulanan her parça kendi testleriyle doğrulanınca bu belge güncellenir.
 
-Bu belge Tauri 2 masaüstü kabuğunu ve Tauri'den bağımsız uygulama katmanını tanımlar. Hook IPC'si [IPC.md](IPC.md), kalıcılık ve runtime [STORAGE.md](STORAGE.md), sağlayıcı kanıtı [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md) belgesindedir. Görsel tasarım yerel `design/` belgelerindedir ve depoya girmez. Bu belgedeki ilk ekran tasarımı Dashboard v0.2.1'dir.
+Bu belge Tauri 2 masaüstü kabuğunu ve Tauri'den bağımsız uygulama katmanını tanımlar. Hook IPC'si [IPC.md](IPC.md), kalıcılık ve runtime [STORAGE.md](STORAGE.md), sağlayıcı kanıtı [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md) belgesindedir. Görsel tasarım yerel `design/` belgelerindedir ve depoya girmez. Bu belgedeki ilk ekran tasarımı Dashboard v0.3'tür: v0.2.1 davranışı ve D.4 görsel yönü (2026-12-10).
 
 ## Katmanlar
 

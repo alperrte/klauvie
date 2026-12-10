@@ -1,0 +1,21 @@
+[package]
+name = "klauvie-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Thin Tauri 2 desktop shell for Klauvie: window, tray and single instance."
+
+# Built only on Windows CI with `-p klauvie-desktop`; it is not a workspace default member.
+[lib]
+name = "klauvie_desktop"
+crate-type = ["rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+
+[dev-dependencies]
+serde_json = "1"

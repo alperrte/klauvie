@@ -54,6 +54,16 @@ jobs:
       - name: Formatting
         run: cargo fmt --check
 
+      - name: Desktop shell stays out of the default workspace build
+        run: |
+          cargo metadata --format-version 1 --no-deps --locked > "$RUNNER_TEMP/metadata.json"
+          node -e '
+            const m = require(process.argv[1]);
+            const names = m.workspace_default_members.map((id) => m.packages.find((p) => p.id === id).name);
+            if (names.includes("klauvie-desktop")) { console.error("klauvie-desktop must not be a default member"); process.exit(1); }
+            console.log("default members:", names.join(", "));
+          ' "$RUNNER_TEMP/metadata.json"
+
       - name: Static analysis
         run: cargo clippy --all-targets --locked -- -D warnings
 
@@ -91,3 +101,103 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
           key: ${{ steps.cargo-cache.outputs.cache-primary-key }}
+
+  frontend:
+    name: Desktop UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/desktop
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Formatting
+        run: npm run format:check
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Tests
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Production bundle checks
+        run: npm run check:dist
+
+      - name: Verify checks left tracked files unchanged
+        run: git diff --exit-code
+
+  desktop:
+    name: Desktop shell (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component clippy
+          rustc --version
+
+      - name: Restore Cargo dependency cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'spikes/agent-compatibility/Cargo.lock') }}
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+
+      - name: Install dependencies
+        working-directory: apps/desktop
+        run: npm ci
+
+      # The Tauri context embeds the built front end at compile time.
+      - name: Front-end build
+        working-directory: apps/desktop
+        run: npm run build
+
+      - name: Static analysis
+        run: cargo clippy -p klauvie-desktop --all-targets --locked -- -D warnings
+
+      - name: Automated tests
+        run: cargo test -p klauvie-desktop --locked
+
+      - name: Desktop release build
+        working-directory: apps/desktop
+        run: npm run tauri build -- --no-bundle
+
+      - name: Verify checks left tracked files unchanged
+        run: git diff --exit-code
