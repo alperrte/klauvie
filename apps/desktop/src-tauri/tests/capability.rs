@@ -17,7 +17,25 @@ fn main_capability_matches_snapshot() {
     assert_eq!(capability["windows"], json!(["main"]));
     assert_eq!(
         capability["permissions"],
-        json!(["core:event:allow-listen", "core:event:allow-unlisten"])
+        json!([
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-dashboard",
+            "allow-select-provider",
+            "allow-show-more-sessions",
+            "allow-session-notifications",
+            "allow-show-more-notifications",
+            "allow-health",
+            "allow-mark-read",
+            "allow-dismiss",
+            "allow-acknowledge-pending-summary",
+            "allow-retry-runtime",
+            "allow-open-workspace-folder",
+            "allow-panel-trust",
+            "allow-check-panel-trust",
+            "allow-approve-panel-trust",
+            "allow-revoke-panel-trust"
+        ])
     );
     assert!(capability.get("remote").is_none(), "no remote origins");
 }
@@ -36,4 +54,44 @@ fn only_the_main_capability_is_enabled() {
     assert_eq!(config["app"]["security"]["capabilities"], json!(["main"]));
     assert_eq!(config["app"]["withGlobalTauri"], json!(false));
     assert_eq!(config["app"]["security"]["freezePrototype"], json!(true));
+}
+
+/// Every command declared in `build.rs` is enabled by exactly one `allow-` permission, and
+/// every one is registered in `src/lib.rs`. A new command must appear in all three places.
+#[test]
+fn every_declared_command_is_registered_and_permitted() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let build = std::fs::read_to_string(root.join("build.rs")).unwrap();
+    let lib = std::fs::read_to_string(root.join("src/lib.rs")).unwrap();
+    let list = build
+        .split_once("const COMMANDS: &[&str] = &[")
+        .and_then(|(_, rest)| rest.split_once("];"))
+        .expect("build.rs declares COMMANDS")
+        .0;
+    let commands: Vec<&str> = list
+        .split(',')
+        .map(|item| item.trim().trim_matches('"'))
+        .filter(|item| !item.is_empty())
+        .collect();
+    let permissions = read_json("capabilities/main.json")["permissions"].clone();
+    let app_permissions: Vec<String> = permissions
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(Value::as_str)
+        .filter(|permission| permission.starts_with("allow-"))
+        .map(str::to_owned)
+        .collect();
+    assert_eq!(app_permissions.len(), commands.len());
+    for command in &commands {
+        let permission = format!("allow-{}", command.replace('_', "-"));
+        assert!(
+            app_permissions.contains(&permission),
+            "{permission} missing"
+        );
+        assert!(
+            lib.contains(&format!("commands::{command},")),
+            "{command} not registered"
+        );
+    }
 }

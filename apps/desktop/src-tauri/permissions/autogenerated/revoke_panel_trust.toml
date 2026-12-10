@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-revoke-panel-trust"
+description = "Enables the revoke_panel_trust command without any pre-configured scope."
+commands.allow = ["revoke_panel_trust"]
+
+[[permission]]
+identifier = "deny-revoke-panel-trust"
+description = "Denies the revoke_panel_trust command without any pre-configured scope."
+commands.deny = ["revoke_panel_trust"]

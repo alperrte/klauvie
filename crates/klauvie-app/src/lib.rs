@@ -4,15 +4,21 @@
 
 pub mod dto;
 mod error;
+mod folder;
 mod mapping;
 mod project_name;
 mod service;
+mod trust;
 
-pub use error::{AppError, InputField};
+pub use error::{AppError, InputField, TrustProblem};
+#[cfg(windows)]
+pub use folder::WindowsExplorer;
+pub use folder::{FolderOpener, FolderProblem, LocalDirectory, NoFolderOpener, local_directory};
 pub use project_name::project_name;
 pub use service::{
-    DRAWER_WINDOW, DashboardBackend, OTHER_SECTION_WINDOW, PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY,
-    RuntimeService, ServiceConfig, ShutdownReport, WindowPolicy, section_window,
+    DRAWER_WINDOW, DashboardBackend, FOLDER_INTERVAL, OTHER_SECTION_WINDOW,
+    PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
+    WindowPolicy, section_window,
 };
 
 // Tauri keeps managed state behind `Send + Sync` and moves command results across threads.
@@ -23,5 +29,7 @@ const _: fn() = || {
     assert_thread_safe::<dto::DashboardView>();
     assert_thread_safe::<dto::SessionNotificationsView>();
     assert_thread_safe::<dto::HealthView>();
+    assert_thread_safe::<dto::TrustView>();
+    assert_thread_safe::<LocalDirectory>();
     assert_thread_safe::<AppError>();
 };

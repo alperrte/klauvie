@@ -1,0 +1,250 @@
+/*
+ * Application shell (D.4 §21, DASHBOARD §9, §13): sidebar, header, monitoring chip, system strip.
+ * Below 900 px the sidebar becomes a 64 px rail.
+ */
+
+.app {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+  background: var(--background);
+}
+
+/* ---------- Sidebar ---------- */
+.side {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 14px 12px 16px;
+  background: var(--background);
+  border-right: 1px solid var(--divider);
+}
+.side-brand {
+  padding: 0 6px;
+  margin-bottom: 14px;
+}
+.nav {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  height: var(--nav-item-height);
+  padding: 0 10px 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.nav-item:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+.nav-item[aria-current='page'] {
+  background: var(--hover);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.nav-label {
+  min-width: 0;
+}
+.nav-count {
+  display: inline-grid;
+  place-items: center;
+  min-width: 24px;
+  height: 22px;
+  margin-left: auto;
+  padding: 0 7px;
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+/* ---------- Main column and header ---------- */
+.main {
+  display: grid;
+  grid-template-rows: var(--header-height) minmax(0, 1fr);
+  min-width: 0;
+  min-height: 0;
+}
+.top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 var(--content-padding);
+}
+.top-title {
+  margin-right: auto;
+  font-size: var(--font-size-page-title);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  background: var(--sidebar);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.chip-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+.chip-dot-active {
+  background: var(--status-active);
+}
+.chip-dot-warning {
+  background: var(--status-warning);
+}
+.chip-dot-error {
+  background: var(--status-error);
+}
+.chip-dot-secondary {
+  background: var(--text-secondary);
+}
+.scroller {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+.col {
+  padding: 0 var(--content-padding) 32px;
+}
+
+/* ---------- System strip (§9.2) ---------- */
+.strip {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 12px 12px 12px 14px;
+  border-radius: var(--radius-card);
+  background: var(--sidebar);
+}
+.strip-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 12px;
+}
+.strip-row + .strip-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--divider);
+}
+.strip-icon {
+  margin-top: 2px;
+}
+.strip-text {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  min-width: 0;
+}
+.strip-title {
+  font-weight: 600;
+}
+.strip-body {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.strip-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.strip-more {
+  justify-self: start;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+.strip-more:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+.mono-text {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+/* ---------- Startup failed (§9.2, row 1) ---------- */
+.startup-failed {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 56ch;
+  margin: 48px auto 0;
+  padding: 0 var(--content-padding);
+}
+.startup-title {
+  font-size: var(--font-size-section-title);
+  font-weight: 600;
+}
+.startup-body {
+  color: var(--text-secondary);
+}
+
+/* ---------- Narrow window: 64 px rail ---------- */
+@media (max-width: 899.98px) {
+  .app {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .side {
+    align-items: center;
+    padding: 12px 8px;
+  }
+  .side-brand {
+    justify-content: center;
+    padding: 0;
+    margin-bottom: 8px;
+  }
+  .nav-item {
+    position: relative;
+    justify-content: center;
+    width: 48px;
+    padding: 0;
+  }
+  .nav-count {
+    position: absolute;
+    top: 3px;
+    right: 2px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    background: var(--status-warning);
+    color: var(--background);
+    font-size: 11px;
+  }
+  .top-title {
+    font-size: var(--font-size-section-title);
+  }
+}

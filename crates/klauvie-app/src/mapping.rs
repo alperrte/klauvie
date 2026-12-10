@@ -207,6 +207,7 @@ pub fn health_view(health: &RuntimeHealth) -> HealthView {
         quarantined_recovery_copies: u32::try_from(health.quarantined_recovery_copies)
             .unwrap_or(u32::MAX),
         startup_failed: health.startup_error.is_some(),
+        trust_load_failed: health.panel_trust_error.is_some(),
     }
 }
 

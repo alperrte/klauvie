@@ -311,6 +311,8 @@ pub struct HealthView {
     pub maintenance_failed: bool,
     pub quarantined_recovery_copies: u32,
     pub startup_failed: bool,
+    /// Stored trust approvals could not be read at start; monitoring runs without them.
+    pub trust_load_failed: bool,
 }
 
 /// Notifications that arrived while Klauvie was closed. Shown once per process start.
@@ -411,6 +413,122 @@ pub struct SessionNotificationsView {
 pub struct MutationOutcome {
     /// False when the notification was already read or dismissed (idempotent).
     pub changed: bool,
+}
+
+/// A configuration named by the UI by its identity. The path is never sent from the UI.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ConfigurationRef {
+    pub provider: ProviderView,
+    pub configuration_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ScopeView {
+    User,
+    Project,
+}
+
+/// Where the user says a configuration's events come from: a declaration, not evidence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SurfaceView {
+    VsCodePanel,
+    Cli,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CapabilityView {
+    Stop,
+    ClaudeWrite,
+    ClaudePermissionRequest,
+    ClaudeAskUserQuestion,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrustValidityView {
+    Valid,
+    NeedsReapproval,
+    Unreadable,
+}
+
+/// The live connection check of one configuration. `Verified` is a prerequisite for trust,
+/// never trust itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionHealthView {
+    NotChecked,
+    Checking,
+    Configured,
+    Verified,
+    NeedsRepair,
+    Unknown,
+    Disconnected,
+}
+
+/// A stored approval, including invalid ones only the user may remove.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustRecordView {
+    pub provider: ProviderView,
+    pub configuration_id: String,
+    pub scope: Option<ScopeView>,
+    pub surface: Option<SurfaceView>,
+    pub directory: String,
+    pub approved_at: Millis,
+    pub contract_version: u16,
+    pub validity: TrustValidityView,
+    pub selected: Vec<CapabilityView>,
+    /// Selected, allowed by the current contract and valid: these produce state.
+    pub active: Vec<CapabilityView>,
+    /// Selected but no longer allowed by the current contract.
+    pub withdrawn: Vec<CapabilityView>,
+}
+
+/// Whether the current contract allows a capability for each declared surface.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CapabilityOptionView {
+    pub capability: CapabilityView,
+    pub vs_code_panel: bool,
+    pub cli: bool,
+}
+
+/// A provider configuration found on this computer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustCandidateView {
+    pub provider: ProviderView,
+    pub configuration_id: String,
+    pub scope: ScopeView,
+    pub directory: String,
+    pub health: ConnectionHealthView,
+    pub provider_review_may_be_required: bool,
+    pub capabilities: Vec<CapabilityOptionView>,
+    /// A stored approval exists for this configuration.
+    pub trusted: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustView {
+    pub contract_version: u16,
+    pub records: Vec<TrustRecordView>,
+    pub candidates: Vec<TrustCandidateView>,
+    pub load_failed: bool,
+}
+
+/// The user's explicit approval of the listed capabilities for one configuration.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct TrustApproval {
+    pub provider: ProviderView,
+    pub configuration_id: String,
+    pub surface: SurfaceView,
+    pub capabilities: Vec<CapabilityView>,
 }
 
 #[cfg(test)]

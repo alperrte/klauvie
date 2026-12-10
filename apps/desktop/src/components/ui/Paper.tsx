@@ -51,15 +51,24 @@ export interface PaperNoteProps extends NoteContent {
   index?: number;
   /** When set the note is a button (opens the session). */
   onOpen?: () => void;
+  /** Accessible name of the note button ("klauvie notu, Claude Code: izin bekliyor, 14:16. …"). */
+  label?: string;
   className?: string;
 }
 
 /** Post-it note on Vie's desk (D.4). The paper colour carries no meaning. */
-export function PaperNote({ tone, index = 0, onOpen, className, ...content }: PaperNoteProps) {
+export function PaperNote({
+  tone,
+  index = 0,
+  onOpen,
+  label,
+  className,
+  ...content
+}: PaperNoteProps) {
   const classes = cn('paper-note', `paper-${tone}`, `paper-tilt-${index % 3}`, className);
   if (onOpen) {
     return (
-      <button type="button" className={classes} onClick={onOpen}>
+      <button type="button" className={classes} aria-label={label} onClick={onOpen}>
         <NoteBody {...content} />
       </button>
     );

@@ -21,3 +21,6 @@ if (!window.matchMedia) {
 
 // jsdom has no canvas; axe-core probes it. Report "no 2D context" instead of logging noise.
 HTMLCanvasElement.prototype.getContext = (() => null) as HTMLCanvasElement['getContext'];
+
+// jsdom does no layout, so it has no scrollIntoView. Scrolling is checked on the running app.
+Element.prototype.scrollIntoView ??= () => {};

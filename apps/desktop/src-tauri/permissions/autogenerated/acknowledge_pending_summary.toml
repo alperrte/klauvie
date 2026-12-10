@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-acknowledge-pending-summary"
+description = "Enables the acknowledge_pending_summary command without any pre-configured scope."
+commands.allow = ["acknowledge_pending_summary"]
+
+[[permission]]
+identifier = "deny-acknowledge-pending-summary"
+description = "Denies the acknowledge_pending_summary command without any pre-configured scope."
+commands.deny = ["acknowledge_pending_summary"]

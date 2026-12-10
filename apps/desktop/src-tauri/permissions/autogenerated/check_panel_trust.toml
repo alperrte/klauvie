@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-check-panel-trust"
+description = "Enables the check_panel_trust command without any pre-configured scope."
+commands.allow = ["check_panel_trust"]
+
+[[permission]]
+identifier = "deny-check-panel-trust"
+description = "Denies the check_panel_trust command without any pre-configured scope."
+commands.deny = ["check_panel_trust"]

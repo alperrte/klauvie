@@ -12,7 +12,8 @@
     "codex": "unknown",
     "maintenanceFailed": false,
     "quarantinedRecoveryCopies": 0,
-    "startupFailed": false
+    "startupFailed": false,
+    "trustLoadFailed": false
   },
   "provider": "all",
   "sections": {

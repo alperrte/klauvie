@@ -1,0 +1,408 @@
+//! PanelTrust for the desktop: discovering configurations, live connection checks and the
+//! conversions to the UI contract. Approval and revocation go through `RuntimeHost` only;
+//! this crate never writes the trust table itself. Nothing here installs, repairs or changes
+//! a hook.
+
+use std::{
+    collections::HashMap,
+    path::PathBuf,
+    time::{Duration, Instant},
+};
+
+use klauvie_domain::{ConfigurationId, Provider};
+use klauvie_integrations::{
+    CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth,
+    DiscoveryInput, HealthCheck, HealthReport, PanelCapability, PanelSurface, PanelTrustStatus,
+    PanelTrustValidity, RuntimeHost, Scope, UnixMillis, discover, probe_receiver,
+    production_allowed,
+};
+
+use crate::{
+    AppError, InputField, TrustProblem,
+    dto::{
+        CapabilityOptionView, CapabilityView, ConfigurationRef, ConnectionHealthView, Millis,
+        ProviderView, ScopeView, SurfaceView, TrustCandidateView, TrustRecordView,
+        TrustValidityView, TrustView,
+    },
+    folder::local_directory,
+    mapping::provider_view,
+};
+
+/// How long one connection check may run.
+const CHECK_BUDGET: Duration = Duration::from_secs(5);
+/// A verified check older than this must be repeated before approval.
+pub const CHECK_VALIDITY: Duration = Duration::from_secs(10 * 60);
+/// Project folders taken from session workspaces for discovery.
+const MAX_PROJECTS: usize = 32;
+/// The forwarder hooks call, installed next to the desktop executable.
+const FORWARDER: &str = "klauvie-hook.exe";
+
+const CAPABILITIES: [PanelCapability; 4] = [
+    PanelCapability::Stop,
+    PanelCapability::ClaudeWrite,
+    PanelCapability::ClaudePermissionRequest,
+    PanelCapability::ClaudeAskUserQuestion,
+];
+
+struct Check {
+    configuration: Configuration,
+    check: HealthCheck,
+    started: Instant,
+}
+
+/// Connection checks started from the trust screen, keyed by provider and configuration id.
+#[derive(Default)]
+pub struct TrustChecks {
+    checks: HashMap<(Provider, String), Check>,
+}
+
+impl TrustChecks {
+    /// Starts a check of one discovered configuration, replacing an earlier one. Reads the
+    /// hook file and probes the local receiver; writes nothing.
+    pub fn start(
+        &mut self,
+        host: &RuntimeHost,
+        configuration: Configuration,
+        discovered: &[Configuration],
+    ) -> Result<(), AppError> {
+        let evidence = host.panel_delivery(&configuration).and_then(|delivery| {
+            ConnectionEvidence::from_confirmed_panel_delivery(&configuration, delivery).ok()
+        });
+        let overlapping = discovered
+            .iter()
+            .filter(|other| other.provider == configuration.provider && **other != configuration)
+            .cloned()
+            .collect();
+        let check = HealthCheck::start(
+            configuration.clone(),
+            forwarder(),
+            overlapping,
+            evidence,
+            CHECK_BUDGET,
+            probe_receiver,
+        )
+        .map_err(|_| AppError::Busy)?;
+        self.checks.insert(
+            (configuration.provider, configuration.wire_id()),
+            Check {
+                configuration,
+                check,
+                started: Instant::now(),
+            },
+        );
+        Ok(())
+    }
+
+    fn status(&mut self, configuration: &Configuration) -> Option<HealthReport> {
+        self.checks
+            .get_mut(&(configuration.provider, configuration.wire_id()))
+            .map(|check| check.check.poll())
+    }
+
+    /// A recent report that verifies exactly this configuration.
+    pub fn verified(&mut self, configuration: &Configuration) -> Option<HealthReport> {
+        let check = self
+            .checks
+            .get_mut(&(configuration.provider, configuration.wire_id()))?;
+        let report = check.check.poll();
+        (check.configuration == *configuration
+            && check.started.elapsed() < CHECK_VALIDITY
+            && report.verifies(configuration))
+        .then_some(report)
+    }
+
+    pub fn forget(&mut self, provider: Provider, configuration_id: &str) {
+        self.checks.remove(&(provider, configuration_id.to_owned()));
+    }
+}
+
+fn forwarder() -> PathBuf {
+    std::env::current_exe()
+        .map(|exe| exe.with_file_name(FORWARDER))
+        .unwrap_or_else(|_| PathBuf::from(FORWARDER))
+}
+
+/// Provider configurations on this computer: the user's own and those of the given session
+/// workspaces. Workspace values are untrusted, so only local directories are looked into.
+pub fn discover_configurations<'a>(
+    workspaces: impl Iterator<Item = &'a str>,
+) -> Vec<Configuration> {
+    let mut projects: Vec<PathBuf> = Vec::new();
+    for workspace in workspaces {
+        if projects.len() >= MAX_PROJECTS {
+            break;
+        }
+        if let Ok(directory) = local_directory(workspace) {
+            let path = directory.path().to_path_buf();
+            if !projects.contains(&path) {
+                projects.push(path);
+            }
+        }
+    }
+    let env_dir = |name| {
+        std::env::var_os(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    discover(&DiscoveryInput {
+        home: env_dir("USERPROFILE").or_else(|| env_dir("HOME")),
+        claude_config_dir: env_dir("CLAUDE_CONFIG_DIR"),
+        codex_home: env_dir("CODEX_HOME"),
+        explicit: Vec::new(),
+        projects,
+    })
+}
+
+/// A configuration id from the UI: the 64-character lowercase hex `wire_id`.
+pub fn configuration_id(reference: &ConfigurationRef) -> Result<(Provider, String), AppError> {
+    let id = &reference.configuration_id;
+    let valid = id.len() == 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    if !valid {
+        return Err(AppError::InvalidInput {
+            field: InputField::Configuration,
+        });
+    }
+    Ok((provider(reference.provider), id.clone()))
+}
+
+/// The discovered configuration with this identity, never a path from the UI.
+pub fn find(
+    discovered: &[Configuration],
+    provider: Provider,
+    id: &str,
+) -> Result<Configuration, AppError> {
+    discovered
+        .iter()
+        .find(|config| config.provider == provider && config.wire_id() == id)
+        .cloned()
+        .ok_or(AppError::Trust {
+            reason: TrustProblem::ConfigurationNotFound,
+        })
+}
+
+pub fn stored_id(id: &str) -> Result<ConfigurationId, AppError> {
+    ConfigurationId::new(id).map_err(|_| AppError::InvalidInput {
+        field: InputField::Configuration,
+    })
+}
+
+pub fn view(
+    statuses: &[PanelTrustStatus],
+    discovered: &[Configuration],
+    checks: &mut TrustChecks,
+    load_failed: bool,
+) -> Result<TrustView, AppError> {
+    let records = statuses
+        .iter()
+        .map(record_view)
+        .collect::<Result<Vec<_>, _>>()?;
+    let candidates = discovered
+        .iter()
+        .map(|config| {
+            let id = config.wire_id();
+            let report = checks.status(config);
+            TrustCandidateView {
+                provider: provider_view(config.provider),
+                trusted: statuses.iter().any(|status| {
+                    status.provider == config.provider && status.configuration.as_str() == id
+                }),
+                configuration_id: id,
+                scope: scope_view(config.scope),
+                directory: shown_directory(&config.directory.display().to_string()),
+                health: report.map_or(ConnectionHealthView::NotChecked, |report| {
+                    health_view(report.status)
+                }),
+                provider_review_may_be_required: report
+                    .is_some_and(|report| report.provider_review_may_be_required),
+                capabilities: options(config.provider),
+            }
+        })
+        .collect();
+    Ok(TrustView {
+        contract_version: CAPABILITY_CONTRACT_VERSION,
+        records,
+        candidates,
+        load_failed,
+    })
+}
+
+/// The capabilities that apply to a provider and whether the contract allows each one.
+fn options(provider: Provider) -> Vec<CapabilityOptionView> {
+    CAPABILITIES
+        .into_iter()
+        .filter(|capability| provider == Provider::Claude || *capability == PanelCapability::Stop)
+        .map(|capability| CapabilityOptionView {
+            capability: capability_view(capability),
+            vs_code_panel: production_allowed(provider, PanelSurface::VsCodePanel, capability),
+            cli: production_allowed(provider, PanelSurface::Cli, capability),
+        })
+        .collect()
+}
+
+fn record_view(status: &PanelTrustStatus) -> Result<TrustRecordView, AppError> {
+    let capabilities =
+        |list: &[PanelCapability]| list.iter().copied().map(capability_view).collect();
+    Ok(TrustRecordView {
+        provider: provider_view(status.provider),
+        configuration_id: status.configuration.as_str().to_owned(),
+        scope: status.scope.map(scope_view),
+        surface: status.surface.map(|surface| match surface {
+            PanelSurface::VsCodePanel => SurfaceView::VsCodePanel,
+            PanelSurface::Cli => SurfaceView::Cli,
+        }),
+        directory: shown_directory(&status.directory),
+        approved_at: Millis::new(UnixMillis::try_from(status.approved_at)?.0)?,
+        contract_version: status.contract_version,
+        validity: match status.validity {
+            PanelTrustValidity::Valid => TrustValidityView::Valid,
+            PanelTrustValidity::NeedsReapproval => TrustValidityView::NeedsReapproval,
+            PanelTrustValidity::Unreadable => TrustValidityView::Unreadable,
+        },
+        selected: capabilities(&status.selected),
+        active: capabilities(&status.active),
+        withdrawn: capabilities(&status.withdrawn_by_contract),
+    })
+}
+
+/// The directory as the user knows it. Discovery stores canonical Windows paths, which carry
+/// the `\\?\` verbatim prefix; it is display noise, so a local path loses it and a share
+/// goes back to `\\server\share`. Text only: identity is the configuration id.
+fn shown_directory(directory: &str) -> String {
+    if let Some(share) = directory.strip_prefix("\\\\?\\UNC\\") {
+        return format!("\\\\{share}");
+    }
+    directory
+        .strip_prefix("\\\\?\\")
+        .unwrap_or(directory)
+        .to_owned()
+}
+
+fn health_view(health: ConnectionHealth) -> ConnectionHealthView {
+    match health {
+        ConnectionHealth::Checking => ConnectionHealthView::Checking,
+        ConnectionHealth::Configured => ConnectionHealthView::Configured,
+        ConnectionHealth::Verified => ConnectionHealthView::Verified,
+        ConnectionHealth::NeedsRepair => ConnectionHealthView::NeedsRepair,
+        ConnectionHealth::Unknown => ConnectionHealthView::Unknown,
+        ConnectionHealth::Disconnected => ConnectionHealthView::Disconnected,
+    }
+}
+
+fn scope_view(scope: Scope) -> ScopeView {
+    match scope {
+        Scope::User => ScopeView::User,
+        Scope::Project => ScopeView::Project,
+    }
+}
+
+pub fn provider(provider: ProviderView) -> Provider {
+    match provider {
+        ProviderView::Claude => Provider::Claude,
+        ProviderView::Codex => Provider::Codex,
+    }
+}
+
+pub fn surface(surface: SurfaceView) -> PanelSurface {
+    match surface {
+        SurfaceView::VsCodePanel => PanelSurface::VsCodePanel,
+        SurfaceView::Cli => PanelSurface::Cli,
+    }
+}
+
+pub fn capability(capability: CapabilityView) -> PanelCapability {
+    match capability {
+        CapabilityView::Stop => PanelCapability::Stop,
+        CapabilityView::ClaudeWrite => PanelCapability::ClaudeWrite,
+        CapabilityView::ClaudePermissionRequest => PanelCapability::ClaudePermissionRequest,
+        CapabilityView::ClaudeAskUserQuestion => PanelCapability::ClaudeAskUserQuestion,
+    }
+}
+
+fn capability_view(capability: PanelCapability) -> CapabilityView {
+    match capability {
+        PanelCapability::Stop => CapabilityView::Stop,
+        PanelCapability::ClaudeWrite => CapabilityView::ClaudeWrite,
+        PanelCapability::ClaudePermissionRequest => CapabilityView::ClaudePermissionRequest,
+        PanelCapability::ClaudeAskUserQuestion => CapabilityView::ClaudeAskUserQuestion,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reference(id: &str) -> ConfigurationRef {
+        ConfigurationRef {
+            provider: ProviderView::Claude,
+            configuration_id: id.into(),
+        }
+    }
+
+    #[test]
+    fn configuration_ids_must_be_lowercase_hex_wire_ids() {
+        assert!(configuration_id(&reference(&"a1".repeat(32))).is_ok());
+        for id in [
+            "",
+            "abc",
+            &"A".repeat(64),
+            &"g".repeat(64),
+            &"a".repeat(65),
+            &format!("{} ", "a".repeat(63)),
+        ] {
+            assert_eq!(
+                configuration_id(&reference(id)),
+                Err(AppError::InvalidInput {
+                    field: InputField::Configuration
+                }),
+                "{id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn options_follow_the_capability_contract() {
+        let claude = options(Provider::Claude);
+        assert_eq!(claude.len(), 4);
+        assert!(
+            claude
+                .iter()
+                .all(|option| option.vs_code_panel && !option.cli)
+        );
+        let codex = options(Provider::Codex);
+        assert_eq!(
+            codex,
+            vec![CapabilityOptionView {
+                capability: CapabilityView::Stop,
+                vs_code_panel: true,
+                cli: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn directories_are_shown_without_the_verbatim_prefix() {
+        assert_eq!(
+            shown_directory(r"\\?\C:\Users\dev\.claude"),
+            r"C:\Users\dev\.claude"
+        );
+        assert_eq!(
+            shown_directory(r"\\?\UNC\server\share\.codex"),
+            r"\\server\share\.codex"
+        );
+        assert_eq!(shown_directory(r"C:\work\.claude"), r"C:\work\.claude");
+        assert_eq!(shown_directory("/home/dev/.claude"), "/home/dev/.claude");
+    }
+
+    #[test]
+    fn an_unknown_configuration_is_not_found() {
+        assert_eq!(
+            find(&[], Provider::Claude, &"a".repeat(64)),
+            Err(AppError::Trust {
+                reason: TrustProblem::ConfigurationNotFound
+            })
+        );
+    }
+}

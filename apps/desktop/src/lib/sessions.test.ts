@@ -1,0 +1,210 @@
+import { describe, expect, it } from 'vitest';
+
+import { MINUTE, NOW, notification, session } from '../test/factories';
+import {
+  cardTime,
+  deskNotes,
+  drawerTime,
+  lastKnownLabel,
+  needsShortId,
+  notificationStatus,
+  providerTotals,
+  sessionKey,
+  sessionStatus,
+  statusSentence,
+  waitingTotal,
+} from './sessions';
+
+describe('sessionStatus', () => {
+  it('maps the domain state to a UI status', () => {
+    expect(sessionStatus(session())).toBe('permission');
+    expect(
+      sessionStatus(session({ state: { kind: 'needsAttention', attention: 'question' } })),
+    ).toBe('question');
+    expect(sessionStatus(session({ state: { kind: 'needsAttention', attention: 'other' } }))).toBe(
+      'attention',
+    );
+    expect(sessionStatus(session({ state: { kind: 'readyToReview' } }))).toBe('review');
+    expect(sessionStatus(session({ state: { kind: 'activityObserved' } }))).toBe('activity');
+    expect(sessionStatus(session({ state: { kind: 'unknown' } }))).toBe('unknown');
+  });
+
+  it('shows an ended session as ended whatever its last state', () => {
+    expect(sessionStatus(session({ lifecycle: 'ended' }))).toBe('ended');
+  });
+});
+
+describe('lastKnownLabel', () => {
+  it('speaks in the past tense only for LastKnown sessions', () => {
+    expect(lastKnownLabel(session())).toBeUndefined();
+    expect(lastKnownLabel(session({ freshness: 'lastKnown' }))).toBe(
+      'Yeniden başlatmadan önce: izin bekliyordu',
+    );
+    expect(
+      lastKnownLabel(session({ freshness: 'lastKnown', state: { kind: 'readyToReview' } })),
+    ).toBe('Yeniden başlatmadan önce: incelemeye hazırdı');
+  });
+});
+
+describe('statusSentence', () => {
+  it('never claims success for a stop', () => {
+    const sentence = statusSentence(session({ state: { kind: 'readyToReview' } }));
+    expect(sentence).toContain('başarıyla bittiği anlamına gelmez');
+  });
+
+  it('names the activity category and says it is not live', () => {
+    const sentence = statusSentence(
+      session({
+        state: { kind: 'activityObserved' },
+        lastActivity: { category: 'fileEdit', toolName: 'Write', at: NOW },
+      }),
+    );
+    expect(sentence).toBe(
+      'Bu oturumda en son dosya düzenleme görüldü. Ajanın şu an çalıştığını göstermez.',
+    );
+  });
+});
+
+describe('cardTime (single-time rule)', () => {
+  it('shows the waiting duration for a live P1 session', () => {
+    const time = cardTime(session(), NOW);
+    expect(time.text).toBe('12 dk');
+    expect(time.title).toMatch(/^Bu durumda geçen süre · başlangıç /);
+  });
+
+  it('falls back to lastSeenAt when the state change time is unknown', () => {
+    const time = cardTime(session({ stateChangedAt: null, lastSeenAt: NOW - 3 * MINUTE }), NOW);
+    expect(time.text).toBe('3 dk');
+  });
+
+  it('shows relative times for review, activity, LastKnown and ended', () => {
+    expect(cardTime(session({ state: { kind: 'readyToReview' } }), NOW).text).toBe('12 dk önce');
+    expect(
+      cardTime(
+        session({
+          state: { kind: 'activityObserved' },
+          lastActivity: { category: 'search', toolName: null, at: NOW - 2 * MINUTE },
+        }),
+        NOW,
+      ).text,
+    ).toBe('2 dk önce');
+    expect(
+      cardTime(session({ freshness: 'lastKnown', lastSeenAt: NOW - 30 * MINUTE }), NOW).text,
+    ).toBe('30 dk önce');
+    expect(cardTime(session({ lifecycle: 'ended' }), NOW).text).toBe('12 dk önce');
+  });
+
+  it('labels an unknown state with its last event', () => {
+    expect(cardTime(session({ state: { kind: 'unknown' } }), NOW).text).toBe('son olay 12 dk önce');
+  });
+});
+
+describe('drawerTime', () => {
+  it('gives a duration and start for live waiting sessions only', () => {
+    expect(drawerTime(session(), NOW)).toMatch(/^12 dk · başlangıç \d\d:\d\d$/);
+    expect(drawerTime(session({ freshness: 'lastKnown' }), NOW)).toMatch(/^Başlangıç \d\d:\d\d$/);
+    expect(drawerTime(session({ state: { kind: 'readyToReview' } }), NOW)).toMatch(/^Başlangıç /);
+  });
+});
+
+describe('needsShortId', () => {
+  it('adds a short id only when project and provider repeat', () => {
+    const a = session({ sessionId: 'aaaa-1' });
+    const b = session({ sessionId: 'bbbb-2' });
+    const c = session({ sessionId: 'cccc-3', provider: 'codex' });
+    const d = session({ sessionId: 'dddd-4', projectName: 'other' });
+    const marked = needsShortId([a, b, c, d]);
+    expect([...marked].sort()).toEqual([sessionKey(a), sessionKey(b)].sort());
+  });
+});
+
+describe('deskNotes', () => {
+  it('keeps unread notes only, one per session, P1 first and oldest first', () => {
+    const older = notification({ sessionId: 's1', createdAt: NOW - 30 * MINUTE });
+    const newer = notification({ sessionId: 's2', createdAt: NOW - 5 * MINUTE });
+    const review = notification({
+      sessionId: 's3',
+      kind: { kind: 'readyToReview' },
+      priority: 'p2',
+      createdAt: NOW - MINUTE,
+    });
+    const read = notification({ sessionId: 's4', readAt: NOW });
+    const dismissed = notification({ sessionId: 's5', dismissedAt: NOW });
+    const sameSessionP2 = notification({
+      sessionId: 's1',
+      kind: { kind: 'readyToReview' },
+      priority: 'p2',
+      createdAt: NOW,
+    });
+    const desk = deskNotes([review, newer, read, dismissed, sameSessionP2, older]);
+    expect(desk.notes.map((n) => n.receipt)).toEqual([
+      older.receipt,
+      newer.receipt,
+      review.receipt,
+    ]);
+    expect(desk.rest).toBe(0);
+  });
+
+  it('shows at most three notes and counts the rest', () => {
+    const items = Array.from({ length: 5 }, (_, index) =>
+      notification({
+        sessionId: `s${index}`,
+        kind: { kind: 'readyToReview' },
+        priority: 'p2',
+        createdAt: NOW - index * MINUTE,
+      }),
+    );
+    const desk = deskNotes(items, true);
+    expect(desk.notes).toHaveLength(3);
+    expect(desk.notes[0]?.sessionId).toBe('s0');
+    expect(desk.rest).toBe(2);
+    expect(desk.restIsLowerBound).toBe(true);
+  });
+
+  it('orders equal times by receipt as 64-bit values', () => {
+    const a = notification({ sessionId: 'x', receipt: '9007199254740993', priority: 'p2' });
+    const b = notification({ sessionId: 'y', receipt: '9007199254740992', priority: 'p2' });
+    expect(deskNotes([b, a]).notes.map((n) => n.sessionId)).toEqual(['x', 'y']);
+  });
+});
+
+describe('notificationStatus', () => {
+  it('maps notification kinds', () => {
+    expect(notificationStatus({ kind: 'readyToReview' })).toBe('review');
+    expect(notificationStatus({ kind: 'needsAttention', attention: 'other' })).toBe('attention');
+  });
+});
+
+describe('counts', () => {
+  const counts = [
+    {
+      provider: 'claude' as const,
+      state: { kind: 'needsAttention' as const, attention: 'permission' as const },
+      lifecycle: 'observed' as const,
+      freshness: 'liveVerified' as const,
+      count: 2,
+    },
+    {
+      provider: 'codex' as const,
+      state: { kind: 'needsAttention' as const, attention: 'question' as const },
+      lifecycle: 'observed' as const,
+      freshness: 'lastKnown' as const,
+      count: 4,
+    },
+    {
+      provider: 'codex' as const,
+      state: { kind: 'readyToReview' as const },
+      lifecycle: 'ended' as const,
+      freshness: 'liveVerified' as const,
+      count: 1,
+    },
+  ];
+
+  it('sums sessions per provider', () => {
+    expect(providerTotals(counts)).toEqual({ all: 7, claude: 2, codex: 5 });
+  });
+
+  it('counts live waiting sessions only for the badge', () => {
+    expect(waitingTotal(counts)).toBe(2);
+  });
+});

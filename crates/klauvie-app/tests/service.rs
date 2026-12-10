@@ -9,13 +9,16 @@ use std::{
 };
 
 use klauvie_app::{
-    AppError, DRAWER_WINDOW, DashboardBackend, InputField, OTHER_SECTION_WINDOW,
-    PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
+    AppError, DRAWER_WINDOW, DashboardBackend, FOLDER_INTERVAL, FolderProblem, InputField,
+    OTHER_SECTION_WINDOW, PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig,
+    ShutdownReport, TrustProblem,
     dto::{
-        AgentStateView, AttentionView, DashboardView, FreshnessView, NotificationKindView,
-        NotificationList, PriorityView, ProviderFilter, ProviderView, Receipt, Revision,
-        SectionKind, SectionView, SessionRef, SessionView,
+        AgentStateView, AttentionView, CapabilityView, ConfigurationRef, ConnectionHealthView,
+        DashboardView, FreshnessView, NotificationKindView, NotificationList, PriorityView,
+        ProviderFilter, ProviderView, Receipt, Revision, ScopeView, SectionKind, SectionView,
+        SessionRef, SessionView, SurfaceView, TrustApproval,
     },
+    local_directory,
 };
 use klauvie_core::{RegistryLimits, SignalEvidence};
 use klauvie_domain::{
@@ -804,4 +807,205 @@ fn drawer_lists_notifications_outside_the_dashboard_list_and_accepts_their_recei
         invalid
     );
     assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+/// One session in an existing local folder, one with a path from another system and one
+/// without a workspace.
+fn seed_workspaces(path: &Path, workspace: &Path) {
+    submit(
+        path,
+        [
+            event(
+                "session-local",
+                workspace.to_str().unwrap(),
+                EventKind::Stop,
+                1,
+            ),
+            event(
+                "session-foreign",
+                "/home/dev/other-repo/",
+                EventKind::Stop,
+                1,
+            ),
+        ],
+    );
+    bulk(path, "session-bare", 1, AgentState::ReadyToReview);
+}
+
+#[test]
+fn workspace_folders_open_only_for_sessions_in_view_and_only_local_directories() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    std::fs::create_dir(&workspace).unwrap();
+    seed_workspaces(&path, &workspace);
+    let (service, _) = service(&path);
+
+    // Before any view no session is known, so nothing is opened.
+    assert_eq!(
+        block_on(service.workspace_folder(claude("session-local"))),
+        Err(AppError::NotFound)
+    );
+    dashboard(&service);
+    let folder = block_on(service.workspace_folder(claude("session-local"))).unwrap();
+    assert_eq!(
+        folder.path(),
+        local_directory(workspace.to_str().unwrap()).unwrap().path()
+    );
+    assert!(!folder.path().to_str().unwrap().starts_with(r"\\"));
+    // A second request within the interval is refused without touching the folder.
+    assert_eq!(
+        block_on(service.workspace_folder(claude("session-local"))),
+        Err(AppError::RateLimited)
+    );
+    std::thread::sleep(FOLDER_INTERVAL);
+    assert!(block_on(service.workspace_folder(claude("session-local"))).is_ok());
+
+    assert_eq!(
+        block_on(service.workspace_folder(claude("session-bare-0"))),
+        Err(AppError::Folder {
+            reason: FolderProblem::NoWorkspace
+        })
+    );
+    let foreign = block_on(service.workspace_folder(claude("session-foreign")));
+    assert!(
+        matches!(
+            foreign,
+            Err(AppError::Folder {
+                reason: FolderProblem::Invalid | FolderProblem::NotFound
+            })
+        ),
+        "{foreign:?}"
+    );
+    assert_eq!(
+        block_on(service.workspace_folder(claude("not-a-session"))),
+        Err(AppError::NotFound)
+    );
+}
+
+fn reference(provider: ProviderView, configuration_id: &str) -> ConfigurationRef {
+    ConfigurationRef {
+        provider,
+        configuration_id: configuration_id.to_owned(),
+    }
+}
+
+#[test]
+fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_check() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    std::fs::create_dir_all(workspace.join(".claude")).unwrap();
+    seed_workspaces(&path, &workspace);
+    let (service, _) = service(&path);
+    dashboard(&service);
+
+    let view = block_on(service.trust()).unwrap();
+    assert_eq!(view.contract_version, 2);
+    assert!(view.records.is_empty());
+    assert!(!view.load_failed);
+    let candidate = view
+        .candidates
+        .iter()
+        .find(|candidate| candidate.scope == ScopeView::Project)
+        .expect("the workspace's .claude folder is discovered");
+    assert_eq!(candidate.provider, ProviderView::Claude);
+    assert_eq!(candidate.health, ConnectionHealthView::NotChecked);
+    assert!(!candidate.trusted);
+    assert_eq!(candidate.capabilities.len(), 4);
+
+    // A verified connection check is required first; nothing is stored.
+    let approval = TrustApproval {
+        provider: ProviderView::Claude,
+        configuration_id: candidate.configuration_id.clone(),
+        surface: SurfaceView::VsCodePanel,
+        capabilities: vec![CapabilityView::Stop],
+    };
+    assert_eq!(
+        block_on(service.approve_trust(approval)),
+        Err(AppError::Trust {
+            reason: TrustProblem::HealthNotVerified
+        })
+    );
+    assert!(block_on(service.trust()).unwrap().records.is_empty());
+}
+
+#[test]
+fn trust_requests_name_known_configurations_by_their_wire_id() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    let unknown = "ab".repeat(32);
+    for invalid in [
+        "",
+        "C:\\Users\\dev\\.claude",
+        &"AB".repeat(32),
+        &"a".repeat(63),
+    ] {
+        let invalid_input = Err(AppError::InvalidInput {
+            field: InputField::Configuration,
+        });
+        assert_eq!(
+            block_on(service.check_trust(reference(ProviderView::Claude, invalid))),
+            invalid_input
+        );
+        assert_eq!(
+            block_on(service.revoke_trust(reference(ProviderView::Claude, invalid))),
+            invalid_input
+        );
+    }
+    assert_eq!(
+        block_on(service.check_trust(reference(ProviderView::Codex, &unknown))),
+        Err(AppError::Trust {
+            reason: TrustProblem::ConfigurationNotFound
+        })
+    );
+    assert_eq!(
+        block_on(service.approve_trust(TrustApproval {
+            provider: ProviderView::Claude,
+            configuration_id: unknown.clone(),
+            surface: SurfaceView::Cli,
+            capabilities: vec![CapabilityView::Stop],
+        })),
+        Err(AppError::Trust {
+            reason: TrustProblem::ConfigurationNotFound
+        })
+    );
+    // Revoking needs no discovery, so an invalid record can always be removed.
+    assert_eq!(
+        block_on(service.revoke_trust(reference(ProviderView::Claude, &unknown))),
+        Err(AppError::NotFound)
+    );
+}
+
+/// The app layer reaches stored data only through `RuntimeHost`; the trust table in
+/// particular is written by the runtime alone.
+#[test]
+fn the_app_layer_never_opens_storage_directly() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    assert!(!manifest.contains("rusqlite"));
+    let mut sources = vec![root.join("src")];
+    let mut checked = 0;
+    while let Some(dir) = sources.pop() {
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                sources.push(path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path).unwrap();
+            for forbidden in [
+                "Storage::",
+                "rusqlite",
+                "upsert_panel_trust",
+                "delete_panel_trust",
+            ] {
+                assert!(
+                    !text.contains(forbidden),
+                    "{} uses {forbidden}",
+                    path.display()
+                );
+            }
+            checked += 1;
+        }
+    }
+    assert!(checked >= 5);
 }

@@ -1,3 +1,29 @@
+//! Declares the application commands so each needs its own permission in a capability.
+//! Without an app manifest Tauri would allow every registered command.
+
+/// Every `#[tauri::command]` of `src/commands.rs`. `tests/capability.rs` checks the list.
+const COMMANDS: &[&str] = &[
+    "dashboard",
+    "select_provider",
+    "show_more_sessions",
+    "session_notifications",
+    "show_more_notifications",
+    "health",
+    "mark_read",
+    "dismiss",
+    "acknowledge_pending_summary",
+    "retry_runtime",
+    "open_workspace_folder",
+    "panel_trust",
+    "check_panel_trust",
+    "approve_panel_trust",
+    "revoke_panel_trust",
+];
+
 fn main() {
-    tauri_build::build();
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),
+    )
+    .expect("failed to run the Tauri build script");
 }

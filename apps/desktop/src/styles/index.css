@@ -3,3 +3,6 @@
 @import './base.css';
 @import './scrollbar.css';
 @import './components.css';
+@import './shell.css';
+@import './dashboard.css';
+@import './integrations.css';
