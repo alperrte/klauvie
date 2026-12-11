@@ -3,6 +3,7 @@ import { useId } from 'react';
 import { vieHeroSrc } from '../../assets/provisional';
 import type { DashboardView, SessionView } from '../../api/types';
 import { paperToneFor } from '../../lib/paper';
+import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
   NOTE_SAYS,
   deskNotes,
@@ -50,6 +51,9 @@ function Summary({ waiting, review }: { waiting: number; review: number }) {
  */
 export function Desk({ view, sessions, now, onOpen }: DeskProps) {
   const headingId = useId();
+  // Mirrors the CSS that hides Vie's sentence on short, narrow windows (dashboard.css), so the
+  // accessible name always contains exactly the visible text.
+  const sentenceHidden = useMediaQuery('(max-width: 899.98px) and (max-height: 640px)');
   const desk = deskNotes(view.notifications, view.moreNotifications);
 
   if (desk.notes.length === 0) {
@@ -87,7 +91,7 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
                 status={kind}
                 time={time}
                 {...(says ? { says } : {})}
-                label={`${title} notu, ${PROVIDER_NAME[note.provider]}: ${statusLabel(kind).toLocaleLowerCase('tr-TR')}, ${time}. Ayrıntıyı aç`}
+                label={`${[title, sentenceHidden ? undefined : says, statusLabel(kind), time].filter(Boolean).join(' ')}. ${PROVIDER_NAME[note.provider]}. Ayrıntıyı aç`}
                 onOpen={() => onOpen(refOf(note))}
               />
             </li>

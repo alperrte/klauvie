@@ -57,3 +57,7 @@ coverage/
 /design/
 /.impeccable/
 /.playwright-mcp/
+
+# Playwright
+test-results/
+playwright-report/

@@ -103,7 +103,9 @@ describe('Dashboard', () => {
       'button',
     );
     expect(notes).toHaveLength(2);
-    expect(notes[0]).toHaveAccessibleName(/^klauvie notu, Claude Code: izin bekliyor/);
+    expect(notes[0]).toHaveAccessibleName(
+      /^klauvie .*İzin bekliyor .*\. Claude Code\. Ayrıntıyı aç$/,
+    );
     await userEvent.click(notes[1]!);
     expect(onOpen).toHaveBeenCalledWith({ provider: 'codex', sessionId: 's-review' });
     await expectNoAxeViolations(container);

@@ -79,6 +79,10 @@
   letter-spacing: 0.02em;
   line-height: 1;
 }
+.pmark::before,
+.pmark-paper::before {
+  content: attr(data-letters);
+}
 .pmark-claude {
   background: var(--cc-bg);
   color: var(--cc);

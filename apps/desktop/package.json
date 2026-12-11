@@ -13,7 +13,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "check:dist": "node scripts/check-dist.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {
     "@fontsource/dm-sans": "5.3.1",
@@ -25,6 +26,7 @@
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/vite": "4.3.5",
     "@tauri-apps/cli": "2.13.0",
     "@testing-library/dom": "10.4.2",

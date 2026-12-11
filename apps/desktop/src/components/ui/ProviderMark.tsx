@@ -18,7 +18,7 @@ export interface ProviderMarkProps {
 
 /**
  * Provisional CC/Cx monogram (DASHBOARD §8). Not a provider logo. Claude is a rounded square,
- * Codex a circle, so the two differ by shape and letters, not colour alone. Always decorative:
+ * Codex a circle, so the two differ by shape and letters, not colour alone. Always decorative; the letters are drawn by CSS (data-letters) so they are not text content:
  * the provider name is written next to it.
  */
 export function ProviderMark({
@@ -30,18 +30,19 @@ export function ProviderMark({
   const letters = provider === 'claude' ? 'CC' : 'Cx';
   if (surface === 'paper') {
     return (
-      <span aria-hidden="true" className={cn('pmark-paper', `pmark-${provider}`, className)}>
-        {letters}
-      </span>
+      <span
+        aria-hidden="true"
+        data-letters={letters}
+        className={cn('pmark-paper', `pmark-${provider}`, className)}
+      />
     );
   }
   return (
     <span
       aria-hidden="true"
+      data-letters={letters}
       className={cn('pmark', `pmark-${provider}`, className)}
       style={{ width: size, height: size, fontSize: Math.max(10, Math.round(size * 0.4)) }}
-    >
-      {letters}
-    </span>
+    />
   );
 }
