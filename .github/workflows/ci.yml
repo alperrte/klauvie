@@ -144,6 +144,12 @@ jobs:
       - name: Production bundle checks
         run: npm run check:dist
 
+      - name: Install headless Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests (headless, mocked backend)
+        run: npx playwright test
+
       - name: Verify checks left tracked files unchanged
         run: git diff --exit-code
 

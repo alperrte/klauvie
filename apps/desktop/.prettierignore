@@ -3,3 +3,5 @@ node_modules
 src-tauri
 coverage
 package-lock.json
+test-results
+playwright-report

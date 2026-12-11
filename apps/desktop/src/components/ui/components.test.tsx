@@ -50,9 +50,9 @@ describe('ProviderMark and status', () => {
       </>,
     );
     const marks = container.querySelectorAll('[aria-hidden="true"]');
-    expect(marks[0]).toHaveTextContent('CC');
+    expect(marks[0]).toHaveAttribute('data-letters', 'CC');
     expect(marks[0]).toHaveClass('pmark', 'pmark-claude');
-    expect(marks[1]).toHaveTextContent('Cx');
+    expect(marks[1]).toHaveAttribute('data-letters', 'Cx');
     expect(marks[1]).toHaveClass('pmark-paper', 'pmark-codex');
   });
 

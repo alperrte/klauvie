@@ -85,7 +85,7 @@ describe('App shell', () => {
     const user = userEvent.setup();
     backend(populated());
     render(<App />);
-    await user.click(await screen.findByRole('button', { name: /^klauvie notu/ }));
+    await user.click(await screen.findByRole('button', { name: /^klauvie .*Ayrıntıyı aç$/ }));
     expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
     expect(invoke).toHaveBeenCalledWith('session_notifications', {
       session: { provider: 'claude', sessionId: 's-wait' },

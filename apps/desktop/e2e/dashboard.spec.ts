@@ -1,0 +1,253 @@
+import { expect, test } from '@playwright/test';
+
+import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
+import { populated, trustView } from './fixtures';
+import { callsOf, commandsOf, type MockSetup } from './tauri-mock';
+import {
+  dashboard,
+  notification,
+  session,
+  counts,
+  NOW,
+  MINUTE,
+  health,
+} from '../src/test/factories';
+
+const setup = (): MockSetup => ({ dashboard: populated(), trust: trustView() });
+
+test.describe('Dashboard', () => {
+  test('lists sessions by section and keeps last-known apart', async ({ page }) => {
+    await open(page, setup());
+    await expect(page.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'notlar-api' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: /Seni bekleyenler/ })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'eski-proje' })).toBeVisible();
+    await expect(page.getByText('İzleniyor')).toBeVisible();
+  });
+
+  test('provider filter asks the backend and narrows the list', async ({ page }) => {
+    await open(page, setup());
+    await page.getByRole('button', { name: /^Sağlayıcı/ }).click();
+    await page.getByRole('option', { name: 'Codex' }).click();
+    await expect(page.getByRole('article', { name: 'notlar-api' })).toBeVisible();
+    await expect(page.getByRole('article', { name: 'klauvie' })).toHaveCount(0);
+    const calls = await callsOf(page);
+    expect(calls.find((c) => c.cmd === 'select_provider')?.args).toEqual({ provider: 'codex' });
+
+    await page.getByRole('button', { name: /^Sağlayıcı/ }).click();
+    await page.getByRole('option', { name: 'Tüm sağlayıcılar' }).click();
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+  });
+
+  test('opens the session detail from a card and closes it again', async ({ page }) => {
+    await open(page, setup());
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    const drawer = page.getByRole('complementary', { name: 'klauvie' });
+    await expect(drawer).toBeVisible();
+    const calls = await callsOf(page);
+    expect(calls.find((c) => c.cmd === 'session_notifications')?.args).toEqual({
+      session: { provider: 'claude', sessionId: 's-wait' },
+    });
+    expect(await commandsOf(page)).not.toContain('mark_read');
+    await expect(drawer.getByRole('button', { name: 'Oturuma git' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+  });
+
+  test('shows the empty desk and the §10.3 empty state without sessions', async ({ page }) => {
+    await open(page, { dashboard: dashboard(), trust: trustView() });
+    await expect(page.getByText('Henüz oturum yok.')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Masa boş, okunmamış not yok.' })).toBeVisible();
+  });
+});
+
+test.describe('Vie desk (post-it selection)', () => {
+  test('one note per session, unread only, most urgent first', async ({ page }) => {
+    const a = session({ sessionId: 'a', projectName: 'alfa' });
+    const b = session({ sessionId: 'b', projectName: 'beta', state: { kind: 'readyToReview' } });
+    const c = session({ sessionId: 'c', projectName: 'gama' });
+    const view = dashboard({
+      sections: { waiting: [a, c], review: [b] },
+      sessionCounts: counts([a, b, c]),
+      notifications: [
+        notification({
+          sessionId: 'b',
+          priority: 'p2',
+          kind: { kind: 'readyToReview' },
+          createdAt: NOW,
+        }),
+        notification({ sessionId: 'a', createdAt: NOW - 5 * MINUTE }),
+        notification({
+          sessionId: 'a',
+          priority: 'p2',
+          kind: { kind: 'readyToReview' },
+          createdAt: NOW,
+        }),
+        notification({ sessionId: 'c', readAt: NOW - MINUTE }),
+      ],
+    });
+    await open(page, { dashboard: view, trust: trustView() });
+    const notes = page.getByRole('list', { name: /Vie'nin notları/ }).getByRole('button');
+    await expect(notes).toHaveCount(2);
+    await expect(notes.nth(0)).toHaveAccessibleName(/^alfa /);
+    await expect(notes.nth(1)).toHaveAccessibleName(/^beta /);
+  });
+});
+
+test.describe('Read and Dismiss are independent', () => {
+  test('marking read does not dismiss, dismissing does not mark read', async ({ page }) => {
+    await open(page, setup());
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    const drawer = page.getByRole('complementary', { name: 'klauvie' });
+    await drawer.getByRole('button', { name: 'Okundu olarak işaretle' }).click();
+    await expect(drawer.getByRole('button', { name: 'Okundu', exact: true })).toBeVisible();
+    expect(await commandsOf(page)).toContain('mark_read');
+    expect(await commandsOf(page)).not.toContain('dismiss');
+
+    await drawer.getByRole('button', { name: 'Kapat', exact: true }).click();
+    await expect(drawer.getByText('Bu oturum için açık bildirim yok.')).toBeVisible();
+    const calls = await callsOf(page);
+    expect(calls.filter((c) => c.cmd === 'mark_read')).toHaveLength(1);
+    expect(calls.filter((c) => c.cmd === 'dismiss')).toHaveLength(1);
+  });
+
+  test('dismissing an unread note does not mark it read', async ({ page }) => {
+    await open(page, setup());
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    const drawer = page.getByRole('complementary', { name: 'klauvie' });
+    await drawer.getByRole('button', { name: 'Kapat', exact: true }).click();
+    await expect(drawer.getByText('Bu oturum için açık bildirim yok.')).toBeVisible();
+    expect(await commandsOf(page)).not.toContain('mark_read');
+  });
+});
+
+test.describe('IPC contract and security', () => {
+  test('only ids cross the boundary, never paths', async ({ page }) => {
+    await open(page, setup());
+    await page.getByRole('button', { name: 'Klasörü aç: klauvie' }).click();
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'klauvie' })).toBeVisible();
+    const calls = await callsOf(page);
+    expect(calls.find((c) => c.cmd === 'open_workspace_folder')?.args).toEqual({
+      session: { provider: 'claude', sessionId: 's-wait' },
+    });
+    expect(JSON.stringify(calls)).not.toContain('secret');
+    expect(JSON.stringify(calls)).not.toContain('C:\\');
+  });
+
+  test('calls only the known commands', async ({ page }) => {
+    await open(page, setup());
+    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
+    const known = new Set([
+      'dashboard',
+      'select_provider',
+      'show_more_sessions',
+      'session_notifications',
+      'show_more_notifications',
+      'health',
+      'mark_read',
+      'dismiss',
+      'acknowledge_pending_summary',
+      'retry_runtime',
+      'open_workspace_folder',
+      'panel_trust',
+      'check_panel_trust',
+      'approve_panel_trust',
+      'revoke_panel_trust',
+    ]);
+    for (const { cmd } of await callsOf(page)) expect(known.has(cmd)).toBe(true);
+  });
+
+  test('ships a strict CSP and makes no remote requests', async ({ page }) => {
+    const remote: string[] = [];
+    page.on('request', (r) => {
+      const url = new URL(r.url());
+      if (url.hostname !== '127.0.0.1' && url.protocol.startsWith('http')) remote.push(r.url());
+    });
+    await open(page, setup());
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    expect(remote).toEqual([]);
+    // The CSP itself is enforced by Tauri (tauri.conf.json); the page must not need inline scripts.
+    expect(await page.locator('script:not([src])').count()).toBe(0);
+  });
+});
+
+test.describe('Regressions', () => {
+  test('pending summary hides once acknowledged, and comes back if that fails', async ({
+    page,
+  }) => {
+    const base = setup();
+    base.dashboard.pendingSummary = { count: 2 };
+    base.failures = { acknowledge_pending_summary: { kind: 'busy' } };
+    await open(page, base);
+    await expect(page.getByText('2 bekleyen bildirimin var.')).toBeVisible();
+    await page.getByRole('button', { name: 'Bu bildirimi kapat' }).click();
+    await expect(page.getByText('Klauvie şu an meşgul. Biraz sonra yeniden dene.')).toBeVisible();
+    await expect(page.getByText('2 bekleyen bildirimin var.')).toBeVisible();
+  });
+
+  test('startup failure takes the page only when there is nothing to show', async ({ page }) => {
+    await open(page, {
+      dashboard: dashboard({ health: health({ startupFailed: true }) }),
+      trust: trustView(),
+    });
+    await expect(page.getByText('Klauvie başlatılamadı.')).toBeVisible();
+  });
+
+  test('a folder error shows a typed toast, not a crash', async ({ page }) => {
+    const base = setup();
+    base.failures = { open_workspace_folder: { kind: 'folder', reason: 'networkLocation' } };
+    await open(page, base);
+    await page.getByRole('button', { name: 'Klasörü aç: klauvie' }).click();
+    await expect(page.getByText('Ağ konumları güvenlik nedeniyle açılmıyor.')).toBeVisible();
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+  });
+});
+
+test.describe('Responsive and accessibility', () => {
+  test('800px: sidebar is compact, 1280px: sidebar shows labels', async ({ page }) => {
+    await open(page, setup(), { width: 800, height: 600 });
+    const nav = page.getByRole('navigation', { name: 'Ana gezinme' });
+    const narrow = (await nav.boundingBox())?.width ?? 0;
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const wide = (await nav.boundingBox())?.width ?? 0;
+    expect(narrow).toBeLessThan(wide);
+  });
+
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1024, height: 700 },
+    { width: 800, height: 600 },
+  ]) {
+    test(`${size.width}px: no horizontal overflow, no axe violations`, async ({ page }) => {
+      await open(page, setup(), size);
+      await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+      await noHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
+    });
+  }
+
+  test('800px: drawer still opens without overflow', async ({ page }) => {
+    await open(page, setup(), { width: 800, height: 600 });
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    await expect(page.getByRole('complementary', { name: 'klauvie' })).toBeVisible();
+    await noHorizontalOverflow(page);
+  });
+
+  test('keyboard: Tab reaches the first card action with a visible focus ring', async ({
+    page,
+  }) => {
+    await open(page, setup());
+    for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
+    const outline = await page.evaluate(() => {
+      const el = document.activeElement as HTMLElement;
+      const s = getComputedStyle(el);
+      return { tag: el.tagName, width: s.outlineWidth, style: s.outlineStyle };
+    });
+    expect(outline.tag).not.toBe('BODY');
+    expect(outline.style).not.toBe('none');
+  });
+});

@@ -33,13 +33,17 @@ function NoteBody({ provider, title, says, status, time }: Omit<NoteContent, 'to
       <span className="paper-who">
         <ProviderMark provider={provider} surface="paper" />
         <span className="min-w-0 truncate">{title}</span>
-      </span>
-      {says && <span className="paper-says block">{says}</span>}
+      </span>{' '}
+      {says && (
+        <>
+          <span className="paper-says block">{says}</span>{' '}
+        </>
+      )}
       <span className="paper-foot">
         <span className="paper-status">
           <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
           <span>{statusLabel(status)}</span>
-        </span>
+        </span>{' '}
         {time && <span className="paper-time tnum">{time}</span>}
       </span>
     </>
@@ -51,7 +55,7 @@ export interface PaperNoteProps extends NoteContent {
   index?: number;
   /** When set the note is a button (opens the session). */
   onOpen?: () => void;
-  /** Accessible name of the note button ("klauvie notu, Claude Code: izin bekliyor, 14:16. …"). */
+  /** Accessible name of the note button (visible text first, then provider: "klauvie … İzin bekliyor 14:16. Claude Code. …"). */
   label?: string;
   className?: string;
 }
