@@ -1,8 +1,10 @@
 use std::fmt;
 
-use klauvie_integrations::{PipelineError, RuntimeError};
+use klauvie_integrations::{PipelineError, RuntimeError, TrustRejection};
 use klauvie_storage::StorageError;
 use serde::Serialize;
+
+use crate::folder::FolderProblem;
 
 /// Which command argument failed validation. Never carries the rejected value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -10,6 +12,23 @@ use serde::Serialize;
 pub enum InputField {
     Receipt,
     Session,
+    Configuration,
+}
+
+/// Why a trust change was refused. Nothing was stored or changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrustProblem {
+    /// The user did not confirm the disclosed capabilities.
+    NotApproved,
+    /// No recent `Verified` connection check of this same configuration.
+    HealthNotVerified,
+    /// No capability, or one the contract does not allow for the declared surface.
+    CapabilityNotAllowed,
+    /// The configuration directory cannot be stored as text.
+    UnsupportedDirectory,
+    /// The configuration is no longer discovered on this computer.
+    ConfigurationNotFound,
 }
 
 /// Errors crossing into the UI. Variants carry no paths, payloads or storage messages.
@@ -33,6 +52,16 @@ pub enum AppError {
     /// session drawer, for example a receipt from a drawer that has since been replaced by
     /// another session's. Nothing changed; the UI refetches and drops the stale item.
     NotFound,
+    /// The same action was requested again too soon. Nothing happened.
+    RateLimited,
+    /// The workspace folder was not opened.
+    Folder {
+        reason: FolderProblem,
+    },
+    /// A trust approval or revocation was refused.
+    Trust {
+        reason: TrustProblem,
+    },
     /// Stored data could not be read or written.
     Storage,
     /// An invariant inside Klauvie was violated.
@@ -49,6 +78,9 @@ impl fmt::Display for AppError {
             Self::RuntimeUnavailable => "the runtime is unavailable",
             Self::InvalidInput { .. } => "invalid input",
             Self::NotFound => "item not found",
+            Self::RateLimited => "requested again too soon",
+            Self::Folder { .. } => "the folder was not opened",
+            Self::Trust { .. } => "the trust change was refused",
             Self::Storage => "local storage failed",
             Self::Internal => "internal error",
         })
@@ -66,8 +98,14 @@ impl From<RuntimeError> for AppError {
             | RuntimeError::Transport(_)
             | RuntimeError::NotRunning
             | RuntimeError::ShutdownPending => Self::RuntimeUnavailable,
-            // No command reaches the trust API yet; T13 adds typed trust errors.
-            RuntimeError::Trust(_) => Self::Internal,
+            RuntimeError::Trust(rejection) => Self::Trust {
+                reason: match rejection {
+                    TrustRejection::NotApproved => TrustProblem::NotApproved,
+                    TrustRejection::HealthNotVerified => TrustProblem::HealthNotVerified,
+                    TrustRejection::CapabilityNotAllowed => TrustProblem::CapabilityNotAllowed,
+                    TrustRejection::UnsupportedDirectory => TrustProblem::UnsupportedDirectory,
+                },
+            },
         }
     }
 }
@@ -120,6 +158,18 @@ mod tests {
                 StorageError::InvalidInput("receipt")
             ))),
             AppError::Internal
+        );
+        assert_eq!(
+            AppError::from(RuntimeError::Trust(TrustRejection::HealthNotVerified)),
+            AppError::Trust {
+                reason: TrustProblem::HealthNotVerified
+            }
+        );
+        assert_eq!(
+            AppError::from(RuntimeError::Trust(TrustRejection::CapabilityNotAllowed)),
+            AppError::Trust {
+                reason: TrustProblem::CapabilityNotAllowed
+            }
         );
     }
 }

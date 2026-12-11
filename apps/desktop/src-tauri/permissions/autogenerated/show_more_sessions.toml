@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-show-more-sessions"
+description = "Enables the show_more_sessions command without any pre-configured scope."
+commands.allow = ["show_more_sessions"]
+
+[[permission]]
+identifier = "deny-show-more-sessions"
+description = "Denies the show_more_sessions command without any pre-configured scope."
+commands.deny = ["show_more_sessions"]

@@ -1,7 +1,25 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main",
-  "description": "Main window only. No core:default; event listening only. Application commands are added one by one in T9.",
+  "description": "Main window only. No core:default; event listening and the application commands, each enabled by name.",
   "windows": ["main"],
-  "permissions": ["core:event:allow-listen", "core:event:allow-unlisten"]
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-dashboard",
+    "allow-select-provider",
+    "allow-show-more-sessions",
+    "allow-session-notifications",
+    "allow-show-more-notifications",
+    "allow-health",
+    "allow-mark-read",
+    "allow-dismiss",
+    "allow-acknowledge-pending-summary",
+    "allow-retry-runtime",
+    "allow-open-workspace-folder",
+    "allow-panel-trust",
+    "allow-check-panel-trust",
+    "allow-approve-panel-trust",
+    "allow-revoke-panel-trust"
+  ]
 }

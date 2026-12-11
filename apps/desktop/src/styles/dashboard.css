@@ -1,0 +1,498 @@
+/*
+ * Dashboard screen (D.4 §21, DASHBOARD §6, §10, §11, §13): Vie's desk, sections, session cards
+ * and the detail panel's content. Values come from tokens.css and the approved D.4 sketch.
+ */
+
+/* ---------- Vie's desk ---------- */
+.desk {
+  display: grid;
+  grid-template-columns: 124px minmax(0, 1fr);
+  align-items: end;
+  column-gap: 16px;
+  padding: 6px 0 22px;
+}
+.desk-vie {
+  grid-row: 1 / span 2;
+  align-self: end;
+  width: 124px;
+  margin-bottom: 2px;
+  user-select: none;
+}
+.desk-say {
+  align-self: start;
+  padding-top: 4px;
+}
+.desk-say h2 {
+  font-size: var(--font-size-section-title);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+  text-wrap: balance;
+}
+.desk-say p {
+  margin-top: 4px;
+  color: var(--text-secondary);
+}
+.desk-say b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.desk-notes {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px 0 0;
+  list-style: none;
+}
+.desk-notes > li {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 184px;
+}
+.desk-notes .paper-note {
+  width: 100%;
+}
+.desk-notes > li.desk-more {
+  flex: none;
+  max-width: none;
+}
+.desk-more {
+  align-self: center;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.desk-empty {
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  padding-bottom: 14px;
+}
+.desk-empty .desk-vie {
+  grid-row: auto;
+  align-self: center;
+  width: 72px;
+}
+.desk-empty .desk-say {
+  align-self: center;
+  padding-top: 0;
+}
+
+/* ---------- Segment bar and sections ---------- */
+.dash-segments {
+  margin-bottom: 4px;
+}
+.sec {
+  margin-top: 20px;
+}
+.sec-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: var(--font-size-card-title);
+  font-weight: 600;
+}
+.sec-count {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.sec-desc {
+  max-width: 68ch;
+  margin: -4px 0 10px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.sec-line {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  container-type: inline-size;
+}
+.sec-more {
+  margin-top: 8px;
+}
+
+/* ---------- Session card (§6) ---------- */
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 14px;
+  min-height: 64px;
+  padding: 10px 10px 10px 14px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.card:hover {
+  background: var(--hover);
+}
+.card-p1 {
+  box-shadow: inset 0 0 0 1px var(--p1-frame);
+}
+.card-sel {
+  background: color-mix(in srgb, var(--hover) 55%, var(--surface));
+  box-shadow: inset 0 0 0 1px var(--sel-frame);
+}
+.card-main {
+  min-width: 0;
+}
+.card-l1 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.card-proj {
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.card-open {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+/* The title button covers the whole card; the actions sit above it. */
+.card-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius-card);
+}
+.card-open:focus-visible {
+  outline: none;
+}
+.card-open:focus-visible::after {
+  outline: 2px solid var(--status-review);
+  outline-offset: 2px;
+}
+.card-unnamed {
+  color: var(--text-secondary);
+  font-style: italic;
+}
+.card-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-l2 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 7px;
+  margin-top: 3px;
+}
+.card-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+}
+.card-time {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.card-acts {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.noted {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 9px 0 8px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.slipicon {
+  position: relative;
+  flex: none;
+  width: 15px;
+  height: 12px;
+  border-radius: 1.5px;
+  background: var(--paper);
+  transform: rotate(-4deg);
+}
+.slipicon::before {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: 4px;
+  width: 7px;
+  height: 4px;
+  background: var(--paper-tape);
+}
+/* Below 520 px of list width the actions move to their own row (§13). */
+@container (max-width: 519.98px) {
+  .card {
+    grid-template-columns: 36px minmax(0, 1fr);
+    row-gap: 6px;
+  }
+  .card-acts {
+    grid-column: 2;
+    justify-content: flex-start;
+    margin-left: -8px;
+  }
+}
+
+/* ---------- "Diğer" toggle ---------- */
+.others {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 44px;
+  margin-top: 20px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-card-title);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.others:hover {
+  background: var(--sidebar);
+}
+.others-chevron {
+  color: var(--text-secondary);
+  transition: transform var(--duration-chevron) var(--ease-out);
+}
+.others[aria-expanded='true'] .others-chevron {
+  transform: rotate(90deg);
+}
+
+/* ---------- Detail panel content (§11) ---------- */
+.dr-sub {
+  margin-top: -6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.dr-warn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--sidebar);
+  font-size: var(--font-size-sm);
+}
+.dr-warn b {
+  font-weight: 600;
+}
+.stcard {
+  display: grid;
+  gap: 6px;
+  margin-top: 16px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.stcard-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stcard-big {
+  font-size: var(--font-size-card-title);
+  font-weight: 600;
+}
+.stcard-row .info-btn {
+  margin-left: auto;
+}
+.stcard-t {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.ph {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 20px 0 10px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.ph:focus {
+  outline: none;
+}
+.ph:focus-visible {
+  outline: 2px solid var(--status-review);
+  outline-offset: 2px;
+}
+.ph-wrap {
+  display: flex;
+  align-items: center;
+}
+.ph-wrap .info-btn {
+  margin-left: auto;
+}
+.slips {
+  display: grid;
+  gap: 18px;
+  margin: 0;
+  padding: 10px 0 0;
+  list-style: none;
+}
+.hint {
+  margin: 10px 2px 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.dr-empty {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.tech {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  margin-top: 20px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.tech:hover {
+  background: var(--hover);
+}
+.tech-hint {
+  margin-left: auto;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+}
+.tech[aria-expanded='true'] .others-chevron {
+  transform: rotate(90deg);
+}
+.tech-list {
+  display: grid;
+  gap: 10px;
+  margin: 12px 2px 0;
+}
+.tech-list dt {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+.tech-list dd {
+  margin: 2px 0 0;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
+}
+.tech-id {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pacts {
+  display: flex;
+  gap: 8px;
+}
+.pacts > .btn-primary {
+  flex: 1;
+}
+.dline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+/* ---------- Selected card falls back to the P1 frame when the drawer overlays (§13) ---------- */
+@media (max-width: 1183.98px) {
+  .card-sel {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--p1-frame);
+  }
+  .card-sel:not(.card-p1) {
+    box-shadow: none;
+  }
+}
+
+/* ---------- Narrow window ---------- */
+@media (max-width: 899.98px) {
+  .desk {
+    grid-template-columns: 92px minmax(0, 1fr);
+    column-gap: 12px;
+    padding-bottom: 16px;
+  }
+  .desk-vie {
+    width: 92px;
+  }
+  .desk-say h2 {
+    font-size: 18px;
+  }
+  .desk-notes {
+    gap: 12px;
+    padding-top: 14px;
+  }
+  .desk-notes > li {
+    max-width: 168px;
+  }
+  .desk-notes .paper-note {
+    padding: 12px 11px 10px;
+  }
+  .desk-notes .paper-says {
+    margin: 6px 0 8px;
+  }
+}
+@media (max-width: 899.98px) and (max-height: 640px) {
+  .desk-notes .paper-says {
+    display: none;
+  }
+  .desk-notes .paper-who {
+    margin-bottom: 7px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .others-chevron {
+    transition: none;
+  }
+}

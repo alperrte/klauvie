@@ -1,0 +1,145 @@
+/* Minimal panel trust screen (DESKTOP.md "PanelTrust"). Reuses the Dashboard's section rhythm. */
+
+.intg {
+  max-width: 760px;
+}
+.intg-lead {
+  margin-bottom: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+.intg-card {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.intg-head {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 12px;
+}
+.intg-who {
+  min-width: 0;
+}
+.intg-title {
+  font-size: var(--font-size-card-title);
+  font-weight: 600;
+  line-height: 24px;
+}
+.intg-dir {
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+.intg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+.intg-health {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.intg-health b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.intg-health-icon {
+  margin-top: 2px;
+}
+.intg-warn {
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-radius: var(--radius-card);
+  background: var(--sidebar);
+}
+.intg-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.intg-form {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+}
+.intg-form fieldset {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.intg-form legend {
+  margin-bottom: 6px;
+  padding: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.intg-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: var(--font-size-base);
+  cursor: pointer;
+}
+.intg-choice input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--status-review);
+}
+.intg-pending {
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.7;
+}
+.intg-note {
+  max-width: 62ch;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.intg-facts {
+  margin: 0;
+}
+.intg-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--sidebar);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .intg-card[aria-busy='true'] .intg-health-icon {
+    animation: intg-spin 1s linear infinite;
+  }
+}
+@keyframes intg-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}

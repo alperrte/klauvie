@@ -1,0 +1,162 @@
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import type { ComponentProps } from 'react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { DashboardView } from '../../api/types';
+import { expectNoAxeViolations } from '../../test/axe';
+import { MINUTE, NOW, counts, dashboard, notification, session } from '../../test/factories';
+import { ToastProvider } from '../ui';
+
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+
+const { Dashboard } = await import('./Dashboard');
+
+const waiting = session({ sessionId: 's-wait', projectName: 'klauvie' });
+const review = session({
+  provider: 'codex',
+  sessionId: 's-review',
+  projectName: 'notlar-api',
+  state: { kind: 'readyToReview' },
+});
+
+function populated(overrides: Partial<DashboardView> = {}): DashboardView {
+  return dashboard({
+    sections: { waiting: [waiting], review: [review] },
+    sessionCounts: counts([waiting, review]),
+    ...overrides,
+  });
+}
+
+function renderDashboard(props: Partial<ComponentProps<typeof Dashboard>> = {}) {
+  const handlers = {
+    onSegment: vi.fn(),
+    onOpen: vi.fn(),
+    onShowMore: vi.fn(),
+    onClearFilter: vi.fn(),
+    onIntegrations: vi.fn(),
+  };
+  const result = render(
+    <ToastProvider>
+      <Dashboard
+        view={populated()}
+        now={NOW}
+        segment="all"
+        selectedKey={null}
+        {...handlers}
+        {...props}
+      />
+    </ToastProvider>,
+  );
+  return { ...result, ...handlers };
+}
+
+beforeEach(() => {
+  invoke.mockReset();
+});
+
+describe('Dashboard', () => {
+  it('shows §10.3 when no provider has a session yet', async () => {
+    const { container, onIntegrations } = renderDashboard({ view: dashboard() });
+    expect(screen.getByText('Henüz oturum yok.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Masa boş, okunmamış not yok.' })).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Entegrasyonları kontrol et' }));
+    expect(onIntegrations).toHaveBeenCalled();
+    await expectNoAxeViolations(container);
+  });
+
+  it('lists sections in order with their totals and a P1 frame on waiting cards', async () => {
+    const { container } = renderDashboard();
+    const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
+    expect(headings).toEqual([
+      'Masa boş, okunmamış not yok.',
+      'Seni bekleyenler1',
+      'İncelemeye hazır1',
+    ]);
+    const card = screen.getByRole('article', { name: 'klauvie' });
+    expect(card).toHaveClass('card-p1');
+    expect(within(card).getByText('İzin bekliyor')).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'notlar-api' })).not.toHaveClass('card-p1');
+    await expectNoAxeViolations(container);
+  });
+
+  it('derives desk notes from unread notifications only, one per session', async () => {
+    const view = populated({
+      notifications: [
+        notification({ sessionId: 's-wait', createdAt: NOW - 2 * MINUTE }),
+        notification({ sessionId: 's-wait', priority: 'p2', kind: { kind: 'readyToReview' } }),
+        notification({
+          provider: 'codex',
+          sessionId: 's-review',
+          priority: 'p2',
+          kind: { kind: 'readyToReview' },
+        }),
+        notification({ sessionId: 's-old', readAt: NOW - MINUTE }),
+      ],
+    });
+    const { container, onOpen } = renderDashboard({ view });
+    expect(
+      screen.getByRole('heading', { name: 'Hey Boss! Bunlara bir bakalım mı?' }),
+    ).toBeVisible();
+    const notes = within(screen.getByRole('list', { name: /Vie'nin notları/ })).getAllByRole(
+      'button',
+    );
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toHaveAccessibleName(/^klauvie notu, Claude Code: izin bekliyor/);
+    await userEvent.click(notes[1]!);
+    expect(onOpen).toHaveBeenCalledWith({ provider: 'codex', sessionId: 's-review' });
+    await expectNoAxeViolations(container);
+  });
+
+  it('says nothing waits instead of hiding the waiting section', () => {
+    renderDashboard({
+      view: dashboard({
+        sections: { review: [review] },
+        sessionCounts: counts([review]),
+      }),
+    });
+    expect(screen.getByText('Seni bekleyen bir şey yok.')).toBeInTheDocument();
+  });
+
+  it('offers to clear an empty filter', async () => {
+    const { onClearFilter } = renderDashboard({ segment: 'activity' });
+    expect(screen.getByText('Bu filtreyle eşleşen oturum yok.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Filtreyi temizle' }));
+    expect(onClearFilter).toHaveBeenCalled();
+  });
+
+  it('keeps "Diğer" collapsed until asked', async () => {
+    const ended = session({ sessionId: 's-end', projectName: 'eski', lifecycle: 'ended' });
+    renderDashboard({
+      view: populated({
+        sections: { ...populated().sections, other: { sessions: [ended], total: 1, more: false } },
+      }),
+    });
+    const toggle = screen.getByRole('button', { name: /Diğer/ });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('article', { name: 'eski' })).toBeNull();
+    await userEvent.click(toggle);
+    expect(screen.getByRole('article', { name: 'eski' })).toBeVisible();
+  });
+
+  it('opens a card on its title and from the menu shortcuts', async () => {
+    const user = userEvent.setup();
+    const { onOpen } = renderDashboard();
+    await user.click(screen.getByRole('button', { name: 'klauvie' }));
+    expect(onOpen).toHaveBeenLastCalledWith({ provider: 'claude', sessionId: 's-wait' });
+    await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Teknik ayrıntılar' }));
+    expect(onOpen).toHaveBeenLastCalledWith({ provider: 'claude', sessionId: 's-wait' }, 'tech');
+  });
+
+  it('sends only ids to open a folder and reports failures in a toast', async () => {
+    invoke.mockRejectedValueOnce({ kind: 'folder', reason: 'networkLocation' });
+    renderDashboard();
+    await userEvent.click(screen.getByRole('button', { name: 'Klasörü aç: klauvie' }));
+    expect(invoke).toHaveBeenCalledWith('open_workspace_folder', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+    });
+    expect(await screen.findByText('Ağ konumları güvenlik nedeniyle açılmıyor.')).toBeVisible();
+  });
+});

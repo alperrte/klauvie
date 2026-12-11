@@ -3,7 +3,7 @@
 //! raced by concurrent UI commands.
 
 use std::{
-    collections::{HashSet, VecDeque},
+    collections::{BTreeSet, HashMap, HashSet, VecDeque},
     future::{Future, pending},
     io,
     sync::{
@@ -17,25 +17,30 @@ use std::{
 
 use klauvie_domain::{Provider, SessionKey};
 use klauvie_integrations::{
-    Launch, MaintenanceAction, MaintenanceResult, PipelineError, RuntimeError, RuntimeHost,
-    ShutdownOutcome, SilentPendingSummary,
+    Configuration, Launch, MaintenanceAction, MaintenanceResult, PanelCapability, PipelineError,
+    RuntimeError, RuntimeHost, ShutdownOutcome, SilentPendingSummary,
 };
 use klauvie_storage::{DashboardSection, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS, Sections};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
-    AppError,
+    AppError, TrustProblem,
     dto::{
-        DashboardView, HealthView, MutationOutcome, NotificationList, ProviderFilter, Receipt,
-        Revision, SectionKind, SessionNotificationsView, SessionRef,
+        ConfigurationRef, DashboardView, HealthView, MutationOutcome, NotificationList,
+        ProviderFilter, Receipt, Revision, SectionKind, SessionNotificationsView, SessionRef,
+        TrustApproval, TrustView,
     },
+    folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
+    trust::{self, TrustChecks},
 };
 
 /// Requests beyond this many queued ones are refused with `AppError::Busy`.
 pub const QUEUE_CAPACITY: usize = 32;
 /// Pause between attempts while the runtime's single maintenance slot is occupied.
 const SLOT_RETRY: Duration = Duration::from_millis(10);
+/// A session's folder opens at most once in this interval.
+pub const FOLDER_INTERVAL: Duration = Duration::from_secs(1);
 
 /// How many items a list shows first, how many each "show more" adds and the most it shows.
 /// Past the maximum the list only reports its total.
@@ -169,6 +174,29 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
     fn retry_runtime(&self) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
+    /// Validates the workspace folder of a session in the most recent dashboard view or
+    /// drawer. The shell opens the returned directory; the UI never sends or sees a path.
+    fn workspace_folder(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<LocalDirectory, AppError>> + Send + 'static;
+    /// Stored approvals and the provider configurations discovered on this computer.
+    fn trust(&self) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// Starts a read-only connection check of one discovered configuration.
+    fn check_trust(
+        &self,
+        configuration: ConfigurationRef,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// Stores the user's approval. Needs a recent verified check of the same configuration.
+    fn approve_trust(
+        &self,
+        approval: TrustApproval,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// Removes a stored approval, valid or not.
+    fn revoke_trust(
+        &self,
+        configuration: ConfigurationRef,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
 }
 
 type Reply<T> = oneshot::Sender<Result<T, AppError>>;
@@ -187,6 +215,11 @@ enum Request {
     Dismiss(Receipt, Reply<MutationOutcome>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
+    WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
+    Trust(Reply<TrustView>),
+    CheckTrust(ConfigurationRef, Reply<TrustView>),
+    ApproveTrust(TrustApproval, Reply<TrustView>),
+    RevokeTrust(ConfigurationRef, Reply<TrustView>),
 }
 
 struct Envelope {
@@ -210,6 +243,11 @@ impl Envelope {
             Request::AcknowledgePendingSummary(reply) | Request::Retry(reply) => {
                 answer(reply, error);
             }
+            Request::WorkspaceFolder(_, reply) => answer(reply, error),
+            Request::Trust(reply)
+            | Request::CheckTrust(_, reply)
+            | Request::ApproveTrust(_, reply)
+            | Request::RevokeTrust(_, reply) => answer(reply, error),
         }
     }
 }
@@ -394,6 +432,46 @@ impl DashboardBackend for RuntimeService {
     fn retry_runtime(&self) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.maintenance_timeout, Request::Retry)
     }
+
+    fn workspace_folder(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<LocalDirectory, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::WorkspaceFolder(session, reply)
+        })
+    }
+
+    fn trust(&self) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::Trust)
+    }
+
+    fn check_trust(
+        &self,
+        configuration: ConfigurationRef,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::CheckTrust(configuration, reply)
+        })
+    }
+
+    fn approve_trust(
+        &self,
+        approval: TrustApproval,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::ApproveTrust(approval, reply)
+        })
+    }
+
+    fn revoke_trust(
+        &self,
+        configuration: ConfigurationRef,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::RevokeTrust(configuration, reply)
+        })
+    }
 }
 
 impl Drop for RuntimeService {
@@ -438,6 +516,11 @@ struct Actor {
     /// shifting rows and never misses one.
     windows: Sections<u32>,
     drawer: Option<Drawer>,
+    /// Raw workspace values of the sessions in the most recent view and drawer. Untrusted.
+    workspaces: HashMap<SessionKey, Option<String>>,
+    /// When each session's folder was last requested, for `FOLDER_INTERVAL`.
+    folder_requests: HashMap<SessionKey, Instant>,
+    checks: TrustChecks,
 }
 
 /// The session whose drawer was read last and the size of its two lists.
@@ -465,6 +548,9 @@ impl Actor {
             provider: None,
             windows: initial_windows(),
             drawer: None,
+            workspaces: HashMap::new(),
+            folder_requests: HashMap::new(),
+            checks: TrustChecks::default(),
         }
     }
 
@@ -574,6 +660,22 @@ impl Actor {
             Request::Retry(reply) => {
                 let _ = reply.send(self.retry());
             }
+            Request::WorkspaceFolder(session, reply) => {
+                let _ = reply.send(self.workspace_folder(&session));
+            }
+            Request::Trust(reply) => {
+                let discovered = self.discovered();
+                let _ = reply.send(self.trust_view(&discovered));
+            }
+            Request::CheckTrust(configuration, reply) => {
+                let _ = reply.send(self.check_trust(&configuration));
+            }
+            Request::ApproveTrust(approval, reply) => {
+                let _ = reply.send(self.approve_trust(approval, deadline).await);
+            }
+            Request::RevokeTrust(configuration, reply) => {
+                let _ = reply.send(self.revoke_trust(&configuration, deadline).await);
+            }
         }
     }
 
@@ -640,6 +742,32 @@ impl Actor {
             .iter()
             .map(|item| item.receipt.get())
             .collect();
+        let sections = &view.sections;
+        let mut workspaces = HashMap::new();
+        for section in [
+            &sections.waiting,
+            &sections.review,
+            &sections.activity,
+            &sections.last_known,
+            &sections.other,
+        ] {
+            for session in &section.sessions {
+                let key = mapping::session_key(&SessionRef {
+                    provider: session.provider,
+                    session_id: session.session_id.clone(),
+                })?;
+                workspaces.insert(key, session.workspace.clone());
+            }
+        }
+        // The drawer's session stays openable while its drawer is shown.
+        if let Some(drawer) = &self.drawer
+            && let Some(workspace) = self.workspaces.get(&drawer.session)
+        {
+            workspaces
+                .entry(drawer.session.clone())
+                .or_insert_with(|| workspace.clone());
+        }
+        self.workspaces = workspaces;
         Ok(view)
     }
 
@@ -677,6 +805,10 @@ impl Actor {
             .chain(&view.dismissed)
             .map(|item| item.receipt.get())
             .collect();
+        if let Some(session) = &view.session {
+            self.workspaces
+                .insert(key.clone(), session.workspace.clone());
+        }
         self.drawer = Some(Drawer {
             session: key,
             active,
@@ -711,6 +843,119 @@ impl Actor {
             MaintenanceResult::NotificationChanged(changed) => Ok(MutationOutcome { changed }),
             _ => Err(AppError::Internal),
         }
+    }
+
+    fn workspace_folder(&mut self, session: &SessionRef) -> Result<LocalDirectory, AppError> {
+        let key = mapping::session_key(session)?;
+        let workspace = self.workspaces.get(&key).ok_or(AppError::NotFound)?.clone();
+        let now = Instant::now();
+        self.folder_requests
+            .retain(|_, at| now.duration_since(*at) < FOLDER_INTERVAL);
+        if self.folder_requests.contains_key(&key) {
+            return Err(AppError::RateLimited);
+        }
+        self.folder_requests.insert(key, now);
+        let workspace = workspace.ok_or(AppError::Folder {
+            reason: FolderProblem::NoWorkspace,
+        })?;
+        local_directory(&workspace).map_err(|reason| AppError::Folder { reason })
+    }
+
+    /// Configurations of the user and of the workspaces in view, in a stable order.
+    fn discovered(&self) -> Vec<Configuration> {
+        let workspaces: BTreeSet<&str> = self
+            .workspaces
+            .values()
+            .filter_map(|workspace| workspace.as_deref())
+            .collect();
+        trust::discover_configurations(workspaces.into_iter())
+    }
+
+    fn trust_view(&mut self, discovered: &[Configuration]) -> Result<TrustView, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let load_failed = host.health().panel_trust_error.is_some();
+        trust::view(
+            host.panel_trust_status(),
+            discovered,
+            &mut self.checks,
+            load_failed,
+        )
+    }
+
+    fn check_trust(&mut self, reference: &ConfigurationRef) -> Result<TrustView, AppError> {
+        let (provider, id) = trust::configuration_id(reference)?;
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let discovered = self.discovered();
+        let configuration = trust::find(&discovered, provider, &id)?;
+        self.checks.start(host, configuration, &discovered)?;
+        self.trust_view(&discovered)
+    }
+
+    async fn approve_trust(
+        &mut self,
+        approval: TrustApproval,
+        deadline: Instant,
+    ) -> Result<TrustView, AppError> {
+        let (provider, id) = trust::configuration_id(&ConfigurationRef {
+            provider: approval.provider,
+            configuration_id: approval.configuration_id,
+        })?;
+        if self.host.is_none() {
+            return Err(self.unavailable);
+        }
+        let discovered = self.discovered();
+        let configuration = trust::find(&discovered, provider, &id)?;
+        let report = self
+            .checks
+            .verified(&configuration)
+            .ok_or(AppError::Trust {
+                reason: TrustProblem::HealthNotVerified,
+            })?;
+        let capabilities: Vec<PanelCapability> = approval
+            .capabilities
+            .into_iter()
+            .map(trust::capability)
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let host = self.host.as_deref_mut().ok_or(self.unavailable)?;
+        // Sent only by the consent dialog's confirm button, after the capabilities were shown.
+        let user_approved = true;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        tokio::time::timeout(
+            remaining,
+            host.approve_panel_trust(
+                &configuration,
+                trust::surface(approval.surface),
+                &capabilities,
+                report,
+                user_approved,
+                SystemTime::now(),
+            ),
+        )
+        .await
+        .map_err(|_| AppError::Timeout)??;
+        self.trust_view(&discovered)
+    }
+
+    async fn revoke_trust(
+        &mut self,
+        reference: &ConfigurationRef,
+        deadline: Instant,
+    ) -> Result<TrustView, AppError> {
+        let (provider, id) = trust::configuration_id(reference)?;
+        let stored = trust::stored_id(&id)?;
+        let host = self.host.as_deref_mut().ok_or(self.unavailable)?;
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let removed = tokio::time::timeout(remaining, host.revoke_panel_trust(provider, &stored))
+            .await
+            .map_err(|_| AppError::Timeout)??;
+        self.checks.forget(provider, &id);
+        if !removed {
+            return Err(AppError::NotFound);
+        }
+        let discovered = self.discovered();
+        self.trust_view(&discovered)
     }
 
     fn stop(

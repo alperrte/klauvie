@@ -1,0 +1,44 @@
+{
+  "contractVersion": 2,
+  "records": [
+    {
+      "provider": "claude",
+      "configurationId": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0",
+      "scope": "user",
+      "surface": "vsCodePanel",
+      "directory": "C:\\Users\\dev\\.claude",
+      "approvedAt": 1767312000000,
+      "contractVersion": 1,
+      "validity": "valid",
+      "selected": [
+        "stop",
+        "claudeWrite"
+      ],
+      "active": [
+        "stop"
+      ],
+      "withdrawn": [
+        "claudeWrite"
+      ]
+    }
+  ],
+  "candidates": [
+    {
+      "provider": "codex",
+      "configurationId": "af1e2d3c4b5a69788796a5b4c3d2e1faaf1e2d3c4b5a69788796a5b4c3d2e1fa",
+      "scope": "project",
+      "directory": "C:\\work\\repo\\.codex",
+      "health": "notChecked",
+      "providerReviewMayBeRequired": true,
+      "capabilities": [
+        {
+          "capability": "stop",
+          "vsCodePanel": true,
+          "cli": false
+        }
+      ],
+      "trusted": false
+    }
+  ],
+  "loadFailed": false
+}

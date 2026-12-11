@@ -3,7 +3,7 @@ name = "klauvie-desktop"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Thin Tauri 2 desktop shell for Klauvie: window, tray and single instance."
+description = "Thin Tauri 2 desktop shell for Klauvie: window, tray, single instance and command registration."
 
 # Built only on Windows CI with `-p klauvie-desktop`; it is not a workspace default member.
 [lib]
@@ -14,6 +14,8 @@ crate-type = ["rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+klauvie-app = { path = "../../../crates/klauvie-app" }
+klauvie-integrations = { path = "../../../crates/klauvie-integrations" }
 tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-single-instance = "2"
 

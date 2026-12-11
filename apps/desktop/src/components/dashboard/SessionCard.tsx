@@ -1,0 +1,140 @@
+import { useId } from 'react';
+import { Bell, Code, Copy, FolderOpen, PanelRight } from 'lucide-react';
+
+import type { SessionView } from '../../api/types';
+import { cn } from '../../lib/cn';
+import type { PaperTone } from '../../lib/paper';
+import {
+  activityLabel,
+  cardTime,
+  lastKnownLabel,
+  projectTitle,
+  refOf,
+  sessionStatus,
+  shortId,
+} from '../../lib/sessions';
+import { STATUS, TONE_CLASS, statusLabel } from '../../lib/status';
+import { IconButton, Menu, PROVIDER_NAME, ProviderMark, StatusIcon } from '../ui';
+import type { SessionActions } from './actions';
+import type { OpenSession } from './types';
+
+export interface SessionCardProps {
+  session: SessionView;
+  now: number;
+  /** Waiting for the user: amber P1 frame (§6.2). */
+  p1: boolean;
+  selected: boolean;
+  /** Same project and provider as another card: add "· oturum a3f9" (§6.3). */
+  showShortId: boolean;
+  /** Paper tone of the session's most important unread note, if any. */
+  noteTone: PaperTone | undefined;
+  onOpen: OpenSession;
+  actions: SessionActions;
+}
+
+/** Session row (§6). The title button covers the card; no Okundu/Kapat here (§6.5). */
+export function SessionCard({
+  session,
+  now,
+  p1,
+  selected,
+  showShortId,
+  noteTone,
+  onOpen,
+  actions,
+}: SessionCardProps) {
+  const id = useId();
+  const titleId = `${id}-title`;
+  const statusId = `${id}-status`;
+  const kind = sessionStatus(session);
+  const lastKnown = session.freshness === 'lastKnown';
+  const label = lastKnownLabel(session) ?? statusLabel(kind, activityLabel(session));
+  const time = cardTime(session, now);
+  const title = projectTitle(session);
+  const ref = refOf(session);
+  const unread = session.unreadNotifications;
+
+  return (
+    <article
+      aria-labelledby={titleId}
+      aria-current={selected || undefined}
+      className={cn('card', p1 && 'card-p1', selected && 'card-sel')}
+    >
+      <ProviderMark provider={session.provider} size={36} />
+      <div className="card-main">
+        <div className="card-l1">
+          <h3 className="card-proj">
+            <button
+              id={titleId}
+              type="button"
+              aria-describedby={statusId}
+              className={cn('card-open', session.projectName === null && 'card-unnamed')}
+              onClick={() => onOpen(ref)}
+            >
+              {title}
+            </button>
+          </h3>
+          <span className="card-meta">
+            {PROVIDER_NAME[session.provider]}
+            {showShortId && (
+              <>
+                {' · oturum '}
+                <span className="mono-text">{shortId(session.sessionId)}</span>
+              </>
+            )}
+          </span>
+        </div>
+        <div id={statusId} className="card-l2">
+          <span className={cn('card-status', TONE_CLASS[STATUS[kind].tone])}>
+            <StatusIcon kind={kind} lastKnown={lastKnown} />
+            <span>{label}</span>
+            {lastKnown && <span className="sr-only">, son bilinen</span>}
+          </span>
+          <span className="card-time tnum" title={time.title}>
+            · {time.text}
+          </span>
+        </div>
+      </div>
+      <div className="card-acts">
+        {unread > 0 && noteTone && (
+          <span className={cn('noted', `paper-${noteTone}`)}>
+            <span className="slipicon" aria-hidden="true" />
+            {unread === 1 ? 'okunmamış not' : `${unread} okunmamış not`}
+          </span>
+        )}
+        {session.workspace !== null && (
+          <IconButton
+            icon={FolderOpen}
+            size="sm"
+            label={`Klasörü aç: ${title}`}
+            onClick={() => void actions.openFolder(ref)}
+          />
+        )}
+        <Menu
+          label={`${title} için seçenekler`}
+          items={[
+            { id: 'details', label: 'Ayrıntılar', icon: PanelRight, onSelect: () => onOpen(ref) },
+            {
+              id: 'notifications',
+              label: 'Bu oturumun bildirimleri',
+              icon: Bell,
+              onSelect: () => onOpen(ref, 'notifications'),
+            },
+            {
+              id: 'tech',
+              label: 'Teknik ayrıntılar',
+              icon: Code,
+              onSelect: () => onOpen(ref, 'tech'),
+            },
+            {
+              id: 'copy',
+              label: 'Oturum kimliğini kopyala',
+              icon: Copy,
+              onSelect: () => void actions.copyId(session.sessionId),
+            },
+          ]}
+        />
+      </div>
+    </article>
+  );
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-session-notifications"
+description = "Enables the session_notifications command without any pre-configured scope."
+commands.allow = ["session_notifications"]
+
+[[permission]]
+identifier = "deny-session-notifications"
+description = "Denies the session_notifications command without any pre-configured scope."
+commands.deny = ["session_notifications"]

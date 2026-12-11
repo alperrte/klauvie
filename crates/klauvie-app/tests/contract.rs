@@ -5,14 +5,16 @@
 use std::path::PathBuf;
 
 use klauvie_app::{
-    AppError, InputField,
+    AppError, FolderProblem, InputField, TrustProblem,
     dto::{
-        ActivityCategoryView, ActivityView, AgentStateView, AttentionView, DashboardView,
-        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome,
-        NotificationCountView, NotificationItem, NotificationKindView, NotificationList,
-        PendingSummaryView, PhaseView, PriorityView, ProviderFilter, ProviderHealthView,
-        ProviderView, Receipt, Revision, SectionKind, SectionView, SectionsView, SessionCountView,
-        SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
+        ActivityCategoryView, ActivityView, AgentStateView, AttentionView, CapabilityOptionView,
+        CapabilityView, ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView,
+        HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationCountView,
+        NotificationItem, NotificationKindView, NotificationList, PendingSummaryView, PhaseView,
+        PriorityView, ProviderFilter, ProviderHealthView, ProviderView, Receipt, Revision,
+        ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
+        SessionNotificationsView, SessionRef, SessionView, StorageHealthView, SurfaceView,
+        TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
     },
 };
 
@@ -81,6 +83,7 @@ fn sample() -> DashboardView {
             maintenance_failed: false,
             quarantined_recovery_copies: 0,
             startup_failed: false,
+            trust_load_failed: false,
         },
         provider: ProviderFilter::All,
         sections: SectionsView {
@@ -208,6 +211,103 @@ fn drawer_sample() -> SessionNotificationsView {
         dismissed_total: 51,
         more_dismissed: true,
     }
+}
+
+const CONFIGURATION_ID: &str = "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0";
+
+fn trust_sample() -> TrustView {
+    let option = |capability, vs_code_panel| CapabilityOptionView {
+        capability,
+        vs_code_panel,
+        cli: false,
+    };
+    TrustView {
+        contract_version: 2,
+        records: vec![TrustRecordView {
+            provider: ProviderView::Claude,
+            configuration_id: CONFIGURATION_ID.into(),
+            scope: Some(ScopeView::User),
+            surface: Some(SurfaceView::VsCodePanel),
+            directory: "C:\\Users\\dev\\.claude".into(),
+            approved_at: Millis::new(1_767_312_000_000).unwrap(),
+            contract_version: 1,
+            validity: TrustValidityView::Valid,
+            selected: vec![CapabilityView::Stop, CapabilityView::ClaudeWrite],
+            active: vec![CapabilityView::Stop],
+            withdrawn: vec![CapabilityView::ClaudeWrite],
+        }],
+        candidates: vec![TrustCandidateView {
+            provider: ProviderView::Codex,
+            configuration_id: CONFIGURATION_ID.replace('0', "a"),
+            scope: ScopeView::Project,
+            directory: "C:\\work\\repo\\.codex".into(),
+            health: ConnectionHealthView::NotChecked,
+            provider_review_may_be_required: true,
+            capabilities: vec![option(CapabilityView::Stop, true)],
+            trusted: false,
+        }],
+        load_failed: false,
+    }
+}
+
+#[test]
+fn trust_json_matches_the_shared_sample() {
+    matches_sample("trust", &trust_sample());
+}
+
+#[test]
+fn trust_inputs_name_a_configuration_never_a_path() {
+    use serde_json::from_str;
+    let reference: ConfigurationRef = from_str(&format!(
+        r#"{{ "provider": "claude", "configurationId": "{CONFIGURATION_ID}" }}"#
+    ))
+    .unwrap();
+    assert_eq!(reference.configuration_id, CONFIGURATION_ID);
+    assert!(
+        from_str::<ConfigurationRef>(&format!(
+            r#"{{ "provider": "claude", "configurationId": "{CONFIGURATION_ID}", "directory": "C:\\" }}"#
+        ))
+        .is_err()
+    );
+    let approval: TrustApproval = from_str(&format!(
+        r#"{{ "provider": "claude", "configurationId": "{CONFIGURATION_ID}",
+             "surface": "vsCodePanel", "capabilities": ["stop", "claudeAskUserQuestion"] }}"#
+    ))
+    .unwrap();
+    assert_eq!(approval.surface, SurfaceView::VsCodePanel);
+    assert_eq!(
+        approval.capabilities,
+        vec![CapabilityView::Stop, CapabilityView::ClaudeAskUserQuestion]
+    );
+    assert!(
+        from_str::<TrustApproval>(&format!(
+            r#"{{ "provider": "claude", "configurationId": "{CONFIGURATION_ID}",
+                 "surface": "vsCodePanel", "capabilities": [], "userApproved": true }}"#
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn folder_and_trust_errors_carry_only_a_reason() {
+    assert_eq!(
+        serde_json::to_value(AppError::Folder {
+            reason: FolderProblem::NetworkLocation
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "folder", "reason": "networkLocation" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::Trust {
+            reason: TrustProblem::HealthNotVerified
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "trust", "reason": "healthNotVerified" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::RateLimited).unwrap(),
+        serde_json::json!({ "kind": "rateLimited" })
+    );
 }
 
 fn sample_path(name: &str) -> PathBuf {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-approve-panel-trust"
+description = "Enables the approve_panel_trust command without any pre-configured scope."
+commands.allow = ["approve_panel_trust"]
+
+[[permission]]
+identifier = "deny-approve-panel-trust"
+description = "Denies the approve_panel_trust command without any pre-configured scope."
+commands.deny = ["approve_panel_trust"]

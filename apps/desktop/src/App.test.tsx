@@ -1,0 +1,141 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { DashboardView, TrustView } from './api/types';
+import { expectNoAxeViolations } from './test/axe';
+import { counts, dashboard, health, notification, session } from './test/factories';
+
+const invoke = vi.fn();
+vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
+
+const { App } = await import('./App');
+
+const waiting = session({ sessionId: 's-wait', projectName: 'klauvie' });
+const EMPTY_TRUST: TrustView = {
+  contractVersion: 2,
+  records: [],
+  candidates: [],
+  loadFailed: false,
+};
+
+type Responses = Partial<Record<string, (args: unknown) => unknown>>;
+
+/** Routes every command to a response; an unknown command fails the way the backend would. */
+function backend(view: DashboardView, extra: Responses = {}) {
+  const responses: Responses = {
+    dashboard: () => view,
+    panel_trust: () => EMPTY_TRUST,
+    session_notifications: () => ({
+      revision: view.revision,
+      provider: 'claude',
+      sessionId: 's-wait',
+      session: waiting,
+      active: [],
+      activeTotal: 0,
+      moreActive: false,
+      dismissed: [],
+      dismissedTotal: 0,
+      moreDismissed: false,
+    }),
+    ...extra,
+  };
+  invoke.mockImplementation(async (command: string, args: unknown) => {
+    const respond = responses[command];
+    if (!respond) throw { kind: 'internal' };
+    return respond(args);
+  });
+}
+
+function populated(overrides: Partial<DashboardView> = {}) {
+  return dashboard({
+    sections: { waiting: [waiting] },
+    sessionCounts: counts([waiting]),
+    notifications: [notification({ sessionId: 's-wait' })],
+    ...overrides,
+  });
+}
+
+beforeEach(() => {
+  invoke.mockReset();
+});
+
+describe('App shell', () => {
+  it('shows a skeleton while the runtime starts, then the Dashboard', async () => {
+    backend(populated({ health: health({ phase: 'starting' }) }));
+    const { unmount } = render(<App />);
+    expect(await screen.findByText('Oturumlar yükleniyor')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    unmount();
+
+    backend(populated());
+    const { container } = render(<App />);
+    expect(await screen.findByRole('article', { name: 'klauvie' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(screen.getByText('İzleniyor')).toBeVisible();
+    const nav = screen.getByRole('navigation', { name: 'Ana gezinme' });
+    expect(
+      within(nav).getByRole('button', { name: /Oturumlar, 1 oturum seni bekliyor/ }),
+    ).toHaveAttribute('aria-current', 'page');
+    await expectNoAxeViolations(container);
+  });
+
+  it('opens the detail panel from a desk note and closes it when leaving the screen', async () => {
+    const user = userEvent.setup();
+    backend(populated());
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^klauvie notu/ }));
+    expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
+    expect(invoke).toHaveBeenCalledWith('session_notifications', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+    });
+    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('mark_read');
+
+    await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
+    expect(await screen.findByText('Henüz onaylı bağlantı yok.')).toBeVisible();
+  });
+
+  it('hides the pending summary once acknowledged and restores it on failure', async () => {
+    const user = userEvent.setup();
+    let fail = true;
+    backend(populated({ pendingSummary: { count: 2 } }), {
+      acknowledge_pending_summary: () => {
+        if (fail) throw { kind: 'busy' };
+        return null;
+      },
+    });
+    render(<App />);
+    expect(await screen.findByText('2 bekleyen bildirimin var.')).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Bu bildirimi kapat' }));
+    expect(
+      await screen.findByText('Klauvie şu an meşgul. Biraz sonra yeniden dene.'),
+    ).toBeVisible();
+    expect(screen.getByText('2 bekleyen bildirimin var.')).toBeVisible();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Bu bildirimi kapat' }));
+    await waitFor(() => expect(screen.queryByText('2 bekleyen bildirimin var.')).toBeNull());
+  });
+
+  it('tells a failed first load and retries without restarting the runtime', async () => {
+    const user = userEvent.setup();
+    backend(populated(), { dashboard: () => Promise.reject({ kind: 'timeout' }) });
+    render(<App />);
+    expect(await screen.findByText('Panel verileri alınamadı.')).toBeVisible();
+
+    backend(populated());
+    await user.click(screen.getByRole('button', { name: 'Yeniden dene' }));
+    expect(await screen.findByRole('article', { name: 'klauvie' })).toBeVisible();
+    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('retry_runtime');
+  });
+
+  it('shows the startup failure page when nothing can be shown', async () => {
+    backend(dashboard({ health: health({ startupFailed: true }) }));
+    render(<App />);
+    expect(await screen.findByText('Klauvie başlatılamadı.')).toBeVisible();
+  });
+});

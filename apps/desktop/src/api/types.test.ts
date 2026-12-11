@@ -1,0 +1,191 @@
+// Contract test: the crate's sample JSONs (crates/klauvie-app/tests/contract) must match the
+// TypeScript mirror field for field. A renamed or added Rust field fails here.
+import { describe, expect, it } from 'vitest';
+
+import dashboardSample from '../../../../crates/klauvie-app/tests/contract/dashboard.sample.json';
+import notificationsSample from '../../../../crates/klauvie-app/tests/contract/session-notifications.sample.json';
+import trustSample from '../../../../crates/klauvie-app/tests/contract/trust.sample.json';
+import type {
+  ActivityView,
+  CapabilityOption,
+  DashboardView,
+  HealthView,
+  NotificationCountView,
+  NotificationItem,
+  SectionView,
+  SessionCountView,
+  SessionNotificationsView,
+  SessionView,
+  TrustCandidateView,
+  TrustRecordView,
+  TrustView,
+} from './types';
+
+type Keys<T> = Record<keyof T, true>;
+
+const keys = <T>(spec: Keys<T>) => Object.keys(spec).sort();
+const fieldsOf = (value: unknown) => Object.keys(value as object).sort();
+
+const DASHBOARD = keys<DashboardView>({
+  revision: true,
+  health: true,
+  provider: true,
+  sections: true,
+  sessionCounts: true,
+  notificationCounts: true,
+  notifications: true,
+  moreNotifications: true,
+  pendingSummary: true,
+});
+const HEALTH = keys<HealthView>({
+  phase: true,
+  storage: true,
+  ipc: true,
+  claude: true,
+  codex: true,
+  maintenanceFailed: true,
+  quarantinedRecoveryCopies: true,
+  startupFailed: true,
+  trustLoadFailed: true,
+});
+const SECTION = keys<SectionView>({ sessions: true, total: true, more: true });
+const SESSION = keys<SessionView>({
+  provider: true,
+  sessionId: true,
+  projectName: true,
+  workspace: true,
+  configurationId: true,
+  state: true,
+  lifecycle: true,
+  lastSeenAt: true,
+  stateChangedAt: true,
+  lastActivity: true,
+  freshness: true,
+  unreadNotifications: true,
+  activeNotifications: true,
+});
+const ACTIVITY = keys<ActivityView>({ category: true, toolName: true, at: true });
+const NOTIFICATION = keys<NotificationItem>({
+  receipt: true,
+  provider: true,
+  sessionId: true,
+  kind: true,
+  priority: true,
+  createdAt: true,
+  readAt: true,
+  dismissedAt: true,
+});
+const SESSION_COUNT = keys<SessionCountView>({
+  provider: true,
+  state: true,
+  lifecycle: true,
+  freshness: true,
+  count: true,
+});
+const NOTIFICATION_COUNT = keys<NotificationCountView>({
+  provider: true,
+  kind: true,
+  priority: true,
+  read: true,
+  dismissed: true,
+  count: true,
+});
+const SESSION_NOTIFICATIONS = keys<SessionNotificationsView>({
+  revision: true,
+  provider: true,
+  sessionId: true,
+  session: true,
+  active: true,
+  activeTotal: true,
+  moreActive: true,
+  dismissed: true,
+  dismissedTotal: true,
+  moreDismissed: true,
+});
+const TRUST = keys<TrustView>({
+  contractVersion: true,
+  records: true,
+  candidates: true,
+  loadFailed: true,
+});
+const TRUST_RECORD = keys<TrustRecordView>({
+  provider: true,
+  configurationId: true,
+  scope: true,
+  surface: true,
+  directory: true,
+  approvedAt: true,
+  contractVersion: true,
+  validity: true,
+  selected: true,
+  active: true,
+  withdrawn: true,
+});
+const TRUST_CANDIDATE = keys<TrustCandidateView>({
+  provider: true,
+  configurationId: true,
+  scope: true,
+  directory: true,
+  health: true,
+  providerReviewMayBeRequired: true,
+  capabilities: true,
+  trusted: true,
+});
+const CAPABILITY = keys<CapabilityOption>({ capability: true, vsCodePanel: true, cli: true });
+
+const DECIMAL = /^\d{1,20}$/;
+
+describe('contract samples match the TypeScript types', () => {
+  it('dashboard', () => {
+    const view = dashboardSample as unknown as DashboardView;
+    expect(fieldsOf(view)).toEqual(DASHBOARD);
+    expect(fieldsOf(view.health)).toEqual(HEALTH);
+    expect(view.revision).toMatch(DECIMAL);
+    expect(Object.keys(view.sections).sort()).toEqual(
+      ['activity', 'lastKnown', 'other', 'review', 'waiting'].sort(),
+    );
+    const sessions = Object.values(view.sections).flatMap((section) => {
+      expect(fieldsOf(section)).toEqual(SECTION);
+      return section.sessions;
+    });
+    expect(sessions.length).toBeGreaterThan(0);
+    for (const session of sessions) {
+      expect(fieldsOf(session)).toEqual(SESSION);
+      if (session.lastActivity) expect(fieldsOf(session.lastActivity)).toEqual(ACTIVITY);
+    }
+    for (const row of view.sessionCounts) expect(fieldsOf(row)).toEqual(SESSION_COUNT);
+    for (const row of view.notificationCounts) expect(fieldsOf(row)).toEqual(NOTIFICATION_COUNT);
+    for (const item of view.notifications) {
+      expect(fieldsOf(item)).toEqual(NOTIFICATION);
+      expect(item.receipt).toMatch(DECIMAL);
+    }
+  });
+
+  it('64-bit values survive as exact decimal strings', () => {
+    const view = dashboardSample as unknown as DashboardView;
+    // Larger than Number.MAX_SAFE_INTEGER: a number would have lost precision.
+    expect(BigInt(view.revision)).toBe(9007199254740993n);
+    expect(view.notifications[0]?.receipt).toBe('9223372036854775807');
+  });
+
+  it('session notifications', () => {
+    const view = notificationsSample as unknown as SessionNotificationsView;
+    expect(fieldsOf(view)).toEqual(SESSION_NOTIFICATIONS);
+    if (view.session) expect(fieldsOf(view.session)).toEqual(SESSION);
+    for (const item of [...view.active, ...view.dismissed]) {
+      expect(fieldsOf(item)).toEqual(NOTIFICATION);
+    }
+  });
+
+  it('panel trust', () => {
+    const view = trustSample as unknown as TrustView;
+    expect(fieldsOf(view)).toEqual(TRUST);
+    expect(view.records.length).toBeGreaterThan(0);
+    expect(view.candidates.length).toBeGreaterThan(0);
+    for (const record of view.records) expect(fieldsOf(record)).toEqual(TRUST_RECORD);
+    for (const candidate of view.candidates) {
+      expect(fieldsOf(candidate)).toEqual(TRUST_CANDIDATE);
+      for (const option of candidate.capabilities) expect(fieldsOf(option)).toEqual(CAPABILITY);
+    }
+  });
+});
