@@ -1,5 +1,5 @@
 use klauvie_core::SessionStateMachine;
-use klauvie_domain::SessionKey;
+use klauvie_domain::{SessionKey, TurnId};
 use rusqlite::{OptionalExtension, params};
 
 use crate::{Result, StorageError, WriteTransaction, sessions, values::provider};
@@ -22,7 +22,24 @@ impl WriteTransaction<'_> {
             .map(u64::try_from)
             .transpose()
             .map_err(|_| StorageError::InvalidSchema)?;
-        Ok(Some(SessionStateMachine::restore(saved.session, watermark)))
+        let turn: Option<String> = self
+            .connection
+            .query_row(
+                "SELECT turn FROM session_attention_turns
+             WHERE provider = ?1 AND provider_session_id = ?2",
+                params![provider(key.provider), key.session_id.as_str()],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let turn = turn
+            .map(|value| TurnId::new(&value))
+            .transpose()
+            .map_err(|_| StorageError::InvalidSchema)?;
+        Ok(Some(SessionStateMachine::restore(
+            saved.session,
+            watermark,
+            turn,
+        )))
     }
 
     pub fn save_checkpoint(&self, machine: &SessionStateMachine) -> Result<()> {
@@ -42,6 +59,25 @@ impl WriteTransaction<'_> {
                 ],
             )?;
         }
+        match machine.attention_turn() {
+            Some(turn) => self.connection.execute(
+                "INSERT INTO session_attention_turns VALUES (?1, ?2, ?3)
+                 ON CONFLICT (provider, provider_session_id) DO UPDATE SET turn = excluded.turn",
+                params![
+                    provider(snapshot.key.provider),
+                    snapshot.key.session_id.as_str(),
+                    turn.as_str()
+                ],
+            )?,
+            None => self.connection.execute(
+                "DELETE FROM session_attention_turns
+                 WHERE provider = ?1 AND provider_session_id = ?2",
+                params![
+                    provider(snapshot.key.provider),
+                    snapshot.key.session_id.as_str()
+                ],
+            )?,
+        };
         Ok(())
     }
 }

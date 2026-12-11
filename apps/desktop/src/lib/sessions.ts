@@ -342,13 +342,30 @@ export interface Desk {
   restIsLowerBound: boolean;
 }
 
-/** Each session's most important unread notification, keyed by `sessionKey`. */
+/**
+ * Whether a notification still describes what the session is doing. An attention notification
+ * (question, permission) whose session has since moved on (a Stop of the same turn, a new state)
+ * is history: it stays in the notification list, but no longer claims the agent is waiting. When
+ * the session is not known the note is kept, because nothing proves it was resolved.
+ */
+export function isStillWaiting(item: NotificationItem, session: SessionView | undefined): boolean {
+  if (item.kind.kind !== 'needsAttention') return true;
+  return session === undefined || session.state.kind === 'needsAttention';
+}
+
+/**
+ * Each session's most important unread notification, keyed by `sessionKey`. With `sessions`, an
+ * unread attention note whose session no longer needs attention is skipped (never read or
+ * dismissed), so a newer note of the same session can take its place.
+ */
 export function bestUnread(
   notifications: readonly NotificationItem[],
+  sessions?: ReadonlyMap<string, SessionView>,
 ): Map<string, NotificationItem> {
   const best = new Map<string, NotificationItem>();
   for (const item of notifications) {
     if (!isUnread(item)) continue;
+    if (sessions && !isStillWaiting(item, sessions.get(sessionKey(item)))) continue;
     const key = sessionKey(item);
     const current = best.get(key);
     if (!current || moreImportant(item, current) < 0) best.set(key, item);
@@ -356,8 +373,12 @@ export function bestUnread(
   return best;
 }
 
-export function deskNotes(notifications: readonly NotificationItem[], more = false): Desk {
-  const ordered = [...bestUnread(notifications).values()].sort(deskOrder);
+export function deskNotes(
+  notifications: readonly NotificationItem[],
+  more = false,
+  sessions?: ReadonlyMap<string, SessionView>,
+): Desk {
+  const ordered = [...bestUnread(notifications, sessions).values()].sort(deskOrder);
   return {
     notes: ordered.slice(0, DESK_LIMIT),
     rest: Math.max(0, ordered.length - DESK_LIMIT),

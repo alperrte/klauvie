@@ -220,11 +220,12 @@ fn v2_to_v3_rolls_back_after_full_and_read_only_errors() {
 #[test]
 fn unsupported_or_damaged_latest_schema_is_left_intact() {
     for sql in [
-        "PRAGMA user_version = 5;",
+        "PRAGMA user_version = 6;",
         "DELETE FROM schema_migrations WHERE version = 2;",
         "PRAGMA application_id = 1;",
         "DROP INDEX events_history_provider;",
         "DROP TABLE panel_trust;",
+        "DROP TABLE session_attention_turns;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -232,7 +233,7 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         let before = fs::read(&path).unwrap();
         let result = Storage::open(path.parent().unwrap());
         if sql.contains("user_version") {
-            assert!(matches!(result, Err(StorageError::UnsupportedSchema(5))));
+            assert!(matches!(result, Err(StorageError::UnsupportedSchema(6))));
         } else {
             assert!(matches!(result, Err(StorageError::InvalidSchema)));
         }
@@ -248,7 +249,7 @@ fn v3_upgrade_adds_empty_panel_trust_and_keeps_a_v3_backup() {
     drop(old);
     let directory = path.parent().unwrap();
     let store = Storage::open(directory).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 4);
+    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 5);
     assert!(store.panel_trust().unwrap().is_empty());
     for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
         assert_eq!(count(&store.connection, table), expected);
@@ -280,8 +281,58 @@ fn failed_v4_upgrade_rolls_back_to_v3() {
     assert_eq!(validate(&open_copy(&path), MIGRATIONS).unwrap(), 3);
     drop(old);
     let storage = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 4);
+    assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 5);
     assert_eq!(count(&storage.connection, "sessions"), 2);
+}
+
+#[test]
+fn v4_to_v5_upgrade_keeps_data_and_adds_an_empty_attention_turn_table() {
+    let (_root, path, old) = fixture(4);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 5);
+    assert_eq!(count(&store.connection, "session_attention_turns"), 0);
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&store.connection, table), expected);
+    }
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 4);
+    assert_eq!(count(&backup, "sessions"), 2);
+    assert!(
+        backup
+            .prepare("SELECT 1 FROM session_attention_turns")
+            .is_err()
+    );
+}
+
+#[test]
+fn deleting_a_session_removes_its_attention_turn() {
+    let (_root, _path, connection) = fixture(5);
+    connection.execute_batch(BASE).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO session_attention_turns VALUES (1, 'shared-fixture', 'turn-a');",
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_attention_turns"), 1);
+    connection
+        .execute(
+            "DELETE FROM sessions WHERE provider = 1 AND provider_session_id = 'shared-fixture'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_attention_turns"), 0);
+    assert!(
+        connection
+            .execute(
+                "INSERT INTO session_attention_turns VALUES (1, 'missing', 'turn-a')",
+                []
+            )
+            .is_err()
+    );
 }
 
 fn child(path: &Path, operation: &str) -> Child {

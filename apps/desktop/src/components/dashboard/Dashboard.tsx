@@ -199,7 +199,7 @@ export function Dashboard({
   const sessions = useMemo(() => sessionIndex(view), [view]);
   const context = useMemo<ListContext>(() => {
     const noteTones = new Map<string, PaperTone>();
-    for (const [key, item] of bestUnread(view.notifications)) {
+    for (const [key, item] of bestUnread(view.notifications, sessions)) {
       noteTones.set(key, paperToneFor(item.receipt));
     }
     return {

@@ -75,6 +75,8 @@ Clear Activity geçmişi ana veritabanından ve eski rutin yedeklerden kaldırı
 
 V4, `panel_trust` tablosunu ekler. Satır anahtarı `(provider, configuration_id)` çiftidir. Satırda kapsam, beyan edilen yüzey, yetenek bit maskesi, onay anındaki sözleşme sürümü, onay zamanı (UTC mikrosaniye) ve yapılandırma dizini tutulur. Yapılandırma kimliği 64 karakterlik küçük harf onaltılık değerdir. Kodlar ve sınırlar `CHECK` kısıtlarıyla korunur. Tablo `STRICT` ve `WITHOUT ROWID` tanımlıdır. Konuşma, kaynak veya hook içeriği saklanmaz. [Güven modeli](DESKTOP.md#paneltrust-üç-bağımsız-kavram)
 
+V5, `session_attention_turns` tablosunu ekler. Satır anahtarı `(provider, provider_session_id)` çiftidir ve oturum silinince `ON DELETE CASCADE` ile silinir. `turn` yalnızca dikkat sürerken tutulan opak tur kimliğidir (1–512 bayt). Dikkat kapanınca satır silinir. Mevcut satırlar için tur bilgisi üretilmez. Tablo `STRICT` tanımlıdır.
+
 - Okuma en çok `MAX_PANEL_TRUST = 64` kayıt kabul eder. Daha fazlası `InvalidSchema` olarak raporlanır ve runtime güven listesini boş başlatır.
 - Bilinmeyen yetenek biti, kapsam veya yüzey kodu okumayı bozmaz. Runtime bu satırı `Unreadable` gösterir ve uygulamaz. Kayıttaki sözleşme sürümü bilgi amaçlıdır. Etkin yetenekler her açılışta güncel sözleşmeyle kesiştirilir.
 - Retention ve Clear Activity güven kayıtlarına dokunmaz. Onaylı Delete All, veritabanıyla birlikte bunları da siler.

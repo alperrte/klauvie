@@ -6,8 +6,9 @@ use std::{
 use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
 use klauvie_core::{NotificationKind, NotificationPriority, RegistryLimits, SignalEvidence};
 use klauvie_domain::{
-    AgentState, AttentionKind, EventIdentity, EventKind, NormalizedEvent, Provider,
-    ProviderEventId, SessionId, SessionKey, SessionLifecycle, WorkspaceId,
+    Activity, ActivityCategory, AgentState, AttentionKind, EventIdentity, EventKind,
+    NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle, TurnId,
+    WorkspaceId,
 };
 use klauvie_integrations::{
     EventCoordinator, NORMAL_FLUSH, PanelCapability, PanelTrust, PersistentEventReceiver,
@@ -519,4 +520,120 @@ fn startup_maintenance_and_ingestion_share_the_writer_without_discarding_importa
             .is_some()
     );
     assert_eq!(storage.routine_backups().unwrap().len(), 1);
+}
+
+const WORKING: EventKind = EventKind::Activity(Activity {
+    category: ActivityCategory::CommandExecution,
+    tool_name: None,
+});
+const QUESTION: EventKind = EventKind::Attention(AttentionKind::Question);
+
+/// A real hook event: no trusted sequence, so only the turn rule can resolve an attention.
+fn turned(kind: EventKind, tick: u64, turn: Option<&str>) -> NormalizedEvent {
+    let mut value = event("turn-session", kind, None);
+    value.received_at = UNIX_EPOCH + Duration::from_secs(tick);
+    value.turn = turn.map(|turn| TurnId::new(turn).unwrap());
+    value
+}
+
+fn stored_turns(path: &std::path::Path) -> Vec<String> {
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    let mut statement = raw
+        .prepare("SELECT turn FROM session_attention_turns")
+        .unwrap();
+    statement
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+#[test]
+fn durable_stop_of_the_attention_turn_resolves_it_and_clears_the_stored_turn() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    for (kind, sequence) in [(QUESTION, 1), (WORKING, 2)] {
+        submit(&pipeline, turned(kind, sequence, Some("turn-a"))).unwrap();
+    }
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    assert_eq!(
+        submit(&pipeline, turned(EventKind::Stop, 3, Some("turn-a"))),
+        Ok(Ack::Durable)
+    );
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+    assert!(stored_turns(&path).is_empty());
+}
+
+#[test]
+fn durable_stop_with_a_different_or_missing_turn_never_resolves_attention() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    for (sequence, turn) in [(2, Some("turn-b")), (3, None)] {
+        submit(&pipeline, turned(EventKind::Stop, sequence, turn)).unwrap();
+        assert_eq!(
+            pipeline.session(&key).unwrap().state,
+            AgentState::NeedsAttention(AttentionKind::Question)
+        );
+    }
+    pipeline.shutdown().unwrap();
+    assert_eq!(stored_turns(&path), ["turn-a"]);
+
+    // An attention event without a turn has no turn to match, so no Stop can close it.
+    let (_temp, path, pipeline) = fixture();
+    submit(&pipeline, turned(QUESTION, 1, None)).unwrap();
+    submit(&pipeline, turned(EventKind::Stop, 2, Some("turn-a"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    pipeline.shutdown().unwrap();
+    assert!(stored_turns(&path).is_empty());
+}
+
+#[test]
+fn durable_attention_stays_locked_for_another_turn_until_its_own_stop() {
+    let (_temp, _path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    submit(&pipeline, turned(EventKind::Stop, 2, Some("turn-b"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    submit(&pipeline, turned(EventKind::Stop, 3, Some("turn-a"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+}
+
+#[test]
+fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    pipeline.shutdown().unwrap();
+    assert_eq!(stored_turns(&path), ["turn-a"]);
+
+    let pipeline = start(&path);
+    submit(&pipeline, turned(EventKind::Stop, 2, Some("turn-b"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    submit(&pipeline, turned(EventKind::Stop, 3, Some("turn-a"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+    assert!(stored_turns(&path).is_empty());
 }
