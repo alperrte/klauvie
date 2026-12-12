@@ -7,8 +7,8 @@ Kaynak: VS Code eklentisi `openai.chatgpt-26.1209.32027` ile gelen `codex.exe` 0
 | Olay | Adapter ve normalizasyon | Üretim sözleşmesi | Durum |
 | --- | --- | --- | --- |
 | `Stop`, P2 | Var | İzinli | VERIFIED |
-| `PermissionRequest` (P1 izin) | `Attention(Permission)`, `turn_id` ile | Kapalı. `CodexPermissionRequest` yalnız yalıtılmış `panel_receiver --trust-codex-p1` ile onaylanır | Canlı doğrulama bekliyor |
-| `request_user_input` (P1 soru) | `PreToolUse` ile `Attention(Question)`. Aynı aracın `PermissionRequest`'i ikinci bildirim üretmez | Kapalı. `CodexRequestUserInput`, aynı yöntemle | Canlı doğrulama bekliyor. Aracın hook'ta bu adla geldiği doğrulanmadı |
+| `PermissionRequest` (P1 izin) | `Attention(Permission)`, `turn_id` ile | Kapalı. Sözleşme `CodexPermissionRequest`i hiçbir yüzeyde izinli saymaz | Canlı doğrulama bekliyor |
+| `request_user_input` (P1 soru) | `PreToolUse` ile `Attention(Question)`. Aynı aracın `PermissionRequest`'i ikinci bildirim üretmez | VS Code paneli için açık. `CodexRequestUserInput` kullanıcının açık onayıyla etkinleşir, eski onaylar genişlemez | Canlı doğrulandı (VS Code eklentisi aracı `request_user_input_async` adıyla çağırır; eski ad da eşlenir) |
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Etkinlik olarak işlenir | Sözleşme dışı, etkinlik yalnız gözlemdir | Kurulu hook'larda var, canlı etkisi doğrulanmadı |
 | `SessionStart`, `SessionEnd` | Ayrıştırılır. `SessionEnd` yalnız sıralı olayda yaşam döngüsünü bitirir, hook olayları sıralı değildir | Kapalı | Hook planında YOK, kurulum onayı ve Codex yeniden güveni gerekir. Beklemede |
 | `Interrupt` | Ayrıştırılır, `Unknown` | Kapalı | Etkisi (bekleyen dikkati kapatma) doğrulanmadan eşlenmedi. Beklemede |
