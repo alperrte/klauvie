@@ -28,6 +28,14 @@ Read [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/DEVELOPMENT_WORKFLOW.md](d
 - Protect Windows-specific code behind explicit platform interfaces, leaving room for Linux/macOS later.
 - Document breaking changes and update decision/architecture docs when an approved architectural decision changes.
 
+## Internationalization — mandatory
+
+- Every user-visible feature supports **Turkish and English** from its first version: labels, tooltips, errors, empty states, notifications, tray/menu texts and accessible names all go through the i18n catalogs in `apps/desktop/src/i18n` (`en.ts` is the source of truth; `tr.ts` must have the same keys and placeholders). No hard-coded user-visible strings in components.
+- Dates, times, relative times, numbers and plurals use the selected language (`Intl`), never hand-built fragments.
+- Provider-originated content (prompts, tool names, paths, ids) is shown as received and is not translated. Backend status enums, IPC contracts and technical details are not translated.
+- A feature without both languages, or with a failing key-equality test, is not done. Check new English text for overflow at the supported window sizes.
+- Vie's English copy is written naturally, not translated word for word, and keeps the same facts and the same status rules in both languages.
+
 ## Educational development
 
 The project owner is **learning Rust**. Before implementing a task, explain its purpose, affected files, and the Rust concept involved. Afterward, summarize what changed and how to validate it. Prefer small commits and reviewable diffs over one-shot implementation.
