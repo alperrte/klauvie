@@ -18,24 +18,36 @@ pub enum PanelSurface {
     Cli,
 }
 
-pub(crate) const ALL_CAPABILITIES: [PanelCapability; 4] = [
+pub(crate) const ALL_CAPABILITIES: [PanelCapability; 6] = [
     PanelCapability::Stop,
     PanelCapability::ClaudeWrite,
     PanelCapability::ClaudePermissionRequest,
     PanelCapability::ClaudeAskUserQuestion,
+    PanelCapability::CodexPermissionRequest,
+    PanelCapability::CodexRequestUserInput,
 ];
 
 /// Contract version 2. `Stop` from a VS Code panel is live-verified for both providers.
 /// Claude `Write`, `PermissionRequest` and `AskUserQuestion` from a VS Code panel were
 /// live-verified together with the `prompt_id` turn resolution. Codex stays `Stop` only
-/// (its P1 is not verified) and CLI surfaces allow nothing.
+/// (its P1 is not verified) and CLI surfaces allow nothing. The Codex P1 capabilities exist
+/// only so a live test can approve them in an isolated harness; no provider and surface allows
+/// them here until they are live-verified and this version is raised.
 pub fn production_allowed(
     provider: Provider,
     surface: PanelSurface,
     capability: PanelCapability,
 ) -> bool {
     surface == PanelSurface::VsCodePanel
-        && (capability == PanelCapability::Stop || provider == Provider::Claude)
+        && match capability {
+            PanelCapability::Stop => true,
+            PanelCapability::ClaudeWrite
+            | PanelCapability::ClaudePermissionRequest
+            | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
+            PanelCapability::CodexPermissionRequest | PanelCapability::CodexRequestUserInput => {
+                false
+            }
+        }
 }
 
 /// The capabilities of `capabilities` that the contract allows, in a stable order.
@@ -58,6 +70,8 @@ fn capability_bit(capability: PanelCapability) -> u16 {
         PanelCapability::ClaudeWrite => 2,
         PanelCapability::ClaudePermissionRequest => 4,
         PanelCapability::ClaudeAskUserQuestion => 8,
+        PanelCapability::CodexPermissionRequest => 16,
+        PanelCapability::CodexRequestUserInput => 32,
     }
 }
 
@@ -121,7 +135,12 @@ mod tests {
                         production_allowed(provider, surface, capability),
                         surface == PanelSurface::VsCodePanel
                             && (capability == PanelCapability::Stop
-                                || provider == Provider::Claude),
+                                || (provider == Provider::Claude
+                                    && !matches!(
+                                        capability,
+                                        PanelCapability::CodexPermissionRequest
+                                            | PanelCapability::CodexRequestUserInput
+                                    ))),
                         "{provider:?} {surface:?} {capability:?}"
                     );
                 }
@@ -158,12 +177,12 @@ mod tests {
 
     #[test]
     fn codes_round_trip_and_reject_unknown_values() {
-        for bits in 1..=15 {
+        for bits in 1..=63 {
             let decoded = decode_capabilities(bits).unwrap();
             assert_eq!(encode_capabilities(&decoded), bits);
         }
         assert_eq!(decode_capabilities(0), None);
-        assert_eq!(decode_capabilities(16), None);
+        assert_eq!(decode_capabilities(64), None);
         assert_eq!(decode_capabilities(u16::MAX), None);
         for surface in [PanelSurface::VsCodePanel, PanelSurface::Cli] {
             assert_eq!(decode_surface(encode_surface(surface)), Some(surface));

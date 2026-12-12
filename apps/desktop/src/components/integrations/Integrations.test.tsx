@@ -233,3 +233,31 @@ describe('declaredSurface', () => {
     expect(surfaceOf(session({ provider: 'codex', configurationId: 'cfg-user' }))).toBeUndefined();
   });
 });
+
+describe('Codex two-step approval note', () => {
+  const codex = (overrides: Partial<TrustCandidateView>) =>
+    candidate({
+      provider: 'codex',
+      capabilities: [{ capability: 'stop', vsCodePanel: true, cli: false }],
+      ...overrides,
+    });
+
+  it('names Codex hook trust and Klauvie approval as separate steps', async () => {
+    renderScreen(trust({ candidates: [codex({ health: 'configured' })] }));
+    expect(await screen.findByText(/Codex iki ayr� onay ister/)).toBeInTheDocument();
+    expect(screen.getByText(/Klauvie Codex g�venini vermez ve de�i�tirmez/)).toBeInTheDocument();
+  });
+
+  it('explains that a reaching hook without Klauvie approval only observes', async () => {
+    renderScreen(trust({ candidates: [codex({ health: 'verified', trusted: false })] }));
+    expect(
+      await screen.findByText(/yaln�z g�zlemlenir, durum ve bildirim �retilmez/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows no Codex note for Claude', async () => {
+    renderScreen(trust());
+    await screen.findByRole('heading', { name: /Claude/ });
+    expect(screen.queryByText(/Codex iki ayr� onay/)).not.toBeInTheDocument();
+  });
+});

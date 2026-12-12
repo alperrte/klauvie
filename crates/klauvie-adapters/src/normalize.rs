@@ -20,13 +20,13 @@ pub fn normalize_observation(
             category: Category::Other,
             tool_name: None,
         }),
-        HookKind::PreToolUse(Tool::AskUserQuestion)
+        HookKind::PreToolUse(Tool::AskUserQuestion | Tool::RequestUserInput)
         | HookKind::Notification(Notification::ElicitationPending)
         | HookKind::Elicitation => EventKind::Attention(AttentionKind::Question),
         // Claude's `AskUserQuestion` also raises a permission request. The question is already
         // reported by its own `PreToolUse`, so this request adds no second attention.
-        HookKind::PermissionRequest(Tool::AskUserQuestion) => {
-            EventKind::Activity(tool_activity(Tool::AskUserQuestion))
+        HookKind::PermissionRequest(tool @ (Tool::AskUserQuestion | Tool::RequestUserInput)) => {
+            EventKind::Activity(tool_activity(tool))
         }
         HookKind::PermissionRequest(_) | HookKind::Notification(Notification::PermissionPrompt) => {
             EventKind::Attention(AttentionKind::Permission)
@@ -35,6 +35,8 @@ pub fn normalize_observation(
         | HookKind::PostToolUse(tool)
         | HookKind::PostToolUseFailure(tool) => EventKind::Activity(tool_activity(tool)),
         HookKind::StopFailure { rate_limited: true } => EventKind::RateLimited,
+        // A subagent's start or stop says nothing about the main session or its turn.
+        // `Interrupt` stays unmapped until its effect on a pending attention is verified.
         _ => EventKind::Unknown,
     };
     NormalizedEvent {
@@ -63,6 +65,7 @@ fn tool_activity(tool: Tool) -> Activity {
         Tool::Glob => (Category::Search, Some("Glob")),
         Tool::Grep => (Category::Search, Some("Grep")),
         Tool::AskUserQuestion => (Category::ToolActivity, Some("AskUserQuestion")),
+        Tool::RequestUserInput => (Category::ToolActivity, Some("request_user_input")),
         Tool::Other => (Category::ToolActivity, None),
     };
     Activity {

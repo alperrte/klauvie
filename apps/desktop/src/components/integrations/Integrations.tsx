@@ -233,11 +233,27 @@ function CandidateCard({
           {candidate.health === 'notChecked' ? 'Bağlantıyı kontrol et' : 'Yeniden kontrol et'}
         </Button>
       </div>
+      {candidate.provider === 'codex' && <p className="intg-note">{codexStepNote(candidate)}</p>}
       {candidate.health === 'verified' && (
         <ApprovalForm candidate={candidate} busy={busy} onApprove={onApprove} />
       )}
     </article>
   );
+}
+
+/**
+ * Codex asks for two separate approvals. Codex's own hook trust (its Hooks screen) decides
+ * whether the hook runs at all; Klauvie's approval decides whether its events change state.
+ * Neither grants the other, and Klauvie never edits Codex's trust.
+ */
+function codexStepNote(candidate: TrustCandidateView): string {
+  if (candidate.health === 'verified' && !candidate.trusted) {
+    return 'Ad�m 1 tamam: Codex hook�u Klauvie�ye ula��yor. Ad�m 2: a�a��dan Klauvie onay�n� ver. Onay olmadan olaylar yaln�z g�zlemlenir, durum ve bildirim �retilmez.';
+  }
+  if (candidate.health === 'verified') {
+    return 'Hook ula��yor ve Klauvie onay� verilmi�. Hook komutu de�i�irse Codex yeniden g�ven ister; bu onay Klauvie onay�n� etkilemez.';
+  }
+  return 'Codex iki ayr� onay ister. 1) Codex Hooks ekran�nda yaln�z �Klauvie managed local hook� kay�tlar�n� g�ven; hook komutu de�i�irse Codex yeniden g�ven ister. 2) Sonra Klauvie onay�n� ver. Klauvie Codex g�venini vermez ve de�i�tirmez.';
 }
 
 function RecordCard({

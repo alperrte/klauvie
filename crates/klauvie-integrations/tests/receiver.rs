@@ -150,3 +150,91 @@ fn claude_verified_signals_emit_separate_p1_and_p2_without_clearing_attention() 
         ActivityCategory::FileEdit
     );
 }
+
+#[test]
+fn codex_p1_is_live_only_under_an_explicit_approval_and_resolves_by_turn() {
+    let id = configuration_from_argument(&"4".repeat(64)).unwrap();
+    let run = |capabilities: Vec<PanelCapability>, steps: &[(&str, &str)]| {
+        let trust = PanelTrust::approve(Provider::Codex, id.clone(), capabilities, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        let results: Vec<_> = steps
+            .iter()
+            .map(|(name, extra)| {
+                let body = format!(
+                    r#"{{"hook_event_name":"{name}","session_id":"synthetic-codex"{extra}}}"#
+                );
+                let mut event = parse_hook(Provider::Codex, body.as_bytes()).unwrap();
+                event.configuration = Some(id.clone());
+                let result =
+                    receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+                assert_eq!(result.ack, Ack::Accepted);
+                result
+            })
+            .collect();
+        let state = receiver
+            .registry()
+            .sessions()
+            .next()
+            .map(|s| s.session.state);
+        (results, state)
+    };
+    let permission = (
+        "PermissionRequest",
+        r#","turn_id":"t1","tool_name":"Bash","tool_input":{"command":"SYNTHETIC_CONTENT_MARKER"}"#,
+    );
+
+    // The production approval (Stop only) never makes Codex P1 live.
+    let (results, state) = run(vec![PanelCapability::Stop], &[permission]);
+    assert!(results[0].notification.is_none());
+    assert_eq!(state, Some(AgentState::Unknown));
+
+    let all = vec![
+        PanelCapability::Stop,
+        PanelCapability::CodexPermissionRequest,
+        PanelCapability::CodexRequestUserInput,
+    ];
+    let (results, state) = run(
+        all.clone(),
+        &[
+            permission,
+            // A subagent stopping is not the main turn ending.
+            ("SubagentStop", r#","turn_id":"t1","agent_id":"a""#),
+            ("Stop", r#","turn_id":"other""#),
+        ],
+    );
+    assert_eq!(
+        results[0].notification.as_ref().unwrap().kind,
+        NotificationKind::NeedsAttention(AttentionKind::Permission)
+    );
+    assert!(results[1].notification.is_none());
+    // A Stop of another turn still notifies P2 but leaves the attention in place.
+    assert_eq!(
+        state,
+        Some(AgentState::NeedsAttention(AttentionKind::Permission))
+    );
+    let (_, state) = run(all.clone(), &[permission, ("Stop", r#","turn_id":"t1""#)]);
+    assert_eq!(state, Some(AgentState::ReadyToReview));
+
+    let (results, state) = run(
+        all,
+        &[
+            (
+                "PreToolUse",
+                r#","turn_id":"t2","tool_name":"request_user_input""#,
+            ),
+            (
+                "PermissionRequest",
+                r#","turn_id":"t2","tool_name":"request_user_input""#,
+            ),
+        ],
+    );
+    assert_eq!(
+        results[0].notification.as_ref().unwrap().kind,
+        NotificationKind::NeedsAttention(AttentionKind::Question)
+    );
+    assert!(results[1].notification.is_none());
+    assert_eq!(
+        state,
+        Some(AgentState::NeedsAttention(AttentionKind::Question))
+    );
+}

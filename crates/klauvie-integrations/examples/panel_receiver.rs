@@ -22,7 +22,9 @@ impl Options {
                     }
                     explicit_duration = true;
                 }
-                "--trust-stop" | "--trust-claude-panel" if options.trust.is_none() => {
+                "--trust-stop" | "--trust-claude-panel" | "--trust-codex-p1"
+                    if options.trust.is_none() =>
+                {
                     options.trust = arg.into_string().ok();
                 }
                 _ => return None,
@@ -49,7 +51,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let usage = || {
         io::Error::new(
             io::ErrorKind::InvalidInput,
-            "panel_receiver <claude|codex> <temporary configuration directory> <user|project> [--seconds 1..120] [--trust-stop|--trust-claude-panel]",
+            "panel_receiver <claude|codex> <temporary configuration directory> <user|project> [--seconds 1..120] [--trust-stop|--trust-claude-panel|--trust-codex-p1]",
         )
     };
     let mut args = env::args_os().skip(1);
@@ -73,6 +75,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             PanelCapability::ClaudeWrite,
             PanelCapability::ClaudePermissionRequest,
             PanelCapability::ClaudeAskUserQuestion,
+        ],
+        Some("--trust-codex-p1") if provider == Provider::Codex => vec![
+            PanelCapability::Stop,
+            PanelCapability::CodexPermissionRequest,
+            PanelCapability::CodexRequestUserInput,
         ],
         _ => return Err(usage().into()),
     };
@@ -183,7 +190,7 @@ mod tests {
             &["--seconds", "0"],
             &["--seconds", "121"],
             &["--seconds", "1", "--seconds", "2"],
-            &["--trust-stop", "--trust-claude-panel"],
+            &["--trust-stop", "--trust-claude-panel", "--trust-codex-p1"],
         ] {
             assert!(parse(args).is_none());
         }
