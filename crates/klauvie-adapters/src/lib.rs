@@ -1,14 +1,17 @@
 #![forbid(unsafe_code)]
 
-use klauvie_domain::{ConfigurationId, Provider, SessionId, TurnId, WorkspaceId};
+use klauvie_domain::{AttentionContent, ConfigurationId, Provider, SessionId, TurnId, WorkspaceId};
 use serde::{Deserialize, Serialize};
 
+mod content;
 mod normalize;
 mod wire;
 pub use normalize::normalize_observation;
 pub use wire::{decode_observation, encode_observation};
 
 pub const MAX_HOOK_BYTES: usize = 1024 * 1024;
+/// The largest observation the hook forwards. It must fit one local IPC message.
+pub const MAX_OBSERVATION_BYTES: usize = 4096;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum Tool {
@@ -57,7 +60,8 @@ pub enum HookKind {
     Unknown,
 }
 
-/// Allowlisted identifiers and classifications. No prompt, tool arguments, or result is retained.
+/// Allowlisted identifiers and classifications. No prompt, raw tool arguments, or result is
+/// retained; `content` holds only the sanitized, bounded question or permission summary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HookEvent {
     pub provider: Provider,
@@ -67,6 +71,8 @@ pub struct HookEvent {
     /// Claude `prompt_id` or Codex `turn_id`: an opaque turn identifier, never prompt content.
     pub turn: Option<TurnId>,
     pub kind: HookKind,
+    /// The question or permission the provider shows, when its documented fields were readable.
+    pub content: Option<AttentionContent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -158,6 +164,7 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
             Provider::Codex => payload.turn_id.as_deref(),
         }
         .and_then(|id| TurnId::new(id).ok()),
+        content: content::extract(provider, kind, payload.tool_name.as_deref(), json),
         kind,
     })
 }

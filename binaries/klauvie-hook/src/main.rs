@@ -10,6 +10,10 @@ use klauvie_adapters::{
 };
 use klauvie_domain::{ConfigurationId, Provider};
 
+// The encoder shortens notification content until the observation fits this size, so every
+// observation it produces also fits one IPC message.
+const _: () = assert!(klauvie_adapters::MAX_OBSERVATION_BYTES <= klauvie_ipc::MAX_MESSAGE_BYTES);
+
 fn main() {
     let mut args = env::args_os().skip(1);
     let provider = match args.next().as_deref().and_then(|arg| arg.to_str()) {

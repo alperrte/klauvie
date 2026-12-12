@@ -4,6 +4,6 @@
   "cwd": "C:\\KlauvieFixture",
   "tool_name": "AskUserQuestion",
   "tool_use_id": "synthetic-tool-id",
-  "tool_input": {"questions": [{"question": "SYNTHETIC_CONTENT_MARKER"}]},
+  "tool_input": {"questions": [{"question": "Which storage should the cache use?", "header": "Storage", "multiSelect": false, "options": [{"label": "SQLite", "description": "One local file", "preview": "SYNTHETIC_CONTENT_MARKER"}, {"label": "Memory", "description": "Lost on restart"}]}]},
   "transcript_path": "SYNTHETIC_CONTENT_MARKER.jsonl"
 }
