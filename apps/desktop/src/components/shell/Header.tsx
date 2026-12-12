@@ -1,8 +1,17 @@
 import type { ReactNode } from 'react';
+import { Languages } from 'lucide-react';
 
 import type { ProviderFilter } from '../../api/types';
+import {
+  LANGUAGE_PREFERENCES,
+  setLanguagePreference,
+  useI18n,
+  useLanguagePreference,
+  type LanguagePreference,
+  type Translate,
+} from '../../i18n';
 import { cn } from '../../lib/cn';
-import { ProviderMark, Select, type SelectOption } from '../ui';
+import { Icon, ProviderMark, Select, type SelectOption } from '../ui';
 import type { Chip } from './health';
 
 export interface ProviderPicker {
@@ -20,11 +29,14 @@ export interface HeaderProps {
   children?: ReactNode;
 }
 
-function providerOptions(totals: Record<ProviderFilter, number>): SelectOption<ProviderFilter>[] {
+function providerOptions(
+  t: Translate,
+  totals: Record<ProviderFilter, number>,
+): SelectOption<ProviderFilter>[] {
   return [
     {
       value: 'all',
-      label: 'Tüm sağlayıcılar',
+      label: t('header.allProviders'),
       count: totals.all,
       separatorAfter: true,
       leading: (
@@ -51,30 +63,61 @@ function providerOptions(totals: Record<ProviderFilter, number>): SelectOption<P
 
 /** Monitoring chip (§9.1). Information only, not a button; colour is never its only carrier. */
 export function HealthChip({ chip }: { chip: Chip }) {
+  const { t } = useI18n();
   return (
     <span className="chip">
       <span className={cn('chip-dot', `chip-dot-${chip.tone}`)} aria-hidden="true" />
-      <span className="sr-only">İzleme durumu: </span>
+      <span className="sr-only">{t('header.monitoring')}</span>
       {chip.label}
     </span>
   );
 }
 
+/**
+ * Compact language picker. The settings screen is not built yet; when it is, this moves there.
+ * Language names are written in their own language so they stay readable after a wrong pick.
+ */
+export function LanguageSelect({ compact }: { compact: boolean }) {
+  const { t } = useI18n();
+  const preference = useLanguagePreference();
+  const names: Record<LanguagePreference, string> = {
+    en: 'English',
+    tr: 'Türkçe',
+    system: t('language.system'),
+  };
+  const options = LANGUAGE_PREFERENCES.map((value): SelectOption<LanguagePreference> => ({
+    value,
+    label: names[value],
+    leading: <Icon icon={Languages} size={18} className="text-ink-muted" />,
+  }));
+  return (
+    <Select
+      label={t('language.label')}
+      options={options}
+      value={preference}
+      onChange={setLanguagePreference}
+      compact={compact}
+    />
+  );
+}
+
 export function Header({ title, chip, provider, compact, children }: HeaderProps) {
+  const { t } = useI18n();
   return (
     <header className="top">
       <h1 className="top-title">{title}</h1>
       {children}
       {provider && (
         <Select
-          label="Sağlayıcı"
-          options={providerOptions(provider.totals)}
+          label={t('header.provider')}
+          options={providerOptions(t, provider.totals)}
           value={provider.value}
           onChange={provider.onChange}
-          formatCount={(n) => `${n} oturum`}
+          formatCount={(n) => t('count.sessions', { count: n })}
           compact={compact}
         />
       )}
+      <LanguageSelect compact={compact} />
       {chip && <HealthChip chip={chip} />}
     </header>
   );

@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { IconButton } from './Button';
 
 export interface DrawerProps {
@@ -28,9 +29,10 @@ export function Drawer({
   sessionKey,
   leading,
   footer,
-  closeLabel = 'Paneli kapat',
+  closeLabel,
   children,
 }: DrawerProps) {
+  const { t } = useI18n();
   const titleId = useId();
   const titleRef = useRef<HTMLHeadingElement>(null);
   const panelRef = useRef<HTMLElement>(null);
@@ -84,7 +86,12 @@ export function Drawer({
             {title}
           </h2>
         </div>
-        <IconButton icon={X} label={closeLabel} size="sm" onClick={onClose} />
+        <IconButton
+          icon={X}
+          label={closeLabel ?? t('common.closePanel')}
+          size="sm"
+          onClick={onClose}
+        />
       </div>
       <div key={sessionKey} className="drawer-body scroll">
         {children}

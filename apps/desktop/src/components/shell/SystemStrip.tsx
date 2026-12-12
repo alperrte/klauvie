@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Bell, OctagonAlert, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { Button, Icon, IconButton, InfoText, useDisclosure } from '../ui';
 import type { StripAction, StripItem } from './health';
@@ -25,11 +26,12 @@ export interface SystemStripProps {
 }
 
 function Details({ detail }: { detail: string }) {
+  const { t } = useI18n();
   const { triggerProps, panelProps } = useDisclosure();
   return (
     <>
       <Button size="sm" variant="ghost" {...triggerProps}>
-        Ayrıntılar
+        {t('common.details')}
       </Button>
       <InfoText {...panelProps}>
         <span className="mono-text">{detail}</span>
@@ -39,6 +41,7 @@ function Details({ detail }: { detail: string }) {
 }
 
 function Row({ item, onAction, busy }: { item: StripItem } & Omit<SystemStripProps, 'items'>) {
+  const { t } = useI18n();
   return (
     <div className="strip-row">
       <Icon
@@ -54,19 +57,19 @@ function Row({ item, onAction, busy }: { item: StripItem } & Omit<SystemStripPro
       <div className="strip-actions">
         {item.actions.includes('retry') && (
           <Button size="sm" disabled={busy === true} onClick={() => onAction('retry')}>
-            Yeniden dene
+            {t('common.retry')}
           </Button>
         )}
         {item.actions.includes('integrations') && (
           <Button size="sm" onClick={() => onAction('integrations')}>
-            Entegrasyonlara git
+            {t('strip.goToIntegrations')}
           </Button>
         )}
         {item.actions.includes('acknowledge') && (
           <IconButton
             icon={X}
             size="sm"
-            label="Bu bildirimi kapat"
+            label={t('strip.dismiss')}
             onClick={() => onAction('acknowledge')}
           />
         )}
@@ -80,11 +83,12 @@ function Row({ item, onAction, busy }: { item: StripItem } & Omit<SystemStripPro
  * above the segment bar and never moves focus by itself.
  */
 export function SystemStrip({ items, onAction, busy = false }: SystemStripProps) {
+  const { t } = useI18n();
   const [expanded, setExpanded] = useState(false);
   const [first, ...rest] = items;
   if (!first) return null;
   return (
-    <section aria-label="Sistem durumu" className="strip">
+    <section aria-label={t('strip.label')} className="strip">
       <Row item={first} onAction={onAction} busy={busy} />
       {rest.length > 0 && (
         <>
@@ -92,7 +96,7 @@ export function SystemStrip({ items, onAction, busy = false }: SystemStripProps)
             type="button"
             className="strip-more tnum"
             aria-expanded={expanded}
-            aria-label={`${rest.length} sistem durumu daha`}
+            aria-label={t('strip.more', { count: rest.length })}
             onClick={() => setExpanded((value) => !value)}
           >
             +{rest.length}

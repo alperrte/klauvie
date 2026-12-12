@@ -3,6 +3,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
+import type { I18n, Locale } from '../i18n';
 import type {
   AppError,
   ConfigurationRef,
@@ -96,6 +97,8 @@ export const api = {
     call<TrustView>('approve_panel_trust', { approval }),
   revokePanelTrust: (configuration: ConfigurationRef) =>
     call<TrustView>('revoke_panel_trust', { configuration }),
+  /** Tells the tray which language its menu uses. Only the two supported tags are accepted. */
+  setTrayLanguage: (language: Locale) => call<null>('set_tray_language', { language }),
 };
 
 /** Subscribes to stored changes. The payload is validated: anything else is ignored. */
@@ -106,49 +109,14 @@ export function onDashboardChanged(handler: (revision: string) => void): Promise
   });
 }
 
-/** Turkish message for an error. No paths, no exclamation marks, always a next step. */
-export function errorMessage(error: AppError): string {
+/** Message for an error in the selected language. No paths, no exclamation marks, always a next step. */
+export function errorMessage(i18n: I18n, error: AppError): string {
   switch (error.kind) {
-    case 'busy':
-      return 'Klauvie şu an meşgul. Biraz sonra yeniden dene.';
-    case 'timeout':
-      return 'Yanıt zamanında gelmedi. Yeniden dene.';
-    case 'shuttingDown':
-      return 'Klauvie kapanıyor.';
-    case 'alreadyRunning':
-      return 'Klauvie başka bir pencerede zaten açık.';
-    case 'runtimeUnavailable':
-      return 'İzleme şu an durdu. Yeniden denemeyi seç.';
-    case 'invalidInput':
-      return 'Bu öğe artık geçerli değil. Liste yenilendi.';
-    case 'notFound':
-      return 'Bu öğe artık listede değil. Liste yenilendi.';
-    case 'rateLimited':
-      return 'Biraz bekleyip yeniden dene.';
-    case 'storage':
-      return 'Yerel kayıt okunamadı ya da yazılamadı.';
-    case 'internal':
-      return "Klauvie'de beklenmeyen bir hata oldu. Yeniden dene.";
     case 'folder':
-      return FOLDER_MESSAGE[error.reason];
+      return i18n.t(`error.folder.${error.reason}`);
     case 'trust':
-      return TRUST_MESSAGE[error.reason];
+      return i18n.t(`error.trust.${error.reason}`);
+    default:
+      return i18n.t(`error.${error.kind}`);
   }
 }
-
-const FOLDER_MESSAGE = {
-  noWorkspace: 'Bu oturumun çalışma alanı bilinmiyor.',
-  invalid: 'Çalışma alanı geçerli bir yerel klasör değil.',
-  networkLocation: 'Ağ konumları güvenlik nedeniyle açılmıyor.',
-  notFound: 'Klasör bulunamadı. Taşınmış ya da silinmiş olabilir.',
-  openFailed: 'Dosya gezgini başlatılamadı. Yeniden dene.',
-  unsupported: 'Bu sistemde klasör açma desteklenmiyor.',
-} as const;
-
-const TRUST_MESSAGE = {
-  notApproved: 'Onaylamak için yetenekleri seçmen gerekiyor.',
-  healthNotVerified: 'Önce bağlantıyı kontrol et. Onay için doğrulanmış bir kontrol gerekiyor.',
-  capabilityNotAllowed: 'Seçilen yetenek bu yüzeyde izinli değil.',
-  unsupportedDirectory: 'Bu yapılandırma klasörü desteklenmiyor.',
-  configurationNotFound: 'Bu yapılandırma artık bu bilgisayarda bulunmuyor.',
-} as const;

@@ -62,6 +62,7 @@ pub fn run() -> tauri::Result<()> {
             commands::check_panel_trust,
             commands::approve_panel_trust,
             commands::revoke_panel_trust,
+            commands::set_tray_language,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app, event| {

@@ -14,6 +14,7 @@ import { Sidebar, type ShellView } from './components/shell/Sidebar';
 import { StartupFailed } from './components/shell/StartupFailed';
 import { SystemStrip } from './components/shell/SystemStrip';
 import { DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
+import { useI18n, type Locale, type Translate } from './i18n';
 import { providerTotals, sessionIndex, sessionKey, waitingTotal } from './lib/sessions';
 import { useNow } from './lib/time';
 import { NARROW_QUERY, useMediaQuery } from './lib/useMediaQuery';
@@ -25,21 +26,21 @@ interface Selection {
   count: number;
 }
 
-const LOAD_FAILED: StripItem = {
+const loadFailed = (t: Translate): StripItem => ({
   id: 'load',
   tone: 'error',
-  title: 'Panel verileri alınamadı.',
-  body: 'Ajanların bundan etkilenmez. Yeniden deneyebilirsin.',
+  title: t('strip.load.title'),
+  body: t('strip.load.body'),
   actions: ['retry'],
-};
+});
 
-const STALE_VIEW: StripItem = {
+const staleView = (t: Translate): StripItem => ({
   id: 'stale',
   tone: 'warning',
-  title: 'Panel güncellenemedi.',
-  body: 'Son alınan görünüm gösteriliyor.',
+  title: t('strip.stale.title'),
+  body: t('strip.stale.body'),
   actions: ['retry'],
-};
+});
 
 /** The runtime itself needs a retry, not only a fresh read. */
 function runtimeNeedsRetry(view: DashboardView | null): boolean {
@@ -52,23 +53,34 @@ function runtimeNeedsRetry(view: DashboardView | null): boolean {
   );
 }
 
-/** Announces only an increase of waiting sessions, politely, without moving focus. */
-function useWaitingAnnouncement(waiting: number | null): string {
+/**
+ * Announces only an increase of waiting sessions, politely, without moving focus. Returns the
+ * count to announce (or null), so the sentence is written in the language shown at that moment.
+ */
+function useWaitingAnnouncement(waiting: number | null): number | null {
   const previous = useRef<number | null>(null);
-  const [message, setMessage] = useState('');
+  const [announced, setAnnounced] = useState<number | null>(null);
   useEffect(() => {
     if (waiting === null) return;
-    if (previous.current !== null && waiting > previous.current) {
-      setMessage(`${waiting} oturum seni bekliyor.`);
-    }
+    if (previous.current !== null && waiting > previous.current) setAnnounced(waiting);
     previous.current = waiting;
   }, [waiting]);
-  return message;
+  return announced;
+}
+
+/** Keeps the system tray menu in the language shown in the window. Cosmetic: failures are ignored. */
+function useTrayLanguage(locale: Locale): void {
+  useEffect(() => {
+    api.setTrayLanguage(locale).catch(() => undefined);
+  }, [locale]);
 }
 
 function Shell() {
   const { view, error, refresh, selectProvider, showMore } = useDashboard();
   const trust = useTrust();
+  const i18n = useI18n();
+  const { t } = i18n;
+  useTrayLanguage(i18n.locale);
   const { show } = useToast();
   const now = useNow();
   const compact = useMediaQuery(NARROW_QUERY);
@@ -81,7 +93,7 @@ function Shell() {
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;
-  const announcement = useWaitingAnnouncement(waiting);
+  const announced = useWaitingAnnouncement(waiting);
   const surfaceOf = useMemo(() => declaredSurface(trust.trust), [trust.trust]);
   const sessions = useMemo(() => (view ? sessionIndex(view) : null), [view]);
 
@@ -103,7 +115,7 @@ function Shell() {
     try {
       if (runtimeNeedsRetry(view)) await api.retryRuntime();
     } catch (thrown) {
-      show(errorMessage(toAppError(thrown)));
+      show(errorMessage(i18n, toAppError(thrown)));
     } finally {
       setRetrying(false);
     }
@@ -116,7 +128,7 @@ function Shell() {
       await api.acknowledgePendingSummary();
     } catch (thrown) {
       setAcknowledgedCount(null);
-      show(errorMessage(toAppError(thrown)));
+      show(errorMessage(i18n, toAppError(thrown)));
     }
   };
 
@@ -126,8 +138,8 @@ function Shell() {
     if (next === 'integrations') void trust.reload();
   };
 
-  const strip: StripItem[] = view ? stripItems(view, pendingAcknowledged) : [];
-  if (error) strip.unshift(view ? STALE_VIEW : LOAD_FAILED);
+  const strip: StripItem[] = view ? stripItems(t, view, pendingAcknowledged) : [];
+  if (error) strip.unshift(view ? staleView(t) : loadFailed(t));
 
   const content = () => {
     if (screen === 'integrations') return <Integrations state={trust} />;
@@ -140,7 +152,7 @@ function Shell() {
         />
       );
     }
-    if (starting) return error ? null : <SkeletonList count={4} label="Oturumlar yükleniyor" />;
+    if (starting) return error ? null : <SkeletonList count={4} label={t('app.loading')} />;
     return (
       <Dashboard
         view={view}
@@ -181,8 +193,8 @@ function Shell() {
       <Sidebar view={screen} onNavigate={navigate} waiting={waiting} compact={compact} />
       <main className="main">
         <Header
-          title={screen === 'sessions' ? 'Oturumlar' : 'Entegrasyonlar'}
-          chip={view ? chipFor(view.health) : null}
+          title={screen === 'sessions' ? t('nav.sessions') : t('nav.integrations')}
+          chip={view ? chipFor(t, view.health) : null}
           compact={compact}
           provider={
             showPicker
@@ -213,7 +225,7 @@ function Shell() {
           </div>
         </DrawerLayout>
         <p className="sr-only" role="status" aria-live="polite">
-          {announcement}
+          {announced === null ? '' : t('app.waitingAnnouncement', { count: announced })}
         </p>
       </main>
     </div>

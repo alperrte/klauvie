@@ -1,23 +1,24 @@
 // Panel trust state (DESKTOP.md "PanelTrust"). Every response replaces the previous view.
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { api, errorMessage, toAppError } from '../../api/client';
-import type { SessionView, Surface, TrustView } from '../../api/types';
+import { api, toAppError } from '../../api/client';
+import type { AppError, SessionView, Surface, TrustView } from '../../api/types';
 
 /** A running connection check is polled until it settles; the backend bounds its duration. */
 export const CHECK_POLL_MS = 500;
 
 export interface TrustState {
   trust: TrustView | null;
-  error: string | null;
+  /** The typed error, translated where it is shown so a language switch re-translates it. */
+  error: AppError | null;
   reload: () => Promise<void>;
-  /** Runs a trust command and shows its view. Returns the error message, if any. */
-  apply: (request: () => Promise<TrustView>) => Promise<string | null>;
+  /** Runs a trust command and shows its view. Returns the error, if any. */
+  apply: (request: () => Promise<TrustView>) => Promise<AppError | null>;
 }
 
 export function useTrust(): TrustState {
   const [trust, setTrust] = useState<TrustView | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<AppError | null>(null);
   const mounted = useRef(true);
 
   const apply = useCallback(async (request: () => Promise<TrustView>) => {
@@ -29,9 +30,9 @@ export function useTrust(): TrustState {
       }
       return null;
     } catch (thrown) {
-      const message = errorMessage(toAppError(thrown));
-      if (mounted.current) setError(message);
-      return message;
+      const failure = toAppError(thrown);
+      if (mounted.current) setError(failure);
+      return failure;
     }
   }, []);
 
@@ -48,7 +49,7 @@ export function useTrust(): TrustState {
         setError(null);
       },
       (thrown: unknown) => {
-        if (mounted.current) setError(errorMessage(toAppError(thrown)));
+        if (mounted.current) setError(toAppError(thrown));
       },
     );
     return () => {

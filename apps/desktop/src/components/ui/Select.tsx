@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { Icon } from './Icon';
 import { usePopover } from './usePopover';
@@ -20,17 +21,17 @@ export interface SelectOption<V extends string = string> {
   /** Decorative mark or icon before the label. */
   leading?: ReactNode;
   count?: number;
-  /** Draw a separator below this option (e.g. after "Tüm sağlayıcılar"). */
+  /** Draw a separator below this option (e.g. after "All providers"). */
   separatorAfter?: boolean;
 }
 
 export interface SelectProps<V extends string = string> {
-  /** Field name, read with the value: "Sağlayıcı, Tüm sağlayıcılar". Visually hidden. */
+  /** Field name, read with the value: "Provider, All providers". Visually hidden. */
   label: string;
   options: readonly SelectOption<V>[];
   value: V;
   onChange: (value: V) => void;
-  /** Accessible wording for a count, e.g. `(n) => \`${n} oturum\``. */
+  /** Accessible wording for a count, e.g. `(n) => \`${n} sessions\``. */
   formatCount?: (count: number) => string;
   /** Trigger shows only the leading mark (narrow window); the name stays in the accessible name. */
   compact?: boolean;
@@ -39,7 +40,6 @@ export interface SelectProps<V extends string = string> {
 }
 
 const TYPEAHEAD_RESET_MS = 500;
-const lower = (text: string) => text.toLocaleLowerCase('tr');
 
 /** Shared single-select list (DASHBOARD §7.4, WAI-ARIA select-only combobox / listbox). */
 export function Select<V extends string>({
@@ -52,6 +52,7 @@ export function Select<V extends string>({
   disabled = false,
   className,
 }: SelectProps<V>) {
+  const { t, lowercase: lower } = useI18n();
   const id = useId();
   const labelId = `${id}-label`;
   const valueId = `${id}-value`;
@@ -85,7 +86,7 @@ export function Select<V extends string>({
     if (!option) return;
     hide({ returnFocus: true });
     if (option.value !== value) onChange(option.value);
-    setAnnouncement(`${option.label} seçildi`);
+    setAnnouncement(t('common.selected', { label: option.label }));
   };
 
   const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
@@ -199,7 +200,7 @@ export function Select<V extends string>({
           onKeyDown={onListKeyDown}
           onClick={onListClick}
         >
-          {options.length === 0 && <p className="option-empty">Seçilebilecek değer yok.</p>}
+          {options.length === 0 && <p className="option-empty">{t('common.selectEmpty')}</p>}
           {options.map((option, index) => (
             <Fragment key={option.value}>
               <div

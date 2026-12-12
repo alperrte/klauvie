@@ -1,5 +1,6 @@
 import { FlaskConical } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { STATUS, TONE_CLASS, statusLabel, type StatusKind } from '../../lib/status';
 import { Icon } from './Icon';
@@ -35,23 +36,25 @@ export interface StatusTagProps extends StatusIconProps {
 
 /** Status icon plus its label. Colour is never the only carrier: icon and text always appear. */
 export function StatusTag({ activityCategory, className, ...icon }: StatusTagProps) {
+  const i18n = useI18n();
   const spec = STATUS[icon.kind];
   return (
     <span className={cn('status-tag', TONE_CLASS[spec.tone], className)}>
       <StatusIcon {...icon} />
-      <span>{statusLabel(icon.kind, activityCategory)}</span>
-      {icon.lastKnown && <span className="sr-only">, son bilinen</span>}
-      {icon.unread && <span className="sr-only">, okunmamış bildirim var</span>}
+      <span>{statusLabel(i18n, icon.kind, activityCategory)}</span>
+      {icon.lastKnown && <span className="sr-only">{i18n.t('status.srLastKnown')}</span>}
+      {icon.unread && <span className="sr-only">{i18n.t('status.srUnread')}</span>}
     </span>
   );
 }
 
 /** Marks simulated or unverified signals (DASHBOARD §15). */
 export function DemoTag({ className }: { className?: string }) {
+  const { t } = useI18n();
   return (
     <span className={cn('demo-tag', className)}>
       <Icon icon={FlaskConical} size={12} />
-      Demo
+      {t('common.demo')}
     </span>
   );
 }

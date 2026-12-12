@@ -1,6 +1,15 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach } from 'vitest';
+import { afterEach, beforeEach } from 'vitest';
+
+import { setLanguagePreference } from '../i18n';
+
+// Existing expectations are written in Turkish; tests that need another language set it
+// themselves. Each test starts from a clean stored preference.
+beforeEach(() => {
+  window.localStorage.clear();
+  setLanguagePreference('tr');
+});
 
 afterEach(() => cleanup());
 

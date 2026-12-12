@@ -121,6 +121,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         }
         return state.trust;
       },
+      set_tray_language: () => null,
       'plugin:event|listen': () => 1,
       'plugin:event|unlisten': () => null,
     };

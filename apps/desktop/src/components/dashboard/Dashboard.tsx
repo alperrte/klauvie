@@ -2,16 +2,18 @@ import { useId, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import type { DashboardView, SectionKind, SessionView } from '../../api/types';
+import { useI18n, type I18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { paperToneFor, type PaperTone } from '../../lib/paper';
 import {
-  ALL_META,
+  ALL_ICON,
   SECTION_META,
   SECTION_ORDER,
   bestUnread,
   isUnread,
   needsShortId,
   providerTotals,
+  sectionText,
   sectionTotal,
   sessionIndex,
   sessionKey,
@@ -100,17 +102,19 @@ function Section({
   empty?: string;
   onShowMore: (section: SectionKind) => void;
 }) {
+  const i18n = useI18n();
   const headingId = useId();
   const meta = SECTION_META[kind];
+  const text = sectionText(i18n, kind);
   const section = view.sections[kind];
   return (
     <section aria-labelledby={headingId} className="sec">
       <h2 id={headingId} className="sec-head">
         <Icon icon={meta.icon} size={16} className={ACCENT_CLASS[meta.accent]} />
-        {meta.heading}
+        {text.heading}
         <span className="sec-count tnum">{section.total}</span>
       </h2>
-      {meta.description && <p className="sec-desc">{meta.description}</p>}
+      {text.description && <p className="sec-desc">{text.description}</p>}
       {section.sessions.length === 0 ? (
         <p className="sec-line">{empty}</p>
       ) : (
@@ -118,7 +122,7 @@ function Section({
       )}
       {section.more && (
         <Button size="sm" variant="ghost" className="sec-more" onClick={() => onShowMore(kind)}>
-          Daha fazla göster
+          {i18n.t('common.showMore')}
         </Button>
       )}
     </section>
@@ -134,9 +138,11 @@ function Others({
   context: ListContext;
   onShowMore: (section: SectionKind) => void;
 }) {
+  const i18n = useI18n();
   const panelId = useId();
   const [open, setOpen] = useState(false);
   const section = view.sections.other;
+  const heading = sectionText(i18n, 'other').heading;
   return (
     <div>
       <button
@@ -147,16 +153,11 @@ function Others({
         onClick={() => setOpen((value) => !value)}
       >
         <Icon icon={ChevronRight} size={16} className="others-chevron" />
-        {SECTION_META.other.heading}
+        {heading}
         <span className="sec-count tnum">{section.total}</span>
       </button>
       <div id={panelId} hidden={!open}>
-        <SessionList
-          kind="other"
-          sessions={section.sessions}
-          context={context}
-          label={SECTION_META.other.heading}
-        />
+        <SessionList kind="other" sessions={section.sessions} context={context} label={heading} />
         {section.more && (
           <Button
             size="sm"
@@ -164,7 +165,7 @@ function Others({
             className="sec-more"
             onClick={() => onShowMore('other')}
           >
-            Daha fazla göster
+            {i18n.t('common.showMore')}
           </Button>
         )}
       </div>
@@ -173,14 +174,12 @@ function Others({
 }
 
 /** §10.4: nothing waits, unless a session from before the restart still has an unread P1. */
-function waitingEmptyLine(view: DashboardView): string {
+function waitingEmptyLine(i18n: I18n, view: DashboardView): string {
   const lastKnown = new Set(view.sections.lastKnown.sessions.map((session) => sessionKey(session)));
   const stale = view.notifications.some(
     (item) => item.priority === 'p1' && isUnread(item) && lastKnown.has(sessionKey(item)),
   );
-  return stale
-    ? 'Bu çalıştırmada henüz yeni olay gelmedi. Aşağıda yeniden başlatmadan önceki durumlar var.'
-    : 'Seni bekleyen bir şey yok.';
+  return i18n.t(stale ? 'dash.waitingEmptyStale' : 'dash.waitingEmpty');
 }
 
 /** Production Dashboard (D.4 §21, DASHBOARD §6–§10) on the runtime's view. */
@@ -195,6 +194,8 @@ export function Dashboard({
   onClearFilter,
   onIntegrations,
 }: DashboardProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const actions = useSessionActions();
   const sessions = useMemo(() => sessionIndex(view), [view]);
   const context = useMemo<ListContext>(() => {
@@ -214,14 +215,22 @@ export function Dashboard({
 
   const segments = useMemo<SegmentItem<Segment>[]>(
     () => [
-      { value: 'all', ...ALL_META, accent: 'primary', count: sectionTotal(view) },
+      {
+        value: 'all',
+        label: t('section.all.label'),
+        shortLabel: t('section.all.label'),
+        icon: ALL_ICON,
+        accent: 'primary',
+        count: sectionTotal(view),
+      },
       ...SECTION_ORDER.map((kind) => {
         const meta = SECTION_META[kind];
+        const text = sectionText(i18n, kind);
         const count = view.sections[kind].total;
         return {
           value: kind,
-          label: meta.label,
-          shortLabel: meta.shortLabel,
+          label: text.label,
+          shortLabel: text.shortLabel,
           icon: meta.icon,
           accent: meta.accent,
           count,
@@ -229,7 +238,8 @@ export function Dashboard({
         };
       }),
     ],
-    [view],
+    // `i18n` changes with the language, so the labels follow a language switch.
+    [view, i18n, t],
   );
 
   // §10.3: no session from any provider yet.
@@ -238,14 +248,14 @@ export function Dashboard({
       <>
         <Desk view={view} sessions={sessions} now={now} onOpen={onOpen} />
         <EmptyState
-          title="Henüz oturum yok."
+          title={t('dash.empty.title')}
           action={
             <Button size="sm" onClick={onIntegrations}>
-              Entegrasyonları kontrol et
+              {t('dash.empty.action')}
             </Button>
           }
         >
-          Claude Code veya Codex'te ilk olay geldiğinde oturum burada görünecek.
+          {t('dash.empty.body')}
         </EmptyState>
       </>
     );
@@ -272,10 +282,10 @@ export function Dashboard({
       />
       {nothing ? (
         <EmptyState
-          title="Bu filtreyle eşleşen oturum yok."
+          title={t('dash.filtered.title')}
           action={
             <Button size="sm" onClick={onClearFilter}>
-              Filtreyi temizle
+              {t('common.clearFilter')}
             </Button>
           }
         />
@@ -288,7 +298,7 @@ export function Dashboard({
               view={view}
               context={context}
               onShowMore={onShowMore}
-              {...(kind === 'waiting' ? { empty: waitingEmptyLine(view) } : {})}
+              {...(kind === 'waiting' ? { empty: waitingEmptyLine(i18n, view) } : {})}
             />
           ))}
           {segment === 'all' && view.sections.other.total > 0 && (

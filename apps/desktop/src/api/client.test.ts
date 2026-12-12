@@ -5,6 +5,7 @@ const listen = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: (...args: unknown[]) => listen(...args) }));
 
+const { i18nFor } = await import('../i18n');
 const { api, CommandError, errorMessage, onDashboardChanged, toAppError } =
   await import('./client');
 
@@ -31,14 +32,16 @@ describe('api', () => {
       .catch((thrown: unknown) => thrown);
     expect(error).toBeInstanceOf(CommandError);
     expect(toAppError(error)).toEqual({ kind: 'folder', reason: 'networkLocation' });
-    expect(errorMessage(toAppError(error))).toBe('Ağ konumları güvenlik nedeniyle açılmıyor.');
+    expect(errorMessage(i18nFor('tr'), toAppError(error))).toBe(
+      'Ağ konumları güvenlik nedeniyle açılmıyor.',
+    );
   });
 
   it('maps anything unknown to internal', async () => {
     invoke.mockRejectedValue('IPC broke at C:\\secret\\path');
     const error = await api.dashboard().catch((thrown: unknown) => thrown);
     expect(toAppError(error)).toEqual({ kind: 'internal' });
-    expect(errorMessage(toAppError(error))).not.toMatch(/secret/);
+    expect(errorMessage(i18nFor('tr'), toAppError(error))).not.toMatch(/secret/);
   });
 });
 
@@ -75,9 +78,12 @@ describe('errorMessage', () => {
       { kind: 'trust', reason: 'healthNotVerified' },
     ] as const;
     for (const error of errors) {
-      const message = errorMessage(error);
-      expect(message).not.toMatch(/!/);
-      expect(message.length).toBeGreaterThan(5);
+      for (const locale of ['tr', 'en'] as const) {
+        const message = errorMessage(i18nFor(locale), error);
+        expect(message).not.toMatch(/!/);
+        expect(message.length).toBeGreaterThan(5);
+        expect(message).not.toMatch(/^error\./); // a missing key would show its name
+      }
     }
   });
 });

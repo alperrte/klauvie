@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DashboardView, TrustView } from './api/types';
+import { LANGUAGE_STORAGE_KEY, setLanguagePreference } from './i18n';
 import { expectNoAxeViolations } from './test/axe';
 import { counts, dashboard, health, notification, session } from './test/factories';
 
@@ -137,5 +138,77 @@ describe('App shell', () => {
     backend(dashboard({ health: health({ startupFailed: true }) }));
     render(<App />);
     expect(await screen.findByText('Klauvie başlatılamadı.')).toBeVisible();
+  });
+});
+
+describe('Language', () => {
+  async function choose(user: ReturnType<typeof userEvent.setup>, current: string, name: string) {
+    await user.click(screen.getByRole('button', { name: new RegExp(`^${current} `) }));
+    await user.click(await screen.findByRole('option', { name }));
+  }
+
+  it('switches the whole screen at once, remembers the choice and tells the tray', async () => {
+    const user = userEvent.setup();
+    backend(populated());
+    const { container } = render(<App />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+
+    await choose(user, 'Dil', 'English');
+    expect(screen.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+    expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+    expect(screen.getByText('Monitoring')).toBeVisible();
+    expect(document.documentElement.lang).toBe('en');
+    expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en');
+    expect(invoke).toHaveBeenCalledWith('set_tray_language', { language: 'en' });
+    await expectNoAxeViolations(container);
+
+    await choose(user, 'Language', 'Türkçe');
+    expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(document.documentElement.lang).toBe('tr');
+    expect(invoke).toHaveBeenLastCalledWith('set_tray_language', { language: 'tr' });
+  });
+
+  it('starts in the stored language and keeps working when the tray call fails', async () => {
+    setLanguagePreference('en');
+    backend(populated(), {
+      set_tray_language: () => {
+        throw { kind: 'internal' };
+      },
+    });
+    const { container } = render(<App />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+    expect(screen.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    await expectNoAxeViolations(container);
+  });
+
+  it('shows the session drawer in English without a11y violations', async () => {
+    const user = userEvent.setup();
+    setLanguagePreference('en');
+    backend(populated());
+    const { container } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^klauvie .*Open details$/ }));
+    expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
+    await expectNoAxeViolations(container);
+    expect(document.body.textContent ?? '').not.toMatch(/Ayrıntı|Oturum|Kapat/);
+  });
+
+  it('translates the Integrations screen and its errors, and has no a11y violations', async () => {
+    const user = userEvent.setup();
+    setLanguagePreference('en');
+    backend(populated());
+    const { container } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Integrations' }));
+    expect(await screen.findByText('No approved connections yet.')).toBeVisible();
+    expect(screen.getByText('Configurations found')).toBeVisible();
+    await expectNoAxeViolations(container);
+  });
+
+  it('re-translates a failed first load when the language changes', async () => {
+    const user = userEvent.setup();
+    backend(populated(), { dashboard: () => Promise.reject({ kind: 'timeout' }) });
+    render(<App />);
+    expect(await screen.findByText('Panel verileri alınamadı.')).toBeVisible();
+    await choose(user, 'Dil', 'English');
+    expect(await screen.findByText("Dashboard data couldn't be loaded.")).toBeVisible();
   });
 });

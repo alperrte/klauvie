@@ -34,7 +34,8 @@ fn main_capability_matches_snapshot() {
             "allow-panel-trust",
             "allow-check-panel-trust",
             "allow-approve-panel-trust",
-            "allow-revoke-panel-trust"
+            "allow-revoke-panel-trust",
+            "allow-set-tray-language"
         ])
     );
     assert!(capability.get("remote").is_none(), "no remote origins");

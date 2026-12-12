@@ -4,12 +4,12 @@ import { useCallback, useMemo } from 'react';
 
 import { api, errorMessage, toAppError } from '../../api/client';
 import type { SessionRef, Surface } from '../../api/types';
+import { getI18n, type I18n } from '../../i18n';
 import { useToast } from '../ui';
 
-export const SURFACE_LABEL: Record<Surface, string> = {
-  vsCodePanel: 'VS Code paneli',
-  cli: 'CLI',
-};
+export function surfaceLabel(i18n: I18n, surface: Surface): string {
+  return i18n.t(`surface.${surface}`);
+}
 
 export interface SessionActions {
   openFolder: (session: SessionRef) => Promise<void>;
@@ -24,7 +24,7 @@ export function useSessionActions(): SessionActions {
       try {
         await api.openWorkspaceFolder(session);
       } catch (error) {
-        show(errorMessage(toAppError(error)));
+        show(errorMessage(getI18n(), toAppError(error)));
       }
     },
     [show],
@@ -34,9 +34,9 @@ export function useSessionActions(): SessionActions {
     async (sessionId: string) => {
       try {
         await navigator.clipboard.writeText(sessionId);
-        show('Oturum kimliği kopyalandı');
+        show(getI18n().t('toast.idCopied'));
       } catch {
-        show('Kopyalanamadı. Yeniden dene.');
+        show(getI18n().t('toast.copyFailed'));
       }
     },
     [show],
