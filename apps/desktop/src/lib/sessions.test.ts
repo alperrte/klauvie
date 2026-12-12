@@ -5,6 +5,7 @@ import {
   cardTime,
   deskNotes,
   drawerTime,
+  isStillWaiting,
   lastKnownLabel,
   needsShortId,
   notificationStatus,
@@ -165,6 +166,51 @@ describe('deskNotes', () => {
     const a = notification({ sessionId: 'x', receipt: '9007199254740993', priority: 'p2' });
     const b = notification({ sessionId: 'y', receipt: '9007199254740992', priority: 'p2' });
     expect(deskNotes([b, a]).notes.map((n) => n.sessionId)).toEqual(['x', 'y']);
+  });
+});
+
+describe('deskNotes with resolved sessions', () => {
+  const ready = { kind: 'readyToReview' } as const;
+  const index = (...items: ReturnType<typeof session>[]) =>
+    new Map(items.map((item) => [sessionKey(item), item]));
+
+  it('does not present a resolved unread P1 as a waiting question, and keeps the history', () => {
+    const resolved = session({ sessionId: 'r1', state: ready });
+    const stale = notification({
+      sessionId: 'r1',
+      kind: { kind: 'needsAttention', attention: 'question' },
+    });
+    const items = [stale];
+    const desk = deskNotes(items, false, index(resolved));
+    expect(desk.notes).toEqual([]);
+    expect(isStillWaiting(stale, resolved)).toBe(false);
+    // The notification itself is untouched: still unread, not dismissed.
+    expect(items[0]).toMatchObject({ readAt: null, dismissedAt: null });
+  });
+
+  it("lets the same session's newer review note take the desk spot", () => {
+    const resolved = session({ sessionId: 'r2', state: ready });
+    const stale = notification({
+      sessionId: 'r2',
+      kind: { kind: 'needsAttention', attention: 'permission' },
+      createdAt: NOW - 20 * MINUTE,
+    });
+    const review = notification({
+      sessionId: 'r2',
+      kind: ready,
+      priority: 'p2',
+      createdAt: NOW - 18 * MINUTE,
+    });
+    const desk = deskNotes([stale, review], false, index(resolved));
+    expect(desk.notes.map((n) => n.receipt)).toEqual([review.receipt]);
+  });
+
+  it('keeps a P1 note while its session still needs attention, or is not known', () => {
+    const waiting = session({ sessionId: 'w1' });
+    const live = notification({ sessionId: 'w1' });
+    const unknown = notification({ sessionId: 'nobody' });
+    expect(deskNotes([live, unknown], false, index(waiting)).notes).toHaveLength(2);
+    expect(isStillWaiting(unknown, undefined)).toBe(true);
   });
 });
 

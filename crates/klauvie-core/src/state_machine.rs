@@ -66,12 +66,26 @@ impl SessionStateMachine {
         &self.session
     }
 
-    pub fn restore(session: Session, latest_sequence: Option<u64>) -> Self {
+    /// Rebuilds a machine from stored state. The attention turn only matters while the session
+    /// still needs attention; any other state drops it, so a stale value can never linger.
+    pub fn restore(
+        session: Session,
+        latest_sequence: Option<u64>,
+        attention_turn: Option<TurnId>,
+    ) -> Self {
+        let attention_turn =
+            attention_turn.filter(|_| matches!(session.state, AgentState::NeedsAttention(_)));
         Self {
             session,
             latest_sequence,
-            attention_turn: None,
+            attention_turn,
         }
+    }
+
+    /// The turn that raised the current attention, if known. Persisted so a `Stop` of the same
+    /// turn can still resolve it after the machine is rebuilt from storage.
+    pub fn attention_turn(&self) -> Option<&TurnId> {
+        self.attention_turn.as_ref()
     }
 
     pub fn latest_trusted_sequence(&self) -> Option<u64> {

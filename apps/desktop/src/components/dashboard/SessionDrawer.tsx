@@ -20,6 +20,7 @@ import {
   activityLabel,
   domainState,
   drawerTime,
+  isStillWaiting,
   isUnread,
   lastKnownLabel,
   notificationStatus,
@@ -136,12 +137,15 @@ function NoteSlip({
   item,
   now,
   busy,
+  session,
   onRead,
   onDismiss,
 }: {
   item: NotificationItem;
   now: number;
   busy: boolean;
+  /** The note's session, to tell a waiting note from a resolved one. */
+  session?: SessionView | undefined;
   onRead: (item: NotificationItem) => void;
   onDismiss?: (item: NotificationItem) => void;
 }) {
@@ -150,7 +154,9 @@ function NoteSlip({
   const read = item.readAt !== null;
   return (
     <PaperSlip tone={paperToneFor(item.receipt)}>
-      {isUnread(item) && says && <PaperSays>{`${says} ${NOTE_ASSURANCE}`}</PaperSays>}
+      {isUnread(item) && says && isStillWaiting(item, session) && (
+        <PaperSays>{`${says} ${NOTE_ASSURANCE}`}</PaperSays>
+      )}
       <PaperFoot status={kind}>
         <span className="paper-time tnum">{noteLine(item, now)}</span>
       </PaperFoot>
@@ -428,6 +434,7 @@ export function SessionDrawer({
                   item={item}
                   now={now}
                   busy={busy}
+                  session={session}
                   onRead={(note) => void mutate(() => api.markRead(note.receipt))}
                   onDismiss={(note) => void mutate(() => api.dismiss(note.receipt))}
                 />

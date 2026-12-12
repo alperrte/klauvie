@@ -54,7 +54,7 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
   // Mirrors the CSS that hides Vie's sentence on short, narrow windows (dashboard.css), so the
   // accessible name always contains exactly the visible text.
   const sentenceHidden = useMediaQuery('(max-width: 899.98px) and (max-height: 640px)');
-  const desk = deskNotes(view.notifications, view.moreNotifications);
+  const desk = deskNotes(view.notifications, view.moreNotifications, sessions);
 
   if (desk.notes.length === 0) {
     return (
