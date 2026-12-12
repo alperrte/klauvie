@@ -244,20 +244,20 @@ describe('Codex two-step approval note', () => {
 
   it('names Codex hook trust and Klauvie approval as separate steps', async () => {
     renderScreen(trust({ candidates: [codex({ health: 'configured' })] }));
-    expect(await screen.findByText(/Codex iki ayr� onay ister/)).toBeInTheDocument();
-    expect(screen.getByText(/Klauvie Codex g�venini vermez ve de�i�tirmez/)).toBeInTheDocument();
+    expect(await screen.findByText(/Codex iki ayrı onay ister/)).toBeInTheDocument();
+    expect(screen.getByText(/Klauvie Codex güvenini vermez ve değiştirmez/)).toBeInTheDocument();
   });
 
   it('explains that a reaching hook without Klauvie approval only observes', async () => {
     renderScreen(trust({ candidates: [codex({ health: 'verified', trusted: false })] }));
     expect(
-      await screen.findByText(/yaln�z g�zlemlenir, durum ve bildirim �retilmez/),
+      await screen.findByText(/yalnız gözlemlenir, durum ve bildirim üretilmez/),
     ).toBeInTheDocument();
   });
 
   it('shows no Codex note for Claude', async () => {
     renderScreen(trust());
     await screen.findByRole('heading', { name: /Claude/ });
-    expect(screen.queryByText(/Codex iki ayr� onay/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Codex iki ayrı onay/)).not.toBeInTheDocument();
   });
 });

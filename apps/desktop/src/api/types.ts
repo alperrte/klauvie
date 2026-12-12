@@ -154,7 +154,11 @@ export interface ConfigurationRef {
 export type Scope = 'user' | 'project';
 export type Surface = 'vsCodePanel' | 'cli';
 export type Capability =
-  'stop' | 'claudeWrite' | 'claudePermissionRequest' | 'claudeAskUserQuestion';
+  | 'stop'
+  | 'claudeWrite'
+  | 'claudePermissionRequest'
+  | 'claudeAskUserQuestion'
+  | 'codexRequestUserInput';
 export type TrustValidity = 'valid' | 'needsReapproval' | 'unreadable';
 export type ConnectionHealth =
   | 'notChecked'

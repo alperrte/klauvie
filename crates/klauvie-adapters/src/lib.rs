@@ -103,7 +103,10 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         (Provider::Claude, Some("Grep")) => Tool::Grep,
         (Provider::Claude, Some("AskUserQuestion")) => Tool::AskUserQuestion,
         (Provider::Codex, Some("apply_patch")) => Tool::ApplyPatch,
-        (Provider::Codex, Some("request_user_input")) => Tool::RequestUserInput,
+        // The desktop extension calls the asynchronous variant of the question tool.
+        (Provider::Codex, Some("request_user_input" | "request_user_input_async")) => {
+            Tool::RequestUserInput
+        }
         (_, Some("Bash")) => Tool::Bash,
         _ => Tool::Other,
     };

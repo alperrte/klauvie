@@ -29,10 +29,10 @@ pub(crate) const ALL_CAPABILITIES: [PanelCapability; 6] = [
 
 /// Contract version 2. `Stop` from a VS Code panel is live-verified for both providers.
 /// Claude `Write`, `PermissionRequest` and `AskUserQuestion` from a VS Code panel were
-/// live-verified together with the `prompt_id` turn resolution. Codex stays `Stop` only
-/// (its P1 is not verified) and CLI surfaces allow nothing. The Codex P1 capabilities exist
-/// only so a live test can approve them in an isolated harness; no provider and surface allows
-/// them here until they are live-verified and this version is raised.
+/// live-verified together with the `prompt_id` turn resolution. Codex `request_user_input`
+/// (its `_async` tool) from a VS Code panel is live-verified too. Codex `PermissionRequest`
+/// is not verified: it stays closed until it is, and CLI surfaces allow nothing. Stored
+/// approvals are filtered through this function, so opening a capability never widens one.
 pub fn production_allowed(
     provider: Provider,
     surface: PanelSurface,
@@ -44,9 +44,8 @@ pub fn production_allowed(
             PanelCapability::ClaudeWrite
             | PanelCapability::ClaudePermissionRequest
             | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
-            PanelCapability::CodexPermissionRequest | PanelCapability::CodexRequestUserInput => {
-                false
-            }
+            PanelCapability::CodexRequestUserInput => provider == Provider::Codex,
+            PanelCapability::CodexPermissionRequest => false,
         }
 }
 
@@ -127,7 +126,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_two_allows_claude_panel_signals_and_only_codex_stop() {
+    fn version_two_allows_claude_panel_signals_and_codex_stop_and_questions() {
         for provider in [Provider::Claude, Provider::Codex] {
             for surface in [PanelSurface::VsCodePanel, PanelSurface::Cli] {
                 for capability in ALL_CAPABILITIES {
@@ -135,6 +134,8 @@ mod tests {
                         production_allowed(provider, surface, capability),
                         surface == PanelSurface::VsCodePanel
                             && (capability == PanelCapability::Stop
+                                || (provider == Provider::Codex
+                                    && capability == PanelCapability::CodexRequestUserInput)
                                 || (provider == Provider::Claude
                                     && !matches!(
                                         capability,
@@ -167,6 +168,29 @@ mod tests {
                 Provider::Codex,
                 PanelSurface::VsCodePanel,
                 &ALL_CAPABILITIES
+            ),
+            [
+                PanelCapability::Stop,
+                PanelCapability::CodexRequestUserInput
+            ]
+        );
+        // A stored Stop-only approval is never widened, and the closed bit stays filtered.
+        assert_eq!(
+            allowed_capabilities(
+                Provider::Codex,
+                PanelSurface::VsCodePanel,
+                &[
+                    PanelCapability::Stop,
+                    PanelCapability::CodexPermissionRequest
+                ]
+            ),
+            [PanelCapability::Stop]
+        );
+        assert_eq!(
+            allowed_capabilities(
+                Provider::Codex,
+                PanelSurface::VsCodePanel,
+                &[PanelCapability::Stop]
             ),
             [PanelCapability::Stop]
         );

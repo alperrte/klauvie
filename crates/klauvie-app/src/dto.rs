@@ -445,6 +445,7 @@ pub enum CapabilityView {
     ClaudeWrite,
     ClaudePermissionRequest,
     ClaudeAskUserQuestion,
+    CodexRequestUserInput,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

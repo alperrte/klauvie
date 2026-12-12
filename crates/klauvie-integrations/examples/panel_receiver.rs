@@ -78,7 +78,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ],
         Some("--trust-codex-p1") if provider == Provider::Codex => vec![
             PanelCapability::Stop,
-            PanelCapability::CodexPermissionRequest,
             PanelCapability::CodexRequestUserInput,
         ],
         _ => return Err(usage().into()),

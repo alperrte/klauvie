@@ -33,6 +33,7 @@ export const CAPABILITY_LABEL: Record<Capability, string> = {
   claudeWrite: 'Dosya düzenleme etkinliği (Write)',
   claudePermissionRequest: 'İzin istekleri',
   claudeAskUserQuestion: 'Sorular',
+  codexRequestUserInput: 'Codex soruları',
 };
 
 const SCOPE_LABEL: Record<Scope, string> = {
@@ -248,12 +249,12 @@ function CandidateCard({
  */
 function codexStepNote(candidate: TrustCandidateView): string {
   if (candidate.health === 'verified' && !candidate.trusted) {
-    return 'Ad�m 1 tamam: Codex hook�u Klauvie�ye ula��yor. Ad�m 2: a�a��dan Klauvie onay�n� ver. Onay olmadan olaylar yaln�z g�zlemlenir, durum ve bildirim �retilmez.';
+    return 'Adım 1 tamam: Codex hook’u Klauvie’ye ulaşıyor. Adım 2: aşağıdan Klauvie onayını ver. Onay olmadan olaylar yalnız gözlemlenir, durum ve bildirim üretilmez.';
   }
   if (candidate.health === 'verified') {
-    return 'Hook ula��yor ve Klauvie onay� verilmi�. Hook komutu de�i�irse Codex yeniden g�ven ister; bu onay Klauvie onay�n� etkilemez.';
+    return 'Hook ulaşıyor ve Klauvie onayı verilmiş. Hook komutu değişirse Codex yeniden güven ister; bu onay Klauvie onayını etkilemez.';
   }
-  return 'Codex iki ayr� onay ister. 1) Codex Hooks ekran�nda yaln�z �Klauvie managed local hook� kay�tlar�n� g�ven; hook komutu de�i�irse Codex yeniden g�ven ister. 2) Sonra Klauvie onay�n� ver. Klauvie Codex g�venini vermez ve de�i�tirmez.';
+  return 'Codex iki ayrı onay ister. 1) Codex Hooks ekranında yalnız “Klauvie managed local hook” kayıtlarını güven; hook komutu değişirse Codex yeniden güven ister. 2) Sonra Klauvie onayını ver. Klauvie Codex güvenini vermez ve değiştirmez.';
 }
 
 function RecordCard({

@@ -136,6 +136,11 @@ fn classifies_documented_event_names_per_provider() {
             r#""hook_event_name":"PreToolUse","tool_name":"request_user_input""#,
             HookKind::PreToolUse(Tool::RequestUserInput),
         ),
+        (
+            Codex,
+            r#""hook_event_name":"PreToolUse","tool_name":"request_user_input_async""#,
+            HookKind::PreToolUse(Tool::RequestUserInput),
+        ),
     ] {
         let json = format!("{{{fields}}}");
         assert_eq!(parse_hook(provider, json.as_bytes()).unwrap().kind, kind);
@@ -288,6 +293,13 @@ fn codex_permission_and_question_are_distinct_attention() {
     assert_eq!(question.kind, HookKind::PreToolUse(Tool::RequestUserInput));
     assert_eq!(
         normalized(question).kind,
+        EventKind::Attention(AttentionKind::Question)
+    );
+    // The asynchronous variant that the Codex desktop extension actually calls.
+    let asynchronous =
+        codex(r#"{"hook_event_name":"PreToolUse","tool_name":"request_user_input_async"}"#);
+    assert_eq!(
+        normalized(asynchronous).kind,
         EventKind::Attention(AttentionKind::Question)
     );
     // The permission request for the question tool adds no second attention.

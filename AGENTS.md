@@ -32,6 +32,14 @@ Read [docs/DECISIONS.md](docs/DECISIONS.md) and [docs/DEVELOPMENT_WORKFLOW.md](d
 
 The project owner is **learning Rust**. Before implementing a task, explain its purpose, affected files, and the Rust concept involved. Afterward, summarize what changed and how to validate it. Prefer small commits and reviewable diffs over one-shot implementation.
 
+## Executable and validation mode - mandatory
+
+- There is exactly **one** development executable: `target\release\klauvie-desktop.exe`. Never create or keep a second app: no `*-validation.exe`, renamed or copied exes, temporary VS Code/Codex environments or alternative apps.
+- Build it only with `npm run tauri build -- --no-bundle` from `apps/desktop` (plain `cargo build --release` does not embed the frontend). Afterwards run `git checkout -- apps/desktop/src-tauri/permissions`.
+- Unverified capabilities stay closed in `klauvie-integrations::contract`. A live test of one may use only an explicit, temporary compile-time feature that is **off** in normal builds, CI and distribution, is never a default feature or a runtime switch, and is removed after the test. It must use its own data directory so test trust records never mix with production trust records, production data or user settings. Stored approvals are never widened automatically.
+- After every build, verify and report which features are active. A normal build contains no validation feature or validation data directory.
+- If a build needs the running app closed (the exe is locked), tell the owner and wait. Closing or restarting the running app is allowed only with the owner's explicit approval for that occasion. Never touch any other process or the owner's open sessions.
+
 ## Design and AI assistant responsibilities
 
 - Claude Opus 5.5 High owns **UI/UX, design system, mascot and animation design direction**; implementation can be assigned to Codex or Claude.

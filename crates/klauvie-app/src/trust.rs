@@ -37,11 +37,12 @@ const MAX_PROJECTS: usize = 32;
 /// The forwarder hooks call, installed next to the desktop executable.
 const FORWARDER: &str = "klauvie-hook.exe";
 
-const CAPABILITIES: [PanelCapability; 4] = [
+const CAPABILITIES: [PanelCapability; 5] = [
     PanelCapability::Stop,
     PanelCapability::ClaudeWrite,
     PanelCapability::ClaudePermissionRequest,
     PanelCapability::ClaudeAskUserQuestion,
+    PanelCapability::CodexRequestUserInput,
 ];
 
 struct Check {
@@ -233,7 +234,15 @@ pub fn view(
 fn options(provider: Provider) -> Vec<CapabilityOptionView> {
     CAPABILITIES
         .into_iter()
-        .filter(|capability| provider == Provider::Claude || *capability == PanelCapability::Stop)
+        .filter(|capability| match capability {
+            PanelCapability::Stop => true,
+            PanelCapability::ClaudeWrite
+            | PanelCapability::ClaudePermissionRequest
+            | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
+            PanelCapability::CodexRequestUserInput => provider == Provider::Codex,
+            // Never offered: the contract keeps Codex `PermissionRequest` closed.
+            PanelCapability::CodexPermissionRequest => false,
+        })
         .filter_map(|capability| {
             Some(CapabilityOptionView {
                 capability: capability_view(capability)?,
@@ -320,6 +329,7 @@ pub fn capability(capability: CapabilityView) -> PanelCapability {
         CapabilityView::ClaudeWrite => PanelCapability::ClaudeWrite,
         CapabilityView::ClaudePermissionRequest => PanelCapability::ClaudePermissionRequest,
         CapabilityView::ClaudeAskUserQuestion => PanelCapability::ClaudeAskUserQuestion,
+        CapabilityView::CodexRequestUserInput => PanelCapability::CodexRequestUserInput,
     }
 }
 
@@ -330,15 +340,36 @@ fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
         PanelCapability::ClaudeWrite => CapabilityView::ClaudeWrite,
         PanelCapability::ClaudePermissionRequest => CapabilityView::ClaudePermissionRequest,
         PanelCapability::ClaudeAskUserQuestion => CapabilityView::ClaudeAskUserQuestion,
-        PanelCapability::CodexPermissionRequest | PanelCapability::CodexRequestUserInput => {
-            return None;
-        }
+        PanelCapability::CodexRequestUserInput => CapabilityView::CodexRequestUserInput,
+        PanelCapability::CodexPermissionRequest => return None,
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Codex offers `Stop` and the question capability; `PermissionRequest` stays closed.
+    #[test]
+    fn codex_offers_stop_and_questions_but_never_permission_requests() {
+        let codex: Vec<_> = options(Provider::Codex)
+            .into_iter()
+            .map(|option| (option.capability, option.vs_code_panel, option.cli))
+            .collect();
+        assert_eq!(
+            codex,
+            [
+                (CapabilityView::Stop, true, false),
+                (CapabilityView::CodexRequestUserInput, true, false),
+            ]
+        );
+        let claude = options(Provider::Claude);
+        assert!(
+            claude
+                .iter()
+                .all(|option| option.capability != CapabilityView::CodexRequestUserInput)
+        );
+    }
 
     fn reference(id: &str) -> ConfigurationRef {
         ConfigurationRef {
@@ -378,13 +409,15 @@ mod tests {
                 .all(|option| option.vs_code_panel && !option.cli)
         );
         let codex = options(Provider::Codex);
+        let shown: Vec<_> = codex.iter().map(|option| option.capability).collect();
         assert_eq!(
-            codex,
-            vec![CapabilityOptionView {
-                capability: CapabilityView::Stop,
-                vs_code_panel: true,
-                cli: false,
-            }]
+            shown,
+            [CapabilityView::Stop, CapabilityView::CodexRequestUserInput]
+        );
+        assert!(
+            codex
+                .iter()
+                .all(|option| option.vs_code_panel && !option.cli)
         );
     }
 

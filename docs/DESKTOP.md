@@ -144,7 +144,7 @@ Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kayd�
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
-| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex P1 doğrulanmadı |
+| `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex `PermissionRequest` doğrulanmadı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık |
 
 Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
 
@@ -183,7 +183,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 ### T2c uygulaması (sözleşme sürümü 2)
 
-- Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 2`, `production_allowed(provider, surface, capability)`. Sürüm 2, VS Code paneli için Claude'da `Stop`, `Write`, `PermissionRequest` ve `AskUserQuestion`'a, Codex'te yalnızca `Stop`'a izin verir. CLI yüzeyleri hiçbir şeye izin vermez. Sürüm 1'de kayıtlı onaylar otomatik genişlemez, yeni yetenekler için yeniden onay gerekir.
+- Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 2`, `production_allowed(provider, surface, capability)`. Sürüm 2, VS Code paneli için Claude'da `Stop`, `Write`, `PermissionRequest` ve `AskUserQuestion`'a, Codex'te `Stop` ve `CodexRequestUserInput`'a izin verir (Codex `PermissionRequest` kapalıdır). CLI yüzeyleri hiçbir şeye izin vermez. Sürüm 1'de kayıtlı onaylar otomatik genişlemez, yeni yetenekler için yeniden onay gerekir.
 - `RuntimeHost::approve_panel_trust` açık kullanıcı onayı, aynı yapılandırmanın `HealthCheck` sonucunun `Verified` olması ve her yeteneğin sözleşmede izinli olması koşullarını arar. Bir koşul eksikse tipli `TrustRejection` döner ve hiçbir kayıt yazılmaz. Sessiz daraltma yapılmaz. Aynı anahtarın onayı yenilenirse eski kaydın yerini alır.
 - `revoke_panel_trust` önce canlı listeyi daraltır, sonra SQLite'tan siler. Depo hatası olursa güven bu çalışma için geri alınmış kalır ve hata yeniden denenmek üzere döner. Kuyruktaki işler yazıcıda yeniden değerlendirilir. Güven dışı kalan anahtarların oturumları `LastKnown` olur, durumları ve bildirimleri korunur.
 - Başlangıçta her kayıt için bir `PanelTrustStatus` üretilir: `Valid`, dizin artık aynı kimliği vermiyorsa `NeedsReapproval`, bilinmeyen yetenek veya kodlama varsa `Unreadable`. Sözleşmenin artık izin vermediği yetenek `withdrawn` listesinde görünür ve etkisizdir.
@@ -194,7 +194,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 ### T2b.1 durumu
 
-**T2b.1, MVP kapsamı açısından tamamlandı (sahip onayı, 10 Aralık 2026).** Doğrulanan: Claude VS Code için `Stop`, `Write`, `PermissionRequest`, `AskUserQuestion` ve yaşam döngüsü; Codex VS Code için `Stop` ve P2. Doğrulanmamış olarak kalanlar (backlog): Codex P1 (izin ve soru) ve Claude CLI yüzeyi. Bunlar sözleşmede izinli değildir.
+**T2b.1, MVP kapsamı açısından tamamlandı (sahip onayı, 10 Aralık 2026).** Doğrulanan: Claude VS Code için `Stop`, `Write`, `PermissionRequest`, `AskUserQuestion` ve yaşam döngüsü; Codex VS Code için `Stop` ve P2. Doğrulanmamış olarak kalanlar (backlog): Codex `PermissionRequest` ve Claude CLI yüzeyi. Bunlar sözleşmede izinli değildir. Codex soru bildirimi sonradan canlı doğrulandı ve VS Code paneli için açıldı.
 
 - Claude VS Code canlı testi 9 Aralık 2026'da yapıldı: teslim ve bildirim üretimi VERIFIED, durum yaşam döngüsü NOT VERIFIED. Codex VS Code canlı testi 10 Aralık 2026'da yapıldı: `Stop` için teslim, P2 bildirimi ve `ReadyToReview` durumu VERIFIED, Codex P1 doğrulanmadı.
 - **Düzeltme ve ikinci canlı test (10 Aralık 2026).** Sahip iki asgari düzeltmeyi onayladı: (1) `PermissionRequest(AskUserQuestion)` artık yalnızca etkinlik gözlemidir, ikinci P1 üretmez. Bağımsız izin istekleri (diğer araçlar, bilinmeyen veya araçsız) P1 üretmeye devam eder. (2) Claude `prompt_id` değeri opak `TurnId` olarak taşınır. `NeedsAttention`, yalnızca dikkati açan turla aynı turun `Stop` olayıyla kapanır. Tur eksik veya eşleşmiyorsa durum kilitli kalır (güvenli varsayılan). Sırası belirsiz `Stop` koşulsuz temizlemez. Canlı sonuç: izin koşusunda tek `Permission` P1 ve `Stop` sonrası `ReadyToReview`; `AskUserQuestion` koşusunda tek `Question` P1 ve `Stop` sonrası `ReadyToReview`. 0 taşıma hatası. Bu sonuçla sözleşme sürümü 2'ye geçildi.
@@ -204,7 +204,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 ### Açık konular (backlog)
 
-- Codex P1 (izin/soru bildirimi) canlı doğrulanmadı. Sözleşmede Codex yalnızca `Stop`.
+- Codex P1 (izin/soru bildirimi) canlı doğrulanmadı. Codex `PermissionRequest` sözleşmede kapalı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık.
 - Claude CLI yüzeyi doğrulanmadı. Sözleşmede CLI hiçbir yeteneğe izin vermez.
 - Çözümlenmiş P1 bildirimleri, bildirim geçmişinde güncel bekleme durumu gibi gösterilmemeli. Masa ve çekmece düzeltildi (PR #10), geçmiş listeleri ve diğer yüzeyler ayrıca gözden geçirilmeli.
 - LastKnown oturumlarının post-it gösteriminde güncellik uyarısı eksik.
