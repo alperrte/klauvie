@@ -129,6 +129,15 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 - Önceki ölçüm (tek öncelik listesi ve 50 diğer oturum, 10.000 oturum, 256 canlı anahtar): 8,38 ms. Artış, varsayılan görünümün artık 250 yerine en çok 700 satır okumasından gelir; satır başı maliyet değişmedi.
 - 4.096 canlı anahtar ve en büyük pencereler, pratikte beklenmeyen bir üst sınırdır.
 
+## Bildirim içeriği (KL-010)
+
+`NotificationItem.content` boş olabilir. Doluysa `kind: 'questions'` (sorular, seçenekler, çoklu seçim bilgisi) ya da `kind: 'permission'` (araç, işlem türü, program, dosya adı, açıklama) taşır. Arayüz D.4 düzenini korur:
+
+- **Vie'nin masası.** Not, Vie'nin genel cümlesi yerine ilk sorunun metnini ya da `araç · program` özetini gösterir. En çok 3 satır görünür, fazlası kesilir. Birden çok soruda "+N soru daha" eklenir. Kısa ve dar pencerede önizleme, Vie'nin cümlesi gibi gizlenir.
+- **Çekmece.** Tam sorular, seçenekler ve açıklamalar ya da izin özeti tanım listesi olarak gösterilir. Seçenekler salt okunurdur, düğme veya onay kutusu yoktur. Kısaltılmış içerikte bunu söyleyen bir not görünür.
+- **Zaman dili.** Başlık yalnızca bekleme doğrulanmışsa "yanıtını bekleyen" der. Ajan devam ettiyse veya not kapatıldıysa geçmiş zaman kullanılır. `lastKnown` oturumlarda başlık ve masa notu "yeniden başlatmadan önce" der ve bekleme cümlesi gösterilmez.
+- İçerik yoksa notlar önceki genel metinle gösterilir. Sağlayıcı metni çevrilmez; arayüz metinleri `content.*` anahtarlarıyla TR/EN'dir.
+
 ## PanelTrust: üç bağımsız kavram
 
 | Kavram | Kaynak | Anlamı | Anlamı değil |

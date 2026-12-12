@@ -36,3 +36,7 @@ Hook sürecinde Credential Manager ve bağlanma için 150 ms hedefi ve IPC işle
 Host, SQLite migration’ları ve recovery sorguları bittikten sonra Windows dinleyicisini yayınlar. Tek istemcinin kimlik doğrulama, protokol veya zaman aşımı hatası dinleyiciyi durdurmaz. Geçici dinleyici hatalarında 25, 50, 100, 200 ve 400 ms aralıklarında yeniden bağlantı denenir. Kalıcı hatada veya son denemenin başarısızlığında IPC `Unavailable` olur. Host sağlık snapshot’ında SQLite, IPC ve provider kanıtı ayrı alanlardır. Sağlık isteği yalnızca yerel kanalın yanıtını doğrular. Panel teslim durumu önceden onaylanmış configuration ve capability ile eşleşen, kalıcı olarak kaydedilmiş panel `Stop` gözleminden yükselir. Aynı kullanıcı bağlamındaki kimlik doğrulaması ve configuration etiketi tek başına bir paneli kanıtlamaz.
 
 Exit, dinleyiciyi ve bağlantı kabulünü iptal eder. Yazıcının önceden aldığı işlem devam edebilir ve istemci ACK’i göremese bile başarılı commit SQLite’ta kalır. Provider’ın kısa IPC bütçesi ve fail-open hook çıkışı korunur.
+
+## KL-010 · Bildirim içeriği
+
+Gözlem mesajı isteğe bağlı, sınırlı bir `content` alanı taşır. Mesajın tamamı 4096 bayt sınırını aşarsa forwarder içeriği adım adım küçültür: önce seçenek açıklamaları, sonra seçenekler, sonra ilk soru dışındakiler çıkarılır. İzin özetinde açıklama çıkarılır. Yine sığmazsa içerik hiç gönderilmez ve olayın kendisi her durumda iletilir. Alıcı içeriği domain kurucularıyla yeniden temizler ve sınırlar. Olay türüyle uyuşmayan veya bir kuralı bozan içerik tümüyle atılır, bildirim genel metinle devam eder.

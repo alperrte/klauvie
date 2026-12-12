@@ -15,3 +15,17 @@ Kaynak: VS Code eklentisi `openai.chatgpt-26.1209.32027` ile gelen `codex.exe` 0
 | `SubagentStart`, `SubagentStop` | `Unknown`. Ana oturumun bitişi sayılmaz | Kapalı | Hook planında YOK. Beklemede |
 
 `turn_id` artık Codex için opak `TurnId` olarak taşınır. Böylece kalıcı dikkat turu ve aynı tur `Stop` kuralı Codex'e de uygulanır. Ham komut, araç girdisi ve son asistan mesajı taşınmaz.
+
+## Bildirim içeriği (KL-010)
+
+Kaynak: sağlayıcıların hook giriş şemaları (Claude Code `AskUserQuestion` ve `PermissionRequest`, Codex 0.177.3 `request_user_input`). İçerik çıkarımı bu şemalara dayanır, canlı yakalanmış payload ile henüz doğrulanmadı. Şemada olmayan alan tahmin edilmez. İçerik yoksa, eksikse veya doğrulamadan geçmezse bildirim genel metniyle gösterilir.
+
+| Olay | Gösterilen içerik | Durum |
+| --- | --- | --- |
+| Claude `PreToolUse(AskUserQuestion)` | En çok 4 soru: başlık, soru metni, en çok 4 seçenek (etiket ve açıklama), çoklu seçim bilgisi | Şemaya dayalı, canlı doğrulama bekliyor |
+| Codex `PreToolUse(request_user_input / request_user_input_async)` | En çok 4 soru: başlık, soru metni, seçenek etiketi ve açıklaması. Şemada çoklu seçim alanı yok, gösterilmez | Şemaya dayalı, canlı doğrulama bekliyor |
+| Claude `PermissionRequest` | Araç adı, işlem türü (komut, dosya düzenleme, dosya okuma, arama, diğer) ve sınırlı özet: Bash için program adı ve gizli değerleri maskelenmiş açıklama, dosya araçları için yalnız dosya adı | Şemaya dayalı, canlı doğrulama bekliyor |
+| Codex `PermissionRequest` | İçerik yok | Üretim sözleşmesinde kapalı kalır |
+| `Elicitation`, `Notification` | İçerik yok | Genel metin |
+
+Ham komut satırı, dosya içeriği, tam yol, ortam değişkenleri ve ham payload saklanmaz. Gizli değer gibi görünen kelimeler `•••` ile değiştirilir. İçerik yalnızca okunur gösterilir: Klauvie soruya yanıt vermez, izni onaylamaz. Sağlayıcıdan gelen metin çevrilmez.
