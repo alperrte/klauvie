@@ -2,12 +2,17 @@
 // TypeScript mirror field for field. A renamed or added Rust field fails here.
 import { describe, expect, it } from 'vitest';
 
+import centerSample from '../../../../crates/klauvie-app/tests/contract/center.sample.json';
 import dashboardSample from '../../../../crates/klauvie-app/tests/contract/dashboard.sample.json';
 import notificationsSample from '../../../../crates/klauvie-app/tests/contract/session-notifications.sample.json';
 import trustSample from '../../../../crates/klauvie-app/tests/contract/trust.sample.json';
 import type {
   ActivityView,
   CapabilityOption,
+  CenterCounts,
+  CenterItem,
+  CenterProject,
+  CenterView,
   DashboardView,
   HealthView,
   NotificationContent,
@@ -109,6 +114,20 @@ const NOTIFICATION_COUNT = keys<NotificationCountView>({
   dismissed: true,
   count: true,
 });
+const CENTER = keys<CenterView>({
+  revision: true,
+  items: true,
+  total: true,
+  more: true,
+  canGrow: true,
+  through: true,
+  counts: true,
+  totals: true,
+  projects: true,
+});
+const CENTER_ITEM = keys<CenterItem>({ notification: true, projectName: true });
+const CENTER_COUNTS = keys<CenterCounts>({ unread: true, read: true, dismissed: true });
+const CENTER_PROJECT = keys<CenterProject>({ name: true, count: true });
 const SESSION_NOTIFICATIONS = keys<SessionNotificationsView>({
   revision: true,
   provider: true,
@@ -212,6 +231,22 @@ describe('contract samples match the TypeScript types', () => {
     const kinds = [...view.active, ...view.dismissed].map(checkNotification);
     // Both content shapes are in the samples, so a renamed field of either fails here.
     expect(kinds).toEqual(expect.arrayContaining(['questions', 'permission']));
+  });
+
+  it('notification centre', () => {
+    const view = centerSample as unknown as CenterView;
+    expect(fieldsOf(view)).toEqual(CENTER);
+    expect(view.revision).toMatch(DECIMAL);
+    expect(view.through).toMatch(DECIMAL);
+    expect(fieldsOf(view.counts)).toEqual(CENTER_COUNTS);
+    expect(fieldsOf(view.totals)).toEqual(CENTER_COUNTS);
+    expect(view.projects.length).toBeGreaterThan(0);
+    for (const project of view.projects) expect(fieldsOf(project)).toEqual(CENTER_PROJECT);
+    expect(view.items.length).toBeGreaterThan(0);
+    for (const item of view.items) {
+      expect(fieldsOf(item)).toEqual(CENTER_ITEM);
+      checkNotification(item.notification);
+    }
   });
 
   it('panel trust', () => {

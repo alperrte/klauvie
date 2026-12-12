@@ -54,6 +54,8 @@ export interface I18n {
   clock: (at: number) => string;
   /** "10 Dec" / "Dec 10" */
   day: (at: number) => string;
+  /** "10 December 2026" / "December 10, 2026": a group heading for an older day. */
+  date: (at: number) => string;
   /** "10 Dec 2026 14:16" */
   dateTime: (at: number) => string;
   number: (value: number) => string;
@@ -78,6 +80,11 @@ function createI18n(locale: Locale): I18n {
   const plurals = new Intl.PluralRules(tag);
   const clockFormat = new Intl.DateTimeFormat(tag, { hour: 'numeric', minute: '2-digit' });
   const dayFormat = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' });
+  const dateFormat = new Intl.DateTimeFormat(tag, {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
   const dateTimeFormat = new Intl.DateTimeFormat(tag, {
     day: 'numeric',
     month: 'short',
@@ -102,6 +109,7 @@ function createI18n(locale: Locale): I18n {
     t,
     clock: (at) => clockFormat.format(at),
     day: (at) => dayFormat.format(at),
+    date: (at) => dateFormat.format(at),
     dateTime: (at) => dateTimeFormat.format(at),
     number: formatNumber,
     lowercase: (text) => text.toLocaleLowerCase(tag),

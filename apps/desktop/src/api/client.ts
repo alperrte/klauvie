@@ -6,10 +6,14 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { I18n, Locale } from '../i18n';
 import type {
   AppError,
+  CenterQuery,
+  CenterView,
+  ChangeOutcome,
   ConfigurationRef,
   DashboardView,
   HealthView,
   MutationOutcome,
+  NotificationChange,
   NotificationList,
   ProviderFilter,
   Receipt,
@@ -84,6 +88,11 @@ export const api = {
     call<SessionNotificationsView>('session_notifications', { session }),
   showMoreNotifications: (session: SessionRef, list: NotificationList) =>
     call<SessionNotificationsView>('show_more_notifications', { session, list }),
+  /** The notification centre: one filtered, windowed read of the whole history. */
+  notificationCenter: (query: CenterQuery) => call<CenterView>('notification_center', { query }),
+  /** Mark read or unread, dismiss or delete. Never touches sessions or agent state. */
+  changeNotifications: (change: NotificationChange) =>
+    call<ChangeOutcome>('change_notifications', { change }),
   health: () => call<HealthView>('health'),
   markRead: (receipt: Receipt) => call<MutationOutcome>('mark_read', { receipt }),
   dismiss: (receipt: Receipt) => call<MutationOutcome>('dismiss', { receipt }),

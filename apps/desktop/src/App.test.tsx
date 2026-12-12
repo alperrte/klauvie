@@ -212,3 +212,134 @@ describe('Language', () => {
     expect(await screen.findByText("Dashboard data couldn't be loaded.")).toBeVisible();
   });
 });
+
+const startOfToday = () => new Date().setHours(0, 0, 0, 0);
+
+describe('Notification centre in the shell', () => {
+  const unreadCounts = [
+    {
+      provider: 'claude' as const,
+      kind: { kind: 'readyToReview' as const },
+      priority: 'p2' as const,
+      read: false,
+      dismissed: false,
+      count: 3,
+    },
+    {
+      provider: 'codex' as const,
+      kind: { kind: 'readyToReview' as const },
+      priority: 'p2' as const,
+      read: false,
+      dismissed: false,
+      count: 2,
+    },
+    {
+      provider: 'claude' as const,
+      kind: { kind: 'readyToReview' as const },
+      priority: 'p2' as const,
+      read: true,
+      dismissed: false,
+      count: 5,
+    },
+    {
+      provider: 'claude' as const,
+      kind: { kind: 'readyToReview' as const },
+      priority: 'p2' as const,
+      read: false,
+      dismissed: true,
+      count: 4,
+    },
+  ];
+  const centerView = (
+    items = [
+      {
+        // The shell reads the real clock, so the note is made a minute ago.
+        notification: notification({
+          sessionId: 's-wait',
+          createdAt: Math.max(Date.now() - 60_000, startOfToday()),
+        }),
+        projectName: 'klauvie',
+      },
+    ],
+  ) => ({
+    revision: '1',
+    items,
+    total: items.length,
+    more: false,
+    canGrow: true,
+    through: '500',
+    counts: { unread: items.length, read: 0, dismissed: 0 },
+    totals: { unread: items.length, read: 0, dismissed: 0 },
+    projects: [{ name: 'klauvie', count: items.length }],
+  });
+
+  it('puts the unread count of every provider on the Notifications tab', async () => {
+    backend(populated({ notificationCounts: unreadCounts }));
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Ana gezinme' });
+    expect(
+      await within(nav).findByRole('button', { name: /Bildirimler, 5 okunmamış bildirim/ }),
+    ).toBeVisible();
+  });
+
+  it('shows no badge without unread notifications', async () => {
+    backend(populated({ notificationCounts: [{ ...unreadCounts[2]! }] }));
+    render(<App />);
+    const nav = await screen.findByRole('navigation', { name: 'Ana gezinme' });
+    expect(within(nav).getByRole('button', { name: 'Bildirimler' })).toBeVisible();
+  });
+
+  it('opens the screen with the real history and no provider picker', async () => {
+    const user = userEvent.setup();
+    backend(populated({ notificationCounts: unreadCounts }), {
+      notification_center: () => centerView(),
+    });
+    const { container } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Bildirimler/ }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Bildirimler' })).toBeVisible();
+    expect(await screen.findByRole('list', { name: 'Bugün' })).toBeVisible();
+    expect(
+      screen
+        .getByRole('navigation', { name: 'Ana gezinme' })
+        .querySelector('[aria-current="page"]'),
+    ).toHaveTextContent('Bildirimler');
+    await expectNoAxeViolations(container);
+  });
+
+  it('opens a session’s detail panel from a row and closes it when leaving for Integrations', async () => {
+    const user = userEvent.setup();
+    backend(populated(), { notification_center: () => centerView() });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Bildirimler/ }));
+    await user.click(await screen.findByRole('button', { name: 'Ayrıntıyı aç: klauvie' }));
+    expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
+    expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('changes notifications without calling anything that touches sessions or trust', async () => {
+    const user = userEvent.setup();
+    const change = vi.fn(() => ({ affected: 1, complete: true }));
+    backend(populated({ notificationCounts: unreadCounts }), {
+      notification_center: () => centerView(),
+      change_notifications: change,
+    });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: /^Bildirimler/ }));
+    await user.click(await screen.findByRole('button', { name: 'Okundu işaretle: klauvie' }));
+    await waitFor(() => expect(change).toHaveBeenCalledTimes(1));
+    const commands = invoke.mock.calls.map((call) => call[0]);
+    for (const forbidden of [
+      'approve_panel_trust',
+      'revoke_panel_trust',
+      'open_workspace_folder',
+      'retry_runtime',
+    ]) {
+      expect(commands).not.toContain(forbidden);
+    }
+    // The shell reads the dashboard again, so the badge and Vie's notes follow.
+    await waitFor(() =>
+      expect(commands.filter((name) => name === 'dashboard').length).toBeGreaterThan(1),
+    );
+  });
+});

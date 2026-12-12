@@ -7,6 +7,7 @@ import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
 import type { DrawerFocus, OpenSession, Segment } from './components/dashboard/types';
 import { Integrations } from './components/integrations/Integrations';
+import { Notifications } from './components/notifications/Notifications';
 import { declaredSurface, useTrust } from './components/integrations/useTrust';
 import { Header } from './components/shell/Header';
 import { chipFor, isStartupFailure, stripItems, type StripItem } from './components/shell/health';
@@ -14,7 +15,8 @@ import { Sidebar, type ShellView } from './components/shell/Sidebar';
 import { StartupFailed } from './components/shell/StartupFailed';
 import { SystemStrip } from './components/shell/SystemStrip';
 import { DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
-import { useI18n, type Locale, type Translate } from './i18n';
+import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
+import { unreadTotal } from './lib/center';
 import { providerTotals, sessionIndex, sessionKey, waitingTotal } from './lib/sessions';
 import { useNow } from './lib/time';
 import { NARROW_QUERY, useMediaQuery } from './lib/useMediaQuery';
@@ -25,6 +27,12 @@ interface Selection {
   /** Grows on every open, so opening the same session again re-applies `focus`. */
   count: number;
 }
+
+const NAV_TITLE = {
+  sessions: 'nav.sessions',
+  notifications: 'nav.notifications',
+  integrations: 'nav.integrations',
+} as const satisfies Record<ShellView, MessageKey>;
 
 const loadFailed = (t: Translate): StripItem => ({
   id: 'load',
@@ -93,6 +101,7 @@ function Shell() {
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;
+  const unread = view && !starting ? unreadTotal(view.notificationCounts) : null;
   const announced = useWaitingAnnouncement(waiting);
   const surfaceOf = useMemo(() => declaredSurface(trust.trust), [trust.trust]);
   const sessions = useMemo(() => (view ? sessionIndex(view) : null), [view]);
@@ -134,7 +143,8 @@ function Shell() {
 
   const navigate = (next: ShellView) => {
     setScreen(next);
-    if (next !== 'sessions') setSelection(null);
+    // The detail panel belongs to the screens that list sessions or their notifications.
+    if (next === 'integrations') setSelection(null);
     if (next === 'integrations') void trust.reload();
   };
 
@@ -153,6 +163,17 @@ function Shell() {
       );
     }
     if (starting) return error ? null : <SkeletonList count={4} label={t('app.loading')} />;
+    if (screen === 'notifications') {
+      return (
+        <Notifications
+          revision={view.revision}
+          now={now}
+          selectedKey={selection ? sessionKey(selection.ref) : null}
+          onOpen={open}
+          onChanged={onChanged}
+        />
+      );
+    }
     return (
       <Dashboard
         view={view}
@@ -172,7 +193,7 @@ function Shell() {
   };
 
   const drawer =
-    screen === 'sessions' && selection && view ? (
+    screen !== 'integrations' && selection && view ? (
       <SessionDrawer
         target={selection.ref}
         focus={selection.focus}
@@ -190,10 +211,16 @@ function Shell() {
 
   return (
     <div className="app">
-      <Sidebar view={screen} onNavigate={navigate} waiting={waiting} compact={compact} />
+      <Sidebar
+        view={screen}
+        onNavigate={navigate}
+        waiting={waiting}
+        unread={unread}
+        compact={compact}
+      />
       <main className="main">
         <Header
-          title={screen === 'sessions' ? t('nav.sessions') : t('nav.integrations')}
+          title={t(NAV_TITLE[screen])}
           chip={view ? chipFor(t, view.health) : null}
           compact={compact}
           provider={

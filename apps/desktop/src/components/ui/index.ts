@@ -1,5 +1,6 @@
 export { BrandMark } from './Brand';
 export { Button, IconButton } from './Button';
+export { ConfirmDialog } from './ConfirmDialog';
 export { Disclosure, InfoButton, InfoText, useDisclosure } from './Disclosure';
 export { Drawer, DrawerLayout } from './Drawer';
 export { EmptyState } from './EmptyState';
