@@ -2,11 +2,12 @@ import { useId } from 'react';
 
 import { vieHeroSrc } from '../../assets/provisional';
 import type { DashboardView, SessionView } from '../../api/types';
+import { useI18n } from '../../i18n';
 import { paperToneFor } from '../../lib/paper';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
-  NOTE_SAYS,
   deskNotes,
+  noteSays,
   notificationStatus,
   projectTitle,
   refOf,
@@ -24,20 +25,23 @@ export interface DeskProps {
   onOpen: OpenSession;
 }
 
-/** "<b>2 oturum</b> seni bekliyor, <b>1 oturum</b> incelemeye hazır." Counts only, no durations. */
+/** "<b>2 sessions</b> are waiting for you, <b>1 session</b> is ready to review." Counts only. */
 function Summary({ waiting, review }: { waiting: number; review: number }) {
+  const { t } = useI18n();
   if (waiting === 0 && review === 0) return null;
   return (
     <p>
       {waiting > 0 && (
         <>
-          <b className="tnum">{waiting} oturum</b> seni bekliyor
+          <b className="tnum">{t('desk.summaryWaiting', { count: waiting })}</b>{' '}
+          {t('desk.summaryWaitingRest', { count: waiting })}
         </>
       )}
       {waiting > 0 && review > 0 && ', '}
       {review > 0 && (
         <>
-          <b className="tnum">{review} oturum</b> incelemeye hazır
+          <b className="tnum">{t('desk.summaryReview', { count: review })}</b>{' '}
+          {t('desk.summaryReviewRest', { count: review })}
         </>
       )}
       .
@@ -50,6 +54,8 @@ function Summary({ waiting, review }: { waiting: number; review: number }) {
  * first, at most three. Vie's sentence is voice only; every fact is also in the list below.
  */
 export function Desk({ view, sessions, now, onOpen }: DeskProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const headingId = useId();
   // Mirrors the CSS that hides Vie's sentence on short, narrow windows (dashboard.css), so the
   // accessible name always contains exactly the visible text.
@@ -61,7 +67,7 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
       <section aria-labelledby={headingId} className="desk desk-empty">
         <img src={vieHeroSrc} alt="" aria-hidden="true" className="desk-vie" />
         <div className="desk-say">
-          <h2 id={headingId}>Masa boş, okunmamış not yok.</h2>
+          <h2 id={headingId}>{t('desk.empty')}</h2>
         </div>
       </section>
     );
@@ -71,16 +77,16 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
     <section aria-labelledby={headingId} className="desk">
       <img src={vieHeroSrc} alt="" aria-hidden="true" className="desk-vie" />
       <div className="desk-say">
-        <h2 id={headingId}>Hey Boss! Bunlara bir bakalım mı?</h2>
+        <h2 id={headingId}>{t('desk.greeting')}</h2>
         <Summary waiting={view.sections.waiting.total} review={view.sections.review.total} />
       </div>
-      <ul className="desk-notes" aria-label="Vie'nin notları: okunmamış bildirimler">
+      <ul className="desk-notes" aria-label={t('desk.notes')}>
         {desk.notes.map((note, index) => {
           const session = sessions.get(sessionKey(note));
-          const title = projectTitle(session);
+          const title = projectTitle(i18n, session);
           const kind = notificationStatus(note.kind);
-          const time = whenLabel(note.createdAt, now);
-          const says = NOTE_SAYS[kind];
+          const time = whenLabel(i18n, note.createdAt, now);
+          const says = noteSays(i18n, kind);
           return (
             <li key={note.receipt}>
               <PaperNote
@@ -91,7 +97,12 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
                 status={kind}
                 time={time}
                 {...(says ? { says } : {})}
-                label={`${[title, sentenceHidden ? undefined : says, statusLabel(kind), time].filter(Boolean).join(' ')}. ${PROVIDER_NAME[note.provider]}. Ayrıntıyı aç`}
+                label={t('desk.noteLabel', {
+                  summary: [title, sentenceHidden ? undefined : says, statusLabel(i18n, kind), time]
+                    .filter(Boolean)
+                    .join(' '),
+                  provider: PROVIDER_NAME[note.provider],
+                })}
                 onOpen={() => onOpen(refOf(note))}
               />
             </li>
@@ -99,7 +110,7 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
         })}
         {desk.rest > 0 && (
           <li className="desk-more tnum">
-            {desk.restIsLowerBound ? `En az ${desk.rest} not daha` : `+${desk.rest} not daha`}
+            {t(desk.restIsLowerBound ? 'desk.moreAtLeast' : 'desk.more', { count: desk.rest })}
           </li>
         )}
       </ul>

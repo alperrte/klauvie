@@ -1,30 +1,22 @@
 // Time labels (DASHBOARD §6.4). Each card shows one time; the absolute value is in its tooltip.
+// Words and date formats come from the selected language (see src/i18n).
 import { useEffect, useState } from 'react';
 
-const LOCALE = 'tr-TR';
+import type { I18n } from '../i18n';
+
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-const clockFormat = new Intl.DateTimeFormat(LOCALE, { hour: '2-digit', minute: '2-digit' });
-const dayFormat = new Intl.DateTimeFormat(LOCALE, { day: 'numeric', month: 'short' });
-const fullFormat = new Intl.DateTimeFormat(LOCALE, {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
-/** "14:16" */
-export function clock(at: number): string {
-  return clockFormat.format(at);
+/** "14:16" / "2:16 PM" */
+export function clock(i18n: I18n, at: number): string {
+  return i18n.clock(at);
 }
 
-/** "10 Ara 2026 14:16" */
-export function absolute(at: number): string {
-  return fullFormat.format(at);
+/** "10 Ara 2026 14:16" / "Dec 10, 2026, 2:16 PM" */
+export function absolute(i18n: I18n, at: number): string {
+  return i18n.dateTime(at);
 }
 
 function startOfDay(at: number): number {
@@ -33,28 +25,30 @@ function startOfDay(at: number): number {
   return date.getTime();
 }
 
-/** "40 sn önce", "12 dk önce", "3 sa önce", "dün 18:05", "3 Ara 18:05". */
-export function relative(at: number, now: number): string {
+/** "40 sn önce" / "40s ago", "12 dk önce", "3 sa önce", "dün 18:05" / "yesterday 6:05 PM", "3 Ara 18:05". */
+export function relative(i18n: I18n, at: number, now: number): string {
+  const { t } = i18n;
   const elapsed = Math.max(0, now - at);
-  if (elapsed < MINUTE) return `${Math.floor(elapsed / SECOND)} sn önce`;
-  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} dk önce`;
+  if (elapsed < MINUTE) return t('time.agoSeconds', { n: Math.floor(elapsed / SECOND) });
+  if (elapsed < HOUR) return t('time.agoMinutes', { n: Math.floor(elapsed / MINUTE) });
   const today = startOfDay(now);
-  if (at >= today) return `${Math.floor(elapsed / HOUR)} sa önce`;
-  if (at >= today - DAY) return `dün ${clock(at)}`;
-  return `${dayFormat.format(at)} ${clock(at)}`;
+  if (at >= today) return t('time.agoHours', { n: Math.floor(elapsed / HOUR) });
+  if (at >= today - DAY) return t('time.yesterday', { time: i18n.clock(at) });
+  return t('time.dayAt', { day: i18n.day(at), time: i18n.clock(at) });
 }
 
-/** Time spent in a state: "40 sn", "12 dk", "2 sa 5 dk", "3 gün". */
-export function duration(from: number, now: number): string {
+/** Time spent in a state: "40 sn", "12 dk", "2 sa 5 dk", "3 gün" / "40s", "12m", "2h 5m", "3d". */
+export function duration(i18n: I18n, from: number, now: number): string {
+  const { t } = i18n;
   const elapsed = Math.max(0, now - from);
-  if (elapsed < MINUTE) return `${Math.floor(elapsed / SECOND)} sn`;
-  if (elapsed < HOUR) return `${Math.floor(elapsed / MINUTE)} dk`;
+  if (elapsed < MINUTE) return t('time.seconds', { n: Math.floor(elapsed / SECOND) });
+  if (elapsed < HOUR) return t('time.minutes', { n: Math.floor(elapsed / MINUTE) });
   if (elapsed < DAY) {
     const hours = Math.floor(elapsed / HOUR);
     const minutes = Math.floor((elapsed % HOUR) / MINUTE);
-    return minutes > 0 ? `${hours} sa ${minutes} dk` : `${hours} sa`;
+    return minutes > 0 ? t('time.hoursMinutes', { hours, minutes }) : t('time.hours', { n: hours });
   }
-  return `${Math.floor(elapsed / DAY)} gün`;
+  return t('time.days', { n: Math.floor(elapsed / DAY) });
 }
 
 /** Current time, refreshed on an interval so relative labels stay correct. */

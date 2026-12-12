@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import { api } from '../../api/client';
+import { api, errorMessage } from '../../api/client';
 import type {
   Capability,
   ConnectionHealth,
@@ -22,83 +22,59 @@ import type {
   TrustValidity,
   TrustView,
 } from '../../api/types';
+import { useI18n, type MessageKey, type Translate } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { absolute } from '../../lib/time';
 import { Button, EmptyState, Icon, PROVIDER_NAME, ProviderMark, useToast } from '../ui';
-import { SURFACE_LABEL } from '../dashboard/actions';
+import { surfaceLabel } from '../dashboard/actions';
 import type { TrustState } from './useTrust';
 
-export const CAPABILITY_LABEL: Record<Capability, string> = {
-  stop: 'İncelemeye hazır (Stop)',
-  claudeWrite: 'Dosya düzenleme etkinliği (Write)',
-  claudePermissionRequest: 'İzin istekleri',
-  claudeAskUserQuestion: 'Sorular',
-  codexRequestUserInput: 'Codex soruları',
-};
+const CAPABILITY_KEY = {
+  stop: 'capability.stop',
+  claudeWrite: 'capability.claudeWrite',
+  claudePermissionRequest: 'capability.claudePermissionRequest',
+  claudeAskUserQuestion: 'capability.claudeAskUserQuestion',
+  codexRequestUserInput: 'capability.codexRequestUserInput',
+} as const satisfies Record<Capability, MessageKey>;
 
-const SCOPE_LABEL: Record<Scope, string> = {
-  user: 'Kullanıcı ayarı',
-  project: 'Proje ayarı',
-};
+export function capabilityLabel(t: Translate, capability: Capability): string {
+  return t(CAPABILITY_KEY[capability]);
+}
+
+const SCOPE_KEY = {
+  user: 'integrations.scope.user',
+  project: 'integrations.scope.project',
+} as const satisfies Record<Scope, MessageKey>;
 
 interface HealthSpec {
-  label: string;
-  hint: string;
+  key:
+    | 'notChecked'
+    | 'checking'
+    | 'configured'
+    | 'verified'
+    | 'needsRepair'
+    | 'unknown'
+    | 'disconnected';
   icon: LucideIcon;
   tone: string;
 }
 
 /** Connection check results (DESKTOP.md "PanelTrust"). A check never grants trust. */
 export const HEALTH: Record<ConnectionHealth, HealthSpec> = {
-  notChecked: {
-    label: 'Kontrol edilmedi.',
-    hint: 'Onaydan önce bağlantıyı kontrol et.',
-    icon: CircleDashed,
-    tone: 'text-ink-muted',
-  },
-  checking: {
-    label: 'Kontrol ediliyor…',
-    hint: 'Hook ayarı ve son panel olayı okunuyor.',
-    icon: LoaderCircle,
-    tone: 'text-active',
-  },
-  configured: {
-    label: 'Hook kurulu, panel olayı henüz doğrulanmadı.',
-    hint: 'Bu yapılandırmadaki bir panel oturumu bir turu bitirsin, sonra yeniden kontrol et.',
-    icon: CircleHelp,
-    tone: 'text-warning',
-  },
-  verified: {
-    label: 'Doğrulandı.',
-    hint: "Hook bu yapılandırmada Klauvie'ye ulaşıyor. Bu, güven vermez; onayı sen verirsin.",
-    icon: CircleCheck,
-    tone: 'text-active',
-  },
-  needsRepair: {
-    label: 'Onarılmalı.',
-    hint: 'Hook ayarı beklenen biçimde değil. Bu ekran hook dosyalarını değiştirmez.',
-    icon: Wrench,
-    tone: 'text-error',
-  },
-  unknown: {
-    label: 'Kontrol tamamlanamadı.',
-    hint: 'Yeniden kontrol et.',
-    icon: CircleAlert,
-    tone: 'text-warning',
-  },
-  disconnected: {
-    label: 'Klauvie hook’u yok.',
-    hint: 'Bu yapılandırmada Klauvie’ye olay gönderen bir hook bulunmadı.',
-    icon: Unplug,
-    tone: 'text-ink-muted',
-  },
+  notChecked: { key: 'notChecked', icon: CircleDashed, tone: 'text-ink-muted' },
+  checking: { key: 'checking', icon: LoaderCircle, tone: 'text-active' },
+  configured: { key: 'configured', icon: CircleHelp, tone: 'text-warning' },
+  verified: { key: 'verified', icon: CircleCheck, tone: 'text-active' },
+  needsRepair: { key: 'needsRepair', icon: Wrench, tone: 'text-error' },
+  unknown: { key: 'unknown', icon: CircleAlert, tone: 'text-warning' },
+  disconnected: { key: 'disconnected', icon: Unplug, tone: 'text-ink-muted' },
 };
 
-const VALIDITY_LABEL: Record<TrustValidity, string | null> = {
+const VALIDITY_KEY = {
   valid: null,
-  needsReapproval: 'Geçersiz: klasör taşınmış ya da silinmiş olabilir. Yeniden onay gerekir.',
-  unreadable: 'Kayıt okunamadı. Güveni geri alıp yeniden onayla.',
-};
+  needsReapproval: 'integrations.validity.needsReapproval',
+  unreadable: 'integrations.validity.unreadable',
+} as const satisfies Record<TrustValidity, MessageKey | null>;
 
 function ApprovalForm({
   candidate,
@@ -109,6 +85,8 @@ function ApprovalForm({
   busy: boolean;
   onApprove: (surface: Surface, capabilities: Capability[]) => void;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const id = useId();
   const [surface, setSurface] = useState<Surface | null>(null);
   const [chosen, setChosen] = useState<ReadonlySet<Capability>>(new Set());
@@ -138,9 +116,9 @@ function ApprovalForm({
   };
 
   return (
-    <form className="intg-form" onSubmit={submit} aria-label="Bağlantıyı onayla">
+    <form className="intg-form" onSubmit={submit} aria-label={t('integrations.form.label')}>
       <fieldset>
-        <legend>Bu yapılandırmayı nerede kullanıyorsun?</legend>
+        <legend>{t('integrations.form.surfaceLegend')}</legend>
         {(['vsCodePanel', 'cli'] as const).map((value) => (
           <label key={value} className="intg-choice">
             <input
@@ -150,15 +128,15 @@ function ApprovalForm({
               checked={surface === value}
               onChange={() => choose(value)}
             />
-            {SURFACE_LABEL[value]}
+            {surfaceLabel(i18n, value)}
           </label>
         ))}
       </fieldset>
       {surface && (
         <fieldset>
-          <legend>Klauvie hangi olaylardan durum ve bildirim üretsin?</legend>
+          <legend>{t('integrations.form.eventsLegend')}</legend>
           {allowed.length === 0 && (
-            <p className="intg-note">Bu yüzeyde henüz doğrulanmış bir olay yok; onay verilemez.</p>
+            <p className="intg-note">{t('integrations.form.noneVerified')}</p>
           )}
           {allowed.map((capability) => (
             <label key={capability} className="intg-choice">
@@ -167,26 +145,24 @@ function ApprovalForm({
                 checked={chosen.has(capability)}
                 onChange={() => toggle(capability)}
               />
-              {CAPABILITY_LABEL[capability]}
+              {capabilityLabel(t, capability)}
             </label>
           ))}
           {pending.length > 0 && (
-            <ul className="intg-pending" aria-label="Henüz doğrulanmayanlar">
+            <ul className="intg-pending" aria-label={t('integrations.form.pendingLabel')}>
               {pending.map((capability) => (
                 <li key={capability}>
-                  {CAPABILITY_LABEL[capability]} · <span>henüz doğrulanmadı</span>
+                  {capabilityLabel(t, capability)} ·{' '}
+                  <span>{t('integrations.form.pendingItem')}</span>
                 </li>
               ))}
             </ul>
           )}
         </fieldset>
       )}
-      <p className="intg-note">
-        Onay bir olayı doğrulanmış yapmaz; yalnızca Klauvie’nin bu yapılandırmanın seçtiğin
-        olaylarını kullanmasına izin verir. Hook dosyalarına dokunulmaz.
-      </p>
+      <p className="intg-note">{t('integrations.form.note')}</p>
       <Button type="submit" size="sm" variant="primary" disabled={!ready}>
-        {candidate.trusted ? 'Onayı güncelle' : 'Onayla'}
+        {candidate.trusted ? t('integrations.form.update') : t('integrations.form.approve')}
       </Button>
     </form>
   );
@@ -203,6 +179,7 @@ function CandidateCard({
   onCheck: () => void;
   onApprove: (surface: Surface, capabilities: Capability[]) => void;
 }) {
+  const { t } = useI18n();
   const titleId = useId();
   const health = HEALTH[candidate.health];
   const checking = candidate.health === 'checking';
@@ -212,29 +189,30 @@ function CandidateCard({
         <ProviderMark provider={candidate.provider} size={24} />
         <div className="intg-who">
           <h3 id={titleId} className="intg-title">
-            {PROVIDER_NAME[candidate.provider]} · {SCOPE_LABEL[candidate.scope]}
+            {PROVIDER_NAME[candidate.provider]} · {t(SCOPE_KEY[candidate.scope])}
           </h3>
           <p className="intg-dir mono-text">{candidate.directory}</p>
         </div>
         {candidate.trusted && (
           <span className="intg-badge">
             <Icon icon={ShieldCheck} size={15} />
-            Onaylı
+            {t('integrations.approved')}
           </span>
         )}
       </div>
       <p className="intg-health">
         <Icon icon={health.icon} size={16} className={cn('intg-health-icon', health.tone)} />
         <span>
-          <b>{health.label}</b> {health.hint}
+          <b>{t(`integrations.health.${health.key}.label`)}</b>{' '}
+          {t(`integrations.health.${health.key}.hint`)}
         </span>
       </p>
       <div className="intg-acts">
         <Button size="sm" disabled={checking || busy} onClick={onCheck}>
-          {candidate.health === 'notChecked' ? 'Bağlantıyı kontrol et' : 'Yeniden kontrol et'}
+          {candidate.health === 'notChecked' ? t('integrations.check') : t('integrations.recheck')}
         </Button>
       </div>
-      {candidate.provider === 'codex' && <p className="intg-note">{codexStepNote(candidate)}</p>}
+      {candidate.provider === 'codex' && <p className="intg-note">{codexStepNote(t, candidate)}</p>}
       {candidate.health === 'verified' && (
         <ApprovalForm candidate={candidate} busy={busy} onApprove={onApprove} />
       )}
@@ -247,14 +225,11 @@ function CandidateCard({
  * whether the hook runs at all; Klauvie's approval decides whether its events change state.
  * Neither grants the other, and Klauvie never edits Codex's trust.
  */
-function codexStepNote(candidate: TrustCandidateView): string {
-  if (candidate.health === 'verified' && !candidate.trusted) {
-    return 'Adım 1 tamam: Codex hook’u Klauvie’ye ulaşıyor. Adım 2: aşağıdan Klauvie onayını ver. Onay olmadan olaylar yalnız gözlemlenir, durum ve bildirim üretilmez.';
-  }
-  if (candidate.health === 'verified') {
-    return 'Hook ulaşıyor ve Klauvie onayı verilmiş. Hook komutu değişirse Codex yeniden güven ister; bu onay Klauvie onayını etkilemez.';
-  }
-  return 'Codex iki ayrı onay ister. 1) Codex Hooks ekranında yalnız “Klauvie managed local hook” kayıtlarını güven; hook komutu değişirse Codex yeniden güven ister. 2) Sonra Klauvie onayını ver. Klauvie Codex güvenini vermez ve değiştirmez.';
+function codexStepNote(t: Translate, candidate: TrustCandidateView): string {
+  if (candidate.health === 'verified' && !candidate.trusted)
+    return t('integrations.codex.step1Done');
+  if (candidate.health === 'verified') return t('integrations.codex.bothDone');
+  return t('integrations.codex.twoApprovals');
 }
 
 function RecordCard({
@@ -266,9 +241,11 @@ function RecordCard({
   busy: boolean;
   onRevoke: () => void;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const titleId = useId();
   const [confirming, setConfirming] = useState(false);
-  const problem = VALIDITY_LABEL[record.validity];
+  const problemKey = VALIDITY_KEY[record.validity];
   return (
     <article className="intg-card" aria-labelledby={titleId}>
       <div className="intg-head">
@@ -276,61 +253,72 @@ function RecordCard({
         <div className="intg-who">
           <h3 id={titleId} className="intg-title">
             {PROVIDER_NAME[record.provider]}
-            {record.scope && ` · ${SCOPE_LABEL[record.scope]}`}
+            {record.scope && ` · ${t(SCOPE_KEY[record.scope])}`}
           </h3>
           <p className="intg-dir mono-text">{record.directory}</p>
         </div>
       </div>
-      {problem && (
+      {problemKey && (
         <p className="intg-health">
           <Icon icon={CircleAlert} size={16} className="intg-health-icon text-warning" />
-          <span>{problem}</span>
+          <span>{t(problemKey)}</span>
         </p>
       )}
       <dl className="tech-list intg-facts">
         <div>
-          <dt>Yüzey</dt>
-          <dd>{record.surface ? `${SURFACE_LABEL[record.surface]} (beyan)` : 'Bilinmiyor'}</dd>
+          <dt>{t('integrations.record.surface')}</dt>
+          <dd>
+            {record.surface
+              ? t('integrations.record.declared', { surface: surfaceLabel(i18n, record.surface) })
+              : t('common.unknown')}
+          </dd>
         </div>
         <div>
-          <dt>Seçilen olaylar</dt>
-          <dd>{record.selected.map((c) => CAPABILITY_LABEL[c]).join(', ') || 'Yok'}</dd>
+          <dt>{t('integrations.record.selected')}</dt>
+          <dd>
+            {record.selected.map((c) => capabilityLabel(t, c)).join(', ') || t('common.none')}
+          </dd>
         </div>
         {record.withdrawn.length > 0 && (
           <div>
-            <dt>Etkisiz</dt>
+            <dt>{t('integrations.record.withdrawn')}</dt>
             <dd>
-              {record.withdrawn.map((c) => CAPABILITY_LABEL[c]).join(', ')}: sözleşme artık izin
-              vermiyor.
+              {t('integrations.record.withdrawnBody', {
+                events: record.withdrawn.map((c) => capabilityLabel(t, c)).join(', '),
+              })}
             </dd>
           </div>
         )}
         <div>
-          <dt>Onay</dt>
+          <dt>{t('integrations.record.approval')}</dt>
           <dd className="tnum">
-            {absolute(record.approvedAt)} · sözleşme sürümü {record.contractVersion}
+            {t('integrations.record.approvedAt', {
+              when: absolute(i18n, record.approvedAt),
+              version: record.contractVersion,
+            })}
           </dd>
         </div>
       </dl>
       {confirming ? (
-        <div className="intg-confirm" role="group" aria-label="Güveni geri al">
-          <p>
-            Yeni olaylar durum ve bildirim üretmez. Bu yapılandırmanın oturumları son bilinen
-            durumda kalır; açık bildirimler silinmez. Hook dosyalarına dokunulmaz.
-          </p>
+        <div
+          className="intg-confirm"
+          role="group"
+          aria-label={t('integrations.record.revokeGroup')}
+        >
+          <p>{t('integrations.record.revokeBody')}</p>
           <div className="intg-acts">
             <Button size="sm" variant="primary" disabled={busy} onClick={onRevoke}>
-              Güveni geri al
+              {t('integrations.record.revoke')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-              Vazgeç
+              {t('integrations.record.cancel')}
             </Button>
           </div>
         </div>
       ) : (
         <div className="intg-acts">
           <Button size="sm" disabled={busy} onClick={() => setConfirming(true)}>
-            Güveni geri al…
+            {t('integrations.record.revokeAsk')}
           </Button>
         </div>
       )}
@@ -345,59 +333,59 @@ function RecordCard({
  */
 export function Integrations({ state }: { state: TrustState }) {
   const { trust, error, reload, apply } = state;
+  const i18n = useI18n();
+  const { t } = i18n;
   const { show } = useToast();
   const [busy, setBusy] = useState(false);
   const candidatesId = useId();
   const recordsId = useId();
 
-  const run = async (request: () => Promise<TrustView>, done?: string) => {
+  const run = async (
+    request: () => Promise<TrustView>,
+    done?: 'toast.approved' | 'toast.revoked',
+  ) => {
     setBusy(true);
     const failure = await apply(request);
     setBusy(false);
-    const message = failure ?? done;
-    if (message) show(message);
+    if (failure) show(errorMessage(i18n, failure));
+    else if (done) show(t(done));
   };
 
   if (!trust) {
     return error ? (
       <EmptyState
-        title="Entegrasyonlar okunamadı."
+        title={t('integrations.loadFailed')}
         action={
           <Button size="sm" onClick={() => void reload()}>
-            Yeniden dene
+            {t('common.retry')}
           </Button>
         }
       >
-        {error}
+        {errorMessage(i18n, error)}
       </EmptyState>
     ) : null;
   }
 
   return (
     <div className="intg">
-      <p className="intg-lead">
-        Klauvie bir yapılandırmanın olaylarından ancak sen onaylarsan durum ve bildirim üretir. Bu
-        ekran hook kurmaz, onarmaz ve hook dosyalarını değiştirmez.
-      </p>
+      <p className="intg-lead">{t('integrations.lead')}</p>
       {trust.loadFailed && (
         <p className="intg-health intg-warn" role="alert">
           <Icon icon={CircleAlert} size={16} className="intg-health-icon text-warning" />
           <span>
-            <b>Bağlantı onayları okunamadı.</b> Bu çalıştırmada onaylı bağlantı yokmuş gibi
-            davranılıyor.
+            <b>{t('integrations.trustLoadFailed.title')}</b>{' '}
+            {t('integrations.trustLoadFailed.body')}
           </span>
         </p>
       )}
 
       <section aria-labelledby={candidatesId} className="sec">
         <h2 id={candidatesId} className="sec-head">
-          Bulunan yapılandırmalar
+          {t('integrations.found')}
           <span className="sec-count tnum">{trust.candidates.length}</span>
         </h2>
         {trust.candidates.length === 0 ? (
-          <p className="sec-line">
-            Bu bilgisayarda Claude Code veya Codex yapılandırması bulunamadı.
-          </p>
+          <p className="sec-line">{t('integrations.foundNone')}</p>
         ) : (
           <ul className="list">
             {trust.candidates.map((candidate) => {
@@ -414,7 +402,7 @@ export function Integrations({ state }: { state: TrustState }) {
                     onApprove={(surface, capabilities) =>
                       void run(
                         () => api.approvePanelTrust({ ...ref, surface, capabilities }),
-                        'Bağlantı onaylandı.',
+                        'toast.approved',
                       )
                     }
                   />
@@ -427,11 +415,11 @@ export function Integrations({ state }: { state: TrustState }) {
 
       <section aria-labelledby={recordsId} className="sec">
         <h2 id={recordsId} className="sec-head">
-          Onaylı bağlantılar
+          {t('integrations.approvedHeading')}
           <span className="sec-count tnum">{trust.records.length}</span>
         </h2>
         {trust.records.length === 0 ? (
-          <p className="sec-line">Henüz onaylı bağlantı yok.</p>
+          <p className="sec-line">{t('integrations.approvedNone')}</p>
         ) : (
           <ul className="list">
             {trust.records.map((record) => (
@@ -446,7 +434,7 @@ export function Integrations({ state }: { state: TrustState }) {
                           provider: record.provider,
                           configurationId: record.configurationId,
                         }),
-                      'Güven geri alındı.',
+                      'toast.revoked',
                     )
                   }
                 />

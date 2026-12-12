@@ -9,8 +9,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import type { I18n } from '../i18n';
 import type {
-  ActivityCategory,
   DashboardView,
   NotificationItem,
   NotificationKind,
@@ -32,69 +32,34 @@ export const SECTION_ORDER: readonly SectionKind[] = [
   'other',
 ];
 
+/** Icon and accent of a section; its words are catalog keys (`section.<kind>.heading|label|short`). */
 export interface SectionMeta {
-  /** Heading of the section in the list. */
-  heading: string;
-  /** Segment label and its short form below 790 px. */
-  label: string;
-  shortLabel: string;
   icon: LucideIcon;
   accent: SegmentAccent;
-  description?: string;
 }
 
 export const SECTION_META: Record<SectionKind, SectionMeta> = {
-  waiting: {
-    heading: 'Seni bekleyenler',
-    label: 'Seni bekleyenler',
-    shortLabel: 'Bekleyen',
-    icon: Hourglass,
-    accent: 'warning',
-  },
-  review: {
-    heading: 'İncelemeye hazır',
-    label: 'İncelemeye hazır',
-    shortLabel: 'İnceleme',
-    icon: Eye,
-    accent: 'review',
-  },
-  activity: {
-    heading: 'Etkinlik görülen',
-    label: 'Etkinlik',
-    shortLabel: 'Etkinlik',
-    icon: Activity,
-    accent: 'active',
-  },
-  lastKnown: {
-    heading: 'Önceki çalıştırmadan · son bilinen',
-    label: 'Son bilinen',
-    shortLabel: 'Son bilinen',
-    icon: History,
-    accent: 'secondary',
-    description:
-      'Klauvie yeniden başlatıldı. Bu oturumlardan henüz yeni olay gelmedi; durumları değişmiş olabilir.',
-  },
-  other: {
-    heading: 'Diğer',
-    label: 'Diğer',
-    shortLabel: 'Diğer',
-    icon: CircleDashed,
-    accent: 'secondary',
-  },
+  waiting: { icon: Hourglass, accent: 'warning' },
+  review: { icon: Eye, accent: 'review' },
+  activity: { icon: Activity, accent: 'active' },
+  lastKnown: { icon: History, accent: 'secondary' },
+  other: { icon: CircleDashed, accent: 'secondary' },
 };
 
-export const ALL_META = { label: 'Tümü', shortLabel: 'Tümü', icon: Layers } as const;
+export const ALL_ICON = Layers;
 
-export const ACTIVITY_LABEL: Record<ActivityCategory, string> = {
-  fileRead: 'Dosya okuma',
-  fileEdit: 'Dosya düzenleme',
-  commandExecution: 'Komut',
-  search: 'Arama',
-  toolActivity: 'Araç kullanımı',
-  other: 'Diğer etkinlik',
-};
+/** Words of a section: its list heading, its segment label and the short label below 790 px. */
+export function sectionText(i18n: I18n, kind: SectionKind) {
+  const { t } = i18n;
+  return {
+    heading: t(`section.${kind}.heading`),
+    label: t(`section.${kind}.label`),
+    shortLabel: t(`section.${kind}.short`),
+    description: kind === 'lastKnown' ? t('section.lastKnown.description') : undefined,
+  };
+}
 
-/** Status shown for a session. An ended session is "Oturum sona erdi", whatever its state. */
+/** Status shown for a session. An ended session is "Session ended", whatever its state. */
 export function sessionStatus(session: SessionView): StatusKind {
   if (session.lifecycle === 'ended') return 'ended';
   switch (session.state.kind) {
@@ -109,44 +74,36 @@ export function sessionStatus(session: SessionView): StatusKind {
   }
 }
 
-const LAST_KNOWN_LABEL: Partial<Record<StatusKind, string>> = {
-  permission: 'Yeniden başlatmadan önce: izin bekliyordu',
-  question: 'Yeniden başlatmadan önce: yanıtını bekliyordu',
-  attention: 'Yeniden başlatmadan önce: ilgini bekliyordu',
-  review: 'Yeniden başlatmadan önce: incelemeye hazırdı',
-  activity: 'Yeniden başlatmadan önce: etkinlik görülmüştü',
-};
-
 /** A `LastKnown` session speaks in the past tense (DASHBOARD §5). */
-export function lastKnownLabel(session: SessionView): string | undefined {
+export function lastKnownLabel(i18n: I18n, session: SessionView): string | undefined {
   if (session.freshness !== 'lastKnown') return undefined;
-  return LAST_KNOWN_LABEL[sessionStatus(session)];
+  const kind = sessionStatus(session);
+  switch (kind) {
+    case 'permission':
+    case 'question':
+    case 'attention':
+    case 'review':
+    case 'activity':
+      return i18n.t(`lastKnown.${kind}`);
+    default:
+      return undefined;
+  }
 }
 
-export function activityLabel(session: SessionView): string | undefined {
+export function activityLabel(i18n: I18n, session: SessionView): string | undefined {
   const category = session.lastActivity?.category;
-  return category ? ACTIVITY_LABEL[category] : undefined;
+  return category ? i18n.t(`activity.${category}`) : undefined;
 }
 
 /** One-sentence explanation in the drawer (DASHBOARD §4). */
-export const STATUS_SENTENCE: Record<StatusKind, string> = {
-  permission: 'Ajan devam etmek için senin iznini bekliyor.',
-  question: 'Ajan sana bir soru sordu ve yanıtını bekliyor.',
-  attention: 'Ajan senin ilgini bekliyor.',
-  review:
-    'Ajan durdu; sonucu gözden geçirebilirsin. Bu, görevin başarıyla bittiği anlamına gelmez.',
-  activity: 'Bu oturumda en son bir etkinlik görüldü. Ajanın şu an çalıştığını göstermez.',
-  unknown: 'Klauvie bu oturumun durumunu bilmiyor. Desteklenen bir olay geldiğinde güncellenir.',
-  ended: 'Bu oturum sona erdi. Yeni olay beklenmiyor.',
-};
-
-export function statusSentence(session: SessionView): string {
+export function statusSentence(i18n: I18n, session: SessionView): string {
   const kind = sessionStatus(session);
-  const category = activityLabel(session);
+  const category = session.lastActivity?.category;
   if (kind === 'activity' && category) {
-    return `Bu oturumda en son ${category.toLocaleLowerCase('tr-TR')} görüldü. Ajanın şu an çalıştığını göstermez.`;
+    const activity = i18n.t(`activityInline.${category}`);
+    return i18n.t('sentence.activityKnown', { activity });
   }
-  return STATUS_SENTENCE[kind];
+  return i18n.t(`sentence.${kind}`);
 }
 
 export interface TimeLabel {
@@ -155,11 +112,11 @@ export interface TimeLabel {
 }
 
 /** The card's single time value (DASHBOARD §6.4). */
-export function cardTime(session: SessionView, now: number): TimeLabel {
+export function cardTime(i18n: I18n, session: SessionView, now: number): TimeLabel {
   const kind = sessionStatus(session);
-  const at = (value: number, text: string): TimeLabel => ({ text, title: absolute(value) });
+  const at = (value: number, text: string): TimeLabel => ({ text, title: absolute(i18n, value) });
   if (session.freshness === 'lastKnown') {
-    return at(session.lastSeenAt, relative(session.lastSeenAt, now));
+    return at(session.lastSeenAt, relative(i18n, session.lastSeenAt, now));
   }
   switch (kind) {
     case 'permission':
@@ -167,38 +124,48 @@ export function cardTime(session: SessionView, now: number): TimeLabel {
     case 'attention': {
       const since = session.stateChangedAt ?? session.lastSeenAt;
       return {
-        text: duration(since, now),
-        title: `Bu durumda geçen süre · başlangıç ${absolute(since)}`,
+        text: duration(i18n, since, now),
+        title: i18n.t('time.inState', { start: absolute(i18n, since) }),
       };
     }
     case 'review':
     case 'ended': {
       const since = session.stateChangedAt ?? session.lastSeenAt;
-      return at(since, relative(since, now));
+      return at(since, relative(i18n, since, now));
     }
     case 'activity': {
       const seen = session.lastActivity?.at ?? session.lastSeenAt;
-      return at(seen, relative(seen, now));
+      return at(seen, relative(i18n, seen, now));
     }
     case 'unknown':
-      return at(session.lastSeenAt, `son olay ${relative(session.lastSeenAt, now)}`);
+      return at(
+        session.lastSeenAt,
+        i18n.t('time.lastEventAgo', { when: relative(i18n, session.lastSeenAt, now) }),
+      );
   }
 }
 
 /** "14:16" today, a full date otherwise. */
-export function whenLabel(at: number, now: number): string {
-  return new Date(at).toDateString() === new Date(now).toDateString() ? clock(at) : absolute(at);
+export function whenLabel(i18n: I18n, at: number, now: number): string {
+  return new Date(at).toDateString() === new Date(now).toDateString()
+    ? clock(i18n, at)
+    : absolute(i18n, at);
 }
 
 /** Drawer time line: "12 dk · başlangıç 14:16" for waiting, "Başlangıç 14:16" otherwise. */
-export function drawerTime(session: SessionView, now: number): string {
-  if (session.stateChangedAt === null) return `Son olay ${whenLabel(session.lastSeenAt, now)}`;
-  const start = whenLabel(session.stateChangedAt, now);
+export function drawerTime(i18n: I18n, session: SessionView, now: number): string {
+  if (session.stateChangedAt === null) {
+    return i18n.t('drawer.time.lastEvent', { when: whenLabel(i18n, session.lastSeenAt, now) });
+  }
+  const start = whenLabel(i18n, session.stateChangedAt, now);
   const waiting = session.state.kind === 'needsAttention' && session.lifecycle === 'observed';
   if (waiting && session.freshness === 'liveVerified') {
-    return `${duration(session.stateChangedAt, now)} · başlangıç ${start}`;
+    return i18n.t('drawer.time.waiting', {
+      duration: duration(i18n, session.stateChangedAt, now),
+      start,
+    });
   }
-  return `Başlangıç ${start}`;
+  return i18n.t('drawer.time.since', { start });
 }
 
 /** Raw domain state for the technical details: "NeedsAttention(Permission) · Observed · LiveVerified". */
@@ -282,26 +249,25 @@ export function notificationStatus(kind: NotificationKind): StatusKind {
 }
 
 /** Kind label in the drawer (DASHBOARD §12). */
-export const KIND_LABEL: Record<StatusKind, string> = {
-  permission: 'İzin isteği',
-  question: 'Soru',
-  attention: 'İlgi isteği',
-  review: 'İncelemeye hazır',
-  activity: 'Etkinlik',
-  unknown: 'Bildirim',
-  ended: 'Bildirim',
-};
+export function kindLabel(i18n: I18n, kind: StatusKind): string {
+  return i18n.t(`kind.${kind}`);
+}
 
 /**
- * Vie's sentence on a note (VIE_CHARACTER §5.1, Dengeli voice). It is voice only: every fact is
+ * Vie's sentence on a note (VIE_CHARACTER §5.1, balanced voice). It is voice only: every fact is
  * also on the note's status line. No durations, no "done", no urgency.
  */
-export const NOTE_SAYS: Partial<Record<StatusKind, string>> = {
-  permission: 'İznini bekliyor. Karar senin.',
-  question: 'Sana bir sorusu var.',
-  attention: 'Senin ilgini bekliyor.',
-  review: 'Durdu. Bir göz atar mısın?',
-};
+export function noteSays(i18n: I18n, kind: StatusKind): string | undefined {
+  switch (kind) {
+    case 'permission':
+    case 'question':
+    case 'attention':
+    case 'review':
+      return i18n.t(`vie.says.${kind}`);
+    default:
+      return undefined;
+  }
+}
 
 export const DESK_LIMIT = 3;
 
@@ -395,8 +361,11 @@ export function sessionIndex(view: DashboardView): Map<string, SessionView> {
   return index;
 }
 
-export function projectTitle(session: Pick<SessionView, 'projectName'> | undefined): string {
-  return session?.projectName ?? 'Bilinmeyen çalışma alanı';
+export function projectTitle(
+  i18n: I18n,
+  session: Pick<SessionView, 'projectName'> | undefined,
+): string {
+  return session?.projectName ?? i18n.t('project.unknown');
 }
 
 /** Orders two 64-bit decimal strings. */

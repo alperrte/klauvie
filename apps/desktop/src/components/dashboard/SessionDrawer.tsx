@@ -4,6 +4,7 @@ import { Check, ChevronRight, Code, Copy, FolderOpen, History, X } from 'lucide-
 import { api, errorMessage, toAppError } from '../../api/client';
 import { isStale } from '../../api/useDashboard';
 import type {
+  AppError,
   NotificationItem,
   NotificationList,
   Revision,
@@ -12,17 +13,18 @@ import type {
   SessionView,
   Surface,
 } from '../../api/types';
+import { useI18n, type I18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { paperToneFor } from '../../lib/paper';
 import {
-  KIND_LABEL,
-  NOTE_SAYS,
   activityLabel,
   domainState,
   drawerTime,
   isStillWaiting,
   isUnread,
+  kindLabel,
   lastKnownLabel,
+  noteSays,
   notificationStatus,
   projectTitle,
   sessionStatus,
@@ -50,36 +52,24 @@ import {
   useDisclosure,
   useToast,
 } from '../ui';
-import { SURFACE_LABEL, useSessionActions } from './actions';
+import { surfaceLabel, useSessionActions } from './actions';
 import type { DrawerFocus } from './types';
 
-const FRESHNESS_TEXT = {
-  liveVerified: (
+/** The long explanation of freshness: a bold lead sentence, then the rest. */
+function FreshnessText({ freshness }: { freshness: SessionView['freshness'] }) {
+  const { t } = useI18n();
+  return (
     <>
-      <b>Bu çalıştırmada doğrulandı.</b> Son olay bu çalıştırmada alındı ve doğrulanan bir kurala
-      uydu. Bu, ajanın şu an çalıştığını garanti etmez; yalnız son olayın güvenilir olduğunu söyler.
+      <b>{t(`drawer.fresh.${freshness}.lead`)}</b> {t(`drawer.fresh.${freshness}.body`)}
     </>
-  ),
-  lastKnown: (
-    <>
-      <b>Son bilinen.</b> Bu bilgi önceki çalıştırmadan, yerel kayıttan geldi. Klauvie yeniden
-      başladığından beri bu oturumdan yeni olay alınmadı; ajanın durumu değişmiş olabilir. Yeni ve
-      doğrulanmış bir olay geldiğinde kart canlı bölüme taşınır.
-    </>
-  ),
-} as const;
-
-const FRESHNESS_SHORT = {
-  liveVerified: 'Bu çalıştırmada doğrulandı',
-  lastKnown: 'Son bilinen · önceki çalıştırmadan',
-} as const;
-
-const NOTE_ASSURANCE = 'Ben hiçbir şeye dokunmadım.';
+  );
+}
 
 interface Loaded {
   key: string;
   view: SessionNotificationsView | null;
-  error: string | null;
+  /** Kept as the typed error and written at render, so a language switch rewrites it. */
+  error: AppError | null;
 }
 
 export interface SessionDrawerProps {
@@ -99,37 +89,46 @@ export interface SessionDrawerProps {
 }
 
 function StatusCard({ session, now }: { session: SessionView; now: number }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const { triggerProps, panelProps } = useDisclosure();
   const kind = sessionStatus(session);
   const lastKnown = session.freshness === 'lastKnown';
-  const label = lastKnownLabel(session) ?? statusLabel(kind, activityLabel(session));
+  const label =
+    lastKnownLabel(i18n, session) ?? statusLabel(i18n, kind, activityLabel(i18n, session));
   return (
-    <section aria-label="Durum" className="stcard">
+    <section aria-label={t('drawer.status')} className="stcard">
       <div className="stcard-row">
         <span className={cn('stcard-big card-status', TONE_CLASS[STATUS[kind].tone])}>
           <StatusIcon kind={kind} lastKnown={lastKnown} />
           {label}
         </span>
-        <InfoButton question="Bu durum ne kadar güncel?" {...triggerProps} />
+        <InfoButton question={t('drawer.freshQuestion')} {...triggerProps} />
       </div>
-      <InfoText {...panelProps}>{FRESHNESS_TEXT[session.freshness]}</InfoText>
+      <InfoText {...panelProps}>
+        <FreshnessText freshness={session.freshness} />
+      </InfoText>
       <p className="stcard-t tnum">
-        {drawerTime(session, now)} · {FRESHNESS_SHORT[session.freshness]}
+        {drawerTime(i18n, session, now)} · {t(`drawer.fresh.${session.freshness}.short`)}
       </p>
-      <p>{statusSentence(session)}</p>
+      <p>{statusSentence(i18n, session)}</p>
     </section>
   );
 }
 
-/** "P1 · İzin isteği · 14:16 · okunmadı" or "… · okundu 14:20 · kapatıldı 14:30" (§12). */
-function noteLine(item: NotificationItem, now: number): string {
+/** "P1 · Permission request · 2:16 PM · unread" or "… · read 2:20 PM · dismissed 2:30 PM" (§12). */
+function noteLine(i18n: I18n, item: NotificationItem, now: number): string {
   const parts = [
     item.priority.toUpperCase(),
-    KIND_LABEL[notificationStatus(item.kind)],
-    whenLabel(item.createdAt, now),
-    item.readAt === null ? 'okunmadı' : `okundu ${whenLabel(item.readAt, now)}`,
+    kindLabel(i18n, notificationStatus(item.kind)),
+    whenLabel(i18n, item.createdAt, now),
+    item.readAt === null
+      ? i18n.t('drawer.noteUnread')
+      : i18n.t('drawer.noteRead', { when: whenLabel(i18n, item.readAt, now) }),
   ];
-  if (item.dismissedAt !== null) parts.push(`kapatıldı ${whenLabel(item.dismissedAt, now)}`);
+  if (item.dismissedAt !== null) {
+    parts.push(i18n.t('drawer.noteDismissed', { when: whenLabel(i18n, item.dismissedAt, now) }));
+  }
   return parts.join(' · ');
 }
 
@@ -149,16 +148,18 @@ function NoteSlip({
   onRead: (item: NotificationItem) => void;
   onDismiss?: (item: NotificationItem) => void;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const kind = notificationStatus(item.kind);
-  const says = NOTE_SAYS[kind];
+  const says = noteSays(i18n, kind);
   const read = item.readAt !== null;
   return (
     <PaperSlip tone={paperToneFor(item.receipt)}>
       {isUnread(item) && says && isStillWaiting(item, session) && (
-        <PaperSays>{`${says} ${NOTE_ASSURANCE}`}</PaperSays>
+        <PaperSays>{`${says} ${t('vie.assurance')}`}</PaperSays>
       )}
       <PaperFoot status={kind}>
-        <span className="paper-time tnum">{noteLine(item, now)}</span>
+        <span className="paper-time tnum">{noteLine(i18n, item, now)}</span>
       </PaperFoot>
       <PaperActions>
         <PaperButton
@@ -168,7 +169,7 @@ function NoteSlip({
             if (!read && !busy) onRead(item);
           }}
         >
-          {read ? 'Okundu' : 'Okundu olarak işaretle'}
+          {read ? t('drawer.read') : t('drawer.markRead')}
         </PaperButton>
         {onDismiss && (
           <PaperButton
@@ -178,7 +179,7 @@ function NoteSlip({
               if (!busy) onDismiss(item);
             }}
           >
-            Kapat
+            {t('drawer.dismiss')}
           </PaperButton>
         )}
       </PaperActions>
@@ -199,68 +200,73 @@ function TechDetails({
   defaultOpen: boolean;
   buttonRef: React.RefObject<HTMLButtonElement | null>;
 }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const { triggerProps, panelProps } = useDisclosure(defaultOpen);
   const actions = useSessionActions();
   return (
     <>
       <button ref={buttonRef} type="button" className="tech" {...triggerProps}>
         <Icon icon={Code} size={16} />
-        Teknik ayrıntılar
-        <span className="tech-hint">kimlik, yol, kanıt</span>
+        {t('tech.title')}
+        <span className="tech-hint">{t('tech.hint')}</span>
         <Icon icon={ChevronRight} size={16} className="others-chevron" />
       </button>
       <div {...panelProps}>
-        <h3 className="sr-only">Teknik ayrıntılar</h3>
+        <h3 className="sr-only">{t('tech.title')}</h3>
         <dl className="tech-list">
           <div>
-            <dt>Oturum kimliği</dt>
+            <dt>{t('tech.sessionId')}</dt>
             <dd className="tech-id">
               <span className="mono-text">{session.sessionId}</span>
               <IconButton
                 icon={Copy}
                 size="sm"
-                label="Oturum kimliğini kopyala"
+                label={t('menu.copyId')}
                 onClick={() => void actions.copyId(session.sessionId)}
               />
             </dd>
           </div>
           <div>
-            <dt>Çalışma alanı</dt>
+            <dt>{t('tech.workspace')}</dt>
             <dd className={cn(session.workspace !== null && 'mono-text')}>
-              {session.workspace ?? 'Bilinmiyor'}
+              {session.workspace ?? t('common.unknown')}
             </dd>
           </div>
           <div>
-            <dt>Yapılandırma kimliği</dt>
+            <dt>{t('tech.configurationId')}</dt>
             <dd className={cn(session.configurationId !== null && 'mono-text')}>
-              {session.configurationId ?? 'Bilinmiyor'}
+              {session.configurationId ?? t('common.unknown')}
             </dd>
           </div>
           <div>
-            <dt>Sağlayıcı · kaynak</dt>
+            <dt>{t('tech.providerSource')}</dt>
             <dd>
               {PROVIDER_NAME[session.provider]} ·{' '}
               {surface
-                ? `${SURFACE_LABEL[surface]} (beyan) · yapılandırmadan türetildi; domain alanı değil`
-                : 'Bilinmiyor'}
+                ? t('tech.surfaceDeclared', { surface: surfaceLabel(i18n, surface) })
+                : t('common.unknown')}
             </dd>
           </div>
           <div>
-            <dt>Domain durumu</dt>
+            <dt>{t('tech.domainState')}</dt>
             <dd className="mono-text">{domainState(session)}</dd>
           </div>
           <div>
-            <dt>Zamanlar</dt>
+            <dt>{t('tech.times')}</dt>
             <dd className="tnum">
-              Son olay {absolute(session.lastSeenAt)}
+              {t('tech.lastEvent', { when: absolute(i18n, session.lastSeenAt) })}
               {session.stateChangedAt !== null &&
-                ` · durum değişimi ${absolute(session.stateChangedAt)}`}
-              {session.lastActivity && ` · son etkinlik ${whenLabel(session.lastActivity.at, now)}`}
+                ` · ${t('tech.stateChanged', { when: absolute(i18n, session.stateChangedAt) })}`}
+              {session.lastActivity &&
+                ` · ${t('tech.lastActivity', { when: whenLabel(i18n, session.lastActivity.at, now) })}`}
             </dd>
           </div>
           <div>
-            <dt>Veri güvenilirliği</dt>
-            <dd>{FRESHNESS_TEXT[session.freshness]}</dd>
+            <dt>{t('tech.reliability')}</dt>
+            <dd>
+              <FreshnessText freshness={session.freshness} />
+            </dd>
           </div>
         </dl>
       </div>
@@ -269,8 +275,8 @@ function TechDetails({
 }
 
 /**
- * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks nothing read. Okundu and Kapat
- * touch only the notification, never the agent. "Oturuma git" stays off until it is verified.
+ * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks nothing read. Mark as read and Dismiss
+ * touch only the notification, never the agent. "Go to session" stays off until it is verified.
  */
 export function SessionDrawer({
   target,
@@ -283,6 +289,8 @@ export function SessionDrawer({
   onClose,
   onChanged,
 }: SessionDrawerProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const { show } = useToast();
   const actions = useSessionActions();
   // Each response is stored with the session it belongs to, so another session never shows it.
@@ -306,11 +314,11 @@ export function SessionDrawer({
         },
         (error: unknown) => {
           if (!isCurrent()) return;
-          const message = errorMessage(toAppError(error));
+          const failure = toAppError(error);
           setLoaded((previous) => ({
             key,
             view: previous?.key === key ? previous.view : null,
-            error: message,
+            error: failure,
           }));
         },
       ),
@@ -345,7 +353,7 @@ export function SessionDrawer({
     try {
       await call();
     } catch (error) {
-      show(errorMessage(toAppError(error)));
+      show(errorMessage(i18n, toAppError(error)));
       if (!isStale(error)) return;
     } finally {
       setBusy(false);
@@ -358,7 +366,7 @@ export function SessionDrawer({
     void settle(api.showMoreNotifications({ provider, sessionId }, list));
 
   const session = data?.session ?? fallback;
-  const title = projectTitle(session);
+  const title = projectTitle(i18n, session);
   const surface = session ? surfaceOf(session) : undefined;
   const ref = { provider, sessionId };
 
@@ -366,19 +374,19 @@ export function SessionDrawer({
     <>
       <div className="pacts">
         <Button variant="primary" disabled aria-describedby={dlineId}>
-          Oturuma git
+          {t('drawer.goToSession')}
         </Button>
         {session?.workspace != null && (
           <IconButton
             icon={FolderOpen}
             variant="base"
-            label="Klasörü aç"
+            label={t('drawer.openFolder')}
             onClick={() => void actions.openFolder(ref)}
           />
         )}
       </div>
       <p id={dlineId} className="dline">
-        Oturuma git, doğrulanana kadar kapalı.
+        {t('drawer.goDisabled')}
       </p>
     </>
   );
@@ -395,9 +403,9 @@ export function SessionDrawer({
       <p className="dr-sub">{PROVIDER_NAME[provider]}</p>
       {loadError && (
         <div className="dr-warn" role="alert">
-          <span>{loadError}</span>
+          <span>{errorMessage(i18n, loadError)}</span>
           <Button size="sm" variant="ghost" onClick={() => void load()}>
-            Yeniden dene
+            {t('common.retry')}
           </Button>
         </div>
       )}
@@ -405,7 +413,8 @@ export function SessionDrawer({
         <p className="dr-warn">
           <Icon icon={History} size={16} className="text-ink-muted" />
           <span>
-            <b>Son bilinen</b> · yeniden başlatmadan beri yeni olay yok.
+            <b>{t('drawer.lastKnownBanner.lead')}</b>
+            {t('drawer.lastKnownBanner.rest')}
           </span>
         </p>
       )}
@@ -413,18 +422,15 @@ export function SessionDrawer({
 
       <div className="ph-wrap">
         <h3 ref={notesRef} tabIndex={-1} className="ph">
-          Vie'nin notu · <span className="tnum">{data?.activeTotal ?? '…'}</span>
+          {t('drawer.notes')} · <span className="tnum">{data?.activeTotal ?? '…'}</span>
         </h3>
-        <InfoButton question="Okundu ve Kapat ne yapar?" {...notesInfo.triggerProps} />
+        <InfoButton question={t('drawer.explainQuestion')} {...notesInfo.triggerProps} />
       </div>
       <InfoText {...notesInfo.panelProps}>
-        <b>Okundu</b> ve <b>Kapat</b> yalnızca bildirimi etkiler; ajanın durumunu değiştirmez. İkisi
-        birbirinden bağımsızdır: okundu işaretlemek kapatmaz, kapatmak okundu işaretlemez. Klasörü
-        açmak veya bu paneli açmak hiçbirini yapmaz.
+        <b>{t('drawer.explainRead')}</b> {t('drawer.explainAnd')}{' '}
+        <b>{t('drawer.explainDismiss')}</b> {t('drawer.explainRest')}
       </InfoText>
-      {data && data.active.length === 0 && (
-        <p className="dr-empty">Bu oturum için açık bildirim yok.</p>
-      )}
+      {data && data.active.length === 0 && <p className="dr-empty">{t('drawer.noOpen')}</p>}
       {data && data.active.length > 0 && (
         <>
           <ul className="slips">
@@ -448,13 +454,10 @@ export function SessionDrawer({
               className="sec-more"
               onClick={() => showMore('active')}
             >
-              Daha fazla göster
+              {t('common.showMore')}
             </Button>
           )}
-          <p className="hint">
-            Okundu: not masadan kalkar, Bildirimler'de durur. Kapat: bildirimi kapatır. İkisi de
-            ajanın durumuna dokunmaz.
-          </p>
+          <p className="hint">{t('drawer.hint')}</p>
         </>
       )}
       {data && data.dismissedTotal > 0 && (
@@ -462,7 +465,7 @@ export function SessionDrawer({
           className="mt-4"
           summary={
             <>
-              Kapatılanlar · <span className="tnum">{data.dismissedTotal}</span>
+              {t('drawer.dismissed')} · <span className="tnum">{data.dismissedTotal}</span>
             </>
           }
         >
@@ -485,7 +488,7 @@ export function SessionDrawer({
               className="sec-more"
               onClick={() => showMore('dismissed')}
             >
-              Daha fazla göster
+              {t('common.showMore')}
             </Button>
           )}
         </Disclosure>

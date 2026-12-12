@@ -1,6 +1,7 @@
 import type { ComponentPropsWithRef, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import type { PaperTone } from '../../lib/paper';
 import { STATUS, statusLabel, type StatusKind } from '../../lib/status';
@@ -27,6 +28,7 @@ interface NoteContent {
 }
 
 function NoteBody({ provider, title, says, status, time }: Omit<NoteContent, 'tone'>) {
+  const i18n = useI18n();
   const spec = STATUS[status];
   return (
     <>
@@ -42,7 +44,7 @@ function NoteBody({ provider, title, says, status, time }: Omit<NoteContent, 'to
       <span className="paper-foot">
         <span className="paper-status">
           <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
-          <span>{statusLabel(status)}</span>
+          <span>{statusLabel(i18n, status)}</span>
         </span>{' '}
         {time && <span className="paper-time tnum">{time}</span>}
       </span>
@@ -100,12 +102,13 @@ export function PaperSays({ children }: { children: ReactNode }) {
 }
 
 export function PaperFoot({ status, children }: { status: StatusKind; children?: ReactNode }) {
+  const i18n = useI18n();
   const spec = STATUS[status];
   return (
     <div className="paper-foot">
       <span className="paper-status">
         <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
-        <span>{statusLabel(status)}</span>
+        <span>{statusLabel(i18n, status)}</span>
       </span>
       {children}
     </div>

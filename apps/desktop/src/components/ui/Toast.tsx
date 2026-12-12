@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { X } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { Icon } from './Icon';
 
 export const TOAST_DURATION_MS = 6000;
@@ -62,6 +63,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 
 function Toast({ message, onDismiss }: { message: string; onDismiss: () => void }) {
+  const { t } = useI18n();
   const [paused, setPaused] = useState(false);
   useEffect(() => {
     if (paused) return;
@@ -78,7 +80,12 @@ function Toast({ message, onDismiss }: { message: string; onDismiss: () => void 
       onBlur={() => setPaused(false)}
     >
       <span>{message}</span>
-      <button type="button" className="toast-close" aria-label="Mesajı kapat" onClick={onDismiss}>
+      <button
+        type="button"
+        className="toast-close"
+        aria-label={t('common.closeMessage')}
+        onClick={onDismiss}
+      >
         <Icon icon={X} size={16} />
       </button>
     </div>

@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { Bell, Code, Copy, FolderOpen, PanelRight } from 'lucide-react';
 
 import type { SessionView } from '../../api/types';
+import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import type { PaperTone } from '../../lib/paper';
 import {
@@ -43,14 +44,17 @@ export function SessionCard({
   onOpen,
   actions,
 }: SessionCardProps) {
+  const i18n = useI18n();
+  const { t } = i18n;
   const id = useId();
   const titleId = `${id}-title`;
   const statusId = `${id}-status`;
   const kind = sessionStatus(session);
   const lastKnown = session.freshness === 'lastKnown';
-  const label = lastKnownLabel(session) ?? statusLabel(kind, activityLabel(session));
-  const time = cardTime(session, now);
-  const title = projectTitle(session);
+  const label =
+    lastKnownLabel(i18n, session) ?? statusLabel(i18n, kind, activityLabel(i18n, session));
+  const time = cardTime(i18n, session, now);
+  const title = projectTitle(i18n, session);
   const ref = refOf(session);
   const unread = session.unreadNotifications;
 
@@ -78,7 +82,7 @@ export function SessionCard({
             {PROVIDER_NAME[session.provider]}
             {showShortId && (
               <>
-                {' · oturum '}
+                {t('card.session')}
                 <span className="mono-text">{shortId(session.sessionId)}</span>
               </>
             )}
@@ -88,7 +92,7 @@ export function SessionCard({
           <span className={cn('card-status', TONE_CLASS[STATUS[kind].tone])}>
             <StatusIcon kind={kind} lastKnown={lastKnown} />
             <span>{label}</span>
-            {lastKnown && <span className="sr-only">, son bilinen</span>}
+            {lastKnown && <span className="sr-only">{t('status.srLastKnown')}</span>}
           </span>
           <span className="card-time tnum" title={time.title}>
             · {time.text}
@@ -99,36 +103,41 @@ export function SessionCard({
         {unread > 0 && noteTone && (
           <span className={cn('noted', `paper-${noteTone}`)}>
             <span className="slipicon" aria-hidden="true" />
-            {unread === 1 ? 'okunmamış not' : `${unread} okunmamış not`}
+            {t('card.unread', { count: unread })}
           </span>
         )}
         {session.workspace !== null && (
           <IconButton
             icon={FolderOpen}
             size="sm"
-            label={`Klasörü aç: ${title}`}
+            label={t('card.openFolder', { title })}
             onClick={() => void actions.openFolder(ref)}
           />
         )}
         <Menu
-          label={`${title} için seçenekler`}
+          label={t('card.options', { title })}
           items={[
-            { id: 'details', label: 'Ayrıntılar', icon: PanelRight, onSelect: () => onOpen(ref) },
+            {
+              id: 'details',
+              label: t('menu.details'),
+              icon: PanelRight,
+              onSelect: () => onOpen(ref),
+            },
             {
               id: 'notifications',
-              label: 'Bu oturumun bildirimleri',
+              label: t('menu.notifications'),
               icon: Bell,
               onSelect: () => onOpen(ref, 'notifications'),
             },
             {
               id: 'tech',
-              label: 'Teknik ayrıntılar',
+              label: t('menu.technical'),
               icon: Code,
               onSelect: () => onOpen(ref, 'tech'),
             },
             {
               id: 'copy',
-              label: 'Oturum kimliğini kopyala',
+              label: t('menu.copyId'),
               icon: Copy,
               onSelect: () => void actions.copyId(session.sessionId),
             },

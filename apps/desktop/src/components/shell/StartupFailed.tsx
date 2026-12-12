@@ -1,29 +1,32 @@
 import { OctagonAlert } from 'lucide-react';
 
+import { useI18n } from '../../i18n';
 import { Button, Icon, InfoText, useDisclosure } from '../ui';
-import { STARTUP_FAILURE } from './health';
+import { startupFailure } from './health';
 
 export interface StartupFailedProps {
   onRetry: () => void;
   busy: boolean;
-  /** Technical kind, shown only under [Ayrıntılar]. */
+  /** Technical kind, shown only under [Details]. */
   detail: string;
 }
 
 /** Full page when startup failed and there is no data (§9.2, row 1). */
 export function StartupFailed({ onRetry, busy, detail }: StartupFailedProps) {
+  const { t } = useI18n();
+  const failure = startupFailure(t);
   const { triggerProps, panelProps } = useDisclosure();
   return (
     <div className="startup-failed">
       <Icon icon={OctagonAlert} size={28} className="text-error" />
-      <h2 className="startup-title">{STARTUP_FAILURE.title}</h2>
-      <p className="startup-body">{STARTUP_FAILURE.body}</p>
+      <h2 className="startup-title">{failure.title}</h2>
+      <p className="startup-body">{failure.body}</p>
       <div className="flex gap-2">
         <Button variant="primary" disabled={busy} onClick={onRetry}>
-          Yeniden dene
+          {t('common.retry')}
         </Button>
         <Button variant="ghost" {...triggerProps}>
-          Ayrıntılar
+          {t('common.details')}
         </Button>
       </div>
       <InfoText {...panelProps}>
