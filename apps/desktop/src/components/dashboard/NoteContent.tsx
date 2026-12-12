@@ -67,7 +67,9 @@ export function NoteContent({
   const leadId = useId();
   const Lead = compact ? 'p' : 'h4';
   const shown =
-    content.kind === 'questions' ? content.questions.slice(0, compact ? COMPACT_QUESTIONS : undefined) : [];
+    content.kind === 'questions'
+      ? content.questions.slice(0, compact ? COMPACT_QUESTIONS : undefined)
+      : [];
   const hidden = content.kind === 'questions' ? content.questions.length - shown.length : 0;
   return (
     <section className="ncontent" aria-labelledby={leadId}>
@@ -79,7 +81,9 @@ export function NoteContent({
           {shown.map((question, index) => (
             <Question key={index} question={question} />
           ))}
-          {hidden > 0 && <li className="nq-more">{t('content.moreQuestions', { count: hidden })}</li>}
+          {hidden > 0 && (
+            <li className="nq-more">{t('content.moreQuestions', { count: hidden })}</li>
+          )}
         </ol>
       ) : (
         <dl className="nperm">
