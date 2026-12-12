@@ -2,6 +2,7 @@
 //! the shell only registers commands that call `DashboardBackend`.
 #![forbid(unsafe_code)]
 
+mod center;
 pub mod dto;
 mod error;
 mod folder;
@@ -28,6 +29,8 @@ const _: fn() = || {
     assert_thread_safe::<RuntimeService>();
     assert_thread_safe::<dto::DashboardView>();
     assert_thread_safe::<dto::SessionNotificationsView>();
+    assert_thread_safe::<dto::CenterView>();
+    assert_thread_safe::<dto::NotificationChange>();
     assert_thread_safe::<dto::HealthView>();
     assert_thread_safe::<dto::TrustView>();
     assert_thread_safe::<LocalDirectory>();

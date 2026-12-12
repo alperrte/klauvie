@@ -1,0 +1,62 @@
+{
+  "revision": "9007199254740993",
+  "items": [
+    {
+      "notification": {
+        "receipt": "9223372036854775807",
+        "provider": "claude",
+        "sessionId": "session-question",
+        "kind": {
+          "kind": "needsAttention",
+          "attention": "question"
+        },
+        "priority": "p1",
+        "createdAt": 1765000000000,
+        "readAt": null,
+        "dismissedAt": null,
+        "content": {
+          "kind": "questions",
+          "questions": [
+            {
+              "header": "Storage",
+              "text": "Which storage should the cache use?",
+              "options": [
+                {
+                  "label": "SQLite",
+                  "description": "One local file"
+                },
+                {
+                  "label": "Memory",
+                  "description": null
+                }
+              ],
+              "multiSelect": false
+            }
+          ],
+          "truncated": false
+        }
+      },
+      "projectName": "demo-repo"
+    }
+  ],
+  "total": 120,
+  "more": true,
+  "canGrow": true,
+  "through": "9223372036854775807",
+  "counts": {
+    "unread": 5,
+    "read": 100,
+    "dismissed": 15
+  },
+  "totals": {
+    "unread": 9,
+    "read": 120,
+    "dismissed": 30
+  },
+  "projects": [
+    {
+      "name": "demo-repo",
+      "count": 159
+    }
+  ]
+}

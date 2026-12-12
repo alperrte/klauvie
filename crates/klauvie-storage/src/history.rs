@@ -257,12 +257,18 @@ impl Storage {
     }
 }
 
+mod center;
 mod overview;
 #[cfg(test)]
 mod overview_tests;
 #[cfg(test)]
 mod snapshot_tests;
 
+pub use center::{
+    BULK_CHUNK, BulkAction, BulkOutcome, BulkTarget, CenterFilter, CenterPage, CenterRecord,
+    CenterSearch, MAX_BULK_RECEIPTS, MAX_CENTER_PROJECTS, MAX_CENTER_WINDOW, MAX_SEARCH_CHARS,
+    ProjectCount, StatusCounts,
+};
 pub use overview::{
     DashboardOverview, DashboardSection, MAX_LIVE_SESSIONS, MAX_OVERVIEW_WINDOW,
     MAX_SESSION_NOTIFICATIONS, NotificationCount, OverviewRequest, OverviewSection,
@@ -329,8 +335,20 @@ impl Query {
         limit: Option<u32>,
         decode: impl Fn(&Row<'_>) -> Result<T>,
     ) -> Result<(Vec<T>, bool)> {
+        self.read_up_to(connection, order, limit, MAX_HISTORY_PAGE, decode)
+    }
+
+    /// Reads `limit` rows (default page when unset), at most `max`, and says whether more match.
+    fn read_up_to<T>(
+        self,
+        connection: &Connection,
+        order: &str,
+        limit: Option<u32>,
+        max: u32,
+        decode: impl Fn(&Row<'_>) -> Result<T>,
+    ) -> Result<(Vec<T>, bool)> {
         let limit = limit.unwrap_or(DEFAULT_HISTORY_PAGE);
-        if !(1..=MAX_HISTORY_PAGE).contains(&limit) {
+        if !(1..=max).contains(&limit) {
             return Err(StorageError::InvalidInput("history page limit"));
         }
         let mut query = connection.prepare(&format!(
@@ -348,5 +366,17 @@ impl Query {
             page.pop();
         }
         Ok((page, more))
+    }
+}
+
+impl Query {
+    /// The one row of an aggregate query.
+    fn one<T>(self, connection: &Connection, decode: impl Fn(&Row<'_>) -> Result<T>) -> Result<T> {
+        let mut query = connection.prepare(&self.sql)?;
+        let mut rows = query.query(params_from_iter(self.values))?;
+        match rows.next()? {
+            Some(row) => decode(row),
+            None => Err(StorageError::InvalidSchema),
+        }
     }
 }

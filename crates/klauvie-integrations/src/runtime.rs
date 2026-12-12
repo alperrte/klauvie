@@ -9,8 +9,9 @@ use std::{
 use klauvie_core::{NotificationEvent, RegistryLimits};
 use klauvie_domain::{ConfigurationId, Provider, SessionKey};
 use klauvie_storage::{
-    DeleteConsent, DismissalFilter, HistoryFilter, NotificationCursor, NotificationHistoryFilter,
-    PanelTrustRecord, RuntimeLease, Sections, SessionCursor, Storage, StorageError,
+    BulkAction, BulkOutcome, BulkTarget, CenterFilter, DeleteConsent, DismissalFilter,
+    HistoryFilter, NotificationCursor, NotificationHistoryFilter, PanelTrustRecord, ProjectCount,
+    RuntimeLease, Sections, SessionCursor, Storage, StorageError,
 };
 use tokio::sync::watch;
 
@@ -31,8 +32,9 @@ mod tests;
 mod transport;
 mod trust;
 pub use snapshot::{
-    DataSnapshot, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot,
-    SessionFreshness, SessionNotificationsSnapshot, SessionSummary, SessionTally, UnixMillis,
+    CenterEntry, CenterSnapshot, DataSnapshot, NotificationSummary, OverviewEntry, OverviewGroup,
+    OverviewSnapshot, SessionFreshness, SessionNotificationsSnapshot, SessionSummary, SessionTally,
+    UnixMillis,
 };
 pub use transport::IpcHealth;
 use transport::{RuntimeTransport, Transport};
@@ -385,6 +387,48 @@ impl RuntimeHost {
         {
             MaintenanceResult::SessionNotifications(notifications) => Ok(notifications),
             _ => unreachable!("session notification request returned another result"),
+        }
+    }
+
+    /// A window of the whole notification history, newest first, with true totals.
+    pub async fn notification_center(
+        &self,
+        filter: CenterFilter,
+        window: u32,
+    ) -> Result<CenterSnapshot, RuntimeError> {
+        match self
+            .maintenance(MaintenanceAction::NotificationCenter { filter, window })
+            .await?
+        {
+            MaintenanceResult::NotificationCenter(center) => Ok(center),
+            _ => unreachable!("centre request returned another result"),
+        }
+    }
+
+    /// Workspaces whose sessions have notifications, newest first.
+    pub async fn notification_projects(&self) -> Result<Vec<ProjectCount>, RuntimeError> {
+        match self
+            .maintenance(MaintenanceAction::NotificationProjects)
+            .await?
+        {
+            MaintenanceResult::NotificationProjects(projects) => Ok(projects),
+            _ => unreachable!("project request returned another result"),
+        }
+    }
+
+    /// One bounded, atomic step of a bulk notification change. Repeat a matching target while
+    /// the outcome reports more work. Deleting also drops the notification from the live queue.
+    pub async fn change_notifications(
+        &self,
+        action: BulkAction,
+        target: BulkTarget,
+    ) -> Result<BulkOutcome, RuntimeError> {
+        match self
+            .maintenance(MaintenanceAction::ChangeNotifications { action, target })
+            .await?
+        {
+            MaintenanceResult::NotificationsChanged(outcome) => Ok(outcome),
+            _ => unreachable!("bulk change request returned another result"),
         }
     }
 

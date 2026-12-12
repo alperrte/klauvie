@@ -173,7 +173,7 @@ fn section_view(group: OverviewGroup, can_grow: bool) -> Result<SectionView, App
 }
 
 /// Counts beyond `u32::MAX` are not reachable in a local database; saturate rather than fail.
-fn count(value: u64) -> u32 {
+pub(crate) fn count(value: u64) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
@@ -351,7 +351,7 @@ fn notification_count(tally: NotificationCount) -> NotificationCountView {
     }
 }
 
-fn notification_item(notice: NotificationSummary) -> Result<NotificationItem, AppError> {
+pub(crate) fn notification_item(notice: NotificationSummary) -> Result<NotificationItem, AppError> {
     Ok(NotificationItem {
         // Storage assigns positive receipt orders; anything else is corrupt data.
         receipt: Receipt::new(notice.receipt_order).map_err(|_| AppError::Storage)?,

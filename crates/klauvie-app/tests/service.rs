@@ -13,10 +13,12 @@ use klauvie_app::{
     OTHER_SECTION_WINDOW, PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig,
     ShutdownReport, TrustProblem,
     dto::{
-        AgentStateView, AttentionView, CapabilityView, ConfigurationRef, ConnectionHealthView,
-        DashboardView, FreshnessView, NotificationKindView, NotificationList, PriorityView,
-        ProviderFilter, ProviderView, Receipt, Revision, ScopeView, SectionKind, SectionView,
-        SessionRef, SessionView, SurfaceView, TrustApproval,
+        AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
+        CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
+        ConnectionHealthView, DashboardView, FreshnessView, NotificationChange,
+        NotificationKindView, NotificationList, PriorityView, ProviderFilter, ProviderView,
+        Receipt, Revision, ScopeView, SectionKind, SectionView, SessionRef, SessionView,
+        SurfaceView, TrustApproval,
     },
     local_directory,
 };
@@ -973,6 +975,406 @@ fn trust_requests_name_known_configurations_by_their_wire_id() {
         block_on(service.revoke_trust(reference(ProviderView::Claude, &unknown))),
         Err(AppError::NotFound)
     );
+}
+
+/// Three notifications in two projects: alpha asks a question and a permission, beta is ready.
+fn seed_center(path: &Path) {
+    submit(
+        path,
+        [
+            event(
+                "alpha-question",
+                r"C:\work\alpha",
+                EventKind::Attention(AttentionKind::Question),
+                1,
+            ),
+            event("beta-ready", "/home/dev/beta/", EventKind::Stop, 1),
+            event(
+                "alpha-permission",
+                r"C:\work\alpha",
+                EventKind::Attention(AttentionKind::Permission),
+                1,
+            ),
+        ],
+    );
+}
+
+fn query(filter: CenterFilterInput) -> CenterQuery {
+    CenterQuery { filter, limit: 50 }
+}
+
+fn center(service: &RuntimeService, filter: CenterFilterInput) -> CenterView {
+    block_on(service.notification_center(query(filter))).unwrap()
+}
+
+fn change(
+    service: &RuntimeService,
+    action: ChangeAction,
+    target: ChangeTarget,
+) -> Result<ChangeOutcome, AppError> {
+    block_on(service.change_notifications(NotificationChange { action, target }))
+}
+
+fn receipts_of(view: &CenterView) -> Vec<Receipt> {
+    view.items
+        .iter()
+        .map(|item| item.notification.receipt)
+        .collect()
+}
+
+fn states(view: &DashboardView) -> Vec<(String, AgentStateView)> {
+    view.sections
+        .last_known
+        .sessions
+        .iter()
+        .map(|session| (session.session_id.clone(), session.state))
+        .collect()
+}
+
+#[test]
+fn the_centre_lists_the_whole_history_newest_first_with_true_totals_and_projects() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, _) = service(&path);
+    let view = center(&service, CenterFilterInput::default());
+    assert_eq!(view.total, 3);
+    assert!(!view.more && view.can_grow);
+    let sessions: Vec<_> = view
+        .items
+        .iter()
+        .map(|item| item.notification.session_id.as_str())
+        .collect();
+    assert_eq!(
+        sessions,
+        ["alpha-permission", "beta-ready", "alpha-question"]
+    );
+    assert_eq!(view.items[0].project_name.as_deref(), Some("alpha"));
+    assert_eq!(view.items[1].project_name.as_deref(), Some("beta"));
+    assert_eq!(
+        (view.counts.unread, view.counts.read, view.counts.dismissed),
+        (3, 0, 0)
+    );
+    assert_eq!(view.totals, view.counts);
+    assert_eq!(view.through, Some(view.items[0].notification.receipt));
+    let projects: Vec<_> = view
+        .projects
+        .iter()
+        .map(|project| (project.name.as_str(), project.count))
+        .collect();
+    assert_eq!(projects, [("alpha", 2), ("beta", 1)]);
+
+    // A small window loads part of the history but keeps the true total.
+    let small = block_on(service.notification_center(CenterQuery {
+        filter: CenterFilterInput::default(),
+        limit: 2,
+    }))
+    .unwrap();
+    assert_eq!((small.items.len(), small.total, small.more), (2, 3, true));
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn centre_filters_combine_and_validate_their_input() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, _) = service(&path);
+    let alpha = center(
+        &service,
+        CenterFilterInput {
+            project: Some("alpha".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(alpha.total, 2);
+    // Counts for the tabs ignore the status but keep the project.
+    assert_eq!(alpha.totals.unread, 3);
+    assert_eq!(alpha.counts.unread, 2);
+
+    let permission = center(
+        &service,
+        CenterFilterInput {
+            kind: Some(CenterKind::Permission),
+            ..Default::default()
+        },
+    );
+    assert_eq!(permission.total, 1);
+    assert_eq!(
+        permission.items[0].notification.session_id,
+        "alpha-permission"
+    );
+    // A project name matches in search; text in other projects does not leak in.
+    let search = center(
+        &service,
+        CenterFilterInput {
+            search: Some("  BET ".into()),
+            ..Default::default()
+        },
+    );
+    assert_eq!(search.items.len(), 1);
+    assert_eq!(search.items[0].notification.session_id, "beta-ready");
+    let nothing = center(
+        &service,
+        CenterFilterInput {
+            project: Some("gone".into()),
+            provider: ProviderFilter::Claude,
+            ..Default::default()
+        },
+    );
+    assert_eq!(nothing.total, 0);
+    let codex = center(
+        &service,
+        CenterFilterInput {
+            provider: ProviderFilter::Codex,
+            ..Default::default()
+        },
+    );
+    assert_eq!(codex.total, 0);
+
+    let invalid = |input: CenterQuery, field: InputField| {
+        assert_eq!(
+            block_on(service.notification_center(input)),
+            Err(AppError::InvalidInput { field })
+        );
+    };
+    for limit in [0, 501] {
+        invalid(
+            CenterQuery {
+                filter: CenterFilterInput::default(),
+                limit,
+            },
+            InputField::Window,
+        );
+    }
+    invalid(
+        query(CenterFilterInput {
+            since: Some(10),
+            until: Some(5),
+            ..Default::default()
+        }),
+        InputField::Range,
+    );
+    invalid(
+        query(CenterFilterInput {
+            search: Some("x".repeat(65)),
+            ..Default::default()
+        }),
+        InputField::Query,
+    );
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn read_dismissed_and_deleted_are_separate_and_leave_agent_states_alone() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, revisions) = service(&path);
+    let before = dashboard(&service);
+    let view = center(&service, CenterFilterInput::default());
+    let [permission, beta, question] = receipts_of(&view)[..] else {
+        panic!("three notifications");
+    };
+    let receipts = |list: &[Receipt]| ChangeTarget::Receipts {
+        receipts: list.to_vec(),
+    };
+
+    // Read: sets the read time only; repeating it changes nothing.
+    let read = change(
+        &service,
+        ChangeAction::MarkRead,
+        receipts(&[permission, permission]),
+    )
+    .unwrap();
+    assert_eq!((read.affected, read.complete), (1, true));
+    let again = change(&service, ChangeAction::MarkRead, receipts(&[permission])).unwrap();
+    assert_eq!(again.affected, 0);
+    // Startup may have queued older revisions; the change must publish a newer one.
+    let newest = std::iter::from_fn(|| revisions.recv_timeout(WAIT).ok())
+        .find(|revision| *revision > view.revision);
+    assert!(newest.is_some(), "a change publishes a new revision");
+
+    // Dismiss keeps the notification and its read state.
+    assert_eq!(
+        change(
+            &service,
+            ChangeAction::Dismiss,
+            receipts(&[permission, beta])
+        )
+        .unwrap()
+        .affected,
+        2
+    );
+    let tabs = center(&service, CenterFilterInput::default());
+    assert_eq!(tabs.total, 3);
+    assert_eq!(
+        (tabs.counts.unread, tabs.counts.read, tabs.counts.dismissed),
+        (1, 0, 2)
+    );
+    let dismissed = center(
+        &service,
+        CenterFilterInput {
+            status: CenterStatus::Dismissed,
+            ..Default::default()
+        },
+    );
+    assert_eq!(dismissed.items.len(), 2);
+    let read_item = dismissed
+        .items
+        .iter()
+        .find(|item| item.notification.receipt == permission)
+        .unwrap();
+    assert!(read_item.notification.read_at.is_some());
+    assert!(read_item.notification.dismissed_at.is_some());
+
+    // Unread clears only the read time.
+    change(&service, ChangeAction::MarkUnread, receipts(&[permission])).unwrap();
+    let item = center(&service, CenterFilterInput::default())
+        .items
+        .into_iter()
+        .find(|item| item.notification.receipt == permission)
+        .unwrap();
+    assert!(item.notification.read_at.is_none() && item.notification.dismissed_at.is_some());
+
+    // Delete is permanent and removes only the named notification.
+    assert_eq!(
+        change(&service, ChangeAction::Delete, receipts(&[question, beta]))
+            .unwrap()
+            .affected,
+        2
+    );
+    let after = center(&service, CenterFilterInput::default());
+    assert_eq!(receipts_of(&after), [permission]);
+    assert_eq!((after.totals.unread, after.totals.dismissed), (0, 1));
+    assert_eq!(after.projects.len(), 1);
+    assert_eq!(
+        change(&service, ChangeAction::Delete, receipts(&[question]))
+            .unwrap()
+            .affected,
+        0,
+        "a deleted receipt is stale, not an error"
+    );
+
+    // The dashboard follows and no agent state moved.
+    let dashboard_after = dashboard(&service);
+    assert_eq!(states(&before), states(&dashboard_after));
+    assert_eq!(dashboard_after.notifications.len(), 0);
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn a_selection_must_come_from_a_view_and_stay_within_limits() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, _) = service(&path);
+    let one = Receipt::new(1).unwrap();
+    let target = |receipts: Vec<Receipt>| ChangeTarget::Receipts { receipts };
+    // Nothing was shown yet.
+    assert_eq!(
+        change(&service, ChangeAction::Delete, target(vec![one])),
+        Err(AppError::NotFound)
+    );
+    let view = center(&service, CenterFilterInput::default());
+    let known = view.items[0].notification.receipt;
+    // One unknown receipt rejects the whole request: the known one stays.
+    assert_eq!(
+        change(
+            &service,
+            ChangeAction::Delete,
+            target(vec![known, Receipt::new(i64::MAX).unwrap()])
+        ),
+        Err(AppError::NotFound)
+    );
+    assert_eq!(center(&service, CenterFilterInput::default()).total, 3);
+    let selection = Err(AppError::InvalidInput {
+        field: InputField::Selection,
+    });
+    assert_eq!(
+        change(&service, ChangeAction::Delete, target(Vec::new())),
+        selection
+    );
+    let many: Vec<_> = (1..=501).map(|n| Receipt::new(n).unwrap()).collect();
+    assert_eq!(
+        change(&service, ChangeAction::Delete, target(many)),
+        selection
+    );
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn a_filter_change_covers_the_whole_history_up_to_the_last_read_only() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, _) = service(&path);
+    let matching = |filter: CenterFilterInput, through| ChangeTarget::Matching { filter, through };
+    let selection = Err(AppError::InvalidInput {
+        field: InputField::Selection,
+    });
+    // No read yet, so no receipt can bound a change.
+    assert_eq!(
+        change(
+            &service,
+            ChangeAction::MarkRead,
+            matching(CenterFilterInput::default(), Receipt::new(1).unwrap())
+        ),
+        selection
+    );
+    let view = center(&service, CenterFilterInput::default());
+    let through = view.through.unwrap();
+    assert_eq!(
+        change(
+            &service,
+            ChangeAction::MarkRead,
+            matching(
+                CenterFilterInput::default(),
+                Receipt::new(through.get() + 1).unwrap()
+            )
+        ),
+        selection,
+        "a bound the UI never received"
+    );
+
+    // Mark the unread alpha notifications read; beta stays unread.
+    let outcome = change(
+        &service,
+        ChangeAction::MarkRead,
+        matching(
+            CenterFilterInput {
+                status: CenterStatus::Unread,
+                project: Some("alpha".into()),
+                ..Default::default()
+            },
+            through,
+        ),
+    )
+    .unwrap();
+    assert_eq!((outcome.affected, outcome.complete), (2, true));
+    let after = center(&service, CenterFilterInput::default());
+    assert_eq!(
+        (
+            after.totals.unread,
+            after.totals.read,
+            after.totals.dismissed
+        ),
+        (1, 2, 0)
+    );
+
+    // Clearing the read ones deletes exactly those, whatever project they belong to.
+    let cleared = change(
+        &service,
+        ChangeAction::Delete,
+        matching(
+            CenterFilterInput {
+                status: CenterStatus::Read,
+                ..Default::default()
+            },
+            through,
+        ),
+    )
+    .unwrap();
+    assert_eq!(cleared.affected, 2);
+    let last = center(&service, CenterFilterInput::default());
+    assert_eq!(last.items.len(), 1);
+    assert_eq!(last.items[0].notification.session_id, "beta-ready");
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
 }
 
 /// The app layer reaches stored data only through `RuntimeHost`; the trust table in

@@ -255,6 +255,59 @@ fn watch_coalesces_multiple_commits_and_millis_handles_negative_subunits() {
 }
 
 #[test]
+fn deleting_notifications_leaves_sessions_and_drops_the_live_alert() {
+    let (_temp, path) = fixture();
+    let mut host = host(&path);
+    let runtime = executor();
+    runtime.block_on(async {
+        for id in ["a", "b"] {
+            submit(
+                &host,
+                event(id, EventKind::Attention(AttentionKind::Permission), Some(7)),
+                SignalEvidence::LiveVerified,
+            )
+            .result()
+            .await
+            .unwrap();
+        }
+        let before = host.snapshot(None, None, None).await.unwrap();
+        let center = host
+            .notification_center(Default::default(), 50)
+            .await
+            .unwrap();
+        assert_eq!(center.total, 2);
+        assert_eq!(center.totals.unread, 2);
+        let receipts: Vec<i64> = center
+            .entries
+            .iter()
+            .map(|entry| entry.notification.receipt_order)
+            .collect();
+
+        let outcome = host
+            .change_notifications(BulkAction::Delete, BulkTarget::Receipts(vec![receipts[0]]))
+            .await
+            .unwrap();
+        assert_eq!(
+            (outcome.affected, outcome.removed.clone()),
+            (1, vec![receipts[0]])
+        );
+
+        // The deleted notification no longer pops up; the other one still does.
+        let alert = host.next_live_notification().unwrap();
+        assert_eq!(alert.receipt_order as i64, receipts[1]);
+        assert!(host.next_live_notification().is_none());
+
+        let after = host.snapshot(None, None, None).await.unwrap();
+        assert!(after.revision > before.revision, "views must refresh");
+        assert_eq!(after.sessions.records, before.sessions.records);
+        assert_eq!(after.notifications.records.len(), 1);
+        let projects = host.notification_projects().await.unwrap();
+        assert!(projects.is_empty() || projects.iter().all(|p| p.notifications <= 1));
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
 fn recovery_preserves_state_watermarks_and_pending_without_replaying_live_alerts() {
     let (_temp, path) = fixture();
     let mut first = host(&path);
