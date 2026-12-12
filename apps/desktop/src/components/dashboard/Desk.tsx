@@ -1,9 +1,9 @@
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 
 import { vieHeroSrc } from '../../assets/provisional';
-import type { DashboardView, SessionView } from '../../api/types';
+import type { DashboardView, NotificationItem, SessionView } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { contentPreview, moreQuestions } from '../../lib/content';
+import { contentPreview, contentTense, moreQuestions } from '../../lib/content';
 import { paperToneFor } from '../../lib/paper';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
@@ -16,8 +16,15 @@ import {
   sessionKey,
   whenLabel,
 } from '../../lib/sessions';
-import { PROVIDER_NAME, PaperNote } from '../ui';
+import { cn } from '../../lib/cn';
+import { PROVIDER_NAME, PaperNote, type PaperNoteProps } from '../ui';
+import { NoteContent } from './NoteContent';
 import type { OpenSession } from './types';
+
+/** How long the pointer rests on a note before its preview opens. */
+export const PREVIEW_DELAY_MS = 350;
+/** Grace after the pointer leaves the note, so it can travel onto the preview without closing it. */
+export const PREVIEW_LEAVE_MS = 150;
 
 export interface DeskProps {
   view: DashboardView;
@@ -47,6 +54,147 @@ function Summary({ waiting, review }: { waiting: number; review: number }) {
       )}
       .
     </p>
+  );
+}
+
+/** Width of `.note-preview`, so a preview that would leave the window can end at the note's edge. */
+const PREVIEW_WIDTH = 300;
+
+function endsOutsideWindow(left: number): boolean {
+  return left + PREVIEW_WIDTH > window.innerWidth - 12;
+}
+
+function isKeyboardFocus(target: HTMLElement): boolean {
+  try {
+    return target.matches(':focus-visible');
+  } catch {
+    return false;
+  }
+}
+
+interface DeskNoteProps {
+  note: NotificationItem;
+  session: SessionView | undefined;
+  index: number;
+  title: string;
+  statusText: string;
+  time: string;
+  says: string | undefined;
+  preview: string | undefined;
+  more: string | undefined;
+  label: string;
+  onOpen: () => void;
+}
+
+/**
+ * One note on the desk. With content, resting the pointer on it for a moment, or focusing it with
+ * the keyboard, opens a compact read-only preview of the question, its options or the permission.
+ * Showing the preview never reads, dismisses or answers anything. Esc closes it.
+ */
+function DeskNote({ note, session, onOpen, ...text }: DeskNoteProps) {
+  const previewId = useId();
+  const [visible, setVisible] = useState(false);
+  const [alignEnd, setAlignEnd] = useState(false);
+  /** Left edge of the note while the pointer rests on it, `null` otherwise. */
+  const [pointerAt, setPointerAt] = useState<number | null>(null);
+  const content = note.content;
+  const tone = paperToneFor(note.receipt);
+
+  useEffect(() => {
+    if (pointerAt === null) return;
+    const timer = window.setTimeout(() => {
+      setAlignEnd(endsOutsideWindow(pointerAt));
+      setVisible(true);
+    }, PREVIEW_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [pointerAt]);
+
+  /** The pointer left the note or the preview; it closes unless it arrives on the other one. */
+  const [leaving, setLeaving] = useState(false);
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => {
+      setVisible(false);
+      setLeaving(false);
+    }, PREVIEW_LEAVE_MS);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+
+  const hide = () => {
+    setLeaving(false);
+    setPointerAt(null);
+    setVisible(false);
+  };
+  const hideSoon = () => {
+    setPointerAt(null);
+    setLeaving(true);
+  };
+  const keepOpen = () => setLeaving(false);
+
+  // Esc closes the preview wherever the pointer or focus is, and does not also close the panel.
+  useEffect(() => {
+    if (!visible) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      hide();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [visible]);
+  const buttonProps: PaperNoteProps['buttonProps'] = content
+    ? {
+        onPointerEnter: (event) => {
+          keepOpen();
+          if (event.pointerType !== 'touch') {
+            setPointerAt(event.currentTarget.getBoundingClientRect().left);
+          }
+        },
+        onPointerLeave: hideSoon,
+        onFocus: (event) => {
+          // Only keyboard focus opens it: a click focuses the button and opens the drawer instead.
+          if (isKeyboardFocus(event.target)) {
+            setAlignEnd(endsOutsideWindow(event.currentTarget.getBoundingClientRect().left));
+            setVisible(true);
+          }
+        },
+        onBlur: hide,
+      }
+    : undefined;
+
+  return (
+    <li className="desk-note">
+      <PaperNote
+        tone={tone}
+        index={text.index}
+        provider={note.provider}
+        title={text.title}
+        status={notificationStatus(note.kind)}
+        statusText={text.statusText}
+        time={text.time}
+        {...(text.says ? { says: text.says } : {})}
+        {...(text.preview ? { preview: text.preview } : {})}
+        {...(text.more ? { previewMore: text.more } : {})}
+        label={text.label}
+        {...(visible ? { describedBy: previewId } : {})}
+        {...(buttonProps ? { buttonProps } : {})}
+        onOpen={() => {
+          hide();
+          onOpen();
+        }}
+      />
+      {content && visible && (
+        <div
+          id={previewId}
+          role="tooltip"
+          className={cn('note-preview', `paper-${tone}`, alignEnd && 'note-preview-end')}
+          onPointerEnter={keepOpen}
+          onPointerLeave={hideSoon}
+        >
+          <NoteContent content={content} tense={contentTense(note, session)} compact />
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -96,25 +244,23 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
           const says = preview || lastKnown ? undefined : noteSays(i18n, kind);
           const body = sentenceHidden ? [] : [says, preview, more];
           return (
-            <li key={note.receipt}>
-              <PaperNote
-                tone={paperToneFor(note.receipt)}
-                index={index}
-                provider={note.provider}
-                title={title}
-                status={kind}
-                statusText={statusText}
-                time={time}
-                {...(says ? { says } : {})}
-                {...(preview ? { preview } : {})}
-                {...(more ? { previewMore: more } : {})}
-                label={t('desk.noteLabel', {
-                  summary: [title, ...body, statusText, time].filter(Boolean).join(' '),
-                  provider: PROVIDER_NAME[note.provider],
-                })}
-                onOpen={() => onOpen(refOf(note))}
-              />
-            </li>
+            <DeskNote
+              key={note.receipt}
+              note={note}
+              session={session}
+              index={index}
+              title={title}
+              statusText={statusText}
+              time={time}
+              says={says}
+              preview={preview}
+              more={more}
+              label={t('desk.noteLabel', {
+                summary: [title, ...body, statusText, time].filter(Boolean).join(' '),
+                provider: PROVIDER_NAME[note.provider],
+              })}
+              onOpen={() => onOpen(refOf(note))}
+            />
           );
         })}
         {desk.rest > 0 && (

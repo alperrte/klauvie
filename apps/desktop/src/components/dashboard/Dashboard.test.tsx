@@ -1,7 +1,7 @@
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { DashboardView, NotificationItem } from '../../api/types';
 import { expectNoAxeViolations } from '../../test/axe';
@@ -22,6 +22,7 @@ const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 const { Dashboard } = await import('./Dashboard');
+const { PREVIEW_DELAY_MS, PREVIEW_LEAVE_MS } = await import('./Desk');
 
 const waiting = session({ sessionId: 's-wait', projectName: 'klauvie' });
 const review = session({
@@ -216,7 +217,7 @@ describe('Desk note content (KL-010)', () => {
       sessionCounts: counts([waiting, plain]),
       notifications: [
         notification({ sessionId: 's-wait', content: permission() }),
-        notification({ sessionId: 's-plain' }),
+        notification({ sessionId: 's-plain', createdAt: NOW - 20 * MINUTE }),
       ],
     });
     renderDashboard({ view });
@@ -237,5 +238,105 @@ describe('Desk note content (KL-010)', () => {
     expect(within(note!).getByText('Yeniden başlatmadan önce: yanıtını bekliyordu')).toBeVisible();
     expect(within(note!).queryByText('Sana bir sorusu var.')).toBeNull();
     expect(within(note!).queryByText('Yanıtını bekliyor')).toBeNull();
+  });
+});
+
+describe('Desk note hover preview', () => {
+  const asking = session({
+    sessionId: 's-ask',
+    projectName: 'soru-projesi',
+    state: { kind: 'needsAttention', attention: 'question' },
+  });
+  const viewWith = (content: NotificationItem['content']) =>
+    dashboard({
+      sections: { waiting: [asking] },
+      sessionCounts: counts([asking]),
+      notifications: [
+        notification({
+          sessionId: 's-ask',
+          kind: { kind: 'needsAttention', attention: 'question' },
+          content,
+        }),
+      ],
+    });
+  const noteButton = () =>
+    within(screen.getByRole('list', { name: /Vie'nin notları/ })).getAllByRole('button')[0]!;
+  const wait = (ms: number) => act(() => vi.advanceTimersByTime(ms));
+
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it('opens after about 350 ms of hover, never before, and closes on leave', () => {
+    renderDashboard({
+      view: viewWith(questions([question({ text: 'Which cache?' }), question({ text: 'Two?' })])),
+    });
+    fireEvent.pointerEnter(noteButton(), { pointerType: 'mouse' });
+    wait(349);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    wait(1);
+    const tip = screen.getByRole('tooltip');
+    expect(within(tip).getByText('Which cache?')).toBeVisible();
+    expect(within(tip).getAllByText('SQLite').length).toBeGreaterThan(0);
+    expect(within(tip).getAllByText('One local file').length).toBeGreaterThan(0);
+    expect(noteButton()).toHaveAttribute('aria-describedby', tip.id);
+    fireEvent.pointerLeave(noteButton());
+    wait(PREVIEW_LEAVE_MS);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(noteButton()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('stays open while the pointer moves onto the preview, closes when it leaves, and Esc closes it', () => {
+    renderDashboard({ view: viewWith(questions([question({ text: 'Which cache?' })])) });
+    fireEvent.pointerEnter(noteButton(), { pointerType: 'mouse' });
+    wait(PREVIEW_DELAY_MS);
+    const tip = screen.getByRole('tooltip');
+    // Leaving the note for the preview: nothing closes, even well past the grace period.
+    fireEvent.pointerLeave(noteButton());
+    fireEvent.pointerEnter(tip);
+    wait(PREVIEW_LEAVE_MS * 4);
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    // Esc closes it with the pointer still on it, and the panel's own handlers never see the key.
+    const outer = vi.fn();
+    document.addEventListener('keydown', outer);
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    document.removeEventListener('keydown', outer);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(outer).not.toHaveBeenCalled();
+
+    fireEvent.pointerEnter(noteButton(), { pointerType: 'mouse' });
+    wait(PREVIEW_DELAY_MS);
+    fireEvent.pointerLeave(noteButton());
+    fireEvent.pointerEnter(screen.getByRole('tooltip'));
+    fireEvent.pointerLeave(screen.getByRole('tooltip'));
+    wait(PREVIEW_LEAVE_MS);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('shows a permission, opens on keyboard focus and closes on Escape', () => {
+    renderDashboard({ view: viewWith(permission()) });
+    act(() => noteButton().focus());
+    expect(noteButton()).toHaveFocus();
+    const tip = screen.getByRole('tooltip');
+    expect(within(tip).getByText(/Bash/)).toBeVisible();
+    fireEvent.keyDown(noteButton(), { key: 'Escape' });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('hover and focus never read or dismiss the note', () => {
+    renderDashboard({ view: viewWith(permission()) });
+    fireEvent.pointerEnter(noteButton(), { pointerType: 'mouse' });
+    wait(1000);
+    expect(screen.getByRole('tooltip')).toBeVisible();
+    fireEvent.pointerLeave(noteButton());
+    wait(PREVIEW_LEAVE_MS);
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('shows no preview for a note without content', () => {
+    renderDashboard({ view: viewWith(null) });
+    fireEvent.pointerEnter(noteButton(), { pointerType: 'mouse' });
+    wait(1000);
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });

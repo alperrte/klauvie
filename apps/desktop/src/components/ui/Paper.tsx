@@ -85,6 +85,13 @@ export interface PaperNoteProps extends NoteContent {
   index?: number;
   /** When set the note is a button (opens the session). */
   onOpen?: () => void;
+  /** Pointer, focus and key handlers of the note button, e.g. for a hover preview. */
+  buttonProps?: Pick<
+    ComponentPropsWithRef<'button'>,
+    'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur' | 'onKeyDown'
+  >;
+  /** Id of the element that describes the note (the hover preview), while it is shown. */
+  describedBy?: string;
   /** Accessible name of the note button (visible text first, then provider: "klauvie … İzin bekliyor 14:16. Claude Code. …"). */
   label?: string;
   className?: string;
@@ -96,13 +103,22 @@ export function PaperNote({
   index = 0,
   onOpen,
   label,
+  describedBy,
+  buttonProps,
   className,
   ...content
 }: PaperNoteProps) {
   const classes = cn('paper-note', `paper-${tone}`, `paper-tilt-${index % 3}`, className);
   if (onOpen) {
     return (
-      <button type="button" className={classes} aria-label={label} onClick={onOpen}>
+      <button
+        {...buttonProps}
+        type="button"
+        className={classes}
+        aria-label={label}
+        aria-describedby={describedBy}
+        onClick={onOpen}
+      >
         <NoteBody {...content} />
       </button>
     );

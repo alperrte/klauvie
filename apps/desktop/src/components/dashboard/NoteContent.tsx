@@ -4,6 +4,9 @@ import type { NotificationContent, QuestionView } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { contentLead, operationLabel, type ContentTense } from '../../lib/content';
 
+/** Questions a hover preview lists before it says how many more there are. */
+const COMPACT_QUESTIONS = 2;
+
 function Question({ question }: { question: QuestionView }) {
   const { t } = useI18n();
   return (
@@ -52,23 +55,31 @@ function Field({ label, value, mono }: { label: string; value: string | null; mo
 export function NoteContent({
   content,
   tense,
+  compact = false,
 }: {
   content: NotificationContent;
   tense: ContentTense;
+  /** The hover preview: the first questions only, without the explanatory notes. */
+  compact?: boolean;
 }) {
   const i18n = useI18n();
   const { t } = i18n;
   const leadId = useId();
+  const Lead = compact ? 'p' : 'h4';
+  const shown =
+    content.kind === 'questions' ? content.questions.slice(0, compact ? COMPACT_QUESTIONS : undefined) : [];
+  const hidden = content.kind === 'questions' ? content.questions.length - shown.length : 0;
   return (
     <section className="ncontent" aria-labelledby={leadId}>
-      <h4 id={leadId} className="ncontent-lead">
+      <Lead id={leadId} className="ncontent-lead">
         {contentLead(i18n, content, tense)}
-      </h4>
+      </Lead>
       {content.kind === 'questions' ? (
         <ol className="nq-list">
-          {content.questions.map((question, index) => (
+          {shown.map((question, index) => (
             <Question key={index} question={question} />
           ))}
+          {hidden > 0 && <li className="nq-more">{t('content.moreQuestions', { count: hidden })}</li>}
         </ol>
       ) : (
         <dl className="nperm">
@@ -83,7 +94,7 @@ export function NoteContent({
         </dl>
       )}
       {content.truncated && <p className="ncontent-note">{t('content.truncated')}</p>}
-      <p className="ncontent-note">{t('content.readOnly')}</p>
+      {!compact && <p className="ncontent-note">{t('content.readOnly')}</p>}
     </section>
   );
 }

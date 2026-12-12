@@ -6,6 +6,7 @@ export { EmptyState } from './EmptyState';
 export { Icon } from './Icon';
 export { Menu, type MenuItem } from './Menu';
 export { PaperActions, PaperButton, PaperFoot, PaperNote, PaperSays, PaperSlip } from './Paper';
+export type { PaperNoteProps } from './Paper';
 export { PROVIDER_NAME, ProviderMark, type Provider } from './ProviderMark';
 export { SegmentedNav, type SegmentItem } from './SegmentedNav';
 export { Select, type SelectOption } from './Select';

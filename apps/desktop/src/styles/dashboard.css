@@ -39,23 +39,30 @@
 }
 .desk-notes {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
-  gap: 14px;
+  gap: 18px 14px;
   min-width: 0;
   margin: 0;
   padding: 18px 0 0;
   list-style: none;
 }
+/* A note never gets narrower than its text needs: when the detail panel narrows the desk, notes
+   wrap onto a second row instead of shrinking. */
 .desk-notes > li {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 148px;
+  min-width: 148px;
   max-width: 184px;
+}
+.desk-note {
+  position: relative;
 }
 .desk-notes .paper-note {
   width: 100%;
 }
 .desk-notes > li.desk-more {
   flex: none;
+  min-width: 0;
   max-width: none;
 }
 .desk-more {
@@ -494,6 +501,60 @@
 .ncontent-note + .ncontent-note {
   margin-top: 2px;
 }
+.nq-more {
+  color: var(--paper-ink-soft);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+/* ---------- Hover and focus preview of a desk note (KL-010): compact, read-only, paper ---------- */
+.note-preview {
+  position: absolute;
+  top: calc(100% + 12px);
+  left: 0;
+  z-index: 30;
+  box-sizing: border-box;
+  width: 300px;
+  max-width: calc(100vw - 32px);
+  max-height: min(340px, 50vh);
+  padding: 12px 14px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--paper-ink);
+  box-shadow: var(--shadow-popover);
+}
+/* Keeps the pointer inside the preview while it crosses the gap below the note. */
+.note-preview::before {
+  content: '';
+  position: absolute;
+  inset: -12px 0 auto;
+  height: 12px;
+}
+.note-preview-end {
+  right: 0;
+  left: auto;
+}
+.note-preview .ncontent {
+  margin: 0;
+}
+.note-preview .nq-list {
+  gap: 9px;
+}
+.note-preview .nq-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.note-preview .nq-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
 
 .tech-list {
   display: grid;
@@ -556,10 +617,12 @@
     font-size: 18px;
   }
   .desk-notes {
-    gap: 12px;
+    gap: 16px 12px;
     padding-top: 14px;
   }
   .desk-notes > li {
+    flex-basis: 140px;
+    min-width: 140px;
     max-width: 168px;
   }
   .desk-notes .paper-note {

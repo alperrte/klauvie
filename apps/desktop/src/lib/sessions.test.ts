@@ -133,7 +133,7 @@ describe('needsShortId', () => {
 });
 
 describe('deskNotes', () => {
-  it('keeps unread notes only, one per session, P1 first and oldest first', () => {
+  it('keeps unread notes only, one per session, P1 first and newest first', () => {
     const older = notification({ sessionId: 's1', createdAt: NOW - 30 * MINUTE });
     const newer = notification({ sessionId: 's2', createdAt: NOW - 5 * MINUTE });
     const review = notification({
@@ -152,8 +152,8 @@ describe('deskNotes', () => {
     });
     const desk = deskNotes([review, newer, read, dismissed, sameSessionP2, older]);
     expect(desk.notes.map((n) => n.receipt)).toEqual([
-      older.receipt,
       newer.receipt,
+      older.receipt,
       review.receipt,
     ]);
     expect(desk.rest).toBe(0);
@@ -216,6 +216,62 @@ describe('deskNotes with resolved sessions', () => {
     });
     const desk = deskNotes([stale, review], false, index(resolved));
     expect(desk.notes.map((n) => n.receipt)).toEqual([review.receipt]);
+  });
+
+  it('orders current waiting, current P2, then last known, each newest first', () => {
+    const review = { kind: 'readyToReview' } as const;
+    const lastKnown = (sessionId: string) =>
+      session({ sessionId, freshness: 'lastKnown', lastSeenAt: NOW - 60 * MINUTE });
+    const sessions = index(
+      session({ sessionId: 'p1-old' }),
+      session({ sessionId: 'p1-new' }),
+      session({ sessionId: 'p2-new', state: review }),
+      lastKnown('lk-p1-old'),
+      lastKnown('lk-p1-new'),
+      lastKnown('lk-p2'),
+    );
+    const note = (sessionId: string, minutes: number, p2 = false) =>
+      notification({
+        sessionId,
+        createdAt: NOW - minutes * MINUTE,
+        ...(p2 ? { kind: review, priority: 'p2' as const } : {}),
+      });
+    const items = [
+      note('lk-p1-old', 600),
+      note('p1-old', 20),
+      note('lk-p2', 30, true),
+      note('p2-new', 1, true),
+      note('lk-p1-new', 90),
+      note('p1-new', 3),
+    ];
+    const desk = deskNotes(items, false, sessions);
+    expect(desk.notes.map((n) => n.sessionId)).toEqual(['p1-new', 'p1-old', 'p2-new']);
+    expect(desk.rest).toBe(3);
+    const all = deskNotes(items.slice(0, 6), false, sessions);
+    expect(all.rest + all.notes.length).toBe(6);
+  });
+
+  it('puts a last known P1 behind a current P1 and a current P2', () => {
+    const sessions = index(
+      session({ sessionId: 'old', freshness: 'lastKnown' }),
+      session({ sessionId: 'now' }),
+      session({ sessionId: 'rev', state: { kind: 'readyToReview' } }),
+    );
+    const items = [
+      notification({ sessionId: 'old', createdAt: NOW - 600 * MINUTE }),
+      notification({
+        sessionId: 'rev',
+        kind: { kind: 'readyToReview' },
+        priority: 'p2',
+        createdAt: NOW - 2 * MINUTE,
+      }),
+      notification({ sessionId: 'now', createdAt: NOW - 5 * MINUTE }),
+    ];
+    expect(deskNotes(items, false, sessions).notes.map((n) => n.sessionId)).toEqual([
+      'now',
+      'rev',
+      'old',
+    ]);
   });
 
   it('keeps a P1 note while its session still needs attention, or is not known', () => {
