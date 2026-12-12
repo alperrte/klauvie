@@ -58,7 +58,11 @@ fn fixture_metadata_uses_an_allowlist() {
     assert_eq!(claude.session_id, codex.session_id);
     assert_eq!(claude.workspace, codex.workspace);
     assert!(!format!("{claude:?} {codex:?}").contains("SYNTHETIC_CONTENT_MARKER"));
-    assert!(!format!("{codex:?}").contains("synthetic-turn-id"));
+    // The Codex `turn_id` is an opaque turn identifier and is the only turn data kept.
+    assert_eq!(
+        codex.turn.as_ref().map(|turn| turn.as_str()),
+        Some("synthetic-turn-id")
+    );
 }
 
 #[test]
@@ -130,7 +134,7 @@ fn classifies_documented_event_names_per_provider() {
         (
             Codex,
             r#""hook_event_name":"PreToolUse","tool_name":"request_user_input""#,
-            HookKind::PreToolUse(Tool::Other),
+            HookKind::PreToolUse(Tool::RequestUserInput),
         ),
     ] {
         let json = format!("{{{fields}}}");
@@ -219,7 +223,7 @@ fn prompt_id_is_an_optional_claude_turn_that_never_orders_events() {
 }
 
 #[test]
-fn wire_carries_the_turn_only_for_claude_and_stays_compatible_without_it() {
+fn wire_carries_the_turn_and_stays_compatible_without_it() {
     let claude = parse_hook(
         Claude,
         br#"{"hook_event_name":"Stop","session_id":"s","prompt_id":"turn-1"}"#,
@@ -233,12 +237,91 @@ fn wire_carries_the_turn_only_for_claude_and_stays_compatible_without_it() {
     let encoded = String::from_utf8(klauvie_adapters::encode_observation(&plain).unwrap()).unwrap();
     assert!(!encoded.contains("turn"));
 
+    let invalid = r#"{"provider":"Claude","session_id":"s","turn":"","kind":"Stop"}"#;
+    assert_eq!(
+        klauvie_adapters::decode_observation(invalid.as_bytes()),
+        Err(ParseError::InvalidPayload)
+    );
+}
+
+fn codex(json: &str) -> klauvie_adapters::HookEvent {
+    parse_hook(Codex, json.as_bytes()).unwrap()
+}
+
+fn normalized(event: klauvie_adapters::HookEvent) -> klauvie_domain::NormalizedEvent {
+    klauvie_adapters::normalize_observation(event, None, std::time::UNIX_EPOCH)
+}
+
+#[test]
+fn codex_turn_id_is_the_turn_and_survives_the_wire() {
+    let event = codex(
+        r#"{"hook_event_name":"PermissionRequest","session_id":"s","turn_id":"turn-1","tool_name":"Bash","tool_input":{"command":"SYNTHETIC_CONTENT_MARKER"}}"#,
+    );
+    assert_eq!(
+        event.turn.as_ref().map(|turn| turn.as_str()),
+        Some("turn-1")
+    );
+    let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+    assert!(!String::from_utf8_lossy(&encoded).contains("SYNTHETIC_CONTENT_MARKER"));
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
+    // Claude's `prompt_id` is not read from Codex payloads, nor `turn_id` from Claude's.
+    assert!(
+        codex(r#"{"hook_event_name":"Stop","prompt_id":"x"}"#)
+            .turn
+            .is_none()
+    );
+    let claude = parse_hook(Claude, br#"{"hook_event_name":"Stop","turn_id":"x"}"#).unwrap();
+    assert!(claude.turn.is_none());
+}
+
+#[test]
+fn codex_permission_and_question_are_distinct_attention() {
+    use klauvie_domain::{AttentionKind, EventKind};
+    let permission = normalized(codex(
+        r#"{"hook_event_name":"PermissionRequest","tool_name":"Bash"}"#,
+    ));
+    assert_eq!(
+        permission.kind,
+        EventKind::Attention(AttentionKind::Permission)
+    );
+    let question = codex(r#"{"hook_event_name":"PreToolUse","tool_name":"request_user_input"}"#);
+    assert_eq!(question.kind, HookKind::PreToolUse(Tool::RequestUserInput));
+    assert_eq!(
+        normalized(question).kind,
+        EventKind::Attention(AttentionKind::Question)
+    );
+    // The permission request for the question tool adds no second attention.
+    let companion = normalized(codex(
+        r#"{"hook_event_name":"PermissionRequest","tool_name":"request_user_input"}"#,
+    ));
+    assert!(matches!(companion.kind, EventKind::Activity(_)));
+    let after = normalized(codex(
+        r#"{"hook_event_name":"PostToolUse","tool_name":"request_user_input"}"#,
+    ));
+    assert!(matches!(after.kind, EventKind::Activity(_)));
+}
+
+#[test]
+fn codex_subagent_events_never_look_like_the_main_session_ending() {
+    use klauvie_domain::EventKind;
+    for name in ["SubagentStart", "SubagentStop"] {
+        let event = codex(&format!(
+            r#"{{"hook_event_name":"{name}","session_id":"s","turn_id":"t","agent_id":"a","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}}"#
+        ));
+        let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+        assert!(!String::from_utf8_lossy(&encoded).contains("SYNTHETIC_CONTENT_MARKER"));
+        let kind = normalized(event).kind;
+        assert_eq!(kind, EventKind::Unknown);
+        assert_ne!(kind, EventKind::Stop);
+    }
     for invalid in [
-        r#"{"provider":"Codex","session_id":"s","turn":"t","kind":"Stop"}"#,
-        r#"{"provider":"Claude","session_id":"s","turn":"","kind":"Stop"}"#,
+        br#"{"provider":"Claude","kind":"SubagentStart"}"#.as_slice(),
+        br#"{"provider":"Claude","kind":"SubagentStop"}"#,
+        br#"{"provider":"Claude","kind":{"PreToolUse":"RequestUserInput"}}"#,
+        br#"{"provider":"Codex","kind":{"PermissionRequest":"AskUserQuestion"}}"#,
     ] {
         assert_eq!(
-            klauvie_adapters::decode_observation(invalid.as_bytes()),
+            klauvie_adapters::decode_observation(invalid),
             Err(ParseError::InvalidPayload)
         );
     }

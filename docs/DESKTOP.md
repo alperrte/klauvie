@@ -206,6 +206,9 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 - Codex P1 (izin/soru bildirimi) canlı doğrulanmadı. Sözleşmede Codex yalnızca `Stop`.
 - Claude CLI yüzeyi doğrulanmadı. Sözleşmede CLI hiçbir yeteneğe izin vermez.
+- Çözümlenmiş P1 bildirimleri, bildirim geçmişinde güncel bekleme durumu gibi gösterilmemeli. Masa ve çekmece düzeltildi (PR #10), geçmiş listeleri ve diğer yüzeyler ayrıca gözden geçirilmeli.
+- LastKnown oturumlarının post-it gösteriminde güncellik uyarısı eksik.
+- 005 öncesi takılı kalmış, TurnId bilgisi olmayan oturumların güvenli toparlanması. Tahmin yapılmaz. Aday: saklı tur yokken gelen yeni sırasız dikkatin turunu benimsemek (ayrı onay gerektirir).
 
 - Claude'da izin onayı sonrası dikkatin turun ortasında kapanması ve kesilen turun (hook yok) dikkatinin sonsuza kadar kalması için güvenilir bir çözüm kanıtı yoktur. Hook belgeleri diyalog çözümü için olay sunmuyor.
 - `attention_turn` migration 005 ile kalıcıdır; dikkat kapanınca veya oturum silinince satırı da silinir. Tur bilgisi olmayan (005 öncesi) dikkat satırları tur eşleşmesi olmadan kapanmaz.

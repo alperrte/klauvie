@@ -1467,7 +1467,7 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
     // one with a capability bit this version does not know.
     let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
     let directory = narrowed.directory.to_str().unwrap();
-    for (provider, id, capabilities) in [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 16)]
+    for (provider, id, capabilities) in [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 64)]
     {
         raw.execute(
             "INSERT INTO panel_trust VALUES (?4, ?1, 1, 1, ?2, 2, 0, ?3)",
@@ -1505,6 +1505,14 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
         PanelCapability::ClaudeWrite
     ));
     assert!(!restored.capability_verified(Provider::Claude, &unknown_id, PanelCapability::Stop));
+    // New capability bits never widen a stored approval.
+    for capability in [
+        PanelCapability::CodexPermissionRequest,
+        PanelCapability::CodexRequestUserInput,
+    ] {
+        assert!(!restored.capability_verified(Provider::Codex, &narrowed_id, capability));
+        assert!(!restored.capability_verified(Provider::Codex, &kept_id, capability));
+    }
     runtime.block_on(async {
         assert_eq!(deliver(&restored, &kept_id, "kept").await, Ack::Durable);
         assert_eq!(deliver(&restored, &moved_id, "moved").await, Ack::Queued);

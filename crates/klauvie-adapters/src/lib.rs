@@ -20,6 +20,8 @@ pub enum Tool {
     Glob,
     Grep,
     AskUserQuestion,
+    /// Codex `request_user_input`: the model asks the user a question.
+    RequestUserInput,
     Other,
 }
 
@@ -43,9 +45,15 @@ pub enum HookKind {
     ElicitationResult,
     SessionStart,
     SessionEnd,
-    StopFailure { rate_limited: bool },
+    StopFailure {
+        rate_limited: bool,
+    },
     PostModelRequest,
     Interrupt,
+    /// A Codex subagent began. Never a statement about the main session.
+    SubagentStart,
+    /// A Codex subagent ended. Never the end of the main turn.
+    SubagentStop,
     Unknown,
 }
 
@@ -56,7 +64,7 @@ pub struct HookEvent {
     pub session_id: Option<SessionId>,
     pub workspace: Option<WorkspaceId>,
     pub configuration: Option<ConfigurationId>,
-    /// Claude `prompt_id`: an opaque turn identifier, never prompt content.
+    /// Claude `prompt_id` or Codex `turn_id`: an opaque turn identifier, never prompt content.
     pub turn: Option<TurnId>,
     pub kind: HookKind,
 }
@@ -74,6 +82,7 @@ struct Payload {
     cwd: Option<String>,
     tool_name: Option<String>,
     prompt_id: Option<String>,
+    turn_id: Option<String>,
     notification_type: Option<String>,
     error: Option<String>,
 }
@@ -94,6 +103,7 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         (Provider::Claude, Some("Grep")) => Tool::Grep,
         (Provider::Claude, Some("AskUserQuestion")) => Tool::AskUserQuestion,
         (Provider::Codex, Some("apply_patch")) => Tool::ApplyPatch,
+        (Provider::Codex, Some("request_user_input")) => Tool::RequestUserInput,
         (_, Some("Bash")) => Tool::Bash,
         _ => Tool::Other,
     };
@@ -122,6 +132,8 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         },
         (Provider::Codex, "PostModelRequest") => HookKind::PostModelRequest,
         (Provider::Codex, "Interrupt") => HookKind::Interrupt,
+        (Provider::Codex, "SubagentStart") => HookKind::SubagentStart,
+        (Provider::Codex, "SubagentStop") => HookKind::SubagentStop,
         _ => HookKind::Unknown,
     };
 
@@ -136,11 +148,13 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
             .cwd
             .as_deref()
             .and_then(|cwd| WorkspaceId::new(cwd).ok()),
-        // Only Claude's `prompt_id` is carried. A missing or invalid value means no turn.
-        turn: (provider == Provider::Claude)
-            .then_some(payload.prompt_id.as_deref())
-            .flatten()
-            .and_then(|id| TurnId::new(id).ok()),
+        // Claude's `prompt_id` and Codex's `turn_id` are opaque turn identifiers. A missing or
+        // invalid value means no turn.
+        turn: match provider {
+            Provider::Claude => payload.prompt_id.as_deref(),
+            Provider::Codex => payload.turn_id.as_deref(),
+        }
+        .and_then(|id| TurnId::new(id).ok()),
         kind,
     })
 }

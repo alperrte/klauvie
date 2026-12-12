@@ -75,16 +75,12 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         .map(WorkspaceId::new)
         .transpose()
         .map_err(|_| ParseError::InvalidPayload)?;
-    // Only the Claude forwarder sets a turn.
     let turn = incoming
         .turn
         .as_deref()
         .map(TurnId::new)
         .transpose()
         .map_err(|_| ParseError::InvalidPayload)?;
-    if turn.is_some() && provider != Provider::Claude {
-        return Err(ParseError::InvalidPayload);
-    }
     Ok(HookEvent {
         provider,
         session_id,
@@ -111,16 +107,29 @@ fn valid_kind(provider: Provider, kind: HookKind) -> bool {
             | HookKind::StopFailure { .. },
         ) => false,
         (Provider::Codex, HookKind::PreToolUse(tool) | HookKind::PostToolUse(tool)) => {
-            matches!(tool, Tool::Bash | Tool::ApplyPatch | Tool::Other)
+            matches!(
+                tool,
+                Tool::Bash | Tool::ApplyPatch | Tool::RequestUserInput | Tool::Other
+            )
         }
         (
             Provider::Claude,
             HookKind::PostModelRequest
             | HookKind::Interrupt
+            | HookKind::SubagentStart
+            | HookKind::SubagentStop
             | HookKind::PreToolUse(Tool::ApplyPatch)
             | HookKind::PostToolUse(Tool::ApplyPatch)
             | HookKind::PostToolUseFailure(Tool::ApplyPatch),
         ) => false,
+        (
+            Provider::Claude,
+            HookKind::PreToolUse(Tool::RequestUserInput)
+            | HookKind::PostToolUse(Tool::RequestUserInput)
+            | HookKind::PostToolUseFailure(Tool::RequestUserInput)
+            | HookKind::PermissionRequest(Tool::RequestUserInput),
+        ) => false,
+        (Provider::Codex, HookKind::PermissionRequest(Tool::AskUserQuestion)) => false,
         _ => true,
     }
 }

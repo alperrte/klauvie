@@ -234,17 +234,19 @@ fn options(provider: Provider) -> Vec<CapabilityOptionView> {
     CAPABILITIES
         .into_iter()
         .filter(|capability| provider == Provider::Claude || *capability == PanelCapability::Stop)
-        .map(|capability| CapabilityOptionView {
-            capability: capability_view(capability),
-            vs_code_panel: production_allowed(provider, PanelSurface::VsCodePanel, capability),
-            cli: production_allowed(provider, PanelSurface::Cli, capability),
+        .filter_map(|capability| {
+            Some(CapabilityOptionView {
+                capability: capability_view(capability)?,
+                vs_code_panel: production_allowed(provider, PanelSurface::VsCodePanel, capability),
+                cli: production_allowed(provider, PanelSurface::Cli, capability),
+            })
         })
         .collect()
 }
 
 fn record_view(status: &PanelTrustStatus) -> Result<TrustRecordView, AppError> {
     let capabilities =
-        |list: &[PanelCapability]| list.iter().copied().map(capability_view).collect();
+        |list: &[PanelCapability]| list.iter().copied().filter_map(capability_view).collect();
     Ok(TrustRecordView {
         provider: provider_view(status.provider),
         configuration_id: status.configuration.as_str().to_owned(),
@@ -321,13 +323,17 @@ pub fn capability(capability: CapabilityView) -> PanelCapability {
     }
 }
 
-fn capability_view(capability: PanelCapability) -> CapabilityView {
-    match capability {
+/// None for the Codex P1 capabilities: the contract allows none, so the UI never shows them.
+fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
+    Some(match capability {
         PanelCapability::Stop => CapabilityView::Stop,
         PanelCapability::ClaudeWrite => CapabilityView::ClaudeWrite,
         PanelCapability::ClaudePermissionRequest => CapabilityView::ClaudePermissionRequest,
         PanelCapability::ClaudeAskUserQuestion => CapabilityView::ClaudeAskUserQuestion,
-    }
+        PanelCapability::CodexPermissionRequest | PanelCapability::CodexRequestUserInput => {
+            return None;
+        }
+    })
 }
 
 #[cfg(test)]

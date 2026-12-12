@@ -28,6 +28,10 @@ pub enum PanelCapability {
     ClaudeWrite,
     ClaudePermissionRequest,
     ClaudeAskUserQuestion,
+    /// Codex `PermissionRequest`. Not allowed by the production contract until live-verified.
+    CodexPermissionRequest,
+    /// Codex `request_user_input`. Not allowed by the production contract until live-verified.
+    CodexRequestUserInput,
 }
 
 /// Caller attestation for a live-tested configuration dedicated to one panel surface.
@@ -94,6 +98,14 @@ impl PanelTrust {
             (Provider::Claude, HookKind::PreToolUse(Tool::AskUserQuestion)) => {
                 PanelCapability::ClaudeAskUserQuestion
             }
+            (Provider::Codex, HookKind::PermissionRequest(tool))
+                if tool != Tool::RequestUserInput =>
+            {
+                PanelCapability::CodexPermissionRequest
+            }
+            (Provider::Codex, HookKind::PreToolUse(Tool::RequestUserInput)) => {
+                PanelCapability::CodexRequestUserInput
+            }
             _ => return false,
         };
         self.capabilities.contains(&capability)
@@ -117,6 +129,12 @@ pub(crate) fn event_capability(event: &NormalizedEvent) -> Option<PanelCapabilit
         }
         (Provider::Claude, EventKind::Attention(AttentionKind::Question)) => {
             Some(PanelCapability::ClaudeAskUserQuestion)
+        }
+        (Provider::Codex, EventKind::Attention(AttentionKind::Permission)) => {
+            Some(PanelCapability::CodexPermissionRequest)
+        }
+        (Provider::Codex, EventKind::Attention(AttentionKind::Question)) => {
+            Some(PanelCapability::CodexRequestUserInput)
         }
         _ => None,
     }
@@ -308,12 +326,15 @@ impl PersistentEventReceiver {
         configuration: &ConfigurationId,
         capability: PanelCapability,
     ) -> bool {
-        (provider == Provider::Claude || capability == PanelCapability::Stop)
-            && self.trust().iter().any(|trust| {
-                trust.provider == provider
-                    && trust.configuration == *configuration
-                    && trust.capabilities.contains(&capability)
-            })
+        crate::contract::production_allowed(
+            provider,
+            crate::contract::PanelSurface::VsCodePanel,
+            capability,
+        ) && self.trust().iter().any(|trust| {
+            trust.provider == provider
+                && trust.configuration == *configuration
+                && trust.capabilities.contains(&capability)
+        })
     }
 
     /// A fresh receipt when `configuration`'s hook delivered a Stop in this run.
