@@ -1,7 +1,14 @@
 // Test data for the E2E specs. Test environment only; production code never imports it.
 import type { TrustView } from '../src/api/types';
-import { dashboard, notification, session } from '../src/test/factories';
-import { counts } from '../src/test/factories';
+import {
+  counts,
+  dashboard,
+  notification,
+  permission,
+  question,
+  questions,
+  session,
+} from '../src/test/factories';
 
 export const waiting = session({
   sessionId: 's-wait',
@@ -60,4 +67,59 @@ export function trustView(): TrustView {
       },
     ],
   };
+}
+
+const LONG_WORD = 'configuration-without-any-break-'.repeat(4);
+
+/**
+ * Sessions whose notes carry the longest content the backend keeps: several questions with long
+ * text and unbroken words, and a permission summary at its limits (KL-010 layout checks).
+ */
+export function richContent() {
+  const asking = session({
+    sessionId: 's-ask',
+    projectName: 'klauvie',
+    state: { kind: 'needsAttention', attention: 'question' },
+  });
+  const permitting = session({
+    provider: 'claude',
+    sessionId: 's-permit',
+    projectName: 'notlar-api',
+  });
+  const long = (n: number) => `${'Should the cache keep entries across restarts '.repeat(n)}?`;
+  return dashboard({
+    sections: { waiting: [asking, permitting] },
+    sessionCounts: counts([asking, permitting]),
+    notifications: [
+      notification({
+        sessionId: 's-ask',
+        receipt: '21',
+        kind: { kind: 'needsAttention', attention: 'question' },
+        content: questions(
+          [1, 2, 3, 4].map((n) =>
+            question({
+              header: `${LONG_WORD}`.slice(0, 48),
+              text: `${LONG_WORD} ${long(n * 2)}`.slice(0, 400),
+              options: [1, 2, 3, 4].map((o) => ({
+                label: `${LONG_WORD} option ${o}`.slice(0, 120),
+                description: `${long(4)} ${LONG_WORD}`.slice(0, 240),
+              })),
+              multiSelect: n % 2 === 0,
+            }),
+          ),
+          true,
+        ),
+      }),
+      notification({
+        sessionId: 's-permit',
+        receipt: '22',
+        content: permission({
+          program: 'x'.repeat(32),
+          target: `${LONG_WORD}${LONG_WORD}`.slice(0, 160),
+          detail: `${long(5)} ${LONG_WORD}`.slice(0, 200),
+          truncated: true,
+        }),
+      }),
+    ],
+  });
 }

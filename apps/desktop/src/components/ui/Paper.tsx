@@ -23,11 +23,26 @@ interface NoteContent {
   /** Vie's sentence. Voice only: it never carries information missing elsewhere. */
   says?: string;
   status: StatusKind;
+  /** Replaces the status label, e.g. the past tense of a session from the previous run. */
+  statusText?: string;
   /** Verified time label, if any ("12:04"). Unverified durations are never shown. */
   time?: string;
+  /** The provider's own text (first question, permission summary), clamped; never translated. */
+  preview?: string;
+  /** "+2 more questions" under the preview. */
+  previewMore?: string;
 }
 
-function NoteBody({ provider, title, says, status, time }: Omit<NoteContent, 'tone'>) {
+function NoteBody({
+  provider,
+  title,
+  says,
+  status,
+  statusText,
+  time,
+  preview,
+  previewMore,
+}: Omit<NoteContent, 'tone'>) {
   const i18n = useI18n();
   const spec = STATUS[status];
   return (
@@ -41,10 +56,23 @@ function NoteBody({ provider, title, says, status, time }: Omit<NoteContent, 'to
           <span className="paper-says block">{says}</span>{' '}
         </>
       )}
+      {preview && (
+        <>
+          <span className="paper-preview block">
+            <span className="paper-preview-text">{preview}</span>
+            {previewMore && (
+              <>
+                {' '}
+                <span className="paper-preview-more block">{previewMore}</span>
+              </>
+            )}
+          </span>{' '}
+        </>
+      )}
       <span className="paper-foot">
         <span className="paper-status">
           <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
-          <span>{statusLabel(i18n, status)}</span>
+          <span>{statusText ?? statusLabel(i18n, status)}</span>
         </span>{' '}
         {time && <span className="paper-time tnum">{time}</span>}
       </span>
@@ -57,6 +85,13 @@ export interface PaperNoteProps extends NoteContent {
   index?: number;
   /** When set the note is a button (opens the session). */
   onOpen?: () => void;
+  /** Pointer, focus and key handlers of the note button, e.g. for a hover preview. */
+  buttonProps?: Pick<
+    ComponentPropsWithRef<'button'>,
+    'onPointerEnter' | 'onPointerLeave' | 'onFocus' | 'onBlur' | 'onKeyDown'
+  >;
+  /** Id of the element that describes the note (the hover preview), while it is shown. */
+  describedBy?: string;
   /** Accessible name of the note button (visible text first, then provider: "klauvie … İzin bekliyor 14:16. Claude Code. …"). */
   label?: string;
   className?: string;
@@ -68,13 +103,22 @@ export function PaperNote({
   index = 0,
   onOpen,
   label,
+  describedBy,
+  buttonProps,
   className,
   ...content
 }: PaperNoteProps) {
   const classes = cn('paper-note', `paper-${tone}`, `paper-tilt-${index % 3}`, className);
   if (onOpen) {
     return (
-      <button type="button" className={classes} aria-label={label} onClick={onOpen}>
+      <button
+        {...buttonProps}
+        type="button"
+        className={classes}
+        aria-label={label}
+        aria-describedby={describedBy}
+        onClick={onOpen}
+      >
         <NoteBody {...content} />
       </button>
     );

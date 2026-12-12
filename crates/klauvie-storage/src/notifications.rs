@@ -1,10 +1,10 @@
 use std::time::SystemTime;
 
 use klauvie_core::{NotificationKind, NotificationPriority};
-use klauvie_domain::{SessionId, SessionKey};
+use klauvie_domain::{AttentionContent, SessionId, SessionKey};
 use rusqlite::{Row, params};
 
-use crate::{Result, Storage, StorageError, WriteTransaction, values::*};
+use crate::{Result, Storage, StorageError, WriteTransaction, notification_content, values::*};
 
 pub(crate) const COLUMNS: &str = "receipt_order, provider, provider_session_id, kind, priority, created_utc, read_at_utc, dismissed_at_utc";
 
@@ -23,6 +23,8 @@ pub struct StoredNotification {
     pub created_at: SystemTime,
     pub read_at: Option<SystemTime>,
     pub dismissed_at: Option<SystemTime>,
+    /// The question or permission content, when the provider sent a supported one.
+    pub content: Option<AttentionContent>,
 }
 
 impl Storage {
@@ -40,7 +42,9 @@ impl Storage {
             "SELECT {COLUMNS} FROM notifications WHERE receipt_order = ?1"
         ))?;
         let mut rows = query.query([cursor(Some(receipt_order))?])?;
-        rows.next()?.map(decode).transpose()
+        let mut record: Vec<_> = rows.next()?.map(decode).transpose()?.into_iter().collect();
+        notification_content::attach(&self.connection, &mut record)?;
+        Ok(record.pop())
     }
 
     /// Page by receipt order. Active includes read notifications until they are dismissed.
@@ -63,6 +67,7 @@ impl Storage {
         while let Some(row) = rows.next()? {
             result.push(decode(row)?);
         }
+        notification_content::attach(&self.connection, &mut result)?;
         Ok(result)
     }
 }
@@ -122,6 +127,7 @@ pub(crate) fn encode_priority(priority: NotificationPriority) -> i64 {
     }
 }
 
+/// Decodes the notification row only; callers load content with `notification_content::attach`.
 pub(crate) fn decode(row: &Row<'_>) -> Result<StoredNotification> {
     let kind = match row.get::<_, i64>(3)? {
         0 => NotificationKind::ReadyToReview,
@@ -143,5 +149,6 @@ pub(crate) fn decode(row: &Row<'_>) -> Result<StoredNotification> {
         created_at: from_utc(row.get(5)?)?,
         read_at: row.get::<_, Option<i64>>(6)?.map(from_utc).transpose()?,
         dismissed_at: row.get::<_, Option<i64>>(7)?.map(from_utc).transpose()?,
+        content: None,
     })
 }

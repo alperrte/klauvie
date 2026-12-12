@@ -16,6 +16,7 @@ const V2: &str = include_str!("../migrations/002_session_watermarks.sql");
 const V3: &str = include_str!("../migrations/003_history_indexes.sql");
 const V4: &str = include_str!("../migrations/004_panel_trust.sql");
 const V5: &str = include_str!("../migrations/005_session_attention_turns.sql");
+const V6: &str = include_str!("../migrations/006_notification_content.sql");
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -36,6 +37,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V5,
         verify: verify_v5,
+    },
+    Migration {
+        sql: V6,
+        verify: verify_v6,
     },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -166,6 +171,10 @@ fn verify_v4(connection: &Connection) -> Result<()> {
 
 fn verify_v5(connection: &Connection) -> Result<()> {
     verify_schema(connection, &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}"))
+}
+
+fn verify_v6(connection: &Connection) -> Result<()> {
+    verify_schema(connection, &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}"))
 }
 
 fn verify_schema(connection: &Connection, sql: &str) -> Result<()> {

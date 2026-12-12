@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    Activity, AgentState, Provider, SessionKey, SessionLifecycle, SessionMetadata,
+    Activity, AgentState, AttentionContent, Provider, SessionKey, SessionLifecycle, SessionMetadata,
 };
 use klauvie_storage::{
     DashboardOverview, HistoryPage, LastKnownSession, NotificationCount, NotificationCursor,
@@ -56,6 +56,8 @@ pub struct NotificationSummary {
     pub created_at: UnixMillis,
     pub read_at: Option<UnixMillis>,
     pub dismissed_at: Option<UnixMillis>,
+    /// What the question or permission request asked, when the provider sent it.
+    pub content: Option<AttentionContent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -235,6 +237,7 @@ fn notice(notice: StoredNotification) -> klauvie_storage::Result<NotificationSum
         created_at: notice.created_at.try_into()?,
         read_at: millis(notice.read_at)?,
         dismissed_at: millis(notice.dismissed_at)?,
+        content: notice.content,
     })
 }
 

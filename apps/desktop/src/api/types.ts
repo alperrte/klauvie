@@ -57,6 +57,38 @@ export type NotificationKind =
 
 export type Priority = 'p1' | 'p2';
 
+export type PermissionOperation = 'command' | 'fileEdit' | 'fileRead' | 'search' | 'other';
+
+export interface QuestionOption {
+  label: string;
+  description: string | null;
+}
+
+export interface QuestionView {
+  header: string | null;
+  text: string;
+  options: QuestionOption[];
+  /** Null when the provider does not say (Codex has no such field). */
+  multiSelect: boolean | null;
+}
+
+/**
+ * Bounded, provider-originated content of an attention notification. It is shown as received and
+ * never translated; `truncated` says Klauvie kept only part of it.
+ */
+export type NotificationContent =
+  | { kind: 'questions'; questions: QuestionView[]; truncated: boolean }
+  | {
+      kind: 'permission';
+      tool: string;
+      operation: PermissionOperation;
+      /** File name only, never a path. */
+      target: string | null;
+      program: string | null;
+      detail: string | null;
+      truncated: boolean;
+    };
+
 export interface NotificationItem {
   receipt: Receipt;
   provider: ProviderId;
@@ -66,6 +98,8 @@ export interface NotificationItem {
   createdAt: Millis;
   readAt: Millis | null;
   dismissedAt: Millis | null;
+  /** Null when the event carried no supported content: the generic texts are shown. */
+  content: NotificationContent | null;
 }
 
 export type Phase = 'starting' | 'monitoringReady' | 'degraded' | 'shuttingDown' | 'stopped';

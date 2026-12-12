@@ -83,3 +83,12 @@ V5, `session_attention_turns` tablosunu ekler. Satır anahtarı `(provider, prov
 - V3→V4 yükseltmesi diğer sürümlerle aynı yedek ve geri alma akışını kullanır. Regresyon testleri boş tabloyu, V3 şemasını taşıyan migration kopyasını ve hatalı şema komutunda geri almayı kontrol eder.
 
 Migration, ACL, IPC ve süreç kesintisi regresyonları geçici sentetik veriler kullanır. V1→V2→V3 fixture’ı, WAL’da commit edilmiş ayar ve okumaları, iki sağlayıcının eşleşen oturum kimliklerini, yabancı anahtarları ve yeniden açılışta tek migration geçmişini kontrol eder.
+
+## Migration 006 · Bildirim içeriği (KL-010)
+
+V6 üç `STRICT` tablo ekler: `notification_content` (biçim, kısaltıldı bayrağı ve izin özeti), `notification_questions` ve `notification_question_options`. Her satır bildirimin `receipt_order` değerine bağlıdır ve `ON DELETE CASCADE` ile bildirimle birlikte silinir. Böylece 7/30 gün retention, Clear Activity ve Delete All içeriği de kapsar. Var olan bildirimlere içerik üretilmez, onlar genel metinle gösterilir.
+
+- Biçim kodları: 1 soru, 2 izin. İşlem kodları: 1 komut, 2 dosya düzenleme, 3 dosya okuma, 4 arama, 5 diğer.
+- Bayt sınırları `CHECK` ile korunur: başlık 48, soru 400, seçenek etiketi 120, seçenek açıklaması 240, araç 64, hedef 160, program 32, açıklama 200. Soru ve seçenek sayısı en çok 4'tür. Bir bildirimin içeriği toplam 8 KiB'ı aşamaz.
+- İçerik yalnızca bildirim türü içerikle eşleşiyorsa yazılır (soru içeriği soru bildirimine, izin özeti izin bildirimine). Okumada metinler sınırlarına göre yeniden denetlenir. Kuralı bozan bir satır, diğer şema bozulmalarında olduğu gibi `InvalidSchema` olarak raporlanır.
+- Ham hook payload'ı, komut satırı, dosya içeriği ve ortam değişkenleri saklanmaz.

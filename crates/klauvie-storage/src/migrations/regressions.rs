@@ -220,12 +220,13 @@ fn v2_to_v3_rolls_back_after_full_and_read_only_errors() {
 #[test]
 fn unsupported_or_damaged_latest_schema_is_left_intact() {
     for sql in [
-        "PRAGMA user_version = 6;",
+        "PRAGMA user_version = 7;",
         "DELETE FROM schema_migrations WHERE version = 2;",
         "PRAGMA application_id = 1;",
         "DROP INDEX events_history_provider;",
         "DROP TABLE panel_trust;",
         "DROP TABLE session_attention_turns;",
+        "DROP TABLE notification_question_options;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -233,7 +234,7 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         let before = fs::read(&path).unwrap();
         let result = Storage::open(path.parent().unwrap());
         if sql.contains("user_version") {
-            assert!(matches!(result, Err(StorageError::UnsupportedSchema(6))));
+            assert!(matches!(result, Err(StorageError::UnsupportedSchema(7))));
         } else {
             assert!(matches!(result, Err(StorageError::InvalidSchema)));
         }
@@ -249,7 +250,10 @@ fn v3_upgrade_adds_empty_panel_trust_and_keeps_a_v3_backup() {
     drop(old);
     let directory = path.parent().unwrap();
     let store = Storage::open(directory).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 5);
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     assert!(store.panel_trust().unwrap().is_empty());
     for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
         assert_eq!(count(&store.connection, table), expected);
@@ -281,7 +285,10 @@ fn failed_v4_upgrade_rolls_back_to_v3() {
     assert_eq!(validate(&open_copy(&path), MIGRATIONS).unwrap(), 3);
     drop(old);
     let storage = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&storage.connection, MIGRATIONS).unwrap(), 5);
+    assert_eq!(
+        validate(&storage.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     assert_eq!(count(&storage.connection, "sessions"), 2);
 }
 
@@ -292,7 +299,10 @@ fn v4_to_v5_upgrade_keeps_data_and_adds_an_empty_attention_turn_table() {
     old.execute_batch(PENDING).unwrap();
     drop(old);
     let store = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 5);
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     assert_eq!(count(&store.connection, "session_attention_turns"), 0);
     for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
         assert_eq!(count(&store.connection, table), expected);
@@ -333,6 +343,80 @@ fn deleting_a_session_removes_its_attention_turn() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn v5_to_v6_upgrade_keeps_data_and_adds_empty_content_tables() {
+    let (_root, path, old) = fixture(5);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 6);
+    for table in [
+        "notification_content",
+        "notification_questions",
+        "notification_question_options",
+    ] {
+        assert_eq!(count(&store.connection, table), 0);
+    }
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&store.connection, table), expected);
+    }
+    // Notifications from before the upgrade have no content and keep their generic text.
+    let history = store
+        .notifications_after(NotificationView::History, None, 10)
+        .unwrap();
+    assert!(history.iter().all(|record| record.content.is_none()));
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 5);
+    assert!(
+        backup
+            .prepare("SELECT 1 FROM notification_content")
+            .is_err()
+    );
+}
+
+#[test]
+fn notification_content_is_bounded_and_deleted_with_its_event() {
+    let (_root, _path, connection) = fixture(6);
+    connection.execute_batch(BASE).unwrap();
+    connection.execute_batch(PENDING).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO notification_content (receipt_order, format, truncated) VALUES (1, 1, 0);
+             INSERT INTO notification_questions VALUES (1, 0, 'Storage', 'Which storage?', 0);
+             INSERT INTO notification_question_options VALUES (1, 0, 0, 'SQLite', 'One file');",
+        )
+        .unwrap();
+    for invalid in [
+        format!(
+            "UPDATE notification_questions SET text = '{}'",
+            "x".repeat(401)
+        ),
+        "UPDATE notification_questions SET text = ''".to_owned(),
+        "UPDATE notification_questions SET position = 4".to_owned(),
+        "INSERT INTO notification_question_options VALUES (1, 1, 0, 'Orphan', NULL)".to_owned(),
+        "INSERT INTO notification_question_options VALUES (1, 0, 4, 'Fifth', NULL)".to_owned(),
+        "UPDATE notification_content SET target = 'x'".to_owned(),
+        "UPDATE notification_content SET format = 2".to_owned(),
+        "INSERT INTO notification_content (receipt_order, format, truncated) VALUES (9, 1, 0)"
+            .to_owned(),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute("DELETE FROM session_events WHERE receipt_order = 1", [])
+        .unwrap();
+    for table in [
+        "notification_content",
+        "notification_questions",
+        "notification_question_options",
+    ] {
+        assert_eq!(count(&connection, table), 0, "{table}");
+    }
+    zero_foreign_key_errors(&connection);
 }
 
 fn child(path: &Path, operation: &str) -> Child {

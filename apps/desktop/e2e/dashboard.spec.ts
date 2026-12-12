@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
-import { populated, trustView } from './fixtures';
+import { populated, richContent, trustView } from './fixtures';
 import { callsOf, commandsOf, type MockSetup } from './tauri-mock';
 import {
   dashboard,
@@ -254,4 +254,49 @@ test.describe('Responsive and accessibility', () => {
     expect(outline.label).toMatch(/Ayrıntıyı aç$/);
     expect(outline.style).not.toBe('none');
   });
+});
+
+test.describe('Desk notes beside the detail panel and their hover preview', () => {
+  for (const size of [
+    { width: 1280, height: 800 },
+    { width: 1184, height: 760 },
+    { width: 1024, height: 700 },
+    { width: 800, height: 600 },
+  ]) {
+    test(`${size.width}px: notes keep a readable width with the panel open, preview stays inside`, async ({
+      page,
+    }) => {
+      await open(page, { dashboard: richContent(), trust: trustView() }, size);
+      const notes = page.getByRole('list', { name: /Vie'nin notları/ }).getByRole('button');
+      await expect(notes).toHaveCount(2);
+      await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+      await expect(page.getByRole('complementary', { name: 'klauvie' })).toBeVisible();
+      for (const note of await notes.all()) {
+        expect((await note.boundingBox())?.width ?? 0).toBeGreaterThanOrEqual(139);
+      }
+      await noHorizontalOverflow(page);
+
+      const first = notes.first();
+      await first.hover();
+      const tip = page.getByRole('tooltip');
+      await expect(tip).toBeVisible();
+      const box = await tip.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(size.width);
+      await noHorizontalOverflow(page);
+      // The pointer can travel onto the preview and rest there; Esc then closes it.
+      await tip.hover();
+      await page.waitForTimeout(500);
+      await expect(tip).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(tip).toHaveCount(0);
+      await first.hover();
+      await expect(tip).toBeVisible();
+      await page.mouse.move(2, 2);
+      await expect(tip).toHaveCount(0);
+      // Hovering only previews: nothing was read or dismissed.
+      const cmds = await commandsOf(page);
+      expect(cmds.filter((c) => /read|dismiss/i.test(c))).toEqual([]);
+    });
+  }
 });

@@ -7,9 +7,12 @@ use std::{
 };
 
 use klauvie_core::{
-    NotificationEvent, PersistedChange, RegistryLimits, SessionRegistry, SignalEvidence,
+    NotificationEvent, NotificationKind, PersistedChange, RegistryLimits, SessionRegistry,
+    SignalEvidence,
 };
-use klauvie_domain::{ConfigurationId, EventKind, NormalizedEvent, Provider, Session, SessionKey};
+use klauvie_domain::{
+    AttentionContent, ConfigurationId, EventKind, NormalizedEvent, Provider, Session, SessionKey,
+};
 use klauvie_ipc::Ack;
 use klauvie_storage::{EventInsert, Storage, StorageError};
 use tokio::sync::{oneshot, watch};
@@ -153,6 +156,17 @@ impl EventCoordinator {
         event: NormalizedEvent,
         evidence: SignalEvidence,
     ) -> Result<Submission, PipelineError> {
+        self.submit_with_content(event, evidence, None)
+    }
+
+    /// Like [`Self::submit`], with the question or permission content for the notification the
+    /// event may raise. Content is stored only with a matching attention notification.
+    pub fn submit_with_content(
+        &self,
+        event: NormalizedEvent,
+        evidence: SignalEvidence,
+        content: Option<AttentionContent>,
+    ) -> Result<Submission, PipelineError> {
         let session = event.session_key();
         let priority = match (&session, evidence, event.kind) {
             (Some(_), SignalEvidence::LiveVerified, EventKind::Attention(_)) => Priority::P1,
@@ -172,6 +186,7 @@ impl EventCoordinator {
         };
         state.queue.jobs.push_back(Job {
             event,
+            content,
             evidence,
             session,
             priority,
@@ -473,6 +488,7 @@ impl State {
 
 struct Job {
     event: NormalizedEvent,
+    content: Option<AttentionContent>,
     evidence: SignalEvidence,
     session: Option<SessionKey>,
     priority: Priority,
@@ -620,6 +636,12 @@ fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
                         notice.kind,
                         job.event.received_at,
                     )?;
+                    if let (NotificationKind::NeedsAttention(kind), Some(content)) =
+                        (notice.kind, &job.content)
+                        && content.describes(kind)
+                    {
+                        tx.insert_notification_content(receipt, content)?;
+                    }
                 }
                 Ok(Some(change))
             })
@@ -729,6 +751,7 @@ mod tests {
         Job {
             session: event.session_key(),
             event,
+            content: None,
             evidence: SignalEvidence::ObservedOnly,
             priority,
             queued_at: now,

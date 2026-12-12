@@ -3,9 +3,17 @@ import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SessionNotificationsView, SessionRef } from '../../api/types';
+import type { NotificationItem, SessionNotificationsView, SessionRef } from '../../api/types';
 import { expectNoAxeViolations } from '../../test/axe';
-import { MINUTE, NOW, notification, session } from '../../test/factories';
+import {
+  MINUTE,
+  NOW,
+  notification,
+  permission,
+  question,
+  questions,
+  session,
+} from '../../test/factories';
 import { DrawerLayout, ToastProvider } from '../ui';
 
 const invoke = vi.fn();
@@ -184,5 +192,109 @@ describe('SessionDrawer', () => {
     expect(alert).toHaveTextContent('Yanıt zamanında gelmedi. Yeniden dene.');
     await userEvent.click(within(alert).getByRole('button', { name: 'Yeniden dene' }));
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+  });
+});
+
+describe('SessionDrawer notification content (KL-010)', () => {
+  const asking = session({
+    sessionId: 's-1',
+    state: { kind: 'needsAttention', attention: 'question' },
+  });
+  const asked = (overrides: Partial<NotificationItem> = {}) =>
+    notification({
+      sessionId: 's-1',
+      kind: { kind: 'needsAttention', attention: 'question' },
+      content: questions(
+        [
+          question(),
+          question({
+            header: null,
+            text: 'Which checks should run?',
+            options: [{ label: 'Lint', description: null }],
+            multiSelect: null,
+          }),
+        ],
+        true,
+      ),
+      ...overrides,
+    });
+
+  it('shows every question and its options read-only while the session waits', async () => {
+    invoke.mockResolvedValue(panel({ session: asking, active: [asked()], activeTotal: 1 }));
+    const { container } = renderDrawer({ fallback: asking });
+    const content = await screen.findByRole('region', { name: 'Yanıtını bekleyen 2 soru' });
+    expect(within(content).getByText('Storage')).toBeVisible();
+    expect(within(content).getByText('Which storage should the cache use?')).toBeVisible();
+    expect(within(content).getByText('Which checks should run?')).toBeVisible();
+    const [first, second] = within(content).getAllByRole('list', { name: 'Seçenekler' });
+    expect(
+      within(first!)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['SQLite One local file', 'Memory']);
+    expect(within(second!).getByText('Lint')).toBeVisible();
+    // The mode is shown only where the provider states it (Codex has no such field).
+    expect(within(content).getAllByText('Tek seçenek seçilebilir')).toHaveLength(1);
+    expect(within(content).getByText(/^Kısaltıldı\./)).toBeVisible();
+    expect(within(content).getByText(/^Yalnızca bilgi için\./)).toBeVisible();
+    // Read-only: nothing in the content answers.
+    expect(within(content).queryAllByRole('button')).toHaveLength(0);
+    expect(within(content).queryAllByRole('checkbox')).toHaveLength(0);
+    expect(screen.getByText(/^Sana bir sorusu var\./)).toBeVisible();
+    await expectNoAxeViolations(container);
+  });
+
+  it('speaks in the past tense once the session has moved on', async () => {
+    const moved = session({ sessionId: 's-1', state: { kind: 'readyToReview' } });
+    invoke.mockResolvedValue(panel({ session: moved, active: [asked()], activeTotal: 1 }));
+    renderDrawer({ fallback: moved });
+    expect(await screen.findByRole('region', { name: 'Sorduğu 2 soru' })).toBeVisible();
+    expect(screen.queryByText(/Sana bir sorusu var/)).toBeNull();
+    expect(screen.queryByText(/bekleyen/)).toBeNull();
+  });
+
+  it('marks the content of a session from the previous run as last known', async () => {
+    const stale = { ...asking, freshness: 'lastKnown' as const };
+    invoke.mockResolvedValue(panel({ session: stale, active: [asked()], activeTotal: 1 }));
+    renderDrawer({ fallback: stale });
+    expect(
+      await screen.findByRole('region', { name: 'Yeniden başlatmadan önce sorulan 2 soru' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Sana bir sorusu var/)).toBeNull();
+  });
+
+  it('shows a dismissed permission as a safe summary in the past tense', async () => {
+    const dismissed = notification({
+      sessionId: 's-1',
+      dismissedAt: NOW - MINUTE,
+      readAt: NOW - MINUTE,
+      content: permission({
+        tool: 'Edit',
+        operation: 'fileEdit',
+        program: null,
+        target: 'a.rs',
+        detail: null,
+      }),
+    });
+    invoke.mockResolvedValue(
+      panel({ session: current, dismissed: [dismissed], dismissedTotal: 1 }),
+    );
+    const user = userEvent.setup();
+    renderDrawer();
+    await user.click(await screen.findByRole('button', { name: /Kapatılanlar/ }));
+    const content = screen.getByRole('region', { name: 'İstediği izin' });
+    const rows = within(content)
+      .getAllByRole('term')
+      .map((term) => `${term.textContent}: ${term.nextElementSibling?.textContent}`);
+    expect(rows).toEqual(['Araç: Edit', 'İşlem: Dosya düzenleme', 'Dosya: a.rs']);
+    expect(within(content).queryByText(/^Kısaltıldı/)).toBeNull();
+  });
+
+  it('keeps the generic note when there is no content', async () => {
+    const plain = notification({ sessionId: 's-1' });
+    invoke.mockResolvedValue(panel({ active: [plain], activeTotal: 1 }));
+    renderDrawer();
+    expect(await screen.findByText(/^İznini bekliyor\. Karar senin\./)).toBeVisible();
+    expect(screen.queryByRole('region', { name: /izin|soru/ })).toBeNull();
   });
 });

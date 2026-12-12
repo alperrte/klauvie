@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
-import { populated, trustView } from './fixtures';
+import { populated, richContent, trustView } from './fixtures';
 import { callsOf, type MockSetup } from './tauri-mock';
 
 const setup = (): MockSetup => ({ dashboard: populated(), trust: trustView() });
@@ -98,6 +98,56 @@ test.describe('English layout', () => {
       await noHorizontalOverflow(page);
       await expectNoAxeViolations(page);
       await page.screenshot({ path: testInfo.outputPath(`en-integrations-${size.width}.png`) });
+    });
+  }
+});
+
+test.describe('English layout with the longest notification content (KL-010)', () => {
+  test.use({ locale: 'en-US' });
+
+  for (const size of SIZES) {
+    test(`${size.width}px: notes clamp, the drawer wraps, nothing overflows`, async ({
+      page,
+    }, testInfo) => {
+      await open(page, { dashboard: richContent(), trust: trustView() }, size);
+      await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+      const notes = page.getByRole('list', { name: /Vie's notes/ }).getByRole('button');
+      await expect(notes).toHaveCount(2);
+      for (const note of await notes.all()) {
+        // A clamped preview keeps the note inside its column.
+        const box = await note.boundingBox();
+        expect(box?.width ?? 0).toBeLessThanOrEqual(190);
+        expect(box?.height ?? 0).toBeLessThanOrEqual(240);
+      }
+      await noHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
+      await page.screenshot({ path: testInfo.outputPath(`en-content-desk-${size.width}.png`) });
+
+      await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+      const drawer = page.getByRole('complementary', { name: 'klauvie' });
+      const content = drawer.getByRole('region', { name: '4 questions waiting for your answer' });
+      await expect(content).toBeVisible();
+      await expect(content.getByRole('list', { name: 'Options' })).toHaveCount(4);
+      await expect(content.getByText('More than one can be chosen')).toHaveCount(2);
+      await expect(content.getByText(/^Shortened\./)).toBeVisible();
+      await expect(content.getByRole('button')).toHaveCount(0);
+      const fits = await content.evaluate((el) => el.scrollWidth <= el.clientWidth);
+      expect(fits).toBe(true);
+      await noHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
+      await page.screenshot({
+        path: testInfo.outputPath(`en-content-drawer-${size.width}.png`),
+        fullPage: true,
+      });
+
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'notlar-api', exact: true }).click();
+      const permit = page.getByRole('complementary', { name: 'notlar-api' });
+      const summary = permit.getByRole('region', { name: 'Permission it is waiting for' });
+      await expect(summary.getByText('Run a command')).toBeVisible();
+      expect(await summary.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      await noHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
     });
   }
 });

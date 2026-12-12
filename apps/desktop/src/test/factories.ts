@@ -2,7 +2,9 @@
 import type {
   DashboardView,
   HealthView,
+  NotificationContent,
   NotificationItem,
+  QuestionView,
   SectionKind,
   SectionView,
   SessionCountView,
@@ -44,6 +46,42 @@ export function notification(overrides: Partial<NotificationItem> = {}): Notific
     createdAt: NOW - 12 * MINUTE,
     readAt: null,
     dismissedAt: null,
+    content: null,
+    ...overrides,
+  };
+}
+
+export function question(overrides: Partial<QuestionView> = {}): QuestionView {
+  return {
+    header: 'Storage',
+    text: 'Which storage should the cache use?',
+    options: [
+      { label: 'SQLite', description: 'One local file' },
+      { label: 'Memory', description: null },
+    ],
+    multiSelect: false,
+    ...overrides,
+  };
+}
+
+export function questions(
+  list: QuestionView[] = [question()],
+  truncated = false,
+): NotificationContent {
+  return { kind: 'questions', questions: list, truncated };
+}
+
+export function permission(
+  overrides: Partial<Extract<NotificationContent, { kind: 'permission' }>> = {},
+): NotificationContent {
+  return {
+    kind: 'permission',
+    tool: 'Bash',
+    operation: 'command',
+    target: null,
+    program: 'cargo',
+    detail: 'Run the workspace tests',
+    truncated: false,
     ...overrides,
   };
 }

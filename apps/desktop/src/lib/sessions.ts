@@ -21,7 +21,7 @@ import type {
   SessionView,
 } from '../api/types';
 import type { SegmentAccent } from '../components/ui/SegmentedNav';
-import type { StatusKind } from './status';
+import { statusLabel, type StatusKind } from './status';
 import { absolute, clock, duration, relative } from './time';
 
 export const SECTION_ORDER: readonly SectionKind[] = [
@@ -269,6 +269,29 @@ export function noteSays(i18n: I18n, kind: StatusKind): string | undefined {
   }
 }
 
+/**
+ * Status text of a note. A note of a session from the previous run speaks in the past tense
+ * ("Before the restart: was waiting for permission"), so it never claims a current wait.
+ */
+export function noteStatusText(
+  i18n: I18n,
+  kind: StatusKind,
+  session: Pick<SessionView, 'freshness'> | undefined,
+): string {
+  if (session?.freshness === 'lastKnown') {
+    switch (kind) {
+      case 'permission':
+      case 'question':
+      case 'attention':
+      case 'review':
+        return i18n.t(`lastKnown.${kind}`);
+      default:
+        break;
+    }
+  }
+  return statusLabel(i18n, kind);
+}
+
 export const DESK_LIMIT = 3;
 
 function compareReceipts(a: string, b: string): number {
@@ -288,16 +311,10 @@ function moreImportant(a: NotificationItem, b: NotificationItem): number {
   return newestFirst(a, b);
 }
 
-/**
- * Desk order: P1 first, the longest waiting first; then P2, newest first. One note per session:
- * its most important unread notification.
- */
-export function deskOrder(a: NotificationItem, b: NotificationItem): number {
-  if (a.priority !== b.priority) return a.priority === 'p1' ? -1 : 1;
-  if (a.priority === 'p1') {
-    return a.createdAt - b.createdAt || compareReceipts(a.receipt, b.receipt);
-  }
-  return newestFirst(a, b);
+/** Desk group: current P1 (still waiting), current P2, then notes of the previous run. */
+function deskGroup(item: NotificationItem, session: SessionView | undefined): number {
+  if (session?.freshness === 'lastKnown') return 2;
+  return item.priority === 'p1' ? 0 : 1;
 }
 
 export interface Desk {
@@ -344,7 +361,11 @@ export function deskNotes(
   more = false,
   sessions?: ReadonlyMap<string, SessionView>,
 ): Desk {
-  const ordered = [...bestUnread(notifications, sessions).values()].sort(deskOrder);
+  // Each group is newest first, so an old note never sits in front of a current one.
+  const group = (item: NotificationItem) => deskGroup(item, sessions?.get(sessionKey(item)));
+  const ordered = [...bestUnread(notifications, sessions).values()].sort(
+    (a, b) => group(a) - group(b) || newestFirst(a, b),
+  );
   return {
     notes: ordered.slice(0, DESK_LIMIT),
     rest: Math.max(0, ordered.length - DESK_LIMIT),

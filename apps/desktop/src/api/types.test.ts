@@ -10,8 +10,11 @@ import type {
   CapabilityOption,
   DashboardView,
   HealthView,
+  NotificationContent,
   NotificationCountView,
   NotificationItem,
+  QuestionOption,
+  QuestionView,
   SectionView,
   SessionCountView,
   SessionNotificationsView,
@@ -74,7 +77,23 @@ const NOTIFICATION = keys<NotificationItem>({
   createdAt: true,
   readAt: true,
   dismissedAt: true,
+  content: true,
 });
+type QuestionsContent = Extract<NotificationContent, { kind: 'questions' }>;
+type PermissionContent = Extract<NotificationContent, { kind: 'permission' }>;
+const QUESTIONS = keys<QuestionsContent>({ kind: true, questions: true, truncated: true });
+const QUESTION = keys<QuestionView>({ header: true, text: true, options: true, multiSelect: true });
+const OPTION = keys<QuestionOption>({ label: true, description: true });
+const PERMISSION = keys<PermissionContent>({
+  kind: true,
+  tool: true,
+  operation: true,
+  target: true,
+  program: true,
+  detail: true,
+  truncated: true,
+});
+const OPERATIONS = ['command', 'fileEdit', 'fileRead', 'search', 'other'];
 const SESSION_COUNT = keys<SessionCountView>({
   provider: true,
   state: true,
@@ -135,6 +154,24 @@ const CAPABILITY = keys<CapabilityOption>({ capability: true, vsCodePanel: true,
 
 const DECIMAL = /^\d{1,20}$/;
 
+/** Checks one notification and returns its content kind ("none" without content). */
+function checkNotification(item: NotificationItem): string {
+  expect(fieldsOf(item)).toEqual(NOTIFICATION);
+  const content = item.content;
+  if (content === null) return 'none';
+  if (content.kind === 'questions') {
+    expect(fieldsOf(content)).toEqual(QUESTIONS);
+    for (const question of content.questions) {
+      expect(fieldsOf(question)).toEqual(QUESTION);
+      for (const option of question.options) expect(fieldsOf(option)).toEqual(OPTION);
+    }
+  } else {
+    expect(fieldsOf(content)).toEqual(PERMISSION);
+    expect(OPERATIONS).toContain(content.operation);
+  }
+  return content.kind;
+}
+
 describe('contract samples match the TypeScript types', () => {
   it('dashboard', () => {
     const view = dashboardSample as unknown as DashboardView;
@@ -156,7 +193,7 @@ describe('contract samples match the TypeScript types', () => {
     for (const row of view.sessionCounts) expect(fieldsOf(row)).toEqual(SESSION_COUNT);
     for (const row of view.notificationCounts) expect(fieldsOf(row)).toEqual(NOTIFICATION_COUNT);
     for (const item of view.notifications) {
-      expect(fieldsOf(item)).toEqual(NOTIFICATION);
+      checkNotification(item);
       expect(item.receipt).toMatch(DECIMAL);
     }
   });
@@ -172,9 +209,9 @@ describe('contract samples match the TypeScript types', () => {
     const view = notificationsSample as unknown as SessionNotificationsView;
     expect(fieldsOf(view)).toEqual(SESSION_NOTIFICATIONS);
     if (view.session) expect(fieldsOf(view.session)).toEqual(SESSION);
-    for (const item of [...view.active, ...view.dismissed]) {
-      expect(fieldsOf(item)).toEqual(NOTIFICATION);
-    }
+    const kinds = [...view.active, ...view.dismissed].map(checkNotification);
+    // Both content shapes are in the samples, so a renamed field of either fails here.
+    expect(kinds).toEqual(expect.arrayContaining(['questions', 'permission']));
   });
 
   it('panel trust', () => {

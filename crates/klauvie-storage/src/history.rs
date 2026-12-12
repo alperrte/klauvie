@@ -198,12 +198,13 @@ impl Storage {
             DismissalFilter::Active => query.and("dismissed_at_utc IS NULL", []),
             DismissalFilter::Dismissed => query.and("dismissed_at_utc IS NOT NULL", []),
         }
-        let (records, more) = query.read(
+        let (mut records, more) = query.read(
             &self.connection,
             "priority ASC, receipt_order DESC",
             limit,
             notifications::decode,
         )?;
+        crate::notification_content::attach(&self.connection, &mut records)?;
         let next = records
             .last()
             .filter(|_| more)

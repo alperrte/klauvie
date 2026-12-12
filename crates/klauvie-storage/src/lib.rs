@@ -9,6 +9,7 @@ mod history;
 mod lifecycle;
 mod maintenance;
 mod migrations;
+mod notification_content;
 mod notifications;
 mod privacy;
 mod sessions;

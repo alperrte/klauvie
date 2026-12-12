@@ -461,6 +461,95 @@ fn persistent_receiver_keeps_panel_trust_and_does_not_create_probe_records() {
     );
 }
 
+/// Hook payload to stored notification: the question and a bounded permission summary are kept,
+/// while the raw command, its secret and untrusted content never reach the database.
+#[test]
+fn persistent_receiver_stores_bounded_content_with_its_notification_only() {
+    use klauvie_domain::AttentionContent;
+    use klauvie_domain::content::PermissionOperation;
+
+    let (_temp, path, pipeline) = fixture();
+    let id = configuration_from_argument(&"c".repeat(64)).unwrap();
+    let trust = PanelTrust::approve(
+        Provider::Claude,
+        id.clone(),
+        vec![
+            PanelCapability::Stop,
+            PanelCapability::ClaudePermissionRequest,
+            PanelCapability::ClaudeAskUserQuestion,
+        ],
+        true,
+    )
+    .unwrap();
+    let receiver = PersistentEventReceiver::new(pipeline, vec![trust]);
+    let question = r#"{"hook_event_name":"PreToolUse","session_id":"asks","tool_name":"AskUserQuestion",
+        "tool_input":{"questions":[{"question":"Which storage should the cache use?","header":"Storage",
+        "multiSelect":false,"options":[{"label":"SQLite","description":"One local file"},{"label":"Memory"}]}]}}"#;
+    let permission = r#"{"hook_event_name":"PermissionRequest","session_id":"runs","tool_name":"Bash",
+        "tool_input":{"command":"curl -H 'Authorization: Bearer SYNTHETIC_SECRET_MARKER' https://example.invalid",
+        "description":"Fetch the release notes"}}"#;
+    // Not covered by the approval: observed only, so no notification and no content.
+    let untrusted = r#"{"hook_event_name":"PreToolUse","session_id":"other","tool_name":"AskUserQuestion",
+        "tool_input":{"questions":[{"question":"SYNTHETIC_UNTRUSTED_MARKER?","options":[]}]}}"#;
+    let runtime = Builder::new_current_thread().build().unwrap();
+    runtime.block_on(async {
+        for (raw, config, ack) in [
+            (question, Some(id.clone()), Ack::Durable),
+            (permission, Some(id.clone()), Ack::Durable),
+            (untrusted, None, Ack::Queued),
+        ] {
+            let mut body = parse_hook(Provider::Claude, raw.as_bytes()).unwrap();
+            body.configuration = config;
+            let result = receiver
+                .accept_authenticated(&encode_observation(&body).unwrap(), UNIX_EPOCH)
+                .await
+                .unwrap();
+            assert_eq!(result.0, ack);
+        }
+    });
+    receiver.into_coordinator().shutdown().unwrap();
+
+    let disk = Storage::open(&path).unwrap();
+    let stored = disk
+        .notifications_after(NotificationView::History, None, 20)
+        .unwrap();
+    assert_eq!(stored.len(), 2);
+    let Some(AttentionContent::Questions(set)) = &stored[0].content else {
+        panic!("question content missing: {:?}", stored[0].content);
+    };
+    let asked = &set.questions()[0];
+    assert_eq!(asked.text().as_str(), "Which storage should the cache use?");
+    assert_eq!(asked.header().unwrap().as_str(), "Storage");
+    assert_eq!(asked.multi_select(), Some(false));
+    let labels: Vec<_> = asked.options().iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["SQLite", "Memory"]);
+    assert!(!set.truncated());
+    let Some(AttentionContent::Permission(summary)) = &stored[1].content else {
+        panic!("permission content missing: {:?}", stored[1].content);
+    };
+    assert_eq!(summary.tool.as_str(), "Bash");
+    assert_eq!(summary.operation, PermissionOperation::Command);
+    assert_eq!(summary.program.as_ref().unwrap().as_str(), "curl");
+    assert_eq!(
+        summary.detail.as_ref().unwrap().as_str(),
+        "Fetch the release notes"
+    );
+    drop(disk);
+
+    for entry in std::fs::read_dir(&path).unwrap() {
+        let bytes = std::fs::read(entry.unwrap().path()).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
+        for secret in [
+            "SYNTHETIC_SECRET_MARKER",
+            "SYNTHETIC_UNTRUSTED_MARKER",
+            "Authorization",
+            "example.invalid",
+        ] {
+            assert!(!text.contains(secret), "{secret} reached the database");
+        }
+    }
+}
+
 #[test]
 fn startup_maintenance_and_ingestion_share_the_writer_without_discarding_important_events() {
     use klauvie_integrations::{MaintenanceAction, MaintenanceResult};

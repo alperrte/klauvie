@@ -196,6 +196,36 @@ export const en = {
   'vie.says.review': 'Stopped. Mind taking a look?',
   'vie.assurance': "I haven't touched anything.",
 
+  // ---- notification content: the provider's own text is shown as received, never translated
+  'content.questions.waiting': {
+    one: 'Question waiting for your answer',
+    other: '{count} questions waiting for your answer',
+  },
+  'content.questions.past': { one: 'Question it asked', other: '{count} questions it asked' },
+  'content.questions.lastKnown': {
+    one: 'Question asked before the restart',
+    other: '{count} questions asked before the restart',
+  },
+  'content.permission.waiting': 'Permission it is waiting for',
+  'content.permission.past': 'Permission it asked for',
+  'content.permission.lastKnown': 'Permission asked for before the restart',
+  'content.moreQuestions': { one: '+{count} more question', other: '+{count} more questions' },
+  'content.options': 'Options',
+  'content.multiSelect': 'More than one can be chosen',
+  'content.singleSelect': 'One can be chosen',
+  'content.truncated': 'Shortened. Klauvie keeps only a limited part of long content.',
+  'content.readOnly': 'For reference only. Klauvie does not answer or approve anything.',
+  'content.field.tool': 'Tool',
+  'content.field.operation': 'Action',
+  'content.field.program': 'Program',
+  'content.field.target': 'File',
+  'content.field.detail': 'Description',
+  'content.operation.command': 'Run a command',
+  'content.operation.fileEdit': 'Edit a file',
+  'content.operation.fileRead': 'Read a file',
+  'content.operation.search': 'Search files',
+  'content.operation.other': 'Other action',
+
   // ---- session card
   'card.session': ' · session ',
   'card.unread': { one: 'unread note', other: '{count} unread notes' },
