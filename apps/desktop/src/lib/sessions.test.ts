@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { i18nFor } from '../i18n';
 import { MINUTE, NOW, notification, session } from '../test/factories';
 import {
   cardTime,
@@ -15,6 +16,8 @@ import {
   statusSentence,
   waitingTotal,
 } from './sessions';
+
+const tr = i18nFor('tr');
 
 describe('sessionStatus', () => {
   it('maps the domain state to a UI status', () => {
@@ -37,24 +40,25 @@ describe('sessionStatus', () => {
 
 describe('lastKnownLabel', () => {
   it('speaks in the past tense only for LastKnown sessions', () => {
-    expect(lastKnownLabel(session())).toBeUndefined();
-    expect(lastKnownLabel(session({ freshness: 'lastKnown' }))).toBe(
+    expect(lastKnownLabel(tr, session())).toBeUndefined();
+    expect(lastKnownLabel(tr, session({ freshness: 'lastKnown' }))).toBe(
       'Yeniden başlatmadan önce: izin bekliyordu',
     );
     expect(
-      lastKnownLabel(session({ freshness: 'lastKnown', state: { kind: 'readyToReview' } })),
+      lastKnownLabel(tr, session({ freshness: 'lastKnown', state: { kind: 'readyToReview' } })),
     ).toBe('Yeniden başlatmadan önce: incelemeye hazırdı');
   });
 });
 
 describe('statusSentence', () => {
   it('never claims success for a stop', () => {
-    const sentence = statusSentence(session({ state: { kind: 'readyToReview' } }));
+    const sentence = statusSentence(tr, session({ state: { kind: 'readyToReview' } }));
     expect(sentence).toContain('başarıyla bittiği anlamına gelmez');
   });
 
   it('names the activity category and says it is not live', () => {
     const sentence = statusSentence(
+      tr,
       session({
         state: { kind: 'activityObserved' },
         lastActivity: { category: 'fileEdit', toolName: 'Write', at: NOW },
@@ -68,20 +72,23 @@ describe('statusSentence', () => {
 
 describe('cardTime (single-time rule)', () => {
   it('shows the waiting duration for a live P1 session', () => {
-    const time = cardTime(session(), NOW);
+    const time = cardTime(tr, session(), NOW);
     expect(time.text).toBe('12 dk');
     expect(time.title).toMatch(/^Bu durumda geçen süre · başlangıç /);
   });
 
   it('falls back to lastSeenAt when the state change time is unknown', () => {
-    const time = cardTime(session({ stateChangedAt: null, lastSeenAt: NOW - 3 * MINUTE }), NOW);
+    const time = cardTime(tr, session({ stateChangedAt: null, lastSeenAt: NOW - 3 * MINUTE }), NOW);
     expect(time.text).toBe('3 dk');
   });
 
   it('shows relative times for review, activity, LastKnown and ended', () => {
-    expect(cardTime(session({ state: { kind: 'readyToReview' } }), NOW).text).toBe('12 dk önce');
+    expect(cardTime(tr, session({ state: { kind: 'readyToReview' } }), NOW).text).toBe(
+      '12 dk önce',
+    );
     expect(
       cardTime(
+        tr,
         session({
           state: { kind: 'activityObserved' },
           lastActivity: { category: 'search', toolName: null, at: NOW - 2 * MINUTE },
@@ -90,21 +97,27 @@ describe('cardTime (single-time rule)', () => {
       ).text,
     ).toBe('2 dk önce');
     expect(
-      cardTime(session({ freshness: 'lastKnown', lastSeenAt: NOW - 30 * MINUTE }), NOW).text,
+      cardTime(tr, session({ freshness: 'lastKnown', lastSeenAt: NOW - 30 * MINUTE }), NOW).text,
     ).toBe('30 dk önce');
-    expect(cardTime(session({ lifecycle: 'ended' }), NOW).text).toBe('12 dk önce');
+    expect(cardTime(tr, session({ lifecycle: 'ended' }), NOW).text).toBe('12 dk önce');
   });
 
   it('labels an unknown state with its last event', () => {
-    expect(cardTime(session({ state: { kind: 'unknown' } }), NOW).text).toBe('son olay 12 dk önce');
+    expect(cardTime(tr, session({ state: { kind: 'unknown' } }), NOW).text).toBe(
+      'son olay 12 dk önce',
+    );
   });
 });
 
 describe('drawerTime', () => {
   it('gives a duration and start for live waiting sessions only', () => {
-    expect(drawerTime(session(), NOW)).toMatch(/^12 dk · başlangıç \d\d:\d\d$/);
-    expect(drawerTime(session({ freshness: 'lastKnown' }), NOW)).toMatch(/^Başlangıç \d\d:\d\d$/);
-    expect(drawerTime(session({ state: { kind: 'readyToReview' } }), NOW)).toMatch(/^Başlangıç /);
+    expect(drawerTime(tr, session(), NOW)).toMatch(/^12 dk · başlangıç \d\d:\d\d$/);
+    expect(drawerTime(tr, session({ freshness: 'lastKnown' }), NOW)).toMatch(
+      /^Başlangıç \d\d:\d\d$/,
+    );
+    expect(drawerTime(tr, session({ state: { kind: 'readyToReview' } }), NOW)).toMatch(
+      /^Başlangıç /,
+    );
   });
 });
 

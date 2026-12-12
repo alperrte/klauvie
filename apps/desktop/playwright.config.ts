@@ -9,6 +9,8 @@ export default defineConfig({
   reporter: [['list']],
   use: {
     baseURL: 'http://127.0.0.1:4173',
+    // Existing specs read the Turkish interface through the "system language" default.
+    locale: 'tr-TR',
     // The installed Chrome is used; no browser is downloaded.
     channel: process.env.CI ? undefined : 'chrome',
     headless: true,

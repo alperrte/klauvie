@@ -1,7 +1,11 @@
 import { Check, CheckCircle, CircleCheck } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 
-import { STATUS, statusLabel } from './status';
+import { i18nFor } from '../i18n';
+import { STATUS, statusLabel, type StatusKind } from './status';
+
+const tr = i18nFor('tr');
+const en = i18nFor('en');
 
 describe('status mapping', () => {
   it('never shows "ready for review" as success', () => {
@@ -10,14 +14,15 @@ describe('status mapping', () => {
   });
 
   it('never presents a status as working, live or done', () => {
-    for (const spec of Object.values(STATUS)) {
-      expect(spec.label).not.toMatch(/çalışıyor|canlı|bitti|tamamlandı|başarılı/i);
+    for (const kind of Object.keys(STATUS) as StatusKind[]) {
+      expect(statusLabel(tr, kind)).not.toMatch(/çalışıyor|canlı|bitti|tamamlandı|başarılı/i);
+      expect(statusLabel(en, kind)).not.toMatch(/working|live|done|complete|success/i);
     }
   });
 
   it('adds the activity category to the activity label only', () => {
-    expect(statusLabel('activity', 'Dosya düzenleme')).toBe('Son etkinlik: Dosya düzenleme');
-    expect(statusLabel('activity')).toBe('Son etkinlik');
-    expect(statusLabel('review', 'Dosya düzenleme')).toBe('İncelemeye hazır');
+    expect(statusLabel(tr, 'activity', 'Dosya düzenleme')).toBe('Son etkinlik: Dosya düzenleme');
+    expect(statusLabel(tr, 'activity')).toBe('Son etkinlik');
+    expect(statusLabel(tr, 'review', 'Dosya düzenleme')).toBe('İncelemeye hazır');
   });
 });

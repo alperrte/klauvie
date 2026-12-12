@@ -157,6 +157,7 @@ test.describe('IPC contract and security', () => {
       'check_panel_trust',
       'approve_panel_trust',
       'revoke_panel_trust',
+      'set_tray_language',
     ]);
     for (const { cmd } of await callsOf(page)) expect(known.has(cmd)).toBe(true);
   });
@@ -241,13 +242,16 @@ test.describe('Responsive and accessibility', () => {
     page,
   }) => {
     await open(page, setup());
-    for (let i = 0; i < 4; i += 1) await page.keyboard.press('Tab');
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    // Navigation (2), language, provider filter, then the first desk note.
+    for (let i = 0; i < 5; i += 1) await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       const s = getComputedStyle(el);
-      return { tag: el.tagName, width: s.outlineWidth, style: s.outlineStyle };
+      return { tag: el.tagName, label: el.getAttribute('aria-label'), style: s.outlineStyle };
     });
-    expect(outline.tag).not.toBe('BODY');
+    expect(outline.tag).toBe('BUTTON');
+    expect(outline.label).toMatch(/Ayrıntıyı aç$/);
     expect(outline.style).not.toBe('none');
   });
 });
