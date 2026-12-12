@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-change-notifications"
+description = "Enables the change_notifications command without any pre-configured scope."
+commands.allow = ["change_notifications"]
+
+[[permission]]
+identifier = "deny-change-notifications"
+description = "Denies the change_notifications command without any pre-configured scope."
+commands.deny = ["change_notifications"]

@@ -55,6 +55,8 @@ pub fn run() -> tauri::Result<()> {
             commands::health,
             commands::mark_read,
             commands::dismiss,
+            commands::notification_center,
+            commands::change_notifications,
             commands::acknowledge_pending_summary,
             commands::retry_runtime,
             commands::open_workspace_folder,

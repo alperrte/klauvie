@@ -16,6 +16,7 @@ export const tr: Record<MessageKey, Message> = {
   'common.closePanel': 'Paneli kapat',
   'common.selectEmpty': 'Seçilebilecek değer yok.',
   'common.selected': '{label} seçildi',
+  'common.cancel': 'Vazgeç',
   'count.sessions': { one: '{count} oturum', other: '{count} oturum' },
 
   // ---- language selector (header)
@@ -25,7 +26,12 @@ export const tr: Record<MessageKey, Message> = {
   // ---- shell
   'nav.main': 'Ana gezinme',
   'nav.sessions': 'Oturumlar',
+  'nav.notifications': 'Bildirimler',
   'nav.integrations': 'Entegrasyonlar',
+  'nav.unread': {
+    one: '{count} okunmamış bildirim',
+    other: '{count} okunmamış bildirim',
+  },
   'nav.waiting': {
     one: '{count} oturum seni bekliyor',
     other: '{count} oturum seni bekliyor',
@@ -367,6 +373,156 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.record.revoke': 'Güveni geri al',
   'integrations.record.revokeAsk': 'Güveni geri al…',
   'integrations.record.cancel': 'Vazgeç',
+
+  // ---- notification centre (KL-011)
+  'center.search.label': 'Bildirimlerde ara',
+  'center.search.placeholder': 'Proje ve soru ara',
+  'center.search.clear': 'Aramayı temizle',
+  'center.manage': 'Tüm geçmiş işlemleri',
+  'center.manage.markAllRead': 'Okunmamışların hepsini okundu işaretle · tüm geçmiş',
+  'center.manage.clearRead': 'Okunmuş bildirimleri temizle · tüm geçmiş',
+  'center.manage.clearAll': 'Tüm bildirimleri temizle · tüm geçmiş',
+  'center.tabs': 'Bildirimleri göster',
+  'center.tab.all': 'Tümü',
+  'center.tab.unread': 'Okunmamış',
+  'center.tab.read': 'Okunmuş',
+  'center.tab.dismissed': 'Kapatılmış',
+  'center.filters': 'Filtreler',
+  'center.filter.provider': 'Sağlayıcı',
+  'center.filter.project': 'Proje',
+  'center.filter.kind': 'Tür',
+  'center.filter.date': 'Tarih',
+  'center.filter.allProjects': 'Tüm projeler',
+  'center.filter.allKinds': 'Tüm türler',
+  'center.filter.clear': 'Filtreleri temizle',
+  'center.date.any': 'Her zaman',
+  'center.date.today': 'Bugün',
+  'center.date.yesterday': 'Dün',
+  'center.date.week': 'Son 7 gün',
+  'center.date.month': 'Son 30 gün',
+  'center.today': 'Bugün',
+  'center.yesterday': 'Dün',
+  'center.list': 'Bildirimler',
+  'center.loading': 'Bildirimler yükleniyor',
+  'center.loadFailed': 'Bildirimler yüklenemedi. Ajanların etkilenmedi.',
+  'center.summary': {
+    one: '{count} bildirim',
+    other: '{count} bildirim',
+  },
+  'center.shown': '{total} bildirimden {shown} tanesi gösteriliyor',
+  'center.capped':
+    'En yeni {max} bildirim gösteriliyor. Daha eskilere ulaşmak için filtreleri daralt.',
+  'count.notifications': { one: '{count} bildirim', other: '{count} bildirim' },
+
+  'center.select.row': 'Seç: {project}, {kind}, {when}',
+  'center.select.all': 'Gösterilenlerin hepsini seç',
+  'center.select.count': { one: '{count} seçili', other: '{count} seçili' },
+  'center.select.clear': 'Seçimi temizle',
+  'center.select.allShown': {
+    one: 'Gösterilen bildirim seçili.',
+    other: 'Gösterilen {count} bildirimin hepsi seçili.',
+  },
+  'center.select.pickMatching': 'Eşleşen {total} bildirimin hepsini seç',
+  'center.select.matchingOn': {
+    one: 'Bu filtrelerle eşleşen tek bildirim seçili.',
+    other: 'Bu filtrelerle eşleşen {count} bildirimin hepsi seçili, gösterilmeyenler dahil.',
+  },
+  'center.select.onlyShown': 'Yalnızca gösterilenleri seç',
+  'center.bulk': 'Seçime uygulanacak işlemler',
+  'center.act.markRead': 'Okundu işaretle',
+  'center.act.markUnread': 'Okunmadı işaretle',
+  'center.act.dismiss': 'Kapat',
+  'center.act.delete': 'Sil',
+
+  'center.row.markRead': 'Okundu işaretle: {project}',
+  'center.row.markUnread': 'Okunmadı işaretle: {project}',
+  'center.row.dismiss': 'Kapat: {project}',
+  'center.row.delete': 'Sil: {project}',
+  'center.row.open': 'Ayrıntıyı aç: {project}',
+  'center.row.show': 'İçeriği göster: {project}',
+  'center.row.hide': 'İçeriği gizle: {project}',
+  'center.row.show.short': 'İçerik',
+  'center.row.hide.short': 'Gizle',
+  'center.row.noContent': 'Bu not için kaydedilmiş soru ya da izin metni yok.',
+  'center.state.unread': 'Okunmamış',
+  'center.state.read': 'Okunmuş',
+  'center.state.dismissed': 'Kapatılmış',
+
+  'center.empty.none.title': 'Henüz not yok, Boss.',
+  'center.empty.none.body':
+    'Bir ajan sana ihtiyaç duyduğunda ya da inceleme için durduğunda not bırakırım. Okuduktan sonra da burada kalır.',
+  'center.empty.filtered.title': 'Buna uyan bir şey yok.',
+  'center.empty.filtered.body': 'Bir filtreyi gevşet ya da başka sözcüklerle ara.',
+  'center.empty.unread.title': 'Hepsi tamam, Boss.',
+  'center.empty.unread.body': 'Okunmamış not yok. Okuduklarını Okunmuş sekmesinde bulursun.',
+  'center.empty.read.title': 'Okunmuş not yok.',
+  'center.empty.read.body': 'Okuduğun notlar sen temizleyene kadar burada bekler.',
+  'center.empty.dismissed.title': 'Kapatılmış bir şey yok.',
+  'center.empty.dismissed.body': 'Kapattığın notlar sen silene kadar burada bekler.',
+
+  'center.toast.markRead': {
+    one: '{count} bildirim okundu işaretlendi',
+    other: '{count} bildirim okundu işaretlendi',
+  },
+  'center.toast.markUnread': {
+    one: '{count} bildirim okunmadı işaretlendi',
+    other: '{count} bildirim okunmadı işaretlendi',
+  },
+  'center.toast.dismiss': {
+    one: '{count} bildirim kapatıldı',
+    other: '{count} bildirim kapatıldı',
+  },
+  'center.toast.delete': { one: '{count} bildirim silindi', other: '{count} bildirim silindi' },
+  'center.toast.none': 'Değiştirilecek bir şey yoktu.',
+  'center.toast.partial':
+    'Şimdiye kadar {count} bildirim değişti. Bitirmek için işlemi yeniden çalıştır.',
+
+  'center.confirm.markRead.title': {
+    one: '{count} bildirim okundu işaretlensin mi?',
+    other: '{count} bildirim okundu işaretlensin mi?',
+  },
+  'center.confirm.markRead.action': 'Okundu işaretle',
+  'center.confirm.markUnread.title': {
+    one: '{count} bildirim okunmadı işaretlensin mi?',
+    other: '{count} bildirim okunmadı işaretlensin mi?',
+  },
+  'center.confirm.markUnread.action': 'Okunmadı işaretle',
+  'center.confirm.dismiss.title': {
+    one: '{count} bildirim kapatılsın mı?',
+    other: '{count} bildirim kapatılsın mı?',
+  },
+  'center.confirm.dismiss.action': 'Kapat',
+  'center.confirm.delete.title': {
+    one: '{count} bildirim silinsin mi?',
+    other: '{count} bildirim silinsin mi?',
+  },
+  'center.confirm.delete.action': 'Kalıcı olarak sil',
+  'center.confirm.markAllRead.title': {
+    one: '{count} okunmamış bildirim okundu işaretlensin mi?',
+    other: '{count} okunmamış bildirimin hepsi okundu işaretlensin mi?',
+  },
+  'center.confirm.markAllRead.action': 'Hepsini okundu işaretle',
+  'center.confirm.clearRead.title': {
+    one: '{count} okunmuş bildirim temizlensin mi?',
+    other: '{count} okunmuş bildirimin hepsi temizlensin mi?',
+  },
+  'center.confirm.clearRead.action': 'Okunmuşları temizle',
+  'center.confirm.clearAll.title': {
+    one: '{count} bildirim temizlensin mi?',
+    other: '{count} bildirimin hepsi temizlensin mi?',
+  },
+  'center.confirm.clearAll.action': 'Hepsini temizle',
+  'center.confirm.scope.selection': 'Yalnızca seçtiğin bildirimlere uygulanır.',
+  'center.confirm.scope.filtered':
+    'Ekranda yüklü olanlara değil, geçerli sekme ve filtrelerle eşleşen her bildirime uygulanır.',
+  'center.confirm.scope.history':
+    'Sekme ve filtreler ne gösterirse göstersin, tüm geçmişe uygulanır.',
+  'center.confirm.clearRead.note':
+    'Hem okunmuş hem kapatılmış bildirimler dahil değildir; onlar Kapatılmış sekmesindedir.',
+  'center.confirm.permanent':
+    'Bu geri alınamaz. Bildirimler ve onlarla saklanan soru ve izin metni Klauvie’den kaldırılır. Oturumlar ve ajanlar etkilenmez.',
+  'center.confirm.keeps': 'Oturumlar ve ajanlar etkilenmez.',
+  'center.confirm.working': 'Çalışıyor…',
 
   // ---- errors
   'error.busy': 'Klauvie şu an meşgul. Biraz sonra yeniden dene.',

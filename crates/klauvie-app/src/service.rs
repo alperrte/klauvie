@@ -20,15 +20,20 @@ use klauvie_integrations::{
     Configuration, Launch, MaintenanceAction, MaintenanceResult, PanelCapability, PipelineError,
     RuntimeError, RuntimeHost, ShutdownOutcome, SilentPendingSummary,
 };
-use klauvie_storage::{DashboardSection, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS, Sections};
+use klauvie_storage::{
+    BulkAction, BulkTarget, DashboardSection, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS,
+    Sections,
+};
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
-    AppError, TrustProblem,
+    AppError, InputField, TrustProblem,
+    center::{self, Projects},
     dto::{
-        ConfigurationRef, DashboardView, HealthView, MutationOutcome, NotificationList,
-        ProviderFilter, Receipt, Revision, SectionKind, SessionNotificationsView, SessionRef,
-        TrustApproval, TrustView,
+        CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
+        ConfigurationRef, DashboardView, HealthView, MAX_SELECTION, MutationOutcome,
+        NotificationChange, NotificationList, ProviderFilter, Receipt, Revision, SectionKind,
+        SessionNotificationsView, SessionRef, TrustApproval, TrustView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
@@ -162,6 +167,19 @@ pub trait DashboardBackend: Send + Sync + 'static {
         list: NotificationList,
     ) -> impl Future<Output = Result<SessionNotificationsView, AppError>> + Send + 'static;
     fn health(&self) -> impl Future<Output = Result<HealthView, AppError>> + Send + 'static;
+    /// A window of the whole notification history with the query's filters, newest first,
+    /// with true totals. Remembers the receipts it shows so later changes can name them.
+    fn notification_center(
+        &self,
+        query: CenterQuery,
+    ) -> impl Future<Output = Result<CenterView, AppError>> + Send + 'static;
+    /// Marks read or unread, dismisses or permanently deletes the named notifications, or
+    /// everything matching a filter up to the last centre read. Never touches sessions, agent
+    /// states, panel trust or hook settings.
+    fn change_notifications(
+        &self,
+        change: NotificationChange,
+    ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static;
     fn mark_read(
         &self,
         receipt: Receipt,
@@ -211,6 +229,8 @@ enum Request {
         Reply<SessionNotificationsView>,
     ),
     Health(Reply<HealthView>),
+    Center(CenterQuery, Reply<CenterView>),
+    Change(NotificationChange, Reply<ChangeOutcome>),
     MarkRead(Receipt, Reply<MutationOutcome>),
     Dismiss(Receipt, Reply<MutationOutcome>),
     AcknowledgePendingSummary(Reply<()>),
@@ -239,6 +259,8 @@ impl Envelope {
             | Request::ShowMoreSessions(_, reply) => answer(reply, error),
             Request::SessionNotifications(_, _, reply) => answer(reply, error),
             Request::Health(reply) => answer(reply, error),
+            Request::Center(_, reply) => answer(reply, error),
+            Request::Change(_, reply) => answer(reply, error),
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
             Request::AcknowledgePendingSummary(reply) | Request::Retry(reply) => {
                 answer(reply, error);
@@ -405,6 +427,24 @@ impl DashboardBackend for RuntimeService {
         self.send(self.config.read_timeout, Request::Health)
     }
 
+    fn notification_center(
+        &self,
+        query: CenterQuery,
+    ) -> impl Future<Output = Result<CenterView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::Center(query, reply)
+        })
+    }
+
+    fn change_notifications(
+        &self,
+        change: NotificationChange,
+    ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Change(change, reply)
+        })
+    }
+
     fn mark_read(
         &self,
         receipt: Receipt,
@@ -510,6 +550,10 @@ struct Actor {
     view_receipts: HashSet<i64>,
     /// Receipts in the most recent drawer view. Mutations accept receipts of either set.
     drawer_receipts: HashSet<i64>,
+    /// Receipts in the most recent notification centre read.
+    center_receipts: HashSet<i64>,
+    /// The newest receipt any centre read considered. A change on a filter cannot go past it.
+    center_through: i64,
     provider: Option<Provider>,
     /// How many sessions each section lists. Kept across views, so a refresh after a data
     /// change reads the same amount from the top of each section: a view never pages over
@@ -545,6 +589,8 @@ impl Actor {
             pending: None,
             view_receipts: HashSet::new(),
             drawer_receipts: HashSet::new(),
+            center_receipts: HashSet::new(),
+            center_through: 0,
             provider: None,
             windows: initial_windows(),
             drawer: None,
@@ -646,6 +692,12 @@ impl Actor {
                     .map(|host| mapping::health_view(&host.health()))
                     .ok_or(self.unavailable);
                 let _ = reply.send(result);
+            }
+            Request::Center(query, reply) => {
+                let _ = reply.send(self.center(&query, deadline).await);
+            }
+            Request::Change(change, reply) => {
+                let _ = reply.send(self.change_notifications(&change, deadline).await);
             }
             Request::MarkRead(receipt, reply) => {
                 let _ = reply.send(self.mutate(receipt, false, deadline).await);
@@ -825,7 +877,10 @@ impl Actor {
     ) -> Result<MutationOutcome, AppError> {
         let host = self.host.as_deref().ok_or(self.unavailable)?;
         let receipt_known = |receipts: &HashSet<i64>| receipts.contains(&receipt.get());
-        if !receipt_known(&self.view_receipts) && !receipt_known(&self.drawer_receipts) {
+        if !receipt_known(&self.view_receipts)
+            && !receipt_known(&self.drawer_receipts)
+            && !receipt_known(&self.center_receipts)
+        {
             return Err(AppError::NotFound);
         }
         // The time comes from this process, never from the UI.
@@ -842,6 +897,125 @@ impl Actor {
         match result {
             MaintenanceResult::NotificationChanged(changed) => Ok(MutationOutcome { changed }),
             _ => Err(AppError::Internal),
+        }
+    }
+
+    /// One read of the centre: the project list first (to resolve names to workspaces), then
+    /// the window, each in its own consistent transaction.
+    async fn center(
+        &mut self,
+        query: &CenterQuery,
+        deadline: Instant,
+    ) -> Result<CenterView, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        if !(1..=CENTER_MAX).contains(&query.limit) {
+            return Err(AppError::InvalidInput {
+                field: InputField::Window,
+            });
+        }
+        let projects =
+            Projects::new(until_deadline(deadline, || host.notification_projects()).await?);
+        let filter = center::filter(&query.filter, &projects, None)?;
+        let snapshot = until_deadline(deadline, || {
+            host.notification_center(filter.clone(), query.limit)
+        })
+        .await?;
+        let revision = self.revision(snapshot.revision);
+        let view = center::view(revision, snapshot, &projects, query.limit < CENTER_MAX)?;
+        self.center_receipts = view
+            .items
+            .iter()
+            .map(|item| item.notification.receipt.get())
+            .collect();
+        if let Some(through) = view.through {
+            self.center_through = self.center_through.max(through.get());
+        }
+        Ok(view)
+    }
+
+    /// A named selection is one atomic transaction. A filter runs in atomic chunks that stop at
+    /// the receipt of the last read, so notifications that arrive meanwhile are never touched.
+    /// When the time budget ends after some chunks the outcome says it is incomplete.
+    async fn change_notifications(
+        &mut self,
+        change: &NotificationChange,
+        deadline: Instant,
+    ) -> Result<ChangeOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let selection = || AppError::InvalidInput {
+            field: InputField::Selection,
+        };
+        // The time comes from this process, never from the UI.
+        let at = SystemTime::now();
+        let action = match change.action {
+            ChangeAction::MarkRead => BulkAction::MarkRead(at),
+            ChangeAction::MarkUnread => BulkAction::MarkUnread,
+            ChangeAction::Dismiss => BulkAction::Dismiss(at),
+            ChangeAction::Delete => BulkAction::Delete,
+        };
+        match &change.target {
+            ChangeTarget::Receipts { receipts } => {
+                if receipts.is_empty() || receipts.len() > MAX_SELECTION {
+                    return Err(selection());
+                }
+                let mut ids: Vec<i64> = receipts.iter().map(|receipt| receipt.get()).collect();
+                ids.sort_unstable();
+                ids.dedup();
+                // Only receipts this UI was shown. One unknown receipt rejects the whole
+                // request before anything changes.
+                let known = |id: &i64| {
+                    self.view_receipts.contains(id)
+                        || self.drawer_receipts.contains(id)
+                        || self.center_receipts.contains(id)
+                };
+                if !ids.iter().all(known) {
+                    return Err(AppError::NotFound);
+                }
+                let outcome = until_deadline(deadline, || {
+                    host.change_notifications(action, BulkTarget::Receipts(ids.clone()))
+                })
+                .await?;
+                Ok(ChangeOutcome {
+                    affected: mapping::count(outcome.affected),
+                    complete: true,
+                })
+            }
+            ChangeTarget::Matching { filter, through } => {
+                if through.get() > self.center_through {
+                    return Err(selection());
+                }
+                let projects =
+                    Projects::new(until_deadline(deadline, || host.notification_projects()).await?);
+                let target =
+                    BulkTarget::Matching(center::filter(filter, &projects, Some(*through))?);
+                let mut affected: u64 = 0;
+                loop {
+                    let step = until_deadline(deadline, || {
+                        host.change_notifications(action, target.clone())
+                    })
+                    .await;
+                    match step {
+                        Ok(outcome) => {
+                            affected += outcome.affected;
+                            if !outcome.more {
+                                break;
+                            }
+                        }
+                        // Chunks already committed stay committed; say so instead of failing.
+                        Err(AppError::Timeout) if affected > 0 => {
+                            return Ok(ChangeOutcome {
+                                affected: mapping::count(affected),
+                                complete: false,
+                            });
+                        }
+                        Err(error) => return Err(error),
+                    }
+                }
+                Ok(ChangeOutcome {
+                    affected: mapping::count(affected),
+                    complete: true,
+                })
+            }
         }
     }
 

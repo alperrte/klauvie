@@ -2,17 +2,17 @@ use std::time::{Duration, Instant, SystemTime};
 
 use klauvie_domain::{ConfigurationId, Provider, SessionKey};
 use klauvie_storage::{
-    ActivityClear, BackupOutcome, CLEANUP_CHUNK, Checkpoint, CleanupStep, DAILY_INTERVAL,
-    NotificationCursor, NotificationHistoryFilter, OverviewRequest, PanelTrustRecord,
-    RetentionDays, Sections, SessionCursor, Storage, StorageError, StorageSize, VACUUM_PAGES,
-    VacuumStep,
+    ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
+    Checkpoint, CleanupStep, DAILY_INTERVAL, NotificationCursor, NotificationHistoryFilter,
+    OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays, Sections, SessionCursor,
+    Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep,
 };
 use tokio::sync::oneshot;
 
 use super::{NORMAL_FLUSH, PipelineError, Priority, Shared};
 use crate::runtime::snapshot::{
-    DataSnapshot, OverviewSnapshot, SessionNotificationsSnapshot, read_data, read_overview,
-    read_session_notifications,
+    CenterSnapshot, DataSnapshot, OverviewSnapshot, SessionNotificationsSnapshot, read_center,
+    read_data, read_overview, read_session_notifications,
 };
 
 const RETRY_IDLE: Duration = Duration::from_secs(2);
@@ -43,6 +43,20 @@ pub enum MaintenanceAction {
         session: SessionKey,
         active: u32,
         dismissed: u32,
+    },
+    /// Read-only. `window` is 1..=`MAX_CENTER_WINDOW`.
+    NotificationCenter {
+        filter: CenterFilter,
+        window: u32,
+    },
+    /// Read-only: workspaces that have notifications, for the project filter.
+    NotificationProjects,
+    /// One bounded, atomic step of a bulk change. Matching targets need `through` and are
+    /// repeated until the outcome has no more work. Only notifications change: sessions,
+    /// events, agent states, trust records and hook settings stay as they are.
+    ChangeNotifications {
+        action: BulkAction,
+        target: BulkTarget,
     },
     MarkRead {
         receipt: i64,
@@ -93,6 +107,9 @@ pub enum MaintenanceResult {
     DashboardOverview(OverviewSnapshot),
     SessionNotifications(SessionNotificationsSnapshot),
     NotificationChanged(bool),
+    NotificationCenter(CenterSnapshot),
+    NotificationProjects(Vec<ProjectCount>),
+    NotificationsChanged(BulkOutcome),
     /// False when a revoked approval was not stored.
     PanelTrustChanged(bool),
 }
@@ -222,6 +239,7 @@ fn execute(
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
+            | MaintenanceAction::ChangeNotifications { .. }
             | MaintenanceAction::PanelTrust(_)
     );
     let kind = action.kind();
@@ -265,6 +283,18 @@ fn execute(
         state
             .notices
             .retain(|notice| !receipts.contains(&notice.receipt_order));
+    }
+    if let Ok(MaintenanceResult::NotificationsChanged(outcome)) = &result {
+        // A deleted notification must not pop up from the live queue afterwards. Registry,
+        // sessions and events stay as they are.
+        let removed: Vec<u64> = outcome
+            .removed
+            .iter()
+            .filter_map(|id| u64::try_from(*id).ok())
+            .collect();
+        state
+            .notices
+            .retain(|notice| !removed.contains(&notice.receipt_order));
     }
     if result.is_ok() && writes_data {
         shared.publish_revision();
@@ -363,6 +393,19 @@ fn perform(
             MaintenanceResult::SessionNotifications(read_session_notifications(
                 data, revision, live,
             )?)
+        }
+        MaintenanceAction::NotificationCenter { filter, window } => {
+            let page = storage.notification_center(&filter, window)?;
+            let revision = *shared.revision.borrow();
+            MaintenanceResult::NotificationCenter(read_center(page, revision)?)
+        }
+        MaintenanceAction::NotificationProjects => {
+            MaintenanceResult::NotificationProjects(storage.notification_projects()?)
+        }
+        MaintenanceAction::ChangeNotifications { action, target } => {
+            MaintenanceResult::NotificationsChanged(storage.transaction(|tx| {
+                tx.change_notifications(action, &target, klauvie_storage::BULK_CHUNK)
+            })?)
         }
         MaintenanceAction::MarkRead { receipt, at } => MaintenanceResult::NotificationChanged(
             storage.transaction(|tx| tx.mark_notification_read(receipt, at))?,

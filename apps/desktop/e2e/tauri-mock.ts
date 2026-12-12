@@ -2,11 +2,13 @@
 // bundle runs, so the bundle under test is the one that ships. Never imported by src/.
 import type { Page } from '@playwright/test';
 
-import type { DashboardView, TrustView } from '../src/api/types';
+import type { CenterItem, DashboardView, TrustView } from '../src/api/types';
 
 export interface MockSetup {
   dashboard: DashboardView;
   trust: TrustView;
+  /** The stored notification history behind the Notifications screen (KL-011). */
+  history?: CenterItem[];
   /** Commands that reject, with the typed error the backend would send. */
   failures?: Record<string, unknown>;
 }
@@ -28,6 +30,59 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
     const bump = () => {
       state.dashboard.revision = String(BigInt(state.dashboard.revision) + 1n);
     };
+    // The stored history behind the notification centre. Like the real service, a change here
+    // bumps the revision and moves the dashboard's counters and desk notes; sessions never change.
+    const history: Json[] = state.history ?? [];
+    const kindOf = (n: Json) =>
+      n.kind.kind === 'readyToReview'
+        ? 'readyToReview'
+        : n.kind.attention === 'other'
+          ? 'otherAttention'
+          : n.kind.attention;
+    const order = (a: Json, b: Json) =>
+      b.notification.createdAt - a.notification.createdAt ||
+      Number(BigInt(b.notification.receipt) - BigInt(a.notification.receipt));
+    const stateOf = (n: Json) => (n.dismissedAt ? 'dismissed' : n.readAt ? 'read' : 'unread');
+    const matches = (item: Json, f: Json, ignoreStatus = false) => {
+      const n = item.notification;
+      const needle = f.search?.toLowerCase();
+      return (
+        (ignoreStatus || f.status === 'all' || stateOf(n) === f.status) &&
+        (f.provider === 'all' || n.provider === f.provider) &&
+        (f.project === null || item.projectName === f.project) &&
+        (f.kind === null || kindOf(n) === f.kind) &&
+        (f.since === null || n.createdAt >= f.since) &&
+        (f.until === null || n.createdAt < f.until) &&
+        (!needle || (item.projectName ?? '').toLowerCase().includes(needle))
+      );
+    };
+    const tally = (list: Json[]) => ({
+      unread: list.filter((i) => stateOf(i.notification) === 'unread').length,
+      read: list.filter((i) => stateOf(i.notification) === 'read').length,
+      dismissed: list.filter((i) => stateOf(i.notification) === 'dismissed').length,
+    });
+    const syncDashboard = () => {
+      const rows = new Map<string, Json>();
+      for (const { notification: n } of history) {
+        const key = [n.provider, JSON.stringify(n.kind), n.priority, !!n.readAt, !!n.dismissedAt];
+        const row = rows.get(key.join('|')) ?? {
+          provider: n.provider,
+          kind: n.kind,
+          priority: n.priority,
+          read: !!n.readAt,
+          dismissed: !!n.dismissedAt,
+          count: 0,
+        };
+        row.count += 1;
+        rows.set(key.join('|'), row);
+      }
+      state.dashboard.notificationCounts = [...rows.values()];
+      const alive = new Map(history.map((i) => [i.notification.receipt, i.notification]));
+      state.dashboard.notifications = state.dashboard.notifications
+        .filter((n: Json) => alive.has(n.receipt))
+        .map((n: Json) => ({ ...n, ...alive.get(n.receipt) }));
+    };
+    if (history.length) syncDashboard();
     const mine = (sessionId: string) =>
       state.dashboard.notifications.filter((n: Json) => n.sessionId === sessionId);
     const find = (receipt: string) =>
@@ -120,6 +175,63 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
           if (c.configurationId === configuration.configurationId) c.trusted = false;
         }
         return state.trust;
+      },
+      notification_center: ({ query }) => {
+        const found = history.filter((i) => matches(i, query.filter)).sort(order);
+        const shown = found.slice(0, query.limit);
+        const names = new Map<string, number>();
+        for (const i of history) {
+          if (i.projectName) names.set(i.projectName, (names.get(i.projectName) ?? 0) + 1);
+        }
+        const newest = history.reduce(
+          (max, i) => (BigInt(i.notification.receipt) > max ? BigInt(i.notification.receipt) : max),
+          0n,
+        );
+        return {
+          revision: state.dashboard.revision,
+          items: shown,
+          total: found.length,
+          more: found.length > shown.length,
+          canGrow: query.limit < 500,
+          through: history.length ? String(newest) : null,
+          counts: tally(history.filter((i) => matches(i, query.filter, true))),
+          totals: tally(history),
+          projects: [...names]
+            .map(([name, count]) => ({ name, count }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+        };
+      },
+      change_notifications: ({ change }) => {
+        const target =
+          change.target.kind === 'receipts'
+            ? history.filter((i) => change.target.receipts.includes(i.notification.receipt))
+            : history.filter(
+                (i) =>
+                  BigInt(i.notification.receipt) <= BigInt(change.target.through) &&
+                  matches(i, change.target.filter),
+              );
+        let affected = 0;
+        for (const item of target) {
+          const n = item.notification;
+          if (change.action === 'delete') {
+            history.splice(history.indexOf(item), 1);
+            affected += 1;
+          } else if (change.action === 'markRead' && !n.readAt && !n.dismissedAt) {
+            n.readAt = Date.now();
+            affected += 1;
+          } else if (change.action === 'markUnread' && n.readAt && !n.dismissedAt) {
+            n.readAt = null;
+            affected += 1;
+          } else if (change.action === 'dismiss' && !n.dismissedAt) {
+            n.dismissedAt = Date.now();
+            affected += 1;
+          }
+        }
+        if (affected) {
+          syncDashboard();
+          bump();
+        }
+        return { affected, complete: true };
       },
       set_tray_language: () => null,
       'plugin:event|listen': () => 1,

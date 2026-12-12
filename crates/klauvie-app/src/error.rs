@@ -13,6 +13,14 @@ pub enum InputField {
     Receipt,
     Session,
     Configuration,
+    /// Search text, project name or kind of a notification centre query.
+    Query,
+    /// Dates of a query: before 1970, or `since` after `until`.
+    Range,
+    /// The window size of a query.
+    Window,
+    /// The target of a bulk change: empty, too large or beyond the last read.
+    Selection,
 }
 
 /// Why a trust change was refused. Nothing was stored or changed.

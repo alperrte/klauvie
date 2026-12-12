@@ -178,6 +178,80 @@ export interface MutationOutcome {
   changed: boolean;
 }
 
+// Notification centre (KL-011; crates/klauvie-app/src/dto/center.rs).
+
+/** The state tabs. A dismissed notification is dismissed whether or not it was read. */
+export type CenterStatus = 'all' | 'unread' | 'read' | 'dismissed';
+export type CenterKind = 'question' | 'permission' | 'otherAttention' | 'readyToReview';
+
+/** Which notifications a read or a bulk change covers. `since` is inclusive, `until` exclusive. */
+export interface CenterFilterInput {
+  status: CenterStatus;
+  provider: ProviderFilter;
+  /** A project display name from `CenterView.projects`, never a path. */
+  project: string | null;
+  kind: CenterKind | null;
+  since: Millis | null;
+  until: Millis | null;
+  search: string | null;
+}
+
+export interface CenterQuery {
+  filter: CenterFilterInput;
+  /** How many notifications to load, newest first: 1 to 500. */
+  limit: number;
+}
+
+export interface CenterCounts {
+  unread: number;
+  read: number;
+  dismissed: number;
+}
+
+export interface CenterItem {
+  notification: NotificationItem;
+  projectName: string | null;
+}
+
+export interface CenterProject {
+  name: string;
+  count: number;
+}
+
+export interface CenterView {
+  revision: Revision;
+  items: CenterItem[];
+  /** Notifications that match every filter, loaded or not. */
+  total: number;
+  more: boolean;
+  canGrow: boolean;
+  /** The newest receipt this read considered; a change on a filter names it. */
+  through: Receipt | null;
+  /** States under every filter except the status tab. */
+  counts: CenterCounts;
+  /** States of the whole history. */
+  totals: CenterCounts;
+  projects: CenterProject[];
+}
+
+export type ChangeAction = 'markRead' | 'markUnread' | 'dismiss' | 'delete';
+
+export type ChangeTarget =
+  | { kind: 'receipts'; receipts: Receipt[] }
+  | { kind: 'matching'; filter: CenterFilterInput; through: Receipt };
+
+export interface NotificationChange {
+  action: ChangeAction;
+  target: ChangeTarget;
+}
+
+export interface ChangeOutcome {
+  /** Notifications this call changed. Stale or already changed ones are not counted. */
+  affected: number;
+  /** False when the time budget ended first: repeat the change to finish it. */
+  complete: boolean;
+}
+
 // Panel trust (DESKTOP.md "PanelTrust").
 
 export interface ConfigurationRef {
@@ -250,7 +324,8 @@ export interface TrustApproval {
 
 // Errors (crates/klauvie-app/src/error.rs). They never carry paths or payloads.
 
-export type InputField = 'receipt' | 'session' | 'configuration';
+export type InputField =
+  'receipt' | 'session' | 'configuration' | 'query' | 'range' | 'window' | 'selection';
 export type FolderProblem =
   'noWorkspace' | 'invalid' | 'networkLocation' | 'notFound' | 'openFailed' | 'unsupported';
 export type TrustProblem =

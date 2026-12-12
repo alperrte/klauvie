@@ -8,12 +8,14 @@ use klauvie_app::{
     AppError, FolderProblem, InputField, TrustProblem,
     dto::{
         ActivityCategoryView, ActivityView, AgentStateView, AttentionView, CapabilityOptionView,
-        CapabilityView, ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView,
-        HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationContentView,
-        NotificationCountView, NotificationItem, NotificationKindView, NotificationList,
-        PendingSummaryView, PermissionOperationView, PhaseView, PriorityView, ProviderFilter,
-        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Revision,
-        ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
+        CapabilityView, CenterCounts, CenterFilterInput, CenterItem, CenterKind, CenterProject,
+        CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
+        ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView, HealthView,
+        IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationChange,
+        NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
+        NotificationList, PendingSummaryView, PermissionOperationView, PhaseView, PriorityView,
+        ProviderFilter, ProviderHealthView, ProviderView, QuestionOptionView, QuestionView,
+        Receipt, Revision, ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
         SessionNotificationsView, SessionRef, SessionView, StorageHealthView, SurfaceView,
         TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
     },
@@ -338,6 +340,111 @@ fn folder_and_trust_errors_carry_only_a_reason() {
         serde_json::to_value(AppError::RateLimited).unwrap(),
         serde_json::json!({ "kind": "rateLimited" })
     );
+}
+
+fn center_sample() -> CenterView {
+    CenterView {
+        revision: Revision(UNSAFE_IN_JS),
+        items: vec![CenterItem {
+            notification: question_notification(),
+            project_name: Some("demo-repo".into()),
+        }],
+        total: 120,
+        more: true,
+        can_grow: true,
+        through: Some(Receipt::new(i64::MAX).unwrap()),
+        counts: CenterCounts {
+            unread: 5,
+            read: 100,
+            dismissed: 15,
+        },
+        totals: CenterCounts {
+            unread: 9,
+            read: 120,
+            dismissed: 30,
+        },
+        projects: vec![CenterProject {
+            name: "demo-repo".into(),
+            count: 159,
+        }],
+    }
+}
+
+#[test]
+fn center_json_matches_the_shared_sample() {
+    matches_sample("center", &center_sample());
+}
+
+#[test]
+fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
+    use serde_json::from_str;
+    let query: CenterQuery = from_str(
+        r#"{ "filter": { "status": "unread", "provider": "codex", "project": "demo",
+             "kind": "otherAttention", "since": 1, "until": 2, "search": "x" }, "limit": 50 }"#,
+    )
+    .unwrap();
+    assert_eq!(query.filter.status, CenterStatus::Unread);
+    assert_eq!(query.filter.kind, Some(CenterKind::OtherAttention));
+    assert_eq!(query.limit, 50);
+    // Missing filter fields mean "no filter".
+    let all: CenterQuery = from_str(r#"{ "filter": {}, "limit": 1 }"#).unwrap();
+    assert_eq!(all.filter, CenterFilterInput::default());
+    assert!(from_str::<CenterQuery>(r#"{ "filter": {}, "limit": 1, "path": "C:\\" }"#).is_err());
+    assert!(
+        from_str::<CenterQuery>(r#"{ "filter": { "workspace": "C:\\" }, "limit": 1 }"#).is_err()
+    );
+
+    let selected: NotificationChange = from_str(
+        r#"{ "action": "delete", "target": { "kind": "receipts", "receipts": ["3", "4"] } }"#,
+    )
+    .unwrap();
+    assert_eq!(selected.action, ChangeAction::Delete);
+    assert_eq!(
+        selected.target,
+        ChangeTarget::Receipts {
+            receipts: vec![Receipt::new(3).unwrap(), Receipt::new(4).unwrap()]
+        }
+    );
+    let matching: NotificationChange = from_str(
+        r#"{ "action": "markRead", "target": { "kind": "matching",
+             "filter": { "status": "unread" }, "through": "9" } }"#,
+    )
+    .unwrap();
+    assert!(matches!(matching.target, ChangeTarget::Matching { .. }));
+    // Receipts are canonical strings, never numbers; unknown target fields are refused.
+    assert!(
+        from_str::<NotificationChange>(
+            r#"{ "action": "delete", "target": { "kind": "receipts", "receipts": [3] } }"#
+        )
+        .is_err()
+    );
+    assert!(
+        from_str::<NotificationChange>(
+            r#"{ "action": "delete", "target": { "kind": "receipts", "receipts": ["3"], "all": true } }"#
+        )
+        .is_err()
+    );
+    assert!(
+        from_str::<NotificationChange>(
+            r#"{ "action": "wipe", "target": { "kind": "receipts", "receipts": ["3"] } }"#
+        )
+        .is_err()
+    );
+    assert_eq!(
+        wire(ChangeOutcome {
+            affected: 2,
+            complete: false
+        }),
+        serde_json::json!({ "affected": 2, "complete": false })
+    );
+    for (value, expected) in [
+        (wire(CenterStatus::Dismissed), "dismissed"),
+        (wire(CenterKind::ReadyToReview), "readyToReview"),
+        (wire(ChangeAction::MarkUnread), "markUnread"),
+        (wire(InputField::Selection), "selection"),
+    ] {
+        assert_eq!(value, serde_json::json!(expected));
+    }
 }
 
 fn sample_path(name: &str) -> PathBuf {

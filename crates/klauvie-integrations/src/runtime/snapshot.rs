@@ -2,12 +2,13 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    Activity, AgentState, AttentionContent, Provider, SessionKey, SessionLifecycle, SessionMetadata,
+    Activity, AgentState, AttentionContent, Provider, SessionKey, SessionLifecycle,
+    SessionMetadata, WorkspaceId,
 };
 use klauvie_storage::{
-    DashboardOverview, HistoryPage, LastKnownSession, NotificationCount, NotificationCursor,
-    OverviewSection, Sections, SessionCount, SessionCursor, SessionNotifications, StorageError,
-    StoredNotification,
+    CenterPage, DashboardOverview, HistoryPage, LastKnownSession, NotificationCount,
+    NotificationCursor, OverviewSection, Sections, SessionCount, SessionCursor,
+    SessionNotifications, StatusCounts, StorageError, StoredNotification,
 };
 
 /// Signed milliseconds since 1970-01-01T00:00:00Z. Storage keeps microsecond precision.
@@ -123,6 +124,54 @@ pub struct SessionNotificationsSnapshot {
     /// Dismissed: newest first.
     pub dismissed: Vec<NotificationSummary>,
     pub dismissed_total: u64,
+}
+
+/// One notification of the centre with the workspace of its session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CenterEntry {
+    pub notification: NotificationSummary,
+    pub workspace: Option<WorkspaceId>,
+}
+
+/// A window of the notification centre, newest first, read in one transaction at one revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CenterSnapshot {
+    pub revision: u64,
+    pub entries: Vec<CenterEntry>,
+    /// Notifications that match every filter, loaded or not.
+    pub total: u64,
+    pub more: bool,
+    /// The highest receipt this read considered. Bulk changes on a filter stop here.
+    pub through: i64,
+    /// States under every filter except the read and dismissal ones.
+    pub counts: StatusCounts,
+    /// States of the whole history.
+    pub totals: StatusCounts,
+}
+
+pub(crate) fn read_center(
+    page: CenterPage,
+    revision: u64,
+) -> klauvie_storage::Result<CenterSnapshot> {
+    let entries = page
+        .records
+        .into_iter()
+        .map(|record| {
+            Ok(CenterEntry {
+                notification: notice(record.notification)?,
+                workspace: record.workspace,
+            })
+        })
+        .collect::<klauvie_storage::Result<_>>()?;
+    Ok(CenterSnapshot {
+        revision,
+        entries,
+        total: page.total,
+        more: page.more,
+        through: page.through,
+        counts: page.counts,
+        totals: page.totals,
+    })
 }
 
 pub(crate) fn read_overview(

@@ -17,6 +17,7 @@ export const en = {
   'common.closePanel': 'Close panel',
   'common.selectEmpty': 'Nothing to choose from.',
   'common.selected': '{label} selected',
+  'common.cancel': 'Cancel',
   'count.sessions': { one: '{count} session', other: '{count} sessions' },
 
   // ---- language selector (header)
@@ -26,7 +27,12 @@ export const en = {
   // ---- shell
   'nav.main': 'Main navigation',
   'nav.sessions': 'Sessions',
+  'nav.notifications': 'Notifications',
   'nav.integrations': 'Integrations',
+  'nav.unread': {
+    one: '{count} unread notification',
+    other: '{count} unread notifications',
+  },
   'nav.waiting': {
     one: '{count} session is waiting for you',
     other: '{count} sessions are waiting for you',
@@ -373,6 +379,158 @@ export const en = {
   'integrations.record.revoke': 'Revoke trust',
   'integrations.record.revokeAsk': 'Revoke trust…',
   'integrations.record.cancel': 'Cancel',
+
+  // ---- notification centre (KL-011)
+  'center.search.label': 'Search notifications',
+  'center.search.placeholder': 'Search projects and questions',
+  'center.search.clear': 'Clear search',
+  'center.manage': 'Whole-history actions',
+  'center.manage.markAllRead': 'Mark all unread as read · whole history',
+  'center.manage.clearRead': 'Clear read notifications · whole history',
+  'center.manage.clearAll': 'Clear all notifications · whole history',
+  'center.tabs': 'Show notifications',
+  'center.tab.all': 'All',
+  'center.tab.unread': 'Unread',
+  'center.tab.read': 'Read',
+  'center.tab.dismissed': 'Dismissed',
+  'center.filters': 'Filters',
+  'center.filter.provider': 'Provider',
+  'center.filter.project': 'Project',
+  'center.filter.kind': 'Type',
+  'center.filter.date': 'Date',
+  'center.filter.allProjects': 'All projects',
+  'center.filter.allKinds': 'All types',
+  'center.filter.clear': 'Clear filters',
+  'center.date.any': 'Any time',
+  'center.date.today': 'Today',
+  'center.date.yesterday': 'Yesterday',
+  'center.date.week': 'Last 7 days',
+  'center.date.month': 'Last 30 days',
+  'center.today': 'Today',
+  'center.yesterday': 'Yesterday',
+  'center.list': 'Notifications',
+  'center.loading': 'Loading notifications',
+  'center.loadFailed': "Notifications couldn't be loaded. Your agents aren't affected.",
+  'center.summary': {
+    one: '{count} notification',
+    other: '{count} notifications',
+  },
+  'center.shown': 'Showing {shown} of {total}',
+  'center.capped': 'Showing the newest {max}. Narrow the filters to reach older ones.',
+  'count.notifications': { one: '{count} notification', other: '{count} notifications' },
+
+  'center.select.row': 'Select: {project}, {kind}, {when}',
+  'center.select.all': 'Select all shown',
+  'center.select.count': { one: '{count} selected', other: '{count} selected' },
+  'center.select.clear': 'Clear selection',
+  'center.select.allShown': {
+    one: 'The notification shown is selected.',
+    other: 'All {count} shown are selected.',
+  },
+  'center.select.pickMatching': 'Select all {total} that match',
+  'center.select.matchingOn': {
+    one: 'The one notification matching these filters is selected.',
+    other:
+      'All {count} notifications matching these filters are selected, including those not shown.',
+  },
+  'center.select.onlyShown': 'Select only the ones shown',
+  'center.bulk': 'Actions for the selection',
+  'center.act.markRead': 'Mark as read',
+  'center.act.markUnread': 'Mark as unread',
+  'center.act.dismiss': 'Dismiss',
+  'center.act.delete': 'Delete',
+
+  'center.row.markRead': 'Mark as read: {project}',
+  'center.row.markUnread': 'Mark as unread: {project}',
+  'center.row.dismiss': 'Dismiss: {project}',
+  'center.row.delete': 'Delete: {project}',
+  'center.row.open': 'Open details: {project}',
+  'center.row.show': 'Show content: {project}',
+  'center.row.hide': 'Hide content: {project}',
+  'center.row.show.short': 'Content',
+  'center.row.hide.short': 'Hide',
+  'center.row.noContent': 'No question or permission text was saved for this note.',
+  'center.state.unread': 'Unread',
+  'center.state.read': 'Read',
+  'center.state.dismissed': 'Dismissed',
+
+  'center.empty.none.title': 'No notes yet, Boss.',
+  'center.empty.none.body':
+    "When an agent needs you or stops for review, I'll leave a note. It stays here after you've read it.",
+  'center.empty.filtered.title': 'Nothing matches that.',
+  'center.empty.filtered.body': 'Loosen a filter or try other words.',
+  'center.empty.unread.title': 'All caught up, Boss.',
+  'center.empty.unread.body': 'No unread notes. The ones you read are under Read.',
+  'center.empty.read.title': 'No read notes.',
+  'center.empty.read.body': 'Notes you have read wait here until you clear them.',
+  'center.empty.dismissed.title': 'Nothing dismissed.',
+  'center.empty.dismissed.body': 'Dismissed notes wait here until you delete them.',
+
+  'center.toast.markRead': {
+    one: '{count} notification marked as read',
+    other: '{count} notifications marked as read',
+  },
+  'center.toast.markUnread': {
+    one: '{count} notification marked as unread',
+    other: '{count} notifications marked as unread',
+  },
+  'center.toast.dismiss': {
+    one: '{count} notification dismissed',
+    other: '{count} notifications dismissed',
+  },
+  'center.toast.delete': {
+    one: '{count} notification deleted',
+    other: '{count} notifications deleted',
+  },
+  'center.toast.none': 'Nothing needed changing.',
+  'center.toast.partial': 'Changed {count} so far. Run it again to finish.',
+
+  'center.confirm.markRead.title': {
+    one: 'Mark {count} notification as read?',
+    other: 'Mark {count} notifications as read?',
+  },
+  'center.confirm.markRead.action': 'Mark as read',
+  'center.confirm.markUnread.title': {
+    one: 'Mark {count} notification as unread?',
+    other: 'Mark {count} notifications as unread?',
+  },
+  'center.confirm.markUnread.action': 'Mark as unread',
+  'center.confirm.dismiss.title': {
+    one: 'Dismiss {count} notification?',
+    other: 'Dismiss {count} notifications?',
+  },
+  'center.confirm.dismiss.action': 'Dismiss',
+  'center.confirm.delete.title': {
+    one: 'Delete {count} notification?',
+    other: 'Delete {count} notifications?',
+  },
+  'center.confirm.delete.action': 'Delete permanently',
+  'center.confirm.markAllRead.title': {
+    one: 'Mark {count} unread notification as read?',
+    other: 'Mark all {count} unread notifications as read?',
+  },
+  'center.confirm.markAllRead.action': 'Mark all as read',
+  'center.confirm.clearRead.title': {
+    one: 'Clear {count} read notification?',
+    other: 'Clear all {count} read notifications?',
+  },
+  'center.confirm.clearRead.action': 'Clear read',
+  'center.confirm.clearAll.title': {
+    one: 'Clear {count} notification?',
+    other: 'Clear all {count} notifications?',
+  },
+  'center.confirm.clearAll.action': 'Clear all',
+  'center.confirm.scope.selection': 'Applies to exactly the notifications you selected.',
+  'center.confirm.scope.filtered':
+    'Applies to everything matching the current tab and filters, not only the ones loaded on screen.',
+  'center.confirm.scope.history':
+    'Applies to the whole history, whatever the tab and filters show.',
+  'center.confirm.clearRead.note':
+    'Read notifications that were also dismissed are not included; they are under Dismissed.',
+  'center.confirm.permanent':
+    "This can't be undone. The notifications and the question and permission text saved with them are removed from Klauvie. Sessions and agents aren't affected.",
+  'center.confirm.keeps': "Sessions and agents aren't affected.",
+  'center.confirm.working': 'Working…',
 
   // ---- errors (typed backend errors are mapped to these; the error kinds themselves never change)
   'error.busy': 'Klauvie is busy right now. Try again in a moment.',

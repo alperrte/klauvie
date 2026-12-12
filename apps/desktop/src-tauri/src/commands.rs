@@ -4,9 +4,9 @@
 use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService,
     dto::{
-        ConfigurationRef, DashboardView, HealthView, MutationOutcome, NotificationList,
-        ProviderFilter, Receipt, SectionKind, SessionNotificationsView, SessionRef, TrustApproval,
-        TrustView,
+        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, HealthView,
+        MutationOutcome, NotificationChange, NotificationList, ProviderFilter, Receipt,
+        SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
     },
 };
 use tauri::State;
@@ -72,6 +72,25 @@ pub async fn mark_read(
 #[tauri::command]
 pub async fn dismiss(service: Service<'_>, receipt: Receipt) -> Result<MutationOutcome, AppError> {
     service.dismiss(receipt).await
+}
+
+/// A window of the notification history with filters. The UI sends a project name, never a path.
+#[tauri::command]
+pub async fn notification_center(
+    service: Service<'_>,
+    query: CenterQuery,
+) -> Result<CenterView, AppError> {
+    service.notification_center(query).await
+}
+
+/// Marks, dismisses or permanently deletes notifications. Touches no session, agent state,
+/// trust record or hook setting.
+#[tauri::command]
+pub async fn change_notifications(
+    service: Service<'_>,
+    change: NotificationChange,
+) -> Result<ChangeOutcome, AppError> {
+    service.change_notifications(change).await
 }
 
 #[tauri::command]

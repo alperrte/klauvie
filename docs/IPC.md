@@ -40,3 +40,17 @@ Exit, dinleyiciyi ve bağlantı kabulünü iptal eder. Yazıcının önceden ald
 ## KL-010 · Bildirim içeriği
 
 Gözlem mesajı isteğe bağlı, sınırlı bir `content` alanı taşır. Mesajın tamamı 4096 bayt sınırını aşarsa forwarder içeriği adım adım küçültür: önce seçenek açıklamaları, sonra seçenekler, sonra ilk soru dışındakiler çıkarılır. İzin özetinde açıklama çıkarılır. Yine sığmazsa içerik hiç gönderilmez ve olayın kendisi her durumda iletilir. Alıcı içeriği domain kurucularıyla yeniden temizler ve sınırlar. Olay türüyle uyuşmayan veya bir kuralı bozan içerik tümüyle atılır, bildirim genel metinle devam eder.
+
+## KL-011 · Bildirim merkezi komutları
+
+İki yeni tipli komut vardır. İkisi de yalnızca ana pencerenin yetki dosyasında (`allow-notification-center`, `allow-change-notifications`) açıktır; başka komut, olay veya dosya yetkisi eklenmedi.
+
+| Komut | Girdi | Çıktı |
+| --- | --- | --- |
+| `notification_center` | `CenterQuery`: `filter` (durum, sağlayıcı, proje **adı**, tür, `since` dahil / `until` hariç, arama) ve `limit` (1–500) | `CenterView`: en yeni önce `items`, eşleşen `total`, `more`, `canGrow`, `through`, sekme sayaçları (`counts`: sekme dışındaki filtrelerle, `totals`: tüm geçmiş) ve proje listesi |
+| `change_notifications` | `NotificationChange`: `action` (`markRead`, `markUnread`, `dismiss`, `delete`) ve `target` | `ChangeOutcome`: `affected` ve `complete` |
+
+- **Hedef.** `receipts` en çok 500 makbuz taşır ve tek atomik işlemdir. Makbuzlar yalnızca bu arayüze gösterilmiş olanlardan olmalıdır; bilinmeyen bir makbuz isteğin tamamını `NotFound` ile reddeder, hiçbir şey değişmez. `matching` bir filtre ve `through` taşır; `through` arayüzün okuduğu en yeni makbuzdur, daha yenisi (okumadan sonra gelen bildirimler) asla değişmez. Filtre en çok 500'lük atomik parçalar halinde uygulanır. Süre bütçesi biterse yazılan parçalar kalır ve `complete: false` döner; arayüz bunu "kısmen yapıldı" diye söyler.
+- **Bayat makbuz.** Silinmiş ya da zaten o durumda olan bildirim sayıya girmez. Eşzamanlı iki değişiklikte ikincisi 0 satır etkiler ve hata değildir. Arayüz "değiştirilecek bir şey yoktu" der.
+- **Güvenlik.** Proje filtresi yol değil ad taşır; arama 64 karakterle sınırlıdır; zaman damgalarını ve zamanı arayüz değil bu süreç koyar. Hiçbir komut oturum, ajan durumu, PanelTrust kaydı veya hook yapılandırması değiştirmez.
+- Hata alanları: `InputField` `Query`, `Range`, `Window` ve `Selection` değerleriyle genişledi. Sözleşme örneği `crates/klauvie-app/tests/contract/center.sample.json` dosyasındadır ve Rust ile TypeScript testlerinde aynı JSON okunur.
