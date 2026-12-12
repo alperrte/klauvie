@@ -20,6 +20,7 @@
     "allow-panel-trust",
     "allow-check-panel-trust",
     "allow-approve-panel-trust",
-    "allow-revoke-panel-trust"
+    "allow-revoke-panel-trust",
+    "allow-set-tray-language"
   ]
 }

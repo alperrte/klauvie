@@ -11,6 +11,8 @@ use klauvie_app::{
 };
 use tauri::State;
 
+use crate::tray::{TrayItems, TrayLanguage};
+
 /// The platform's folder opener, kept in Tauri state.
 pub struct Opener(pub Box<dyn FolderOpener>);
 
@@ -123,4 +125,12 @@ pub async fn revoke_panel_trust(
     configuration: ConfigurationRef,
 ) -> Result<TrustView, AppError> {
     service.revoke_trust(configuration).await
+}
+
+/// Switches the tray menu language. The front end sends `"en"` or `"tr"`; any other value is
+/// refused and the menu stays as it was. Changes no state other than the two menu texts.
+#[tauri::command]
+pub fn set_tray_language(tray: State<'_, TrayItems>, language: String) -> Result<(), AppError> {
+    let language = TrayLanguage::from_tag(&language).ok_or(AppError::Internal)?;
+    tray.set_language(language).map_err(|_| AppError::Internal)
 }

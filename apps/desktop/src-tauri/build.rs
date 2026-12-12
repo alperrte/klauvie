@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     "check_panel_trust",
     "approve_panel_trust",
     "revoke_panel_trust",
+    "set_tray_language",
 ];
 
 fn main() {
