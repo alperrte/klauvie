@@ -460,6 +460,7 @@ fn session_list(
     while let Some(row) = rows.next()? {
         records.push(notifications::decode(row)?);
     }
+    crate::notification_content::attach(connection, &mut records)?;
     Ok(records)
 }
 

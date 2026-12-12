@@ -10,7 +10,8 @@ use klauvie_core::{
     SignalEvidence,
 };
 use klauvie_domain::{
-    Activity, AttentionKind, ConfigurationId, EventKind, NormalizedEvent, Provider,
+    Activity, AttentionContent, AttentionKind, ConfigurationId, EventKind, NormalizedEvent,
+    Provider,
 };
 use klauvie_ipc::{Ack, Delivery, HEALTH_PROBE};
 
@@ -181,7 +182,14 @@ impl EventReceiver {
         if body == HEALTH_PROBE {
             return result(Ack::Healthy);
         }
-        let Some((event, evidence, receipt)) = prepare(body, now, &self.panel_trust) else {
+        // The in-memory receiver keeps no notification content.
+        let Some(Prepared {
+            event,
+            evidence,
+            receipt,
+            ..
+        }) = prepare(body, now, &self.panel_trust)
+        else {
             return result(Ack::Rejected);
         };
         match self.registry.ingest_with_evidence(event, evidence) {
@@ -385,12 +393,22 @@ impl PersistentEventReceiver {
         if body == HEALTH_PROBE {
             return Ok((Ack::Healthy, None));
         }
-        let Some((event, evidence, receipt)) = prepare(body, now, &self.trust()) else {
+        let Some(Prepared {
+            event,
+            evidence,
+            receipt,
+            content,
+        }) = prepare(body, now, &self.trust())
+        else {
             return Ok((Ack::Rejected, None));
         };
         let provider = event.provider;
         self.note_provider(provider, ProviderHealth::AuthenticatedLocalTransport);
-        let ack = self.coordinator.submit(event, evidence)?.result().await?;
+        let ack = self
+            .coordinator
+            .submit_with_content(event, evidence, content)?
+            .result()
+            .await?;
         // An untrusted Stop is observed only and queued; its delivery still confirms the
         // connection, without state or notifications.
         let receipt = receipt.filter(|_| matches!(ack, Ack::Durable | Ack::Queued));
@@ -446,12 +464,17 @@ fn trust_keys(
         .collect()
 }
 
-fn prepare(
-    body: &[u8],
-    now: SystemTime,
-    panel_trust: &[PanelTrust],
-) -> Option<(NormalizedEvent, SignalEvidence, Option<PanelDelivery>)> {
-    let observation = decode_observation(body).ok()?;
+struct Prepared {
+    event: NormalizedEvent,
+    evidence: SignalEvidence,
+    receipt: Option<PanelDelivery>,
+    /// Already validated by the wire decoder; stored only with a matching notification.
+    content: Option<AttentionContent>,
+}
+
+fn prepare(body: &[u8], now: SystemTime, panel_trust: &[PanelTrust]) -> Option<Prepared> {
+    let mut observation = decode_observation(body).ok()?;
+    let content = observation.content.take();
     let verified = panel_trust.iter().any(|trust| trust.covers(&observation));
     let evidence = if verified {
         SignalEvidence::LiveVerified
@@ -470,11 +493,12 @@ fn prepare(
     } else {
         None
     };
-    Some((
-        normalize_observation(observation, None, now),
+    Some(Prepared {
+        event: normalize_observation(observation, None, now),
         evidence,
         receipt,
-    ))
+        content,
+    })
 }
 
 /// Read-only health check. A successful probe verifies the receiver, not panel delivery.
