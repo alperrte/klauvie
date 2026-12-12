@@ -92,3 +92,13 @@ V6 üç `STRICT` tablo ekler: `notification_content` (biçim, kısaltıldı bayr
 - Bayt sınırları `CHECK` ile korunur: başlık 48, soru 400, seçenek etiketi 120, seçenek açıklaması 240, araç 64, hedef 160, program 32, açıklama 200. Soru ve seçenek sayısı en çok 4'tür. Bir bildirimin içeriği toplam 8 KiB'ı aşamaz.
 - İçerik yalnızca bildirim türü içerikle eşleşiyorsa yazılır (soru içeriği soru bildirimine, izin özeti izin bildirimine). Okumada metinler sınırlarına göre yeniden denetlenir. Kuralı bozan bir satır, diğer şema bozulmalarında olduğu gibi `InvalidSchema` olarak raporlanır.
 - Ham hook payload'ı, komut satırı, dosya içeriği ve ortam değişkenleri saklanmaz.
+
+## Bildirim merkezi sorguları (KL-011)
+
+Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum bölümlemesiyle yapılır: kapatılmış > okunmuş > okunmamış. Bir bildirim tek bir durumdadır; kapatılmış bir bildirim okunmuş olsa bile kapatılmış sayılır.
+
+- `Storage::notification_center` en yeni önce sıralı bir pencere döner (en çok `MAX_CENTER_WINDOW = 500`), eşleşen toplamı, sekme sayaçlarını ve `through` (tüm tablonun en büyük makbuzu) değerini birlikte okur. Tüm geçmiş belleğe alınmaz.
+- Arama yalnızca proje adı ve kaydedilmiş güvenli içerik (soru, başlık, seçenek, izin özeti) üzerindedir; en çok `MAX_SEARCH_CHARS = 64` karakter, `LIKE` jokerleri kaçışlıdır.
+- `WriteTransaction::change_notifications` dört eylem yapar: `MarkRead`, `MarkUnread`, `Dismiss`, `Delete`. Hedef bir makbuz listesidir (en çok `MAX_BULK_RECEIPTS = 500`, tek işlem) ya da `through` ile sınırlı bir filtredir (her çağrı en çok `BULK_CHUNK = 500` satır, `more` döner).
+- **Silme kalıcıdır ve okundu/kapatıldı'dan bağımsızdır.** Satır `notifications` tablosundan silinir; migration 006'daki üç içerik tablosu `ON DELETE CASCADE` ile aynı işlemde temizlenir. Oturum anlık görüntüleri, ajan durumları, PanelTrust ve hook ayarları bu işlemlerin dışındadır.
+- Okundu ve kapatma yalnızca henüz o durumda olmayan satırları değiştirir ve zamanı korur. "Kapatmayı geri al" yoktur.

@@ -265,3 +265,15 @@ En küçük boyut 800×600, açılış 1280×800. Kapatma pencereyi tray'e gizle
 - Uygulama ikonu onaylı `icon.png` dosyasından `tauri icon` ile üretilir. Geometri ve renk değişmez.
 - Vie kırpmaları, yonca SVG'si ve CC/Cx harf rozetleri geçicidir. Hepsi `apps/desktop/src/assets/provisional/` modülünde durur ve release varlığı sayılmaz. Bu varlıklarla yapılan bir release, notlarında bunu belirtir. CC/Cx sağlayıcı logosu değildir.
 - Production derlemesinde sahte oturum, fixture veya demo paneli yoktur. `dist` taraması bunu denetler.
+
+## Bildirim merkezi (KL-011)
+
+Kenar çubuğunda Oturumlar ile Entegrasyonlar arasında **Bildirimler** sekmesi vardır. Rozet, sağlayıcı seçiciden bağımsız tüm okunmamış bildirimleri (okunmamış ve kapatılmamış) sayar; ekran okuyucu "N okunmamış bildirim" okur. Sağlayıcı seçici yalnızca Oturumlar ekranındadır.
+
+- **Liste.** Gerçek geçmiş Bugün, Dün ve daha eski günlere göre gruplanır (yerel gün, `Intl`). Her satır: sağlayıcı işareti, proje, saat, tür simgesi ve adı, durum metni, tek satırlık içerik önizlemesi ve açılır tam içerik (çekmecedeki `NoteContent`, geçmiş zaman, salt okunur). Proje düğmesi mevcut ayrıntı çekmecesini açar.
+- **Filtreler.** Durum sekmeleri (Tümü / Okunmamış / Okunmuş / Kapatılmış, sayaçlarıyla), sağlayıcı, proje, tür ve tarih; proje adı ve içerikte arama (250 ms gecikmeli). Her değişiklik pencereyi 50'ye sıfırlar. "Daha fazla göster" 50'şer artırır, 500'de durur ve bunu söyler.
+- **Seçim ve toplu işlem.** Tekli ve çoklu seçim, gösterilenlerin hepsi (ara durumlu). Filtreyle eşleşen ama yüklenmemiş bildirimler için "Eşleşen N bildirimin hepsini seç" önerilir; seçim filtre değişince sıfırlanır. Seçim çubuğunda okundu / okunmadı / kapat / sil vardır.
+- **Kapsam açıkça yazılır.** Seçim eylemleri yalnızca seçilenlere uygulanır. "Tüm geçmiş işlemleri" menüsü (hepsini okundu işaretle, okunmuşları temizle, tümünü temizle) sekme ve filtrelerden bağımsız olarak **tüm geçmişe** uygulanır ve onay metni bunu söyler. "Okunmuşları temizle" kapatılmış bildirimleri kapsamaz.
+- **Onay.** Her silme ve her geçmiş ya da eşleşen kapsamlı eylem, etkilenecek kayıt sayısını ve geri alınamayacağını söyleyen bir onay diyaloğu ister (odak Vazgeç'te açılır, Tab içeride kalır, Esc ve dışarı tıklama vazgeçer, odak geri döner). Açık seçime uygulanan okundu, okunmadı ve kapat anında yapılır ve sonucu bir bildirimle (toast) söyler.
+- **Güncelleme.** Her değişiklikten sonra Dashboard yeniden okunur; rozet, Vie'nin masadaki notları ve sayaçlar birlikte güncellenir. Ekran `dashboard://changed` ile de yeniden okur. Oturumlar ve ajan durumları değişmez.
+- **Boş durumlar** Vie'nin dilindedir (hiç not yok, filtreye uyan yok, hepsi okundu...). Metinlerin hepsi `center.*` anahtarlarıyla TR/EN'dir. Dar pencerede (560 px altı) satır eylemleri metnin altına iner.
