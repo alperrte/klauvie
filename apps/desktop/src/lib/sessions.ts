@@ -21,7 +21,7 @@ import type {
   SessionView,
 } from '../api/types';
 import type { SegmentAccent } from '../components/ui/SegmentedNav';
-import type { StatusKind } from './status';
+import { statusLabel, type StatusKind } from './status';
 import { absolute, clock, duration, relative } from './time';
 
 export const SECTION_ORDER: readonly SectionKind[] = [
@@ -267,6 +267,29 @@ export function noteSays(i18n: I18n, kind: StatusKind): string | undefined {
     default:
       return undefined;
   }
+}
+
+/**
+ * Status text of a note. A note of a session from the previous run speaks in the past tense
+ * ("Before the restart: was waiting for permission"), so it never claims a current wait.
+ */
+export function noteStatusText(
+  i18n: I18n,
+  kind: StatusKind,
+  session: Pick<SessionView, 'freshness'> | undefined,
+): string {
+  if (session?.freshness === 'lastKnown') {
+    switch (kind) {
+      case 'permission':
+      case 'question':
+      case 'attention':
+      case 'review':
+        return i18n.t(`lastKnown.${kind}`);
+      default:
+        break;
+    }
+  }
+  return statusLabel(i18n, kind);
 }
 
 export const DESK_LIMIT = 3;

@@ -3,9 +3,19 @@ import userEvent from '@testing-library/user-event';
 import type { ComponentProps } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DashboardView } from '../../api/types';
+import type { DashboardView, NotificationItem } from '../../api/types';
 import { expectNoAxeViolations } from '../../test/axe';
-import { MINUTE, NOW, counts, dashboard, notification, session } from '../../test/factories';
+import {
+  MINUTE,
+  NOW,
+  counts,
+  dashboard,
+  notification,
+  permission,
+  question,
+  questions,
+  session,
+} from '../../test/factories';
 import { ToastProvider } from '../ui';
 
 const invoke = vi.fn();
@@ -160,5 +170,72 @@ describe('Dashboard', () => {
       session: { provider: 'claude', sessionId: 's-wait' },
     });
     expect(await screen.findByText('Ağ konumları güvenlik nedeniyle açılmıyor.')).toBeVisible();
+  });
+});
+
+describe('Desk note content (KL-010)', () => {
+  const asking = session({
+    sessionId: 's-ask',
+    projectName: 'soru-projesi',
+    state: { kind: 'needsAttention', attention: 'question' },
+  });
+  const askNote = (overrides: Partial<NotificationItem> = {}) =>
+    notification({
+      sessionId: 's-ask',
+      kind: { kind: 'needsAttention', attention: 'question' },
+      ...overrides,
+    });
+  const deskButtons = () =>
+    within(screen.getByRole('list', { name: /Vie'nin notları/ })).getAllByRole('button');
+
+  it('previews the question in place of Vie’s sentence, as received', async () => {
+    const view = dashboard({
+      sections: { waiting: [asking] },
+      sessionCounts: counts([asking]),
+      notifications: [
+        askNote({
+          content: questions([question({ text: 'Which cache?' }), question({ text: 'Second?' })]),
+        }),
+      ],
+    });
+    const { container } = renderDashboard({ view });
+    const [note] = deskButtons();
+    expect(within(note!).getByText('Which cache?')).toBeVisible();
+    expect(within(note!).getByText('+1 soru daha')).toBeVisible();
+    expect(within(note!).queryByText('Sana bir sorusu var.')).toBeNull();
+    expect(note).toHaveAccessibleName(
+      /^soru-projesi Which cache\? \+1 soru daha Yanıtını bekliyor .*\. Claude Code\. Ayrıntıyı aç$/,
+    );
+    await expectNoAxeViolations(container);
+  });
+
+  it('summarises a permission safely and keeps Vie’s sentence without content', () => {
+    const plain = session({ sessionId: 's-plain', projectName: 'duz' });
+    const view = dashboard({
+      sections: { waiting: [waiting, plain] },
+      sessionCounts: counts([waiting, plain]),
+      notifications: [
+        notification({ sessionId: 's-wait', content: permission() }),
+        notification({ sessionId: 's-plain' }),
+      ],
+    });
+    renderDashboard({ view });
+    const [first, second] = deskButtons();
+    expect(within(first!).getByText('Bash · cargo')).toBeVisible();
+    expect(within(second!).getByText('İznini bekliyor. Karar senin.')).toBeVisible();
+  });
+
+  it('marks a note from the previous run as last known and drops the waiting sentence', () => {
+    const stale = { ...asking, freshness: 'lastKnown' as const };
+    const view = dashboard({
+      sections: { waiting: [], lastKnown: [stale] },
+      sessionCounts: counts([stale]),
+      notifications: [askNote()],
+    });
+    renderDashboard({ view });
+    const [note] = deskButtons();
+    expect(within(note!).getByText('Yeniden başlatmadan önce: yanıtını bekliyordu')).toBeVisible();
+    expect(within(note!).queryByText('Sana bir sorusu var.')).toBeNull();
+    expect(within(note!).queryByText('Yanıtını bekliyor')).toBeNull();
   });
 });

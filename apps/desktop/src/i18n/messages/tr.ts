@@ -194,6 +194,36 @@ export const tr: Record<MessageKey, Message> = {
   'vie.says.review': 'Durdu. Bir göz atar mısın?',
   'vie.assurance': 'Ben hiçbir şeye dokunmadım.',
 
+  // ---- bildirim içeriği: sağlayıcının kendi metni geldiği gibi gösterilir, çevrilmez
+  'content.questions.waiting': {
+    one: 'Yanıtını bekleyen soru',
+    other: 'Yanıtını bekleyen {count} soru',
+  },
+  'content.questions.past': { one: 'Sorduğu soru', other: 'Sorduğu {count} soru' },
+  'content.questions.lastKnown': {
+    one: 'Yeniden başlatmadan önce sorulan soru',
+    other: 'Yeniden başlatmadan önce sorulan {count} soru',
+  },
+  'content.permission.waiting': 'Beklediği izin',
+  'content.permission.past': 'İstediği izin',
+  'content.permission.lastKnown': 'Yeniden başlatmadan önce istenen izin',
+  'content.moreQuestions': { one: '+{count} soru daha', other: '+{count} soru daha' },
+  'content.options': 'Seçenekler',
+  'content.multiSelect': 'Birden fazla seçilebilir',
+  'content.singleSelect': 'Tek seçenek seçilebilir',
+  'content.truncated': 'Kısaltıldı. Klauvie uzun içeriğin yalnızca sınırlı bir bölümünü saklar.',
+  'content.readOnly': 'Yalnızca bilgi için. Klauvie hiçbir şeye yanıt vermez, onay vermez.',
+  'content.field.tool': 'Araç',
+  'content.field.operation': 'İşlem',
+  'content.field.program': 'Program',
+  'content.field.target': 'Dosya',
+  'content.field.detail': 'Açıklama',
+  'content.operation.command': 'Komut çalıştırma',
+  'content.operation.fileEdit': 'Dosya düzenleme',
+  'content.operation.fileRead': 'Dosya okuma',
+  'content.operation.search': 'Dosyalarda arama',
+  'content.operation.other': 'Diğer işlem',
+
   // ---- session card
   'card.session': ' · oturum ',
   'card.unread': { one: 'okunmamış not', other: '{count} okunmamış not' },

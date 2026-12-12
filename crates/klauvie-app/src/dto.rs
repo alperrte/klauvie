@@ -257,6 +257,62 @@ pub struct NotificationItem {
     pub created_at: Millis,
     pub read_at: Option<Millis>,
     pub dismissed_at: Option<Millis>,
+    /// What the question or permission request asked, as the provider sent it and already
+    /// bounded. Null when the provider sent nothing usable: show the generic text instead.
+    pub content: Option<NotificationContentView>,
+}
+
+/// Read-only content of an attention notification. Klauvie never answers or approves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum NotificationContentView {
+    Questions {
+        questions: Vec<QuestionView>,
+        /// Something was shortened or left out to fit the limits.
+        truncated: bool,
+    },
+    Permission {
+        tool: String,
+        operation: PermissionOperationView,
+        /// A file name, never a full path.
+        target: Option<String>,
+        /// The command's program name, never its arguments.
+        program: Option<String>,
+        /// The provider's own description of the request, with secrets masked.
+        detail: Option<String>,
+        truncated: bool,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionView {
+    pub header: Option<String>,
+    pub text: String,
+    pub options: Vec<QuestionOptionView>,
+    /// Null when the provider does not say.
+    pub multi_select: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionOptionView {
+    pub label: String,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PermissionOperationView {
+    Command,
+    FileEdit,
+    FileRead,
+    Search,
+    Other,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

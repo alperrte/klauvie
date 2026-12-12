@@ -15,6 +15,7 @@ import type {
 } from '../../api/types';
 import { useI18n, type I18n } from '../../i18n';
 import { cn } from '../../lib/cn';
+import { contentTense } from '../../lib/content';
 import { paperToneFor } from '../../lib/paper';
 import {
   activityLabel,
@@ -53,6 +54,7 @@ import {
   useToast,
 } from '../ui';
 import { surfaceLabel, useSessionActions } from './actions';
+import { NoteContent } from './NoteContent';
 import type { DrawerFocus } from './types';
 
 /** The long explanation of freshness: a bold lead sentence, then the rest. */
@@ -153,11 +155,14 @@ function NoteSlip({
   const kind = notificationStatus(item.kind);
   const says = noteSays(i18n, kind);
   const read = item.readAt !== null;
+  const tense = contentTense(item, session);
+  // Vie speaks only while the wait is current; a session from the previous run gets no sentence.
+  const speaks =
+    isUnread(item) && says && session?.freshness !== 'lastKnown' && isStillWaiting(item, session);
   return (
     <PaperSlip tone={paperToneFor(item.receipt)}>
-      {isUnread(item) && says && isStillWaiting(item, session) && (
-        <PaperSays>{`${says} ${t('vie.assurance')}`}</PaperSays>
-      )}
+      {speaks && <PaperSays>{`${says} ${t('vie.assurance')}`}</PaperSays>}
+      {item.content && <NoteContent content={item.content} tense={tense} />}
       <PaperFoot status={kind}>
         <span className="paper-time tnum">{noteLine(i18n, item, now)}</span>
       </PaperFoot>

@@ -446,6 +446,26 @@ button.paper-note:hover {
   font-style: italic;
   line-height: 1.35;
 }
+/* The provider's own text on a desk note: at most three lines, long words broken. */
+.paper-preview {
+  margin: 7px 0 9px;
+  font-size: var(--font-size-sm);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.paper-preview-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.paper-preview-more {
+  margin-top: 2px;
+  color: var(--paper-ink-soft);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
 .paper-slip .paper-says {
   margin: 0;
   font-size: 14.5px;

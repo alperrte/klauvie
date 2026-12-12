@@ -9,9 +9,10 @@ use klauvie_app::{
     dto::{
         ActivityCategoryView, ActivityView, AgentStateView, AttentionView, CapabilityOptionView,
         CapabilityView, ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView,
-        HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationCountView,
-        NotificationItem, NotificationKindView, NotificationList, PendingSummaryView, PhaseView,
-        PriorityView, ProviderFilter, ProviderHealthView, ProviderView, Receipt, Revision,
+        HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationContentView,
+        NotificationCountView, NotificationItem, NotificationKindView, NotificationList,
+        PendingSummaryView, PermissionOperationView, PhaseView, PriorityView, ProviderFilter,
+        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Revision,
         ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
         SessionNotificationsView, SessionRef, SessionView, StorageHealthView, SurfaceView,
         TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
@@ -57,6 +58,24 @@ fn question_notification() -> NotificationItem {
         created_at: Millis::new(1_765_000_000_000).unwrap(),
         read_at: None,
         dismissed_at: None,
+        content: Some(NotificationContentView::Questions {
+            questions: vec![QuestionView {
+                header: Some("Storage".into()),
+                text: "Which storage should the cache use?".into(),
+                options: vec![
+                    QuestionOptionView {
+                        label: "SQLite".into(),
+                        description: Some("One local file".into()),
+                    },
+                    QuestionOptionView {
+                        label: "Memory".into(),
+                        description: None,
+                    },
+                ],
+                multi_select: Some(false),
+            }],
+            truncated: false,
+        }),
     }
 }
 
@@ -182,6 +201,7 @@ fn sample() -> DashboardView {
                 created_at: Millis::new(1_764_990_000_000).unwrap(),
                 read_at: Some(Millis::new(1_764_990_100_000).unwrap()),
                 dismissed_at: None,
+                content: None,
             },
         ],
         more_notifications: true,
@@ -202,11 +222,21 @@ fn drawer_sample() -> SessionNotificationsView {
             receipt: Receipt::new(7).unwrap(),
             provider: ProviderView::Claude,
             session_id: "session-question".into(),
-            kind: NotificationKindView::ReadyToReview,
-            priority: PriorityView::P2,
+            kind: NotificationKindView::NeedsAttention {
+                attention: AttentionView::Permission,
+            },
+            priority: PriorityView::P1,
             created_at: Millis::new(1_764_990_000_000).unwrap(),
             read_at: Some(Millis::new(1_764_990_100_000).unwrap()),
             dismissed_at: Some(Millis::new(1_764_990_200_000).unwrap()),
+            content: Some(NotificationContentView::Permission {
+                tool: "Edit".into(),
+                operation: PermissionOperationView::FileEdit,
+                target: Some("main.rs".into()),
+                program: None,
+                detail: None,
+                truncated: false,
+            }),
         }],
         dismissed_total: 51,
         more_dismissed: true,
@@ -372,6 +402,44 @@ fn sixty_four_bit_values_travel_as_decimal_strings() {
     // A receipt sent as a JSON number is refused; the front end must keep it a string.
     assert!(serde_json::from_str::<Receipt>("42").is_err());
     assert!(serde_json::from_str::<Receipt>("\"0\"").is_err());
+}
+
+#[test]
+fn notification_content_is_tagged_and_camel_case() {
+    use serde_json::json;
+    let question = wire(sample())["notifications"][0]["content"].clone();
+    assert_eq!(question["kind"], "questions");
+    assert_eq!(question["questions"][0]["multiSelect"], false);
+    assert!(question["questions"][0].get("multi_select").is_none());
+    assert_eq!(wire(sample())["notifications"][1]["content"], json!(null));
+    assert_eq!(
+        wire(NotificationContentView::Permission {
+            tool: "Bash".into(),
+            operation: PermissionOperationView::Command,
+            target: None,
+            program: Some("git".into()),
+            detail: Some("Show the working tree status".into()),
+            truncated: true,
+        }),
+        json!({
+            "kind": "permission",
+            "tool": "Bash",
+            "operation": "command",
+            "target": null,
+            "program": "git",
+            "detail": "Show the working tree status",
+            "truncated": true
+        })
+    );
+    for (operation, expected) in [
+        (PermissionOperationView::Command, "command"),
+        (PermissionOperationView::FileEdit, "fileEdit"),
+        (PermissionOperationView::FileRead, "fileRead"),
+        (PermissionOperationView::Search, "search"),
+        (PermissionOperationView::Other, "other"),
+    ] {
+        assert_eq!(wire(operation), json!(expected));
+    }
 }
 
 #[test]

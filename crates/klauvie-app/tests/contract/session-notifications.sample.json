@@ -36,7 +36,28 @@
       "priority": "p1",
       "createdAt": 1765000000000,
       "readAt": null,
-      "dismissedAt": null
+      "dismissedAt": null,
+      "content": {
+        "kind": "questions",
+        "questions": [
+          {
+            "header": "Storage",
+            "text": "Which storage should the cache use?",
+            "options": [
+              {
+                "label": "SQLite",
+                "description": "One local file"
+              },
+              {
+                "label": "Memory",
+                "description": null
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "truncated": false
+      }
     }
   ],
   "activeTotal": 1,
@@ -47,12 +68,22 @@
       "provider": "claude",
       "sessionId": "session-question",
       "kind": {
-        "kind": "readyToReview"
+        "kind": "needsAttention",
+        "attention": "permission"
       },
-      "priority": "p2",
+      "priority": "p1",
       "createdAt": 1764990000000,
       "readAt": 1764990100000,
-      "dismissedAt": 1764990200000
+      "dismissedAt": 1764990200000,
+      "content": {
+        "kind": "permission",
+        "tool": "Edit",
+        "operation": "fileEdit",
+        "target": "main.rs",
+        "program": null,
+        "detail": null,
+        "truncated": false
+      }
     }
   ],
   "dismissedTotal": 51,

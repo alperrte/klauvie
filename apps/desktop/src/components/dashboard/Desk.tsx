@@ -3,18 +3,19 @@ import { useId } from 'react';
 import { vieHeroSrc } from '../../assets/provisional';
 import type { DashboardView, SessionView } from '../../api/types';
 import { useI18n } from '../../i18n';
+import { contentPreview, moreQuestions } from '../../lib/content';
 import { paperToneFor } from '../../lib/paper';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
   deskNotes,
   noteSays,
+  noteStatusText,
   notificationStatus,
   projectTitle,
   refOf,
   sessionKey,
   whenLabel,
 } from '../../lib/sessions';
-import { statusLabel } from '../../lib/status';
 import { PROVIDER_NAME, PaperNote } from '../ui';
 import type { OpenSession } from './types';
 
@@ -86,7 +87,14 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
           const title = projectTitle(i18n, session);
           const kind = notificationStatus(note.kind);
           const time = whenLabel(i18n, note.createdAt, now);
-          const says = noteSays(i18n, kind);
+          const lastKnown = session?.freshness === 'lastKnown';
+          const statusText = noteStatusText(i18n, kind, session);
+          // The provider's own text takes the place of Vie's sentence, so the note keeps its
+          // size. A note from the previous run has no sentence: Vie never claims a current wait.
+          const preview = contentPreview(i18n, note.content);
+          const more = moreQuestions(i18n, note.content);
+          const says = preview || lastKnown ? undefined : noteSays(i18n, kind);
+          const body = sentenceHidden ? [] : [says, preview, more];
           return (
             <li key={note.receipt}>
               <PaperNote
@@ -95,12 +103,13 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
                 provider={note.provider}
                 title={title}
                 status={kind}
+                statusText={statusText}
                 time={time}
                 {...(says ? { says } : {})}
+                {...(preview ? { preview } : {})}
+                {...(more ? { previewMore: more } : {})}
                 label={t('desk.noteLabel', {
-                  summary: [title, sentenceHidden ? undefined : says, statusLabel(i18n, kind), time]
-                    .filter(Boolean)
-                    .join(' '),
+                  summary: [title, ...body, statusText, time].filter(Boolean).join(' '),
                   provider: PROVIDER_NAME[note.provider],
                 })}
                 onOpen={() => onOpen(refOf(note))}

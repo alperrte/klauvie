@@ -158,7 +158,28 @@
       "priority": "p1",
       "createdAt": 1765000000000,
       "readAt": null,
-      "dismissedAt": null
+      "dismissedAt": null,
+      "content": {
+        "kind": "questions",
+        "questions": [
+          {
+            "header": "Storage",
+            "text": "Which storage should the cache use?",
+            "options": [
+              {
+                "label": "SQLite",
+                "description": "One local file"
+              },
+              {
+                "label": "Memory",
+                "description": null
+              }
+            ],
+            "multiSelect": false
+          }
+        ],
+        "truncated": false
+      }
     },
     {
       "receipt": "9007199254740993",
@@ -170,7 +191,8 @@
       "priority": "p2",
       "createdAt": 1764990000000,
       "readAt": 1764990100000,
-      "dismissedAt": null
+      "dismissedAt": null,
+      "content": null
     }
   ],
   "moreNotifications": true,

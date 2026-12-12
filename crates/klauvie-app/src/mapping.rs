@@ -2,7 +2,9 @@
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    ActivityCategory, AgentState, AttentionKind, Provider, SessionId, SessionKey, SessionLifecycle,
+    ActivityCategory, AgentState, AttentionContent, AttentionKind, Provider, SessionId, SessionKey,
+    SessionLifecycle,
+    content::{ContentText, PermissionOperation},
 };
 use klauvie_integrations::{
     IpcHealth, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot, ProviderHealth,
@@ -15,9 +17,10 @@ use crate::{
     AppError, InputField,
     dto::{
         ActivityCategoryView, ActivityView, AgentStateView, AttentionView, DashboardView,
-        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, NotificationCountView,
-        NotificationItem, NotificationKindView, PendingSummaryView, PhaseView, PriorityView,
-        ProviderFilter, ProviderHealthView, ProviderView, Receipt, Revision, SectionKind,
+        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, NotificationContentView,
+        NotificationCountView, NotificationItem, NotificationKindView, PendingSummaryView,
+        PermissionOperationView, PhaseView, PriorityView, ProviderFilter, ProviderHealthView,
+        ProviderView, QuestionOptionView, QuestionView, Receipt, Revision, SectionKind,
         SectionView, SectionsView, SessionCountView, SessionNotificationsView, SessionRef,
         SessionView, StorageHealthView,
     },
@@ -359,5 +362,46 @@ fn notification_item(notice: NotificationSummary) -> Result<NotificationItem, Ap
         created_at: millis(notice.created_at)?,
         read_at: notice.read_at.map(millis).transpose()?,
         dismissed_at: notice.dismissed_at.map(millis).transpose()?,
+        content: notice.content.as_ref().map(content_view),
     })
+}
+
+fn content_view(content: &AttentionContent) -> NotificationContentView {
+    let text = |text: &ContentText| text.as_str().to_owned();
+    match content {
+        AttentionContent::Questions(set) => NotificationContentView::Questions {
+            questions: set
+                .questions()
+                .iter()
+                .map(|question| QuestionView {
+                    header: question.header().map(text),
+                    text: text(question.text()),
+                    options: question
+                        .options()
+                        .iter()
+                        .map(|option| QuestionOptionView {
+                            label: text(&option.label),
+                            description: option.description.as_ref().map(text),
+                        })
+                        .collect(),
+                    multi_select: question.multi_select(),
+                })
+                .collect(),
+            truncated: set.truncated(),
+        },
+        AttentionContent::Permission(summary) => NotificationContentView::Permission {
+            tool: text(&summary.tool),
+            operation: match summary.operation {
+                PermissionOperation::Command => PermissionOperationView::Command,
+                PermissionOperation::FileEdit => PermissionOperationView::FileEdit,
+                PermissionOperation::FileRead => PermissionOperationView::FileRead,
+                PermissionOperation::Search => PermissionOperationView::Search,
+                PermissionOperation::Other => PermissionOperationView::Other,
+            },
+            target: summary.target.as_ref().map(text),
+            program: summary.program.as_ref().map(text),
+            detail: summary.detail.as_ref().map(text),
+            truncated: summary.truncated,
+        },
+    }
 }
