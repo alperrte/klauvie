@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "health",
     "mark_read",
     "dismiss",
+    "notification_center",
+    "change_notifications",
     "acknowledge_pending_summary",
     "retry_runtime",
     "open_workspace_folder",
