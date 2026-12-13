@@ -2,7 +2,8 @@
 //!
 //! The payloads follow the published tool schemas: Claude `AskUserQuestion` (`questions[]` with
 //! `question`, `header`, `multiSelect`, `options[]` of `label` and `description`), Codex
-//! `request_user_input` (`questions[]` with `id`, `header`, `question`, `options[]`) and the Claude
+//! `request_user_input` (`questions[]` with `id`, `header`, `question`, `options[]`), the VS Code
+//! panel's `request_user_input_async` (`title`, optional `question`, string `options[]`) and the Claude
 //! `PermissionRequest` `tool_input` of `Bash`, `Write` and `Read`.
 
 use klauvie_adapters::{
@@ -126,6 +127,95 @@ fn codex_request_user_input_reads_object_and_string_arguments() {
         assert_eq!(&through_the_wire(event), event);
     }
     assert_eq!(object.content, string.content);
+}
+
+/// The shape the VS Code panel really sends for `request_user_input_async`, taken from the schema
+/// of recorded Codex sessions (keys and value types only, the texts here are synthetic): `title`
+/// instead of `question`, options as plain strings, no `id`, no descriptions.
+#[test]
+fn codex_async_title_and_string_options_are_read() {
+    let arguments = r#"{"questions":[{"title":"Which database should we use?","options":["Postgres","SQLite"]}]}"#;
+    let object = parse(
+        Codex,
+        &format!(
+            r#"{{"hook_event_name":"PreToolUse","session_id":"s","turn_id":"t","tool_name":"request_user_input_async","tool_input":{arguments}}}"#
+        ),
+    );
+    let string = parse(
+        Codex,
+        &format!(
+            r#"{{"hook_event_name":"PreToolUse","session_id":"s","turn_id":"t","tool_name":"request_user_input_async","tool_input":{}}}"#,
+            serde_json::to_string(arguments).unwrap()
+        ),
+    );
+    for event in [&object, &string] {
+        let [question] = questions(event).questions() else {
+            panic!("one question")
+        };
+        assert_eq!(question.text().as_str(), "Which database should we use?");
+        // `title` is the question here, not a second heading.
+        assert_eq!(question.header(), None);
+        let options: Vec<_> = question
+            .options()
+            .iter()
+            .map(|o| (o.label.as_str(), o.description.is_some()))
+            .collect();
+        assert_eq!(options, [("Postgres", false), ("SQLite", false)]);
+        // No multi-select field exists, so none is claimed.
+        assert_eq!(question.multi_select(), None);
+        assert_eq!(&through_the_wire(event), event);
+    }
+    assert_eq!(object.content, string.content);
+}
+
+#[test]
+fn codex_async_with_both_title_and_question_keeps_title_as_heading() {
+    let event = parse(
+        Codex,
+        r#"{"hook_event_name":"PreToolUse","session_id":"s","turn_id":"t","tool_name":"request_user_input_async","tool_input":{"questions":[{"title":"Database","options":["Postgres","SQLite"],"question":"Which database should we use?"}]}}"#,
+    );
+    let [question] = questions(&event).questions() else {
+        panic!("one question")
+    };
+    assert_eq!(question.text().as_str(), "Which database should we use?");
+    assert_eq!(question.header().map(|h| h.as_str()), Some("Database"));
+    assert_eq!(question.options().len(), 2);
+    assert_eq!(through_the_wire(&event), event);
+}
+
+#[test]
+fn codex_async_keeps_several_questions_and_free_form_questions() {
+    let event = parse(
+        Codex,
+        r#"{"hook_event_name":"PreToolUse","session_id":"s","turn_id":"t","tool_name":"request_user_input_async","tool_input":{"questions":[{"title":"Pick one","options":["A","B","C"]},{"title":"Anything else?"},{"options":["orphan"]}]}}"#,
+    );
+    let set = questions(&event);
+    // The entry without any text is skipped and marked; the free-form one has no options.
+    assert!(set.truncated());
+    let texts: Vec<_> = set.questions().iter().map(|q| q.text().as_str()).collect();
+    assert_eq!(texts, ["Pick one", "Anything else?"]);
+    assert_eq!(set.questions()[0].options().len(), 3);
+    assert!(set.questions()[1].options().is_empty());
+    assert_eq!(through_the_wire(&event), event);
+}
+
+/// A string option is a Codex-only shape: Claude's `AskUserQuestion` still needs `label` objects,
+/// and Claude's text never comes from `title`.
+#[test]
+fn claude_does_not_accept_the_codex_async_shape() {
+    let event = parse(
+        Claude,
+        r#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"title":"Not a Claude field","options":["x"]}]}}"#,
+    );
+    assert_eq!(event.content, None);
+    let event = parse(
+        Claude,
+        r#"{"hook_event_name":"PreToolUse","session_id":"s","tool_name":"AskUserQuestion","tool_input":{"questions":[{"question":"Kept?","options":["plain","x"]}]}}"#,
+    );
+    let [question] = questions(&event).questions() else {
+        panic!("one question")
+    };
+    assert!(question.options().is_empty());
 }
 
 #[test]

@@ -26,6 +26,8 @@ export interface CenterState {
   view: CenterView | null;
   /** The filter `view` was read with. */
   input: CenterFilterInput | null;
+  /** How many reads have completed. A request that must see fresh data waits for this to grow. */
+  loads: number;
   /** The last read failed; the previous view (if any) stays on screen. */
   error: AppError | null;
   /** The shown view answers older filters, or a window change is still loading. */
@@ -43,6 +45,7 @@ export interface CenterState {
  */
 export function useCenter(filters: CenterFilters, revision: Revision | undefined): CenterState {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [loads, setLoads] = useState(0);
   const [error, setError] = useState<AppError | null>(null);
   const [sized, setSized] = useState<{ filters: CenterFilters; limit: number }>({
     filters,
@@ -58,6 +61,7 @@ export function useCenter(filters: CenterFilters, revision: Revision | undefined
       (view) => {
         if (!active) return;
         setLoaded({ filters, input, view });
+        setLoads((count) => count + 1);
         setError(null);
       },
       (thrown: unknown) => {
@@ -89,6 +93,7 @@ export function useCenter(filters: CenterFilters, revision: Revision | undefined
   return {
     view: loaded?.view ?? null,
     input: loaded?.input ?? null,
+    loads,
     error,
     busy: loaded === null || loaded.filters !== filters,
     grow,

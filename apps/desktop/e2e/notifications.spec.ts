@@ -11,7 +11,10 @@ const setup = (history = centerHistory()): MockSetup => ({
 });
 
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Ana gezinme' });
-const tab = (page: Page) => nav(page).getByRole('button', { name: /^Bildirimler/ });
+// The history opens from the bell on the Sessions screen; the sidebar has no such tab.
+const tab = (page: Page) =>
+  page.locator('header.top').getByRole('button', { name: /^Bildirimler/ });
+const drawer = (page: Page) => page.getByRole('complementary', { name: 'Bildirimler' });
 const rows = (page: Page) => page.getByRole('checkbox', { name: /^Seç: / });
 
 async function openCenter(
@@ -21,12 +24,29 @@ async function openCenter(
 ) {
   await open(page, setup(history), size);
   await tab(page).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Bildirimler' })).toBeVisible();
+  await expect(drawer(page)).toBeVisible();
   await expect(rows(page).first()).toBeVisible();
 }
 
-test.describe('Notification centre', () => {
-  test('lists the stored history by day, with the unread count on the tab', async ({ page }) => {
+test.describe('Notification history drawer', () => {
+  test('the sidebar has no notifications tab; the bell carries the unread count', async ({
+    page,
+  }) => {
+    await open(page, setup());
+    await expect(nav(page).getByRole('button')).toHaveCount(2);
+    await expect(nav(page).getByRole('button', { name: /^Bildirimler/ })).toHaveCount(0);
+    await expect(tab(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    await tab(page).click();
+    await expect(tab(page)).toHaveAttribute('aria-expanded', 'true');
+    // The Sessions list stays behind the drawer; closing returns to it.
+    await page.keyboard.press('Escape');
+    await expect(drawer(page)).toHaveCount(0);
+    await expect(tab(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
+  });
+
+  test('lists the stored history by day, with the unread count on the bell', async ({ page }) => {
     await open(page, setup());
     await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 3 okunmamış bildirim$/);
     await tab(page).click();
@@ -46,25 +66,35 @@ test.describe('Notification centre', () => {
 
   test('state tabs and filters narrow the list through the backend', async ({ page }) => {
     await openCenter(page);
-    await page.getByRole('radio', { name: /^Okunmamış/ }).click();
+    await drawer(page)
+      .getByRole('radio', { name: /^Okunmamış/ })
+      .click();
     await expect(rows(page)).toHaveCount(3);
-    await page.getByRole('radio', { name: /^Kapatılmış/ }).click();
+    await drawer(page)
+      .getByRole('radio', { name: /^Kapatılmış/ })
+      .click();
     await expect(rows(page)).toHaveCount(1);
-    await page.getByRole('radio', { name: /^Tümü/ }).click();
+    await drawer(page).getByRole('radio', { name: /^Tümü/ }).click();
     await expect(rows(page)).toHaveCount(6);
 
-    await page.getByRole('button', { name: /^Sağlayıcı/ }).click();
+    await drawer(page)
+      .getByRole('button', { name: /^Sağlayıcı/ })
+      .click();
     await page.getByRole('option', { name: 'Codex' }).click();
     await expect(rows(page)).toHaveCount(2);
     await page.getByRole('button', { name: 'Filtreleri temizle' }).click();
     await expect(rows(page)).toHaveCount(6);
 
-    await page.getByRole('button', { name: /^Proje/ }).click();
+    await drawer(page)
+      .getByRole('button', { name: /^Proje/ })
+      .click();
     await page.getByRole('option', { name: /eski-proje/ }).click();
     await expect(rows(page)).toHaveCount(1);
     await page.getByRole('button', { name: 'Filtreleri temizle' }).click();
 
-    await page.getByRole('button', { name: /^Tarih/ }).click();
+    await drawer(page)
+      .getByRole('button', { name: /^Tarih/ })
+      .click();
     await page.getByRole('option', { name: 'Dün' }).click();
     await expect(rows(page)).toHaveCount(2);
   });
@@ -77,7 +107,7 @@ test.describe('Notification centre', () => {
     await expect(page.getByText('Buna uyan bir şey yok.')).toBeVisible();
   });
 
-  test('marking one note read moves the sidebar counter and leaves the agents alone', async ({
+  test('marking one note read moves the bell counter and leaves the agents alone', async ({
     page,
   }) => {
     await openCenter(page);
@@ -87,9 +117,8 @@ test.describe('Notification centre', () => {
     expect(change?.args).toMatchObject({ change: { action: 'markRead' } });
 
     // Sessions, their states and the trust records were not part of it.
-    await nav(page)
-      .getByRole('button', { name: /^Oturumlar/ })
-      .click();
+    await page.keyboard.press('Escape');
+    await expect(drawer(page)).toHaveCount(0);
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
     await expect(page.getByRole('article', { name: 'notlar-api' })).toBeVisible();
     await expect(page.getByRole('article', { name: 'eski-proje' })).toBeVisible();
@@ -139,7 +168,9 @@ test.describe('Notification centre', () => {
     await expect(rows(page)).toHaveCount(4);
     // Unread and dismissed ones stay.
     await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 3 okunmamış bildirim$/);
-    await page.getByRole('radio', { name: /^Kapatılmış/ }).click();
+    await drawer(page)
+      .getByRole('radio', { name: /^Kapatılmış/ })
+      .click();
     await expect(rows(page)).toHaveCount(1);
   });
 
@@ -154,11 +185,21 @@ test.describe('Notification centre', () => {
     );
   });
 
-  test('opens the detail panel from a row and closes it when leaving', async ({ page }) => {
+  test('opening a session from a row replaces the history, never two drawers', async ({ page }) => {
     await openCenter(page);
     await page.getByRole('button', { name: 'Ayrıntıyı aç: klauvie' }).first().click();
     await expect(page.getByRole('complementary', { name: 'klauvie' })).toBeVisible();
+    await expect(drawer(page)).toHaveCount(0);
+    await expect(page.getByRole('complementary')).toHaveCount(1);
+    // And the other way round: the bell takes the panel back from the session.
+    await tab(page).click();
+    await expect(drawer(page)).toBeVisible();
+    await expect(page.getByRole('complementary')).toHaveCount(1);
     await nav(page).getByRole('button', { name: 'Entegrasyonlar' }).click();
+    await expect(page.getByRole('complementary')).toHaveCount(0);
+    await nav(page)
+      .getByRole('button', { name: /^Oturumlar/ })
+      .click();
     await expect(page.getByRole('complementary')).toHaveCount(0);
   });
 
@@ -186,8 +227,7 @@ test.describe('Notification centre', () => {
   for (const size of [
     { width: 1280, height: 800 },
     { width: 900, height: 700 },
-    { width: 640, height: 700 },
-    { width: 480, height: 700 },
+    { width: 800, height: 600 },
   ]) {
     test(`fits ${size.width}px without horizontal overflow`, async ({ page }) => {
       await openCenter(page, centerHistory(), size);
@@ -196,18 +236,27 @@ test.describe('Notification centre', () => {
       await expectNoAxeViolations(page);
     });
   }
+
+  // Below the 800 px window minimum only the drawer's own content is held to fit.
+  test('keeps the drawer content inside the panel at 480px', async ({ page }) => {
+    await openCenter(page, centerHistory(), { width: 480, height: 700 });
+    await rows(page).first().check();
+    const fits = await drawer(page).evaluate((panel) => panel.scrollWidth <= panel.clientWidth);
+    expect(fits).toBe(true);
+    await expectNoAxeViolations(page);
+  });
 });
 
-test.describe('Notification centre in English', () => {
+test.describe('Notification history in English', () => {
   test.use({ locale: 'en-US' });
 
   test('speaks English when the system language is English', async ({ page }) => {
     await open(page, setup());
     await page
-      .getByRole('navigation', { name: 'Main navigation' })
+      .locator('header.top')
       .getByRole('button', { name: /^Notifications/ })
       .click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Notifications' })).toBeVisible();
+    await expect(page.getByRole('complementary', { name: 'Notifications' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Today' })).toBeVisible();
   });
 });

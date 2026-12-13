@@ -16,6 +16,8 @@ Kaynak: VS Code eklentisi `openai.chatgpt-26.1209.32027` ile gelen `codex.exe` 0
 
 `turn_id` artık Codex için opak `TurnId` olarak taşınır. Böylece kalıcı dikkat turu ve aynı tur `Stop` kuralı Codex'e de uygulanır. Ham komut, araç girdisi ve son asistan mesajı taşınmaz.
 
+**Yalnız Stop onaylı Codex.** Kullanıcının Codex PanelTrust onayı yalnızca `Stop`u kapsıyorsa `request_user_input` sorusu yalnızca gözlenir (`evidence = ObservedOnly`), P1 bildirim ve popup üretmez; turun `Stop`u canlı doğrulanmış bir P2 `ReadyToReview` olarak gelir. Bu tasarlanmış güvenli davranıştır (KL-012 canlı testinde kanıtlandı, içerik içermeyen üst veriyle). Soruların P1 olması için kullanıcı Entegrasyonlar ekranında "Codex soruları" yeteneğini kendisi açmalıdır; onay hiçbir zaman otomatik genişlemez. Regresyon testi: `crates/klauvie-integrations/tests/receiver.rs::codex_panel_question_needs_its_own_approval_and_a_stop_alone_is_p2`.
+
 ## Bildirim içeriği (KL-010)
 
 Kaynak: sağlayıcıların hook giriş şemaları (Claude Code `AskUserQuestion` ve `PermissionRequest`, Codex 0.177.3 `request_user_input`). İçerik çıkarımı bu şemalara dayanır, canlı yakalanmış payload ile henüz doğrulanmadı. Şemada olmayan alan tahmin edilmez. İçerik yoksa, eksikse veya doğrulamadan geçmezse bildirim genel metniyle gösterilir.

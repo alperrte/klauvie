@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-popup-hold"
+description = "Enables the popup_hold command without any pre-configured scope."
+commands.allow = ["popup_hold"]
+
+[[permission]]
+identifier = "deny-popup-hold"
+description = "Denies the popup_hold command without any pre-configured scope."
+commands.deny = ["popup_hold"]

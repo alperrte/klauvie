@@ -19,6 +19,8 @@ export interface NotificationRowProps {
   expanded: boolean;
   /** A change is running: the row's buttons wait. */
   busy: boolean;
+  /** The row was just brought forward from a desktop popup. */
+  flash: boolean;
   onCheck: (receipt: string, checked: boolean) => void;
   onToggle: (receipt: string) => void;
   onOpen: OpenSession;
@@ -36,6 +38,7 @@ export const NotificationRow = memo(function NotificationRow({
   checked,
   expanded,
   busy,
+  flash,
   onCheck,
   onToggle,
   onOpen,
@@ -62,7 +65,15 @@ export const NotificationRow = memo(function NotificationRow({
 
   return (
     <li
-      className={cn('crow', checked && 'crow-checked', open && 'card-sel', unread && 'crow-unread')}
+      data-receipt={receipt}
+      tabIndex={-1}
+      className={cn(
+        'crow',
+        checked && 'crow-checked',
+        open && 'card-sel',
+        unread && 'crow-unread',
+        flash && 'crow-flash',
+      )}
     >
       <input
         type="checkbox"

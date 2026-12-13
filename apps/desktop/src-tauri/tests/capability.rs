@@ -43,24 +43,50 @@ fn main_capability_matches_snapshot() {
     assert!(capability.get("remote").is_none(), "no remote origins");
 }
 
+/// The popup window gets four popup commands and event listening, nothing of the main window's
+/// IPC (KL-012). Changing this list must change this test.
+#[test]
+fn popup_capability_matches_snapshot() {
+    let capability = read_json("capabilities/popup.json");
+    assert_eq!(capability["identifier"], json!("popup"));
+    assert_eq!(capability["windows"], json!(["popup"]));
+    assert_eq!(
+        capability["permissions"],
+        json!([
+            "core:event:allow-listen",
+            "core:event:allow-unlisten",
+            "allow-popup-current",
+            "allow-popup-open",
+            "allow-popup-close",
+            "allow-popup-hold"
+        ])
+    );
+    assert!(capability.get("remote").is_none(), "no remote origins");
+}
+
 #[test]
 fn no_forbidden_permission_is_granted() {
-    let text = read_json("capabilities/main.json")["permissions"].to_string();
-    for forbidden in ["core:default", "opener", "shell", "fs:", "http", "dialog"] {
-        assert!(!text.contains(forbidden), "{forbidden} must not be granted");
+    for file in ["capabilities/main.json", "capabilities/popup.json"] {
+        let text = read_json(file)["permissions"].to_string();
+        for forbidden in ["core:default", "opener", "shell", "fs:", "http", "dialog"] {
+            assert!(!text.contains(forbidden), "{forbidden} must not be granted");
+        }
     }
 }
 
 #[test]
-fn only_the_main_capability_is_enabled() {
+fn only_the_main_and_popup_capabilities_are_enabled() {
     let config = read_json("tauri.conf.json");
-    assert_eq!(config["app"]["security"]["capabilities"], json!(["main"]));
+    assert_eq!(
+        config["app"]["security"]["capabilities"],
+        json!(["main", "popup"])
+    );
     assert_eq!(config["app"]["withGlobalTauri"], json!(false));
     assert_eq!(config["app"]["security"]["freezePrototype"], json!(true));
 }
 
-/// Every command declared in `build.rs` is enabled by exactly one `allow-` permission, and
-/// every one is registered in `src/lib.rs`. A new command must appear in all three places.
+/// Every command declared in `build.rs` is enabled by exactly one `allow-` permission (in the
+/// main or the popup capability, never both), and every one is registered in `src/lib.rs`. A new command must appear in all three places.
 #[test]
 fn every_declared_command_is_registered_and_permitted() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
@@ -76,14 +102,18 @@ fn every_declared_command_is_registered_and_permitted() {
         .map(|item| item.trim().trim_matches('"'))
         .filter(|item| !item.is_empty())
         .collect();
-    let permissions = read_json("capabilities/main.json")["permissions"].clone();
-    let app_permissions: Vec<String> = permissions
-        .as_array()
-        .unwrap()
+    let app_permissions: Vec<String> = ["capabilities/main.json", "capabilities/popup.json"]
         .iter()
-        .filter_map(Value::as_str)
-        .filter(|permission| permission.starts_with("allow-"))
-        .map(str::to_owned)
+        .flat_map(|file| {
+            read_json(file)["permissions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|permission| permission.starts_with("allow-"))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
         .collect();
     assert_eq!(app_permissions.len(), commands.len());
     for command in &commands {

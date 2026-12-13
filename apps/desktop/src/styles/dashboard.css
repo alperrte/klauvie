@@ -230,6 +230,10 @@
   align-items: center;
   gap: 6px;
 }
+/* An open menu must stay above the next card's actions (each acts group is its own stacking context). */
+.card-acts:focus-within {
+  z-index: 2;
+}
 .noted {
   display: inline-flex;
   align-items: center;

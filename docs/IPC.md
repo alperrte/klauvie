@@ -54,3 +54,20 @@ Gözlem mesajı isteğe bağlı, sınırlı bir `content` alanı taşır. Mesaj�
 - **Bayat makbuz.** Silinmiş ya da zaten o durumda olan bildirim sayıya girmez. Eşzamanlı iki değişiklikte ikincisi 0 satır etkiler ve hata değildir. Arayüz "değiştirilecek bir şey yoktu" der.
 - **Güvenlik.** Proje filtresi yol değil ad taşır; arama 64 karakterle sınırlıdır; zaman damgalarını ve zamanı arayüz değil bu süreç koyar. Hiçbir komut oturum, ajan durumu, PanelTrust kaydı veya hook yapılandırması değiştirmez.
 - Hata alanları: `InputField` `Query`, `Range`, `Window` ve `Selection` değerleriyle genişledi. Sözleşme örneği `crates/klauvie-app/tests/contract/center.sample.json` dosyasındadır ve Rust ile TypeScript testlerinde aynı JSON okunur.
+
+
+## KL-012 · Masaüstü popup komutları ve olayları
+
+Popup ayrı bir pencere (`popup` etiketi) ve ayrı bir yetki dosyasıdır (`capabilities/popup.json`). Ana pencerenin yetkisi genişlemedi; popup ana pencerenin komutlarını çağıramaz.
+
+| Komut | Girdi | Çıktı | Not |
+| --- | --- | --- | --- |
+| `popup_current` | yok | `PopupView` ya da `null` | Pencere açılırken ilk durumu okur. |
+| `popup_open` | `receipt` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur. |
+| `popup_close` | `receipt` | `null` | Popup'ı kapatır. Bildirim okunmamış kalır. |
+| `popup_hold` | `receipt`, `held` | `null` | İşaretçi popup üzerindeyken süre durur (12 sn'lik kira; hareket ettikçe yenilenir), ayrılınca yeniden başlar. Kira dolarsa geri sayım kendiliğinden sürer. |
+
+- **Bastırma.** `RuntimeService::popup_suppress(bool)` bir IPC komutu değildir (yeni yetki yok); yalnızca kabuk tarafından çağrılır. Ana pencere ekrandayken popup yaşam döngüsünü durdurur ve kuyruğu boşaltır, geri oynatma yoktur.
+- **Yetki.** Popup penceresi yalnızca `core:event:allow-listen`, `core:event:allow-unlisten` ve bu dört komutu alır. Dosya, kabuk, pencere, yol ve diğer çekirdek yetkileri yoktur; `tests/capability.rs` bir anlık görüntüyle bunu sabitler. Komutlar yalnızca makbuz taşır. `popup_open` makbuz o an gösterilen popup'la eşleşmezse `NotFound` ile reddedilir (ana pencere hiç yönlendirilmez); gecikmiş ya da tekrarlanan `popup_close` ve `popup_hold` zararsızdır ve hiçbir şeyi değiştirmez.
+- **Olaylar.** `popup://update` yalnızca popup penceresine tam `PopupView` taşır. `popup://open` yalnızca ana pencereye makbuz dizgesi taşır. İkisi de arayüzde doğrulanır; sözleşmeye uymayan yük yok sayılır.
+- **Gizlilik.** `PopupView` yalnızca `receipt`, `priority`, `kind`, `provider`, `project` (ad, yol değil) ve `more` taşır. Soru, seçenek, komut ya da başka sağlayıcı metni popup'a hiç gönderilmez. Örnek: `crates/klauvie-app/tests/contract/popup.sample.json`; Rust ve TypeScript testleri aynı JSON'u okur.

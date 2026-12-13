@@ -16,9 +16,9 @@ use klauvie_app::{
         AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
         ConnectionHealthView, DashboardView, FreshnessView, NotificationChange,
-        NotificationKindView, NotificationList, PriorityView, ProviderFilter, ProviderView,
-        Receipt, Revision, ScopeView, SectionKind, SectionView, SessionRef, SessionView,
-        SurfaceView, TrustApproval,
+        NotificationKindView, NotificationList, PopupEvent, PriorityView, ProviderFilter,
+        ProviderView, Receipt, Revision, ScopeView, SectionKind, SectionView, SessionRef,
+        SessionView, SurfaceView, TrustApproval,
     },
     local_directory,
 };
@@ -187,6 +187,20 @@ fn service(path: &Path) -> (RuntimeService, mpsc::Receiver<Revision>) {
     })
     .unwrap();
     (service, revisions)
+}
+
+fn popup_service(path: &Path) -> (RuntimeService, mpsc::Receiver<PopupEvent>) {
+    let (popups, events) = mpsc::channel();
+    let service = RuntimeService::spawn_with_popups(
+        launcher(path),
+        ServiceConfig::default(),
+        |_| {},
+        move |event| {
+            let _ = popups.send(event);
+        },
+    )
+    .unwrap();
+    (service, events)
 }
 
 fn dashboard(service: &RuntimeService) -> DashboardView {
@@ -1410,4 +1424,57 @@ fn the_app_layer_never_opens_storage_directly() {
         }
     }
     assert!(checked >= 5);
+}
+
+#[test]
+fn stored_notifications_make_no_popup_after_a_start() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    let (service, events) = popup_service(&path);
+    // The seeded notifications are old records. Wait for the runtime and for any late flush.
+    assert!(!dashboard(&service).sections.last_known.sessions.is_empty());
+    assert!(
+        events.recv_timeout(Duration::from_millis(400)).is_err(),
+        "an old record must not pop up"
+    );
+    assert_eq!(block_on(service.popup_current()).unwrap(), None);
+}
+
+#[test]
+fn popup_requests_only_touch_what_is_showing_and_never_a_notification() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    let (service, events) = popup_service(&path);
+    let before = center(&service, CenterFilterInput::default());
+    let receipt = receipts_of(&before)[0];
+
+    // Nothing is showing: open is refused, close and hold are harmless.
+    assert_eq!(
+        block_on(service.popup_open(receipt)),
+        Err(AppError::NotFound)
+    );
+    block_on(service.popup_close(receipt)).unwrap();
+    block_on(service.popup_hold(receipt, true)).unwrap();
+    block_on(service.popup_hold(receipt, false)).unwrap();
+    block_on(service.popup_suppress(true)).unwrap();
+    block_on(service.popup_suppress(false)).unwrap();
+
+    let after = center(&service, CenterFilterInput::default());
+    assert_eq!(after.items, before.items, "no read, dismissal or deletion");
+    assert!(events.try_recv().is_err());
+}
+
+#[test]
+fn a_service_without_popups_answers_popup_requests_with_nothing() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    let (service, _) = service(&path);
+    assert_eq!(block_on(service.popup_current()).unwrap(), None);
+    let receipt = Receipt::new(1).unwrap();
+    assert_eq!(
+        block_on(service.popup_open(receipt)),
+        Err(AppError::NotFound)
+    );
+    block_on(service.popup_close(receipt)).unwrap();
+    block_on(service.popup_suppress(true)).unwrap();
 }

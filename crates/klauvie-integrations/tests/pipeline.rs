@@ -550,6 +550,57 @@ fn persistent_receiver_stores_bounded_content_with_its_notification_only() {
     }
 }
 
+/// Codex' VS Code panel question (`request_user_input_async`, `title` and string options) reaches
+/// the database and the read side with its text and options, like Claude's.
+#[test]
+fn persistent_receiver_stores_codex_async_question_content() {
+    use klauvie_domain::AttentionContent;
+
+    let (_temp, path, pipeline) = fixture();
+    let id = configuration_from_argument(&"d".repeat(64)).unwrap();
+    let trust = PanelTrust::approve(
+        Provider::Codex,
+        id.clone(),
+        vec![
+            PanelCapability::Stop,
+            PanelCapability::CodexRequestUserInput,
+        ],
+        true,
+    )
+    .unwrap();
+    let receiver = PersistentEventReceiver::new(pipeline, vec![trust]);
+    let raw = r#"{"hook_event_name":"PreToolUse","session_id":"codex-asks","turn_id":"t1",
+        "tool_name":"request_user_input_async",
+        "tool_input":{"questions":[{"title":"Which database should we use?","options":["Postgres","SQLite"]}]}}"#;
+    let runtime = Builder::new_current_thread().build().unwrap();
+    runtime.block_on(async {
+        let mut body = parse_hook(Provider::Codex, raw.as_bytes()).unwrap();
+        body.configuration = Some(id.clone());
+        let result = receiver
+            .accept_authenticated(&encode_observation(&body).unwrap(), UNIX_EPOCH)
+            .await
+            .unwrap();
+        assert_eq!(result.0, Ack::Durable);
+    });
+    receiver.into_coordinator().shutdown().unwrap();
+
+    let disk = Storage::open(&path).unwrap();
+    let stored = disk
+        .notifications_after(NotificationView::History, None, 20)
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    let Some(AttentionContent::Questions(set)) = &stored[0].content else {
+        panic!("question content missing: {:?}", stored[0].content);
+    };
+    let asked = &set.questions()[0];
+    assert_eq!(asked.text().as_str(), "Which database should we use?");
+    assert_eq!(asked.header(), None);
+    assert_eq!(asked.multi_select(), None);
+    let labels: Vec<_> = asked.options().iter().map(|o| o.label.as_str()).collect();
+    assert_eq!(labels, ["Postgres", "SQLite"]);
+    assert!(asked.options().iter().all(|o| o.description.is_none()));
+}
+
 #[test]
 fn startup_maintenance_and_ingestion_share_the_writer_without_discarding_important_events() {
     use klauvie_integrations::{MaintenanceAction, MaintenanceResult};

@@ -1,0 +1,119 @@
+/*
+ * Desktop popup window (KL-012). Warm Dark, compact, frameless. The window is created when a
+ * popup shows and destroyed when none is left, so nothing here runs while no popup is visible.
+ * Motion is one short slide-in; with reduced motion it is a plain fade.
+ */
+.popup-body {
+  background: var(--background);
+}
+
+.pop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  animation: pop-in 180ms var(--ease-out) both;
+}
+
+/* A question or permission waits for the user: the same warm frame as P1 cards (UI_DESIGN §2.4). */
+.pop[data-priority='p1'] {
+  border-color: var(--p1-frame);
+}
+
+.pop-head {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: var(--space-3);
+  align-items: start;
+}
+
+.pop-media {
+  display: inline-flex;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.pop-main {
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.pop-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-card-title);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.pop-title > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pop-project {
+  margin-top: 2px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pop-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.pop-hint {
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.35;
+}
+
+.pop-more {
+  color: var(--status-warning);
+  white-space: nowrap;
+}
+
+.pop-foot .btn {
+  flex: none;
+}
+
+@keyframes pop-in {
+  from {
+    opacity: 0;
+    transform: translate(24px, 12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pop {
+    animation: pop-fade 120ms linear both;
+  }
+  @keyframes pop-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}

@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod commands;
+mod popup;
 mod tray;
 mod window;
 
@@ -30,9 +31,11 @@ pub fn run() -> tauri::Result<()> {
         .setup(|app| {
             tray::create(app.handle())?;
             app.manage(commands::Opener(folder_opener()));
+            app.manage(window::MainOnScreen::default());
             // The window exists by now; the runtime starts last (plugin, window, runtime).
             let handle = app.handle().clone();
-            let service = RuntimeService::spawn(
+            let popup_handle = app.handle().clone();
+            let service = RuntimeService::spawn_with_popups(
                 || RuntimeHost::launch_default(Vec::new()),
                 ServiceConfig::default(),
                 move |revision| {
@@ -41,11 +44,14 @@ pub fn run() -> tauri::Result<()> {
                         eprintln!("Klauvie could not notify its window: {error}");
                     }
                 },
+                move |event| popup::apply(&popup_handle, event),
             )?;
             app.manage(service);
+            // The main window may already be on screen at start.
+            window::sync_popups(app.handle());
             Ok(())
         })
-        .on_window_event(window::hide_on_close)
+        .on_window_event(window::on_event)
         .invoke_handler(tauri::generate_handler![
             commands::dashboard,
             commands::select_provider,
@@ -65,6 +71,10 @@ pub fn run() -> tauri::Result<()> {
             commands::approve_panel_trust,
             commands::revoke_panel_trust,
             commands::set_tray_language,
+            commands::popup_current,
+            commands::popup_open,
+            commands::popup_close,
+            commands::popup_hold,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app, event| {

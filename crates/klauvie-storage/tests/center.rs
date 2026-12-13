@@ -13,7 +13,8 @@ use klauvie_domain::{
 };
 use klauvie_storage::{
     BULK_CHUNK, BulkAction, BulkTarget, CenterFilter, CenterSearch, DismissalFilter, EventInsert,
-    HistoryFilter, NotificationHistoryFilter, ReadFilter, Storage, StorageError,
+    HistoryFilter, MAX_WAITING_LOOKUP, NotificationHistoryFilter, ReadFilter, Storage,
+    StorageError,
 };
 
 fn text(raw: &str) -> ContentText {
@@ -645,4 +646,48 @@ fn a_failing_transaction_rolls_every_change_back() {
     assert!(result.is_err());
     assert_eq!(fixture.page(&CenterFilter::default()).total, 6);
     assert!(fixture.receipts(&search("push the", Vec::new())).len() == 1);
+}
+
+#[test]
+fn waiting_lookup_returns_only_unread_undismissed_notifications_with_their_workspace() {
+    let mut fixture = fixture();
+    let receipts = seeded(&mut fixture);
+    fixture
+        .change(
+            BulkAction::MarkRead(at(1000)),
+            &BulkTarget::Receipts(vec![receipts[0]]),
+        )
+        .unwrap();
+    fixture
+        .change(
+            BulkAction::Dismiss(at(1000)),
+            &BulkTarget::Receipts(vec![receipts[1]]),
+        )
+        .unwrap();
+    fixture
+        .change(BulkAction::Delete, &BulkTarget::Receipts(vec![receipts[2]]))
+        .unwrap();
+
+    let mut asked = receipts.clone();
+    asked.extend([0, -4, 987_654]);
+    let waiting = fixture.storage.waiting_notifications(&asked).unwrap();
+    let found: Vec<_> = waiting.iter().map(|entry| entry.receipt_order).collect();
+    assert_eq!(found, [receipts[3], receipts[4], receipts[5]]);
+    assert_eq!(waiting[0].workspace, Some(workspace("C:/work/gamma")));
+    assert_eq!(waiting[1].workspace, Some(workspace("C:/work/beta")));
+    assert_eq!(waiting[2].workspace, None, "a session without a workspace");
+
+    assert_eq!(fixture.storage.waiting_notifications(&[]).unwrap(), []);
+}
+
+#[test]
+fn waiting_lookup_is_bounded() {
+    let fixture = fixture();
+    let too_many: Vec<i64> = (1..=MAX_WAITING_LOOKUP as i64 + 1).collect();
+    assert!(matches!(
+        fixture.storage.waiting_notifications(&too_many),
+        Err(StorageError::InvalidInput(_))
+    ));
+    let limit: Vec<i64> = (1..=MAX_WAITING_LOOKUP as i64).collect();
+    assert_eq!(fixture.storage.waiting_notifications(&limit).unwrap(), []);
 }

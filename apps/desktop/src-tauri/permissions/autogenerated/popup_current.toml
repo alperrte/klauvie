@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-popup-current"
+description = "Enables the popup_current command without any pre-configured scope."
+commands.allow = ["popup_current"]
+
+[[permission]]
+identifier = "deny-popup-current"
+description = "Denies the popup_current command without any pre-configured scope."
+commands.deny = ["popup_current"]

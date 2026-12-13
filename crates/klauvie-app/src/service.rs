@@ -26,14 +26,16 @@ use klauvie_storage::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+mod popups;
+
 use crate::{
     AppError, InputField, TrustProblem,
     center::{self, Projects},
     dto::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
         ConfigurationRef, DashboardView, HealthView, MAX_SELECTION, MutationOutcome,
-        NotificationChange, NotificationList, ProviderFilter, Receipt, Revision, SectionKind,
-        SessionNotificationsView, SessionRef, TrustApproval, TrustView,
+        NotificationChange, NotificationList, PopupEvent, PopupView, ProviderFilter, Receipt,
+        Revision, SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
@@ -240,6 +242,11 @@ enum Request {
     CheckTrust(ConfigurationRef, Reply<TrustView>),
     ApproveTrust(TrustApproval, Reply<TrustView>),
     RevokeTrust(ConfigurationRef, Reply<TrustView>),
+    PopupCurrent(Reply<Option<PopupView>>),
+    PopupOpen(Receipt, Reply<()>),
+    PopupClose(Receipt, Reply<()>),
+    PopupHold(Receipt, bool, Reply<()>),
+    PopupSuppress(bool, Reply<()>),
 }
 
 struct Envelope {
@@ -262,9 +269,13 @@ impl Envelope {
             Request::Center(_, reply) => answer(reply, error),
             Request::Change(_, reply) => answer(reply, error),
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
-            Request::AcknowledgePendingSummary(reply) | Request::Retry(reply) => {
-                answer(reply, error);
-            }
+            Request::AcknowledgePendingSummary(reply)
+            | Request::Retry(reply)
+            | Request::PopupOpen(_, reply)
+            | Request::PopupClose(_, reply)
+            | Request::PopupHold(_, _, reply)
+            | Request::PopupSuppress(_, reply) => answer(reply, error),
+            Request::PopupCurrent(reply) => answer(reply, error),
             Request::WorkspaceFolder(_, reply) => answer(reply, error),
             Request::Trust(reply)
             | Request::CheckTrust(_, reply)
@@ -296,6 +307,40 @@ impl RuntimeService {
         L: FnMut() -> Result<Launch, RuntimeError> + Send + 'static,
         C: Fn(Revision) + Send + 'static,
     {
+        Self::start(launch, config, Box::new(on_change), None)
+    }
+
+    /// Like `spawn`, and the actor also turns verified live notifications into desktop
+    /// popups. `on_popup` receives the complete popup state whenever it changes. Without
+    /// this the live notification queue is not read at all.
+    pub fn spawn_with_popups<L, C, P>(
+        launch: L,
+        config: ServiceConfig,
+        on_change: C,
+        on_popup: P,
+    ) -> io::Result<Self>
+    where
+        L: FnMut() -> Result<Launch, RuntimeError> + Send + 'static,
+        C: Fn(Revision) + Send + 'static,
+        P: Fn(PopupEvent) + Send + 'static,
+    {
+        Self::start(
+            launch,
+            config,
+            Box::new(on_change),
+            Some(Box::new(on_popup)),
+        )
+    }
+
+    fn start<L>(
+        launch: L,
+        config: ServiceConfig,
+        on_change: ChangeFn,
+        on_popup: Option<PopupFn>,
+    ) -> io::Result<Self>
+    where
+        L: FnMut() -> Result<Launch, RuntimeError> + Send + 'static,
+    {
         let (requests, queue) = mpsc::channel(QUEUE_CAPACITY);
         let (stop, stop_signal) = watch::channel(false);
         let (report_sender, receiver) = std_mpsc::channel();
@@ -307,7 +352,7 @@ impl RuntimeService {
                     .build()
                 {
                     Ok(runtime) => runtime.block_on(
-                        Actor::new(Box::new(launch), config, Box::new(on_change))
+                        Actor::new(Box::new(launch), config, on_change, on_popup)
                             .run(queue, stop_signal),
                     ),
                     Err(_) => ShutdownReport::Failed,
@@ -324,6 +369,55 @@ impl RuntimeService {
                 outcome: None,
             }),
             actor: Mutex::new(Some(actor)),
+        })
+    }
+
+    /// The popup showing now, or None.
+    pub fn popup_current(
+        &self,
+    ) -> impl Future<Output = Result<Option<PopupView>, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::PopupCurrent)
+    }
+
+    /// The user opens the visible popup. It closes and that notification is marked read.
+    pub fn popup_open(
+        &self,
+        receipt: Receipt,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PopupOpen(receipt, reply)
+        })
+    }
+
+    /// The user closes a popup. The notification stays unread.
+    pub fn popup_close(
+        &self,
+        receipt: Receipt,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PopupClose(receipt, reply)
+        })
+    }
+
+    /// The main window is open (`suppressed`): no popup shows, the waiting ones are dropped and
+    /// nothing replays when it closes. Notifications themselves are untouched.
+    pub fn popup_suppress(
+        &self,
+        suppressed: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PopupSuppress(suppressed, reply)
+        })
+    }
+
+    /// The pointer is on a popup (`held`, renewed while it moves) or left it.
+    pub fn popup_hold(
+        &self,
+        receipt: Receipt,
+        held: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PopupHold(receipt, held, reply)
         })
     }
 
@@ -524,17 +618,21 @@ impl Drop for RuntimeService {
 
 type LaunchFn = Box<dyn FnMut() -> Result<Launch, RuntimeError> + Send>;
 type ChangeFn = Box<dyn Fn(Revision) + Send>;
+type PopupFn = Box<dyn Fn(PopupEvent) + Send>;
 
 enum Event {
     Stop,
     Request(Envelope),
     RevisionChanged(bool),
     Flush,
+    PopupWake,
 }
 
 struct Actor {
     launch: LaunchFn,
     on_change: ChangeFn,
+    /// None unless the shell asked for popups (`spawn_with_popups`).
+    popups: Option<popups::Popups>,
     config: ServiceConfig,
     host: Option<Box<RuntimeHost>>,
     /// Why no host is running: `AlreadyRunning` or `RuntimeUnavailable`.
@@ -575,10 +673,16 @@ struct Drawer {
 }
 
 impl Actor {
-    fn new(launch: LaunchFn, config: ServiceConfig, on_change: ChangeFn) -> Self {
+    fn new(
+        launch: LaunchFn,
+        config: ServiceConfig,
+        on_change: ChangeFn,
+        on_popup: Option<PopupFn>,
+    ) -> Self {
         Self {
             launch,
             on_change,
+            popups: on_popup.map(popups::Popups::new),
             config,
             host: None,
             unavailable: AppError::RuntimeUnavailable,
@@ -612,6 +716,7 @@ impl Actor {
             if *stop.borrow() {
                 break;
             }
+            let popup_at = self.popup_wake();
             let event = match backlog.pop_front() {
                 Some(envelope) => Event::Request(envelope),
                 None => {
@@ -619,6 +724,7 @@ impl Actor {
                         biased;
                         _ = stop.changed() => Event::Stop,
                         () = sleep_until(flush_at) => Event::Flush,
+                        () = sleep_until(popup_at) => Event::PopupWake,
                         changed = revision_changed(self.revisions.as_mut()) => {
                             Event::RevisionChanged(changed)
                         }
@@ -631,7 +737,11 @@ impl Actor {
                 Event::Flush => {
                     flush_at = None;
                     self.emit_revision();
+                    if interruptible(&mut stop, self.sync_popups()).await.is_none() {
+                        break;
+                    }
                 }
+                Event::PopupWake => self.popup_tick(),
                 Event::RevisionChanged(true) => {
                     flush_at.get_or_insert_with(|| {
                         tokio::time::Instant::now() + self.config.revision_debounce
@@ -727,6 +837,24 @@ impl Actor {
             }
             Request::RevokeTrust(configuration, reply) => {
                 let _ = reply.send(self.revoke_trust(&configuration, deadline).await);
+            }
+            Request::PopupCurrent(reply) => {
+                let _ = reply.send(Ok(self.popup_current()));
+            }
+            Request::PopupOpen(receipt, reply) => {
+                let _ = reply.send(self.popup_open(receipt, deadline).await);
+            }
+            Request::PopupClose(receipt, reply) => {
+                self.popup_close(receipt);
+                let _ = reply.send(Ok(()));
+            }
+            Request::PopupHold(receipt, held, reply) => {
+                self.popup_hold(receipt, held);
+                let _ = reply.send(Ok(()));
+            }
+            Request::PopupSuppress(suppressed, reply) => {
+                self.popup_suppress(suppressed);
+                let _ = reply.send(Ok(()));
             }
         }
     }

@@ -273,36 +273,29 @@ describe('Notification centre in the shell', () => {
     projects: [{ name: 'klauvie', count: items.length }],
   });
 
-  it('puts the unread count of every provider on the Notifications tab', async () => {
+  it('puts the unread count of every provider on the bell', async () => {
     backend(populated({ notificationCounts: unreadCounts }));
     render(<App />);
-    const nav = await screen.findByRole('navigation', { name: 'Ana gezinme' });
     expect(
-      await within(nav).findByRole('button', { name: /Bildirimler, 5 okunmamış bildirim/ }),
+      await screen.findByRole('button', { name: /Bildirimler, 5 okunmamış bildirim/ }),
     ).toBeVisible();
   });
 
   it('shows no badge without unread notifications', async () => {
     backend(populated({ notificationCounts: [{ ...unreadCounts[2]! }] }));
     render(<App />);
-    const nav = await screen.findByRole('navigation', { name: 'Ana gezinme' });
-    expect(within(nav).getByRole('button', { name: 'Bildirimler' })).toBeVisible();
+    expect(await screen.findByRole('button', { name: 'Bildirimler' })).toBeVisible();
   });
 
-  it('opens the screen with the real history and no provider picker', async () => {
+  it('opens the history drawer with the real history and no provider picker', async () => {
     const user = userEvent.setup();
     backend(populated({ notificationCounts: unreadCounts }), {
       notification_center: () => centerView(),
     });
     const { container } = render(<App />);
     await user.click(await screen.findByRole('button', { name: /^Bildirimler/ }));
-    expect(screen.getByRole('heading', { level: 1, name: 'Bildirimler' })).toBeVisible();
-    expect(await screen.findByRole('list', { name: 'Bugün' })).toBeVisible();
-    expect(
-      screen
-        .getByRole('navigation', { name: 'Ana gezinme' })
-        .querySelector('[aria-current="page"]'),
-    ).toHaveTextContent('Bildirimler');
+    const drawer = await screen.findByRole('complementary', { name: 'Bildirimler' });
+    expect(within(drawer).getByRole('list', { name: 'Bugün' })).toBeVisible();
     await expectNoAxeViolations(container);
   });
 
