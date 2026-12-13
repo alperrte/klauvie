@@ -26,6 +26,8 @@ export interface HeaderProps {
   /** Hidden while starting (§10.1) and on screens without a provider filter. */
   provider?: ProviderPicker | undefined;
   compact: boolean;
+  /** The notification bell; only on the Sessions screen. */
+  bell?: ReactNode;
   children?: ReactNode;
 }
 
@@ -101,12 +103,13 @@ export function LanguageSelect({ compact }: { compact: boolean }) {
   );
 }
 
-export function Header({ title, chip, provider, compact, children }: HeaderProps) {
+export function Header({ title, chip, provider, compact, bell, children }: HeaderProps) {
   const { t } = useI18n();
   return (
     <header className="top">
       <h1 className="top-title">{title}</h1>
       {children}
+      {bell}
       {provider && (
         <Select
           label={t('header.provider')}

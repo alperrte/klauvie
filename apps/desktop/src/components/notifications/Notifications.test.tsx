@@ -569,3 +569,76 @@ describe('language, failures and accessibility', () => {
     await expectNoAxeViolations(document.body);
   });
 });
+
+describe('Notifications: bringing a popup notification forward', () => {
+  function withFocus(focus: { receipt: string; count: number } | null) {
+    return (
+      <ToastProvider>
+        <Notifications
+          revision="1"
+          now={NOW}
+          selectedKey={null}
+          onOpen={vi.fn()}
+          onChanged={vi.fn()}
+          focus={focus}
+        />
+      </ToastProvider>
+    );
+  }
+
+  const rowOf = (receipt: string) =>
+    document.querySelector<HTMLElement>(`li[data-receipt="${receipt}"]`);
+
+  it('resets the filters, reads fresh data, then opens and marks the row', async () => {
+    const state = backend();
+    const { rerender } = render(withFocus(null));
+    const user = userEvent.setup();
+    await screen.findByRole('list', { name: 'Today' });
+    await user.click(screen.getByRole('radio', { name: /^Dismissed/ }));
+    await waitFor(() => expect(last(state.queries).filter.status).toBe('dismissed'));
+    const before = state.queries.length;
+
+    const receipt = asked.notification.receipt;
+    rerender(withFocus({ receipt, count: 1 }));
+
+    await waitFor(() => expect(last(state.queries).filter.status).toBe('all'));
+    expect(state.queries.length).toBeGreaterThan(before);
+    await waitFor(() => expect(rowOf(receipt)).toHaveClass('crow-flash'));
+    expect(
+      within(rowOf(receipt) as HTMLElement).getByRole('button', { name: /^Hide content/ }),
+    ).toHaveAttribute('aria-expanded', 'true');
+    // Navigation only: no change request, so nothing was marked read or dismissed.
+    expect(state.changes).toEqual([]);
+  });
+
+  it('can be asked for the same notification again', async () => {
+    const state = backend();
+    const { rerender } = render(withFocus(null));
+    await screen.findByRole('list', { name: 'Today' });
+    const receipt = asked.notification.receipt;
+    rerender(withFocus({ receipt, count: 1 }));
+    await waitFor(() => expect(rowOf(receipt)).toHaveClass('crow-flash'));
+    const reads = state.queries.length;
+    rerender(withFocus({ receipt, count: 2 }));
+    await waitFor(() => expect(state.queries.length).toBeGreaterThan(reads));
+  });
+
+  it('says so when the notification is not in the history any more', async () => {
+    backend(centerView({ canGrow: false }));
+    const { rerender } = render(withFocus(null));
+    await screen.findByRole('list', { name: 'Today' });
+    rerender(withFocus({ receipt: '999999', count: 1 }));
+    expect(await screen.findByText('That notification is no longer in the list.')).toBeVisible();
+  });
+
+  it('loads further windows while the notification may still be below', async () => {
+    const state = backend(centerView({ more: true, canGrow: true }));
+    const { rerender } = render(withFocus(null));
+    await screen.findByRole('list', { name: 'Today' });
+    rerender(withFocus({ receipt: '999999', count: 1 }));
+    await waitFor(() => expect(Math.max(...state.queries.map((q) => q.limit))).toBeGreaterThan(50));
+    // It stops after a few windows instead of paging forever.
+    expect(await screen.findByText('That notification is no longer in the list.')).toBeVisible();
+    expect(state.queries.length).toBeLessThanOrEqual(8);
+  });
+});

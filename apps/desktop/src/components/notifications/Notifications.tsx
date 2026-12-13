@@ -141,7 +141,27 @@ export interface NotificationsProps {
   onOpen: OpenSession;
   /** Tells the shell the stored notifications changed, so the counters and Vie's notes follow. */
   onChanged: () => void;
+  /**
+   * A notification to bring forward (the user opened its desktop popup). Grows on every request,
+   * so the same notification can be asked for again. Filters reset, the row opens and is marked.
+   */
+  focus?: FocusRequest | null;
 }
+
+export interface FocusRequest {
+  receipt: Receipt;
+  count: number;
+}
+
+/** A notification being looked for: waits for a read newer than `since`, growing the window a few times. */
+interface Wanted {
+  receipt: Receipt;
+  since: number;
+  grown: number;
+}
+
+const FLASH_MS = 3200;
+const MAX_GROWS = 4;
 
 /**
  * Notification centre (KL-011): the stored history, filtered and read a window at a time.
@@ -154,6 +174,7 @@ export function Notifications({
   selectedKey,
   onOpen,
   onChanged,
+  focus = null,
 }: NotificationsProps) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -170,6 +191,69 @@ export function Notifications({
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  // ---- bring one notification forward (the user opened its desktop popup)
+
+  const root = useRef<HTMLDivElement>(null);
+  const [wanted, setWanted] = useState<Wanted | null>(null);
+  const [flashed, setFlashed] = useState<Receipt | null>(null);
+  const [seen, setSeen] = useState<FocusRequest | null>(null);
+  const [gone, setGone] = useState(0);
+  const { reload, grow } = center;
+
+  // A new request resets what could hide the row (search, filters, selection) and asks for a
+  // fresh read. State is adjusted while rendering, so no frame shows the old filters.
+  if (focus !== seen) {
+    setSeen(focus);
+    if (focus !== null) {
+      setText('');
+      setFilters(DEFAULT_FILTERS);
+      setSelected(new Set());
+      setMatchingFor(null);
+      setWanted({ receipt: focus.receipt, since: center.loads, grown: 0 });
+      reload();
+    }
+  }
+
+  // Only a read that finished after the request can say whether the row exists.
+  if (wanted !== null) {
+    if (error) {
+      setWanted(null);
+    } else if (view !== null && !loading && center.loads > wanted.since) {
+      const { receipt } = wanted;
+      if (view.items.some((item) => item.notification.receipt === receipt)) {
+        setExpanded((current) => new Set(current).add(receipt));
+        setFlashed(receipt);
+        setWanted(null);
+      } else if (view.more && view.canGrow && wanted.grown < MAX_GROWS) {
+        setWanted({ ...wanted, since: center.loads, grown: wanted.grown + 1 });
+        grow();
+      } else {
+        setWanted(null);
+        setGone((count) => count + 1);
+      }
+    }
+  }
+
+  useEffect(() => {
+    window.clearTimeout(timer.current);
+  }, [focus]);
+
+  useEffect(() => {
+    if (gone > 0) show(t('center.focus.gone'));
+    // The message is shown once per miss; a language change must not repeat it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gone]);
+
+  useEffect(() => {
+    if (flashed === null) return;
+    // Instant scroll: nothing moves for people who asked for less motion.
+    const row = root.current?.querySelector<HTMLElement>(`[data-receipt="${flashed}"]`);
+    row?.scrollIntoView({ block: 'center' });
+    row?.focus({ preventScroll: true });
+    const done = window.setTimeout(() => setFlashed(null), FLASH_MS);
+    return () => window.clearTimeout(done);
+  }, [flashed]);
 
   const update = useCallback((patch: Partial<CenterFilters>) => {
     setFilters((current) => ({ ...current, ...patch }));
@@ -461,6 +545,7 @@ export function Notifications({
                     })
                   }
                   checked={matching || selected.has(item.notification.receipt)}
+                  flash={flashed === item.notification.receipt}
                   expanded={expanded.has(item.notification.receipt)}
                   busy={working}
                   onCheck={check}
@@ -487,7 +572,7 @@ export function Notifications({
   const dismissedTab = filters.status === 'dismissed';
 
   return (
-    <div className="center">
+    <div className="center" ref={root}>
       <div className="center-bar">
         <div className="csearch">
           <Search size={16} aria-hidden="true" className="csearch-icon" />

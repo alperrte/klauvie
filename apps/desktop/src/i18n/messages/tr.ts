@@ -547,4 +547,20 @@ export const tr: Record<MessageKey, Message> = {
   'error.trust.capabilityNotAllowed': 'Seçilen yetenek bu yüzeyde izinli değil.',
   'error.trust.unsupportedDirectory': 'Bu yapılandırma klasörü desteklenmiyor.',
   'error.trust.configurationNotFound': 'Bu yapılandırma artık bu bilgisayarda bulunmuyor.',
+  // ---- masaüstü popup (KL-012). Yalnızca tür ve yer; soru ya da komut uygulamada kalır.
+  'popup.region': 'Klauvie bildirimi',
+  'popup.title.question': '{provider} bir soru soruyor',
+  'popup.title.permission': '{provider} izin istiyor',
+  'popup.title.attention': '{provider} dikkatini istiyor',
+  'popup.title.review': '{provider} incelemeye hazır',
+  'popup.project': 'Proje: {project}',
+  'popup.hint': "Ayrıntılar Klauvie'de.",
+  'popup.open': 'Bildirimi aç',
+  'popup.close': "Popup'ı kapat",
+  'popup.closeHint': "Popup'ı kapat. Bildirim okunmamış kalır.",
+  'popup.more': {
+    one: '+{count} bildirim daha bekliyor',
+    other: '+{count} bildirim daha bekliyor',
+  },
+  'center.focus.gone': 'Bu bildirim artık listede değil.',
 };

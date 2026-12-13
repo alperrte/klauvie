@@ -278,3 +278,10 @@
     margin: 6px 0 0 -8px;
   }
 }
+
+/* A row brought forward from a desktop popup: a static frame, no motion to reduce. */
+.crow-flash {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: -2px;
+  background: color-mix(in srgb, var(--status-review) 10%, transparent);
+}

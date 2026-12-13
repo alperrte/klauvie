@@ -243,7 +243,7 @@ test.describe('Responsive and accessibility', () => {
   }) => {
     await open(page, setup());
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    // Navigation (3), language, provider filter, then the first desk note.
+    // Navigation (2), bell, provider filter, language, then the first desk note.
     for (let i = 0; i < 6; i += 1) await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;

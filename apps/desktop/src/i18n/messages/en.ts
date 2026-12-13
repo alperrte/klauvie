@@ -554,4 +554,17 @@ export const en = {
   'error.trust.capabilityNotAllowed': "The selected event isn't allowed on this surface.",
   'error.trust.unsupportedDirectory': "This configuration folder isn't supported.",
   'error.trust.configurationNotFound': 'This configuration is no longer on this computer.',
+  // ---- desktop popup (KL-012). Kind and place only; the question or command stays in the app.
+  'popup.region': 'Klauvie notification',
+  'popup.title.question': '{provider} has a question',
+  'popup.title.permission': '{provider} is asking for permission',
+  'popup.title.attention': '{provider} needs your attention',
+  'popup.title.review': '{provider} is ready to review',
+  'popup.project': 'Project: {project}',
+  'popup.hint': 'Details are in Klauvie.',
+  'popup.open': 'Open notification',
+  'popup.close': 'Close popup',
+  'popup.closeHint': 'Close popup. The notification stays unread.',
+  'popup.more': { one: '+{count} more waiting', other: '+{count} more waiting' },
+  'center.focus.gone': 'That notification is no longer in the list.',
 } as const satisfies Record<string, Message>;

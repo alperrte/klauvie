@@ -1,20 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { api, errorMessage, toAppError } from './api/client';
-import type { DashboardView, SessionRef } from './api/types';
+import { api, errorMessage, onPopupOpen, toAppError } from './api/client';
+import type { DashboardView, Receipt, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
 import type { DrawerFocus, OpenSession, Segment } from './components/dashboard/types';
 import { Integrations } from './components/integrations/Integrations';
-import { Notifications } from './components/notifications/Notifications';
+import { Notifications, type FocusRequest } from './components/notifications/Notifications';
 import { declaredSurface, useTrust } from './components/integrations/useTrust';
 import { Header } from './components/shell/Header';
+import { NotificationBell } from './components/shell/NotificationBell';
 import { chipFor, isStartupFailure, stripItems, type StripItem } from './components/shell/health';
 import { Sidebar, type ShellView } from './components/shell/Sidebar';
 import { StartupFailed } from './components/shell/StartupFailed';
 import { SystemStrip } from './components/shell/SystemStrip';
-import { DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
+import { Drawer, DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
 import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
 import { unreadTotal } from './lib/center';
 import { providerTotals, sessionIndex, sessionKey, waitingTotal } from './lib/sessions';
@@ -30,7 +31,6 @@ interface Selection {
 
 const NAV_TITLE = {
   sessions: 'nav.sessions',
-  notifications: 'nav.notifications',
   integrations: 'nav.integrations',
 } as const satisfies Record<ShellView, MessageKey>;
 
@@ -83,6 +83,29 @@ function useTrayLanguage(locale: Locale): void {
   }, [locale]);
 }
 
+/**
+ * The user opened a desktop popup: the notification history opens over the Sessions screen and is
+ * told which notification to show. The request is kept until the history is on screen, so it also
+ * works while the window was hidden or the dashboard was still starting.
+ */
+function usePopupOpen(onOpen: (receipt: Receipt) => void): void {
+  useEffect(() => {
+    let active = true;
+    let unlisten: (() => void) | undefined;
+    onPopupOpen(onOpen).then(
+      (stop) => {
+        if (active) unlisten = stop;
+        else stop();
+      },
+      () => undefined,
+    );
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [onOpen]);
+}
+
 function Shell() {
   const { view, error, refresh, selectProvider, showMore } = useDashboard();
   const trust = useTrust();
@@ -98,6 +121,16 @@ function Shell() {
   // The pending count the user acknowledged; a different count asks again.
   const [acknowledgedCount, setAcknowledgedCount] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
+  // The notification history is one of the two things the side panel can show, never both.
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
+  const openFromPopup = useCallback((receipt: Receipt) => {
+    setScreen('sessions');
+    setSelection(null);
+    setHistoryOpen(true);
+    setFocusRequest((current) => ({ receipt, count: (current?.count ?? 0) + 1 }));
+  }, []);
+  usePopupOpen(openFromPopup);
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;
@@ -110,6 +143,8 @@ function Shell() {
   const pendingAcknowledged = pendingCount > 0 && acknowledgedCount === pendingCount;
 
   const open = useCallback<OpenSession>((ref, focus = 'title') => {
+    setHistoryOpen(false);
+    setFocusRequest(null);
     setSelection((current) => ({
       ref: { provider: ref.provider, sessionId: ref.sessionId },
       focus,
@@ -117,6 +152,19 @@ function Shell() {
     }));
   }, []);
   const close = useCallback(() => setSelection(null), []);
+  const closeHistory = useCallback(() => {
+    setHistoryOpen(false);
+    // A popup's request is served once; opening the history later starts fresh.
+    setFocusRequest(null);
+  }, []);
+  const toggleHistory = () => {
+    if (historyOpen) {
+      closeHistory();
+      return;
+    }
+    setSelection(null);
+    setHistoryOpen(true);
+  };
   const onChanged = useCallback(() => void refresh(), [refresh]);
 
   const retry = async () => {
@@ -143,9 +191,13 @@ function Shell() {
 
   const navigate = (next: ShellView) => {
     setScreen(next);
-    // The detail panel belongs to the screens that list sessions or their notifications.
-    if (next === 'integrations') setSelection(null);
-    if (next === 'integrations') void trust.reload();
+    setFocusRequest(null);
+    // The side panels belong to the Sessions screen.
+    if (next === 'integrations') {
+      setSelection(null);
+      setHistoryOpen(false);
+      void trust.reload();
+    }
   };
 
   const strip: StripItem[] = view ? stripItems(t, view, pendingAcknowledged) : [];
@@ -163,17 +215,6 @@ function Shell() {
       );
     }
     if (starting) return error ? null : <SkeletonList count={4} label={t('app.loading')} />;
-    if (screen === 'notifications') {
-      return (
-        <Notifications
-          revision={view.revision}
-          now={now}
-          selectedKey={selection ? sessionKey(selection.ref) : null}
-          onOpen={open}
-          onChanged={onChanged}
-        />
-      );
-    }
     return (
       <Dashboard
         view={view}
@@ -192,8 +233,29 @@ function Shell() {
     );
   };
 
+  const historyDrawer =
+    screen === 'sessions' && historyOpen && view && !starting ? (
+      <Drawer
+        open
+        onClose={closeHistory}
+        title={t('nav.notifications')}
+        sessionKey="history"
+        closeLabel={t('common.closePanel')}
+      >
+        <Notifications
+          revision={view.revision}
+          now={now}
+          selectedKey={null}
+          onOpen={open}
+          onChanged={onChanged}
+          focus={focusRequest}
+        />
+      </Drawer>
+    ) : null;
+
   const drawer =
-    screen !== 'integrations' && selection && view ? (
+    historyDrawer ??
+    (screen !== 'integrations' && selection && view ? (
       <SessionDrawer
         target={selection.ref}
         focus={selection.focus}
@@ -205,24 +267,23 @@ function Shell() {
         onClose={close}
         onChanged={onChanged}
       />
-    ) : null;
+    ) : null);
 
   const showPicker = screen === 'sessions' && view !== null && !starting;
 
   return (
     <div className="app">
-      <Sidebar
-        view={screen}
-        onNavigate={navigate}
-        waiting={waiting}
-        unread={unread}
-        compact={compact}
-      />
+      <Sidebar view={screen} onNavigate={navigate} waiting={waiting} compact={compact} />
       <main className="main">
         <Header
           title={t(NAV_TITLE[screen])}
           chip={view ? chipFor(t, view.health) : null}
           compact={compact}
+          bell={
+            showPicker ? (
+              <NotificationBell unread={unread} open={historyOpen} onToggle={toggleHistory} />
+            ) : undefined
+          }
           provider={
             showPicker
               ? {
