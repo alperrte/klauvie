@@ -6,8 +6,16 @@ vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(
 vi.mock('@tauri-apps/api/event', () => ({ listen: (...args: unknown[]) => listen(...args) }));
 
 const { i18nFor } = await import('../i18n');
-const { api, CommandError, errorMessage, onDashboardChanged, toAppError } =
-  await import('./client');
+const {
+  api,
+  CommandError,
+  errorMessage,
+  isPopupView,
+  onDashboardChanged,
+  onPopupOpen,
+  onPopupUpdate,
+  toAppError,
+} = await import('./client');
 
 beforeEach(() => {
   invoke.mockReset();
@@ -59,6 +67,68 @@ describe('onDashboardChanged', () => {
       handler?.({ payload });
     }
     expect(seen).toEqual(['42', '7']);
+  });
+});
+
+const POPUP = {
+  receipt: '9007199254740993',
+  priority: 'p1',
+  kind: 'question',
+  provider: 'claude',
+  project: 'klauvie',
+  more: 2,
+};
+
+describe('popup api', () => {
+  it('sends the receipt only, with camelCase arguments', async () => {
+    invoke.mockResolvedValue(null);
+    await api.popupOpen('7');
+    expect(invoke).toHaveBeenLastCalledWith('popup_open', { receipt: '7' });
+    await api.popupClose('7');
+    expect(invoke).toHaveBeenLastCalledWith('popup_close', { receipt: '7' });
+    await api.popupHold('7', true);
+    expect(invoke).toHaveBeenLastCalledWith('popup_hold', { receipt: '7', held: true });
+  });
+
+  it('accepts only a complete, well-formed popup', () => {
+    expect(isPopupView(POPUP)).toBe(true);
+    expect(isPopupView({ ...POPUP, project: null })).toBe(true);
+    for (const bad of [
+      null,
+      'x',
+      {},
+      { ...POPUP, receipt: '0' },
+      { ...POPUP, receipt: 7 },
+      { ...POPUP, receipt: '1'.repeat(20) },
+      { ...POPUP, priority: 'p3' },
+      { ...POPUP, kind: 'done' },
+      { ...POPUP, provider: 'other' },
+      { ...POPUP, project: 4 },
+      { ...POPUP, more: -1 },
+      { ...POPUP, more: 1.5 },
+    ]) {
+      expect(isPopupView(bad)).toBe(false);
+    }
+  });
+
+  it('onPopupUpdate and onPopupOpen pass valid payloads and ignore anything else', async () => {
+    const handlers = new Map<string, (event: { payload: unknown }) => void>();
+    listen.mockImplementation((name: string, callback: (event: { payload: unknown }) => void) => {
+      handlers.set(name, callback);
+      return Promise.resolve(() => {});
+    });
+    const views: unknown[] = [];
+    const opened: string[] = [];
+    await onPopupUpdate((view) => views.push(view));
+    await onPopupOpen((receipt) => opened.push(receipt));
+    for (const payload of [POPUP, { ...POPUP, kind: 'done' }, null, 'x']) {
+      handlers.get('popup://update')?.({ payload });
+    }
+    for (const payload of ['42', 42, '-1', 'abc', '0', null]) {
+      handlers.get('popup://open')?.({ payload });
+    }
+    expect(views).toEqual([POPUP]);
+    expect(opened).toEqual(['42']);
   });
 });
 

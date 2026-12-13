@@ -21,6 +21,10 @@ const COMMANDS: &[&str] = &[
     "approve_panel_trust",
     "revoke_panel_trust",
     "set_tray_language",
+    "popup_current",
+    "popup_open",
+    "popup_close",
+    "popup_hold",
 ];
 
 fn main() {

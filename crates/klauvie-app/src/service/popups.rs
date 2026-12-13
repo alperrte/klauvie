@@ -1,0 +1,705 @@
+//! The actor's side of desktop popups (KL-012). It feeds the pure `PopupDirector` from the
+//! runtime's live notification queue, drops what is no longer worth a popup and reports what
+//! the popup surface should show. Closing, timing out and holding a popup never mark, dismiss or
+//! answer anything; only "Open" marks the opened notification read (`popup_open`).
+//!
+//! Only verified live events reach the queue the host keeps: after a restart it is empty, so
+//! old records, last-known sessions and the startup snapshot never produce a popup.
+
+use std::{
+    collections::HashMap,
+    time::{Instant, SystemTime},
+};
+
+use klauvie_core::{NotificationEvent, NotificationKind};
+use klauvie_domain::{AgentState, AttentionKind, SessionKey, WorkspaceId};
+use klauvie_integrations::{MaintenanceAction, RuntimeError, RuntimeHost};
+use klauvie_storage::{MAX_WAITING_LOOKUP, WaitingNotification};
+
+use super::{Actor, PopupFn, until_deadline};
+use crate::{
+    AppError,
+    dto::{CenterKind, PopupEvent, PopupView, PriorityView, Receipt},
+    mapping,
+    popup::{PopupDirector, PopupNotice},
+    project_name::project_name,
+};
+
+/// Live notices taken from the host per round. The host's queue holds at most 128.
+const DRAIN_LIMIT: usize = 64;
+/// Rounds per sync, so a flood cannot hold the actor away from its requests.
+const DRAIN_ROUNDS: usize = 2;
+
+pub(super) struct Popups {
+    callback: PopupFn,
+    director: PopupDirector,
+    /// What the surface was last told, so only real changes are reported.
+    shown: Option<PopupView>,
+}
+
+impl Popups {
+    pub(super) fn new(callback: PopupFn) -> Self {
+        Self {
+            callback,
+            director: PopupDirector::new(),
+            shown: None,
+        }
+    }
+
+    fn publish(&mut self) {
+        let view = self.director.view();
+        if view != self.shown {
+            self.shown.clone_from(&view);
+            (self.callback)(match view {
+                Some(view) => PopupEvent::Show(view),
+                None => PopupEvent::Hide,
+            });
+        }
+    }
+}
+
+impl Actor {
+    /// When the visible popup expires or the next one is due. None when only an event can
+    /// change things: an idle popup layer costs no timer.
+    pub(super) fn popup_wake(&self) -> Option<tokio::time::Instant> {
+        let popups = self.popups.as_ref()?;
+        let at = popups.director.next_wake(Instant::now())?;
+        Some(tokio::time::Instant::from_std(at))
+    }
+
+    pub(super) fn popup_tick(&mut self) {
+        if let Some(popups) = self.popups.as_mut() {
+            popups.director.tick(Instant::now());
+            popups.publish();
+        }
+    }
+
+    pub(super) fn popup_current(&self) -> Option<PopupView> {
+        self.popups.as_ref()?.director.view()
+    }
+
+    /// "Open" names the visible popup. The popup closes and that one notification is marked
+    /// read: the user went to it. The receipt is vouched for by the popup layer itself (it is
+    /// the visible, stored, unread notice), so the dashboard's receipt lists are not needed.
+    /// A failed write leaves the notification unread in the centre; the open still succeeds.
+    pub(super) async fn popup_open(
+        &mut self,
+        receipt: Receipt,
+        deadline: Instant,
+    ) -> Result<(), AppError> {
+        // Without a running host nothing can have been shown.
+        let (Some(host), Some(popups)) = (self.host.as_deref(), self.popups.as_mut()) else {
+            return Err(AppError::NotFound);
+        };
+        open(host, popups, receipt, deadline).await
+    }
+
+    /// The main window is open (`true`): popups stop and the queue is dropped. Closing the
+    /// window brings nothing back. In-app notifications are not affected.
+    pub(super) fn popup_suppress(&mut self, suppressed: bool) {
+        if let Some(popups) = self.popups.as_mut() {
+            popups.director.suppress(suppressed, Instant::now());
+            popups.publish();
+        }
+    }
+
+    /// A late or repeated close is harmless. The notification stays unread and undismissed.
+    pub(super) fn popup_close(&mut self, receipt: Receipt) {
+        if let Some(popups) = self.popups.as_mut() {
+            popups.director.close(receipt, Instant::now());
+            popups.publish();
+        }
+    }
+
+    pub(super) fn popup_hold(&mut self, receipt: Receipt, held: bool) {
+        if let Some(popups) = self.popups.as_mut() {
+            popups.director.hold(receipt, held, Instant::now());
+            popups.publish();
+        }
+    }
+
+    /// Takes the host's new live notices and re-checks what is queued or showing. Runs after a
+    /// data revision: a notification read, dismissed or deleted elsewhere, or a question
+    /// answered in the terminal, leaves the popup layer here. Any failure shows nothing new.
+    pub(super) async fn sync_popups(&mut self) {
+        let deadline = Instant::now() + self.config.read_timeout;
+        let (Some(host), Some(popups)) = (self.host.as_deref(), self.popups.as_mut()) else {
+            return;
+        };
+        sync(host, popups, deadline).await;
+    }
+}
+
+/// What the popup layer needs from the runtime. `RuntimeHost` is the only real source; the
+/// seam lets tests drive the same logic with synthetic notices.
+trait Live {
+    /// The next verified live notification, oldest first.
+    fn next_notice(&self) -> Option<NotificationEvent>;
+    /// Whether the session is still waiting for the user.
+    fn needs_user(&self, session: &SessionKey) -> bool;
+    /// Stored, unread and undismissed notifications among `receipts`.
+    async fn waiting(&self, receipts: Vec<i64>) -> Result<Vec<WaitingNotification>, RuntimeError>;
+    /// Marks one stored notification read at `at`.
+    async fn mark_read(&self, receipt: i64, at: SystemTime) -> Result<(), RuntimeError>;
+}
+
+impl Live for RuntimeHost {
+    fn next_notice(&self) -> Option<NotificationEvent> {
+        self.next_live_notification()
+    }
+
+    fn needs_user(&self, session: &SessionKey) -> bool {
+        self.live_session(session)
+            .is_some_and(|session| matches!(session.state, AgentState::NeedsAttention(_)))
+    }
+
+    async fn waiting(&self, receipts: Vec<i64>) -> Result<Vec<WaitingNotification>, RuntimeError> {
+        self.waiting_notifications(receipts).await
+    }
+
+    async fn mark_read(&self, receipt: i64, at: SystemTime) -> Result<(), RuntimeError> {
+        self.maintenance(MaintenanceAction::MarkRead { receipt, at })
+            .await
+            .map(|_| ())
+    }
+}
+
+/// The user opened the visible popup: it closes, then that one receipt is marked read.
+async fn open(
+    source: &impl Live,
+    popups: &mut Popups,
+    receipt: Receipt,
+    deadline: Instant,
+) -> Result<(), AppError> {
+    if !popups.director.is_showing(receipt) {
+        return Err(AppError::NotFound);
+    }
+    popups.director.close(receipt, Instant::now());
+    popups.publish();
+    // The time comes from this process, never from the UI. A failed write leaves the
+    // notification unread in the centre, which is the safe outcome; the open still succeeds.
+    let at = SystemTime::now();
+    let _ = until_deadline(deadline, || source.mark_read(receipt.get(), at)).await;
+    Ok(())
+}
+
+async fn sync(source: &impl Live, popups: &mut Popups, deadline: Instant) {
+    for _ in 0..DRAIN_ROUNDS {
+        let mut fresh = Vec::new();
+        while fresh.len() < DRAIN_LIMIT {
+            let Some(event) = source.next_notice() else {
+                break;
+            };
+            fresh.push(event);
+        }
+        let drained = fresh.len();
+        sync_round(source, popups, fresh, deadline).await;
+        if drained < DRAIN_LIMIT {
+            break;
+        }
+    }
+    popups.publish();
+}
+
+async fn sync_round(
+    source: &impl Live,
+    popups: &mut Popups,
+    fresh: Vec<NotificationEvent>,
+    deadline: Instant,
+) {
+    // The main window is open: what was drained is the main window's to show, not a popup's.
+    if popups.director.is_suppressed() {
+        return;
+    }
+    // A P1 whose session no longer needs the user is not shown, drained now or waiting.
+    let fresh: Vec<NotificationEvent> = fresh
+        .into_iter()
+        .filter(|event| is_current(source, event.kind, &event.session))
+        .collect();
+    let mut receipts = popups.director.receipts();
+    receipts.extend(
+        fresh
+            .iter()
+            .filter_map(|event| i64::try_from(event.receipt_order).ok()),
+    );
+    if receipts.is_empty() {
+        return;
+    }
+    let Ok(found) = lookup(source, &receipts, deadline).await else {
+        // Without the storage state nothing new is shown; the centre still lists everything.
+        return;
+    };
+    let now = Instant::now();
+    popups.director.retain_all(
+        |notice| {
+            found.contains_key(&notice.receipt.get())
+                && (!notice.is_urgent() || source.needs_user(&notice.session))
+        },
+        now,
+    );
+    for event in fresh {
+        let Some(receipt) = i64::try_from(event.receipt_order)
+            .ok()
+            .and_then(|value| Receipt::new(value).ok())
+        else {
+            continue;
+        };
+        let Some(workspace) = found.get(&receipt.get()) else {
+            continue;
+        };
+        popups
+            .director
+            .push(notice(receipt, &event, workspace.as_ref()), now);
+    }
+    popups.director.tick(now);
+}
+
+fn is_current(source: &impl Live, kind: NotificationKind, session: &SessionKey) -> bool {
+    match kind {
+        NotificationKind::NeedsAttention(_) => source.needs_user(session),
+        NotificationKind::ReadyToReview => true,
+    }
+}
+
+fn notice(
+    receipt: Receipt,
+    event: &NotificationEvent,
+    workspace: Option<&WorkspaceId>,
+) -> PopupNotice {
+    let (priority, kind) = match event.kind {
+        NotificationKind::NeedsAttention(AttentionKind::Question) => {
+            (PriorityView::P1, CenterKind::Question)
+        }
+        NotificationKind::NeedsAttention(AttentionKind::Permission) => {
+            (PriorityView::P1, CenterKind::Permission)
+        }
+        NotificationKind::NeedsAttention(AttentionKind::Other) => {
+            (PriorityView::P1, CenterKind::OtherAttention)
+        }
+        NotificationKind::ReadyToReview => (PriorityView::P2, CenterKind::ReadyToReview),
+    };
+    PopupNotice {
+        receipt,
+        priority,
+        kind,
+        provider: mapping::provider_view(event.session.provider),
+        project: workspace.and_then(|workspace| project_name(workspace.as_str())),
+        session: event.session.clone(),
+    }
+}
+
+/// Storage state of the receipts that are still unread and undismissed, in chunks the
+/// storage accepts. The value is the session's workspace.
+async fn lookup(
+    source: &impl Live,
+    receipts: &[i64],
+    deadline: Instant,
+) -> Result<HashMap<i64, Option<WorkspaceId>>, AppError> {
+    let mut found = HashMap::new();
+    for chunk in receipts.chunks(MAX_WAITING_LOOKUP) {
+        let waiting = until_deadline(deadline, || source.waiting(chunk.to_vec())).await?;
+        found.extend(
+            waiting
+                .into_iter()
+                .map(|entry| (entry.receipt_order, entry.workspace)),
+        );
+    }
+    Ok(found)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        cell::RefCell,
+        collections::{HashSet, VecDeque},
+        sync::{Arc, Mutex},
+        time::Duration,
+    };
+
+    use klauvie_domain::{Provider, SessionId};
+
+    use super::*;
+
+    #[derive(Default)]
+    struct Fake {
+        queue: RefCell<VecDeque<NotificationEvent>>,
+        /// Receipts stored, unread and undismissed, with their workspace.
+        waiting: RefCell<HashMap<i64, Option<WorkspaceId>>>,
+        needing: RefCell<HashSet<String>>,
+        failing: RefCell<bool>,
+        /// Receipts the popup layer marked read.
+        marked: RefCell<Vec<i64>>,
+        mark_failing: RefCell<bool>,
+    }
+
+    impl Live for Fake {
+        fn next_notice(&self) -> Option<NotificationEvent> {
+            self.queue.borrow_mut().pop_front()
+        }
+
+        fn needs_user(&self, session: &SessionKey) -> bool {
+            self.needing.borrow().contains(session.session_id.as_str())
+        }
+
+        async fn waiting(
+            &self,
+            receipts: Vec<i64>,
+        ) -> Result<Vec<WaitingNotification>, RuntimeError> {
+            assert!(receipts.len() <= MAX_WAITING_LOOKUP, "lookup is chunked");
+            if *self.failing.borrow() {
+                return Err(RuntimeError::NotRunning);
+            }
+            let waiting = self.waiting.borrow();
+            Ok(receipts
+                .into_iter()
+                .filter_map(|receipt| {
+                    waiting.get(&receipt).map(|workspace| WaitingNotification {
+                        receipt_order: receipt,
+                        workspace: workspace.clone(),
+                    })
+                })
+                .collect())
+        }
+
+        async fn mark_read(&self, receipt: i64, _at: SystemTime) -> Result<(), RuntimeError> {
+            if *self.mark_failing.borrow() {
+                return Err(RuntimeError::NotRunning);
+            }
+            self.marked.borrow_mut().push(receipt);
+            self.waiting.borrow_mut().remove(&receipt);
+            Ok(())
+        }
+    }
+
+    impl Fake {
+        fn key(session: &str) -> SessionKey {
+            SessionKey {
+                provider: Provider::Claude,
+                session_id: SessionId::new(session).unwrap(),
+            }
+        }
+
+        /// A stored, unread notification that the runtime also announced live.
+        fn announce(&self, receipt: u64, session: &str, kind: NotificationKind) {
+            self.waiting.borrow_mut().insert(
+                receipt as i64,
+                Some(WorkspaceId::new(r"C:\work\demo-repo").unwrap()),
+            );
+            if matches!(kind, NotificationKind::NeedsAttention(_)) {
+                self.needing.borrow_mut().insert(session.to_owned());
+            }
+            self.queue.borrow_mut().push_back(NotificationEvent {
+                session: Self::key(session),
+                receipt_order: receipt,
+                kind,
+            });
+        }
+    }
+
+    const QUESTION: NotificationKind = NotificationKind::NeedsAttention(AttentionKind::Question);
+    const REVIEW: NotificationKind = NotificationKind::ReadyToReview;
+
+    fn popups() -> (Popups, Arc<Mutex<Vec<PopupEvent>>>) {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let sink = events.clone();
+        let popups = Popups::new(Box::new(move |event| sink.lock().unwrap().push(event)));
+        (popups, events)
+    }
+
+    fn run(source: &Fake, popups: &mut Popups) {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap();
+        runtime.block_on(sync(
+            source,
+            popups,
+            Instant::now() + Duration::from_secs(5),
+        ));
+    }
+
+    fn visible(popups: &Popups) -> Option<i64> {
+        popups.director.view().map(|view| view.receipt.get())
+    }
+
+    #[test]
+    fn nothing_queued_means_nothing_shows_and_nothing_is_reported() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        // Old records and last-known state exist, but the live queue is empty.
+        source
+            .waiting
+            .borrow_mut()
+            .insert(1, Some(WorkspaceId::new("repo").unwrap()));
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), None);
+        assert!(events.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_live_question_shows_kind_provider_and_project_only() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        source.announce(5, "s1", QUESTION);
+        run(&source, &mut popups);
+        let view = popups.director.view().unwrap();
+        assert_eq!(view.receipt.get(), 5);
+        assert_eq!(view.priority, PriorityView::P1);
+        assert_eq!(view.kind, CenterKind::Question);
+        assert_eq!(view.project.as_deref(), Some("demo-repo"));
+        assert_eq!(view.more, 0);
+        assert_eq!(*events.lock().unwrap(), [PopupEvent::Show(view)]);
+    }
+
+    #[test]
+    fn ready_to_review_is_a_p2_popup_and_never_says_completed() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(7, "s2", REVIEW);
+        run(&source, &mut popups);
+        let view = popups.director.view().unwrap();
+        assert_eq!(view.priority, PriorityView::P2);
+        assert_eq!(view.kind, CenterKind::ReadyToReview);
+    }
+
+    #[test]
+    fn a_p1_resolved_before_it_shows_is_dropped_and_p2_is_kept() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "busy", REVIEW);
+        source.announce(2, "answered", QUESTION);
+        // The user answered in the terminal before the popup layer looked.
+        source.needing.borrow_mut().remove("answered");
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1]);
+    }
+
+    #[test]
+    fn a_waiting_p1_resolved_while_queued_leaves_the_queue_on_the_next_sync() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", QUESTION);
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1, 2]);
+        source.needing.borrow_mut().remove("b");
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1]);
+    }
+
+    #[test]
+    fn a_notification_read_dismissed_or_deleted_elsewhere_closes_its_popup() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", QUESTION);
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), Some(1));
+        // Marked read in the main window: no longer unread.
+        source.waiting.borrow_mut().remove(&1);
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), None);
+        assert_eq!(events.lock().unwrap().last(), Some(&PopupEvent::Hide));
+        // Deleted while waiting: gone from the queue as well.
+        source.waiting.borrow_mut().remove(&2);
+        run(&source, &mut popups);
+        assert!(popups.director.is_idle());
+    }
+
+    #[test]
+    fn a_failed_lookup_shows_nothing_new_and_keeps_what_was_visible() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        *source.failing.borrow_mut() = true;
+        source.announce(2, "b", QUESTION);
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1], "fail-safe: no new popup");
+        // The notice was taken from the queue; it is not replayed later.
+        *source.failing.borrow_mut() = false;
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1]);
+    }
+
+    #[test]
+    fn the_same_receipt_is_never_shown_twice() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        source.queue.borrow_mut().push_back(NotificationEvent {
+            session: Fake::key("a"),
+            receipt_order: 1,
+            kind: QUESTION,
+        });
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1]);
+        assert_eq!(events.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_burst_stays_bounded_and_the_lookup_is_chunked() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        for receipt in 1..=100u64 {
+            source.announce(receipt, &format!("s{receipt}"), REVIEW);
+        }
+        run(&source, &mut popups);
+        assert!(popups.director.receipts().len() <= crate::popup::QUEUE_LIMIT + 1);
+        assert!(popups.director.view().unwrap().more >= 8);
+    }
+
+    #[test]
+    fn closing_a_popup_changes_no_notification() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        popups
+            .director
+            .close(Receipt::new(1).unwrap(), Instant::now());
+        popups.publish();
+        assert_eq!(visible(&popups), None);
+        assert!(source.waiting.borrow().contains_key(&1), "still unread");
+        assert!(source.marked.borrow().is_empty());
+    }
+
+    fn block_on<T>(future: impl Future<Output = T>) -> T {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_time()
+            .build()
+            .unwrap()
+            .block_on(future)
+    }
+
+    fn later() -> Instant {
+        Instant::now() + Duration::from_secs(5)
+    }
+
+    #[test]
+    fn opening_the_visible_popup_closes_it_and_marks_only_that_receipt_read() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", REVIEW);
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), Some(1));
+        block_on(open(
+            &source,
+            &mut popups,
+            Receipt::new(1).unwrap(),
+            later(),
+        ))
+        .unwrap();
+        assert_eq!(*source.marked.borrow(), [1]);
+        assert_eq!(visible(&popups), None);
+        assert_eq!(events.lock().unwrap().last(), Some(&PopupEvent::Hide));
+        assert!(
+            source.waiting.borrow().contains_key(&2),
+            "the other stays unread"
+        );
+    }
+
+    #[test]
+    fn opening_a_popup_that_is_not_visible_marks_nothing() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", REVIEW);
+        run(&source, &mut popups);
+        // Receipt 2 waits, 9 never existed: neither may be marked through a popup.
+        for receipt in [2, 9] {
+            assert_eq!(
+                block_on(open(
+                    &source,
+                    &mut popups,
+                    Receipt::new(receipt).unwrap(),
+                    later()
+                )),
+                Err(AppError::NotFound)
+            );
+        }
+        assert!(source.marked.borrow().is_empty());
+        assert_eq!(visible(&popups), Some(1));
+    }
+
+    #[test]
+    fn a_failed_mark_still_opens_and_leaves_the_notification_unread() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        *source.mark_failing.borrow_mut() = true;
+        block_on(open(
+            &source,
+            &mut popups,
+            Receipt::new(1).unwrap(),
+            later(),
+        ))
+        .unwrap();
+        assert_eq!(visible(&popups), None, "the popup still closed");
+        assert!(source.waiting.borrow().contains_key(&1), "still unread");
+    }
+
+    #[test]
+    fn timing_out_closing_or_holding_never_marks_anything() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", QUESTION);
+        run(&source, &mut popups);
+        let first = Receipt::new(1).unwrap();
+        let now = Instant::now();
+        popups.director.hold(first, true, now);
+        popups.director.hold(first, false, now);
+        popups.director.tick(now + crate::popup::P1_VISIBLE);
+        popups.publish();
+        popups.director.close(Receipt::new(2).unwrap(), now);
+        assert!(source.marked.borrow().is_empty());
+        assert_eq!(source.waiting.borrow().len(), 2, "both still unread");
+    }
+
+    #[test]
+    fn a_suppressed_layer_shows_nothing_and_replays_nothing_afterwards() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", REVIEW);
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), Some(1));
+        // The main window opens: the popup goes, the queue is dropped.
+        popups.director.suppress(true, Instant::now());
+        popups.publish();
+        assert_eq!(visible(&popups), None);
+        assert_eq!(events.lock().unwrap().last(), Some(&PopupEvent::Hide));
+        // While it is open, a new live notification is drained and discarded.
+        source.announce(3, "c", QUESTION);
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), None);
+        let count = events.lock().unwrap().len();
+        // The window goes back to the tray: nothing from before comes back.
+        popups.director.suppress(false, Instant::now());
+        popups
+            .director
+            .tick(Instant::now() + Duration::from_secs(60));
+        popups.publish();
+        assert_eq!(visible(&popups), None);
+        assert_eq!(events.lock().unwrap().len(), count);
+        assert!(source.marked.borrow().is_empty());
+        assert_eq!(
+            source.waiting.borrow().len(),
+            3,
+            "no notification was touched"
+        );
+        // Only a notification that arrives after the window went away shows again.
+        source.announce(4, "d", QUESTION);
+        run(&source, &mut popups);
+        // (The short gap after the popup was cleared may still be running.)
+        popups
+            .director
+            .tick(Instant::now() + Duration::from_secs(1));
+        popups.publish();
+        assert_eq!(visible(&popups), Some(4));
+    }
+}

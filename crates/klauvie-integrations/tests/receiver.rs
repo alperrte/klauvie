@@ -238,3 +238,60 @@ fn codex_p1_is_live_only_under_an_explicit_approval_and_resolves_by_turn() {
         Some(AgentState::NeedsAttention(AttentionKind::Question))
     );
 }
+
+/// The VS Code panel calls the question tool `request_user_input_async`. Without the explicit
+/// "Codex questions" approval the question is only observed, so the turn's `Stop` is the one and
+/// only (P2, ready-to-review) notification. With the approval the question is P1 and stays
+/// current until the turn ends.
+#[test]
+fn codex_panel_question_needs_its_own_approval_and_a_stop_alone_is_p2() {
+    let id = configuration_from_argument(&"5".repeat(64)).unwrap();
+    let run = |capabilities: Vec<PanelCapability>| {
+        let trust = PanelTrust::approve(Provider::Codex, id.clone(), capabilities, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        let steps = [
+            (
+                "PreToolUse",
+                r#","turn_id":"t1","tool_name":"request_user_input_async""#,
+            ),
+            (
+                "PostToolUse",
+                r#","turn_id":"t1","tool_name":"request_user_input_async""#,
+            ),
+            ("Stop", r#","turn_id":"t1""#),
+        ];
+        let kinds: Vec<_> = steps
+            .iter()
+            .map(|(name, extra)| {
+                let body = format!(
+                    r#"{{"hook_event_name":"{name}","session_id":"synthetic-codex"{extra}}}"#
+                );
+                let mut event = parse_hook(Provider::Codex, body.as_bytes()).unwrap();
+                event.configuration = Some(id.clone());
+                let result =
+                    receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+                assert_eq!(result.ack, Ack::Accepted);
+                result.notification.map(|notice| notice.kind)
+            })
+            .collect();
+        kinds
+    };
+
+    // The production approval (Stop only): the question is invisible, the Stop is P2.
+    assert_eq!(
+        run(vec![PanelCapability::Stop]),
+        [None, None, Some(NotificationKind::ReadyToReview)]
+    );
+    // With the explicit question approval the same flow raises P1 first.
+    assert_eq!(
+        run(vec![
+            PanelCapability::Stop,
+            PanelCapability::CodexRequestUserInput
+        ]),
+        [
+            Some(NotificationKind::NeedsAttention(AttentionKind::Question)),
+            None,
+            Some(NotificationKind::ReadyToReview)
+        ]
+    );
+}

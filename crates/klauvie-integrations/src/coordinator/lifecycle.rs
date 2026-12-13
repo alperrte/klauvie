@@ -5,7 +5,7 @@ use klauvie_storage::{
     ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
     Checkpoint, CleanupStep, DAILY_INTERVAL, NotificationCursor, NotificationHistoryFilter,
     OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays, Sections, SessionCursor,
-    Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep,
+    Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep, WaitingNotification,
 };
 use tokio::sync::oneshot;
 
@@ -51,6 +51,9 @@ pub enum MaintenanceAction {
     },
     /// Read-only: workspaces that have notifications, for the project filter.
     NotificationProjects,
+    /// Read-only: which of these receipts (at most `MAX_WAITING_LOOKUP`) are still stored,
+    /// unread and not dismissed, for the popup queue.
+    WaitingNotifications(Vec<i64>),
     /// One bounded, atomic step of a bulk change. Matching targets need `through` and are
     /// repeated until the outcome has no more work. Only notifications change: sessions,
     /// events, agent states, trust records and hook settings stay as they are.
@@ -109,6 +112,7 @@ pub enum MaintenanceResult {
     NotificationChanged(bool),
     NotificationCenter(CenterSnapshot),
     NotificationProjects(Vec<ProjectCount>),
+    WaitingNotifications(Vec<WaitingNotification>),
     NotificationsChanged(BulkOutcome),
     /// False when a revoked approval was not stored.
     PanelTrustChanged(bool),
@@ -401,6 +405,9 @@ fn perform(
         }
         MaintenanceAction::NotificationProjects => {
             MaintenanceResult::NotificationProjects(storage.notification_projects()?)
+        }
+        MaintenanceAction::WaitingNotifications(receipts) => {
+            MaintenanceResult::WaitingNotifications(storage.waiting_notifications(&receipts)?)
         }
         MaintenanceAction::ChangeNotifications { action, target } => {
             MaintenanceResult::NotificationsChanged(storage.transaction(|tx| {

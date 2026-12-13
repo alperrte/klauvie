@@ -348,3 +348,19 @@ export type AppError =
   | { kind: 'trust'; reason: TrustProblem }
   | { kind: 'storage' }
   | { kind: 'internal' };
+
+// Desktop popup (KL-012; crates/klauvie-app/src/dto/popup.rs). It names what happened and where,
+// never what the provider wrote: no question, option, command or path.
+
+/** What the popup window shows now. */
+export interface PopupView {
+  /** The real notification this popup stands for; opening it names this receipt. */
+  receipt: Receipt;
+  priority: Priority;
+  kind: CenterKind;
+  provider: ProviderId;
+  /** The project's display name, or null when the session has no workspace. */
+  project: string | null;
+  /** Notifications waiting behind this one (they stay in the notification centre). */
+  more: number;
+}

@@ -42,11 +42,20 @@ for (const path of all.filter((file) => TEXT.test(file))) {
   }
 }
 
-const html = readFileSync(join(dist, 'index.html'), 'utf8');
-if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) findings.push('index.html: inline <script>');
-if (/<style[\s>]/i.test(html)) findings.push('index.html: inline <style>');
-if (/\sstyle=/i.test(html)) findings.push('index.html: inline style attribute');
-if (/\son[a-z]+=/i.test(html)) findings.push('index.html: inline event handler');
+// Both windows' pages: the dashboard and the desktop popup.
+for (const page of ['index.html', 'popup.html']) {
+  let html;
+  try {
+    html = readFileSync(join(dist, page), 'utf8');
+  } catch {
+    findings.push(`${page}: missing from the build`);
+    continue;
+  }
+  if (/<script(?![^>]*\bsrc=)[^>]*>/i.test(html)) findings.push(`${page}: inline <script>`);
+  if (/<style[\s>]/i.test(html)) findings.push(`${page}: inline <style>`);
+  if (/\sstyle=/i.test(html)) findings.push(`${page}: inline style attribute`);
+  if (/\son[a-z]+=/i.test(html)) findings.push(`${page}: inline event handler`);
+}
 
 if (findings.length > 0) {
   console.error(`check-dist: ${findings.length} finding(s)`);

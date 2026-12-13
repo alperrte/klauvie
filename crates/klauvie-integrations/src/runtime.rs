@@ -7,11 +7,11 @@ use std::{
 };
 
 use klauvie_core::{NotificationEvent, RegistryLimits};
-use klauvie_domain::{ConfigurationId, Provider, SessionKey};
+use klauvie_domain::{ConfigurationId, Provider, Session, SessionKey};
 use klauvie_storage::{
     BulkAction, BulkOutcome, BulkTarget, CenterFilter, DeleteConsent, DismissalFilter,
     HistoryFilter, NotificationCursor, NotificationHistoryFilter, PanelTrustRecord, ProjectCount,
-    RuntimeLease, Sections, SessionCursor, Storage, StorageError,
+    RuntimeLease, Sections, SessionCursor, Storage, StorageError, WaitingNotification,
 };
 use tokio::sync::watch;
 
@@ -414,6 +414,27 @@ impl RuntimeHost {
             MaintenanceResult::NotificationProjects(projects) => Ok(projects),
             _ => unreachable!("project request returned another result"),
         }
+    }
+
+    /// Which of `receipts` (at most 64) are still stored, unread and not dismissed, with the
+    /// workspace of their session. Read-only.
+    pub async fn waiting_notifications(
+        &self,
+        receipts: Vec<i64>,
+    ) -> Result<Vec<WaitingNotification>, RuntimeError> {
+        match self
+            .maintenance(MaintenanceAction::WaitingNotifications(receipts))
+            .await?
+        {
+            MaintenanceResult::WaitingNotifications(waiting) => Ok(waiting),
+            _ => unreachable!("waiting lookup returned another result"),
+        }
+    }
+
+    /// The live session, as the registry knows it now. None when the runtime is not running or
+    /// the session is unknown.
+    pub fn live_session(&self, key: &SessionKey) -> Option<Session> {
+        self.running.as_ref()?.receiver.coordinator().session(key)
     }
 
     /// One bounded, atomic step of a bulk notification change. Repeat a matching target while

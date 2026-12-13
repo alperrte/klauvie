@@ -45,7 +45,7 @@ describe('production CSP', () => {
   it('keeps Tauri globals off and the prototype frozen', () => {
     expect(config.app.withGlobalTauri).toBe(false);
     expect(config.app.security.freezePrototype).toBe(true);
-    expect(config.app.security.capabilities).toEqual(['main']);
+    expect(config.app.security.capabilities).toEqual(['main', 'popup']);
   });
 
   it('opens a 1280×800 window with an 800×600 minimum', () => {

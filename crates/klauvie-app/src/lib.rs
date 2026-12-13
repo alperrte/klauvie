@@ -7,6 +7,7 @@ pub mod dto;
 mod error;
 mod folder;
 mod mapping;
+mod popup;
 mod project_name;
 mod service;
 mod trust;

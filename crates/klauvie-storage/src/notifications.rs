@@ -1,10 +1,13 @@
 use std::time::SystemTime;
 
 use klauvie_core::{NotificationKind, NotificationPriority};
-use klauvie_domain::{AttentionContent, SessionId, SessionKey};
+use klauvie_domain::{AttentionContent, SessionId, SessionKey, WorkspaceId};
 use rusqlite::{Row, params};
 
-use crate::{Result, Storage, StorageError, WriteTransaction, notification_content, values::*};
+use crate::{
+    Result, Storage, StorageError, WriteTransaction, notification_content,
+    values::{optional_id, *},
+};
 
 pub(crate) const COLUMNS: &str = "receipt_order, provider, provider_session_id, kind, priority, created_utc, read_at_utc, dismissed_at_utc";
 
@@ -12,6 +15,17 @@ pub(crate) const COLUMNS: &str = "receipt_order, provider, provider_session_id, 
 pub enum NotificationView {
     History,
     Active,
+}
+
+/// Most receipts one `waiting_notifications` lookup can name.
+pub const MAX_WAITING_LOOKUP: usize = 64;
+
+/// A notification that is still stored, unread and not dismissed, with the workspace of its
+/// session (null when the session has none). Used by the popup queue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WaitingNotification {
+    pub receipt_order: i64,
+    pub workspace: Option<WorkspaceId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -35,6 +49,37 @@ impl Storage {
             |row| row.get(0),
         )?;
         u64::try_from(count).map_err(|_| StorageError::InvalidSchema)
+    }
+
+    /// Of `receipts`, those that are still stored, unread and not dismissed. A deleted, read
+    /// or dismissed notification is left out, so a popup queue can drop it. Read-only; the
+    /// receipts are bound as one JSON array so the SQL text never changes.
+    pub fn waiting_notifications(&self, receipts: &[i64]) -> Result<Vec<WaitingNotification>> {
+        if receipts.len() > MAX_WAITING_LOOKUP {
+            return Err(StorageError::InvalidInput("waiting lookup size"));
+        }
+        let list: Vec<_> = receipts
+            .iter()
+            .filter(|receipt| **receipt > 0)
+            .map(i64::to_string)
+            .collect();
+        let mut query = self.connection.prepare_cached(
+            "SELECT n.receipt_order, s.workspace_id FROM notifications n
+             LEFT JOIN sessions s
+                ON s.provider = n.provider AND s.provider_session_id = n.provider_session_id
+             WHERE n.receipt_order IN (SELECT value FROM json_each(?1))
+               AND n.read_at_utc IS NULL AND n.dismissed_at_utc IS NULL
+             ORDER BY n.receipt_order",
+        )?;
+        let mut rows = query.query([format!("[{}]", list.join(","))])?;
+        let mut result = Vec::new();
+        while let Some(row) = rows.next()? {
+            result.push(WaitingNotification {
+                receipt_order: row.get(0)?,
+                workspace: optional_id(row, 1, WorkspaceId::new)?,
+            });
+        }
+        Ok(result)
     }
 
     pub fn notification(&self, receipt_order: i64) -> Result<Option<StoredNotification>> {

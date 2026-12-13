@@ -2,13 +2,15 @@
 // bundle runs, so the bundle under test is the one that ships. Never imported by src/.
 import type { Page } from '@playwright/test';
 
-import type { CenterItem, DashboardView, TrustView } from '../src/api/types';
+import type { CenterItem, DashboardView, PopupView, TrustView } from '../src/api/types';
 
 export interface MockSetup {
   dashboard: DashboardView;
   trust: TrustView;
   /** The stored notification history behind the Notifications screen (KL-011). */
   history?: CenterItem[];
+  /** What the popup window is showing (KL-012); null or absent: no popup. */
+  popup?: PopupView | null;
   /** Commands that reject, with the typed error the backend would send. */
   failures?: Record<string, unknown>;
 }
@@ -87,6 +89,13 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       state.dashboard.notifications.filter((n: Json) => n.sessionId === sessionId);
     const find = (receipt: string) =>
       state.dashboard.notifications.find((n: Json) => n.receipt === receipt);
+
+    const callbacks = new Map<number, (event: Json) => void>();
+    const listeners: Record<string, number[]> = {};
+    let nextCallback = 1;
+    (window as Json).__emit = (event: string, payload: unknown) => {
+      for (const id of listeners[event] ?? []) callbacks.get(id)?.({ event, id, payload });
+    };
 
     const handlers: Record<string, (args: Json) => unknown> = {
       dashboard: () => state.dashboard,
@@ -234,7 +243,16 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return { affected, complete: true };
       },
       set_tray_language: () => null,
-      'plugin:event|listen': () => 1,
+      popup_current: () => state.popup ?? null,
+      popup_open: () => null,
+      popup_close: () => null,
+      popup_hold: () => null,
+      // Events: `listen` registers the callback `transformCallback` returned an id for;
+      // `window.__emit(event, payload)` plays the backend sending one.
+      'plugin:event|listen': ({ event, handler }) => {
+        (listeners[event] ??= []).push(handler);
+        return handler;
+      },
       'plugin:event|unlisten': () => null,
     };
 
@@ -246,11 +264,29 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         if (!handler) throw { kind: 'internal' };
         return structuredClone(handler(args));
       },
-      transformCallback: () => 1,
-      unregisterCallback: () => {},
+      transformCallback: (callback: (event: Json) => void) => {
+        const id = nextCallback++;
+        callbacks.set(id, callback);
+        return id;
+      },
+      unregisterCallback: (id: number) => {
+        callbacks.delete(id);
+      },
       convertFileSrc: (path: string) => path,
     };
   }, setup);
+}
+
+/** Plays the backend sending an event to the page (the popup window or the main window). */
+export function emitEvent(page: Page, event: string, payload: unknown): Promise<void> {
+  return page.evaluate(
+    ([name, data]) =>
+      (window as unknown as { __emit: (e: string, p: unknown) => void }).__emit(
+        name as string,
+        data,
+      ),
+    [event, payload] as const,
+  );
 }
 
 export function callsOf(page: Page): Promise<Call[]> {

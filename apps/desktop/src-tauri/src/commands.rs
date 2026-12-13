@@ -5,13 +5,15 @@ use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService,
     dto::{
         CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, HealthView,
-        MutationOutcome, NotificationChange, NotificationList, ProviderFilter, Receipt,
+        MutationOutcome, NotificationChange, NotificationList, PopupView, ProviderFilter, Receipt,
         SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
     },
 };
-use tauri::State;
+use tauri::{AppHandle, Emitter, State, Wry};
 
+use crate::popup::POPUP_OPEN_EVENT;
 use crate::tray::{TrayItems, TrayLanguage};
+use crate::window;
 
 /// The platform's folder opener, kept in Tauri state.
 pub struct Opener(pub Box<dyn FolderOpener>);
@@ -144,6 +146,43 @@ pub async fn revoke_panel_trust(
     configuration: ConfigurationRef,
 ) -> Result<TrustView, AppError> {
     service.revoke_trust(configuration).await
+}
+
+/// The popup that is showing now, or null. The popup page asks once when it starts.
+#[tauri::command]
+pub async fn popup_current(service: Service<'_>) -> Result<Option<PopupView>, AppError> {
+    service.popup_current().await
+}
+
+/// The user opens the visible popup: it closes, the main window comes forward and is told
+/// which notification to show. That one notification is marked read (the popup layer does it
+/// in the service); closing or timing out a popup never does.
+#[tauri::command]
+pub async fn popup_open(
+    app: AppHandle<Wry>,
+    service: Service<'_>,
+    receipt: Receipt,
+) -> Result<(), AppError> {
+    service.popup_open(receipt).await?;
+    window::show_main_or_log(&app);
+    app.emit_to(window::MAIN_WINDOW, POPUP_OPEN_EVENT, receipt.to_string())
+        .map_err(|_| AppError::Internal)
+}
+
+/// The user closes the visible popup. The notification stays unread and in the centre.
+#[tauri::command]
+pub async fn popup_close(service: Service<'_>, receipt: Receipt) -> Result<(), AppError> {
+    service.popup_close(receipt).await
+}
+
+/// The pointer is over the popup (`true`) or left it: its timer pauses and restarts.
+#[tauri::command]
+pub async fn popup_hold(
+    service: Service<'_>,
+    receipt: Receipt,
+    held: bool,
+) -> Result<(), AppError> {
+    service.popup_hold(receipt, held).await
 }
 
 /// Switches the tray menu language. The front end sends `"en"` or `"tr"`; any other value is

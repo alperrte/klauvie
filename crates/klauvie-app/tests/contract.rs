@@ -13,11 +13,12 @@ use klauvie_app::{
         ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView, HealthView,
         IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationChange,
         NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
-        NotificationList, PendingSummaryView, PermissionOperationView, PhaseView, PriorityView,
-        ProviderFilter, ProviderHealthView, ProviderView, QuestionOptionView, QuestionView,
-        Receipt, Revision, ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
-        SessionNotificationsView, SessionRef, SessionView, StorageHealthView, SurfaceView,
-        TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
+        NotificationList, PendingSummaryView, PermissionOperationView, PhaseView, PopupView,
+        PriorityView, ProviderFilter, ProviderHealthView, ProviderView, QuestionOptionView,
+        QuestionView, Receipt, Revision, ScopeView, SectionKind, SectionView, SectionsView,
+        SessionCountView, SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
+        SurfaceView, TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView,
+        TrustView,
     },
 };
 
@@ -445,6 +446,39 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
     ] {
         assert_eq!(value, serde_json::json!(expected));
     }
+}
+
+fn popup_sample() -> PopupView {
+    PopupView {
+        receipt: Receipt::new(9_007_199_254_740_993).unwrap(),
+        priority: PriorityView::P1,
+        kind: CenterKind::Question,
+        provider: ProviderView::Claude,
+        project: Some("klauvie".to_owned()),
+        more: 2,
+    }
+}
+
+#[test]
+fn popup_json_matches_the_shared_sample() {
+    matches_sample("popup", &popup_sample());
+}
+
+#[test]
+fn a_popup_carries_no_provider_content() {
+    let json = serde_json::to_value(popup_sample()).unwrap();
+    let mut keys: Vec<&str> = json
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["kind", "more", "priority", "project", "provider", "receipt"]
+    );
+    assert_eq!(json["receipt"], "9007199254740993");
 }
 
 fn sample_path(name: &str) -> PathBuf {

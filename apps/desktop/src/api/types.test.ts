@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import centerSample from '../../../../crates/klauvie-app/tests/contract/center.sample.json';
 import dashboardSample from '../../../../crates/klauvie-app/tests/contract/dashboard.sample.json';
 import notificationsSample from '../../../../crates/klauvie-app/tests/contract/session-notifications.sample.json';
+import popupSample from '../../../../crates/klauvie-app/tests/contract/popup.sample.json';
 import trustSample from '../../../../crates/klauvie-app/tests/contract/trust.sample.json';
 import type {
   ActivityView,
@@ -13,6 +14,7 @@ import type {
   CenterItem,
   CenterProject,
   CenterView,
+  PopupView,
   DashboardView,
   HealthView,
   NotificationContent,
@@ -126,6 +128,14 @@ const CENTER = keys<CenterView>({
   projects: true,
 });
 const CENTER_ITEM = keys<CenterItem>({ notification: true, projectName: true });
+const POPUP = keys<PopupView>({
+  receipt: true,
+  priority: true,
+  kind: true,
+  provider: true,
+  project: true,
+  more: true,
+});
 const CENTER_COUNTS = keys<CenterCounts>({ unread: true, read: true, dismissed: true });
 const CENTER_PROJECT = keys<CenterProject>({ name: true, count: true });
 const SESSION_NOTIFICATIONS = keys<SessionNotificationsView>({
@@ -247,6 +257,12 @@ describe('contract samples match the TypeScript types', () => {
       expect(fieldsOf(item)).toEqual(CENTER_ITEM);
       checkNotification(item.notification);
     }
+  });
+
+  it('desktop popup', () => {
+    const view = popupSample as unknown as PopupView;
+    expect(fieldsOf(view)).toEqual(POPUP);
+    expect(view.receipt).toMatch(DECIMAL);
   });
 
   it('panel trust', () => {

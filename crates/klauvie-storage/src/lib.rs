@@ -36,7 +36,9 @@ pub use history::{
 pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep};
 pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};
 pub use migrations::SCHEMA_VERSION;
-pub use notifications::{NotificationView, StoredNotification};
+pub use notifications::{
+    MAX_WAITING_LOOKUP, NotificationView, StoredNotification, WaitingNotification,
+};
 pub use sessions::LastKnownSession;
 pub use settings::RetentionDays;
 pub use trust::{MAX_PANEL_TRUST, PanelTrustRecord};

@@ -15,6 +15,7 @@ import type {
   MutationOutcome,
   NotificationChange,
   NotificationList,
+  PopupView,
   ProviderFilter,
   Receipt,
   SectionKind,
@@ -26,6 +27,10 @@ import type {
 
 /** Emitted by the backend after a stored change; the payload is the new revision. */
 export const CHANGED_EVENT = 'dashboard://changed';
+/** Sent to the popup window with its complete state (`PopupView`). */
+export const POPUP_UPDATE_EVENT = 'popup://update';
+/** Sent to the main window when the user opens a popup; the payload is the receipt. */
+export const POPUP_OPEN_EVENT = 'popup://open';
 
 const ERROR_KINDS = new Set<AppError['kind']>([
   'busy',
@@ -108,7 +113,57 @@ export const api = {
     call<TrustView>('revoke_panel_trust', { configuration }),
   /** Tells the tray which language its menu uses. Only the two supported tags are accepted. */
   setTrayLanguage: (language: Locale) => call<null>('set_tray_language', { language }),
+  /** The popup showing now, or null. Only the popup window may call the popup commands. */
+  popupCurrent: () => call<PopupView | null>('popup_current'),
+  /** Closes the popup and brings the notification forward in the main window. Marks nothing. */
+  popupOpen: (receipt: Receipt) => call<null>('popup_open', { receipt }),
+  /** Closes the popup. The notification stays unread. */
+  popupClose: (receipt: Receipt) => call<null>('popup_close', { receipt }),
+  /** The pointer is over the popup (held) or has left it: its timer pauses or restarts. */
+  popupHold: (receipt: Receipt, held: boolean) => call<null>('popup_hold', { receipt, held }),
 };
+
+const RECEIPT_PATTERN = /^[1-9]\d{0,18}$/;
+const POPUP_KINDS: readonly string[] = [
+  'question',
+  'permission',
+  'otherAttention',
+  'readyToReview',
+];
+
+/** A popup payload from the backend; anything that does not fit the contract is not shown. */
+export function isPopupView(value: unknown): value is PopupView {
+  if (typeof value !== 'object' || value === null) return false;
+  const view = value as Record<string, unknown>;
+  return (
+    typeof view.receipt === 'string' &&
+    RECEIPT_PATTERN.test(view.receipt) &&
+    (view.priority === 'p1' || view.priority === 'p2') &&
+    typeof view.kind === 'string' &&
+    POPUP_KINDS.includes(view.kind) &&
+    (view.provider === 'claude' || view.provider === 'codex') &&
+    (view.project === null || typeof view.project === 'string') &&
+    typeof view.more === 'number' &&
+    Number.isInteger(view.more) &&
+    view.more >= 0
+  );
+}
+
+/** Subscribes to the popup window's state. Invalid payloads are ignored. */
+export function onPopupUpdate(handler: (view: PopupView) => void): Promise<UnlistenFn> {
+  return listen<unknown>(POPUP_UPDATE_EVENT, (event) => {
+    if (isPopupView(event.payload)) handler(event.payload);
+  });
+}
+
+/** Subscribes to "the user opened this notification's popup". Anything but a receipt is ignored. */
+export function onPopupOpen(handler: (receipt: Receipt) => void): Promise<UnlistenFn> {
+  return listen<unknown>(POPUP_OPEN_EVENT, (event) => {
+    if (typeof event.payload === 'string' && RECEIPT_PATTERN.test(event.payload)) {
+      handler(event.payload);
+    }
+  });
+}
 
 /** Subscribes to stored changes. The payload is validated: anything else is ignored. */
 export function onDashboardChanged(handler: (revision: string) => void): Promise<UnlistenFn> {
