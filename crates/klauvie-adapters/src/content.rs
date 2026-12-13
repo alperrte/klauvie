@@ -3,6 +3,10 @@
 //! Claude `AskUserQuestion`: `questions[]` with `question`, `header`, `multiSelect` and
 //! `options[]` of `label` and `description`. Codex `request_user_input`: `questions[]` with `id`,
 //! `header`, `question` and `options[]` of `label` and `description`; it has no multi-select field.
+//! The VS Code panel's `request_user_input_async` (seen in real Codex sessions) sends
+//! `questions[]` with `title`, an optional `question` and `options[]` of plain strings: `title` is
+//! the question when no `question` is given, otherwise its short heading, and an option string is
+//! its label (there are no descriptions). Both shapes are read; nothing else is guessed.
 //! Claude `PermissionRequest`: `tool_name` and `tool_input`, of which only `file_path` (reduced to
 //! its file name), the program of a Bash `command` and the Bash `description` are read.
 
@@ -61,22 +65,31 @@ pub(crate) fn extract(
         (Provider::Claude, HookKind::PermissionRequest(tool)) => {
             permission(tool, tool_name?, &input).map(AttentionContent::Permission)
         }
-        (Provider::Claude, _) => questions(&input, true).map(AttentionContent::Questions),
-        (Provider::Codex, _) => questions(&input, false).map(AttentionContent::Questions),
+        (Provider::Claude, _) => questions(&input, false).map(AttentionContent::Questions),
+        (Provider::Codex, _) => questions(&input, true).map(AttentionContent::Questions),
     }
 }
 
-fn questions(input: &Value, multi_select_field: bool) -> Option<QuestionSet> {
+fn questions(input: &Value, codex: bool) -> Option<QuestionSet> {
     let items = input.get("questions")?.as_array()?;
     let mut truncated = items.len() > MAX_QUESTIONS;
     let mut questions = Vec::new();
     for item in items.iter().take(MAX_QUESTIONS) {
-        let Some((text, short)) = text_field(item, "question", MAX_QUESTION_BYTES) else {
+        // `question` is the text. Only Codex's async tool may lack it: then `title` is the text,
+        // and with it `title` is just a heading.
+        let (text_key, heading_key) = match (codex, string(item, "question").is_some()) {
+            (true, false) => ("title", "header"),
+            (true, true) => ("question", "title"),
+            (false, _) => ("question", "header"),
+        };
+        let Some((text, short)) = text_field(item, text_key, MAX_QUESTION_BYTES) else {
             truncated = true;
             continue;
         };
         truncated |= short;
-        let header = text_field(item, "header", MAX_HEADER_BYTES).map(|(header, short)| {
+        let heading = text_field(item, heading_key, MAX_HEADER_BYTES)
+            .or_else(|| text_field(item, "header", MAX_HEADER_BYTES));
+        let header = heading.map(|(header, short)| {
             truncated |= short;
             header
         });
@@ -86,7 +99,12 @@ fn questions(input: &Value, multi_select_field: bool) -> Option<QuestionSet> {
             .and_then(Value::as_array)
             .map_or(&[][..], Vec::as_slice)
         {
-            let Some((label, short)) = text_field(option, "label", MAX_LABEL_BYTES) else {
+            // The async tool lists options as plain strings.
+            let label = match (option.as_str(), codex) {
+                (Some(label), true) => ContentText::bounded(label, MAX_LABEL_BYTES),
+                _ => text_field(option, "label", MAX_LABEL_BYTES),
+            };
+            let Some((label, short)) = label else {
                 truncated = true;
                 continue;
             };
@@ -99,10 +117,10 @@ fn questions(input: &Value, multi_select_field: bool) -> Option<QuestionSet> {
             );
             options.push(QuestionOption { label, description });
         }
-        let multi_select = if multi_select_field {
-            item.get("multiSelect").and_then(Value::as_bool)
-        } else {
+        let multi_select = if codex {
             None
+        } else {
+            item.get("multiSelect").and_then(Value::as_bool)
         };
         let (question, dropped) = Question::new(header, text, options, multi_select);
         truncated |= dropped;
