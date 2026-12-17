@@ -30,12 +30,19 @@ pub struct EventHistoryFilter {
     pub kind: Option<EventKind>,
 }
 
+/// SQL for `ReadFilter::ReadOrDismissed`.
+pub(crate) const READ_OR_DISMISSED: &str =
+    "(read_at_utc IS NOT NULL OR dismissed_at_utc IS NOT NULL)";
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ReadFilter {
     #[default]
     All,
     Read,
     Unread,
+    /// Read, or dismissed whether read or not: everything the user has dealt with. Combine it
+    /// with `DismissalFilter::All`; it already covers both states.
+    ReadOrDismissed,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -192,6 +199,7 @@ impl Storage {
             ReadFilter::All => {}
             ReadFilter::Read => query.and("read_at_utc IS NOT NULL", []),
             ReadFilter::Unread => query.and("read_at_utc IS NULL", []),
+            ReadFilter::ReadOrDismissed => query.and(READ_OR_DISMISSED, []),
         }
         match filter.dismissal {
             DismissalFilter::All => {}

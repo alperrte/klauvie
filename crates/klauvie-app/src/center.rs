@@ -116,6 +116,7 @@ fn status(status: CenterStatus) -> (ReadFilter, DismissalFilter) {
         CenterStatus::Unread => (ReadFilter::Unread, DismissalFilter::Active),
         CenterStatus::Read => (ReadFilter::Read, DismissalFilter::Active),
         CenterStatus::Dismissed => (ReadFilter::All, DismissalFilter::Dismissed),
+        CenterStatus::Earlier => (ReadFilter::ReadOrDismissed, DismissalFilter::All),
     }
 }
 
@@ -316,6 +317,18 @@ mod tests {
         assert_eq!(built.filter.dismissal, DismissalFilter::Dismissed);
         assert_eq!(built.filter.read, ReadFilter::All);
         assert!(built.workspaces.is_none());
+
+        let earlier = filter(
+            &CenterFilterInput {
+                status: CenterStatus::Earlier,
+                ..Default::default()
+            },
+            &projects,
+            None,
+        )
+        .unwrap();
+        assert_eq!(earlier.filter.read, ReadFilter::ReadOrDismissed);
+        assert_eq!(earlier.filter.dismissal, DismissalFilter::All);
     }
 
     #[test]

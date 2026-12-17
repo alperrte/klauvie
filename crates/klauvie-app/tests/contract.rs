@@ -456,6 +456,7 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
     );
     for (value, expected) in [
         (wire(CenterStatus::Dismissed), "dismissed"),
+        (wire(CenterStatus::Earlier), "earlier"),
         (wire(CenterKind::ReadyToReview), "readyToReview"),
         (wire(ChangeAction::MarkUnread), "markUnread"),
         (wire(InputField::Selection), "selection"),
