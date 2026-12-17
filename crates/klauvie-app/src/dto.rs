@@ -175,6 +175,14 @@ pub enum ForgetTarget {
     History {},
 }
 
+/// How long finished history is kept: 7 days (the default) or 30 days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Retention {
+    Seven,
+    Thirty,
+}
+
 /// The two notification lists of the session drawer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

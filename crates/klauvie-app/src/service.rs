@@ -22,7 +22,7 @@ use klauvie_integrations::{
 };
 use klauvie_storage::{
     BulkAction, BulkTarget, DashboardSection, ForgetScope, MAX_OVERVIEW_WINDOW,
-    MAX_SESSION_NOTIFICATIONS, Sections,
+    MAX_SESSION_NOTIFICATIONS, RetentionDays, Sections,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -35,7 +35,8 @@ use crate::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
         ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
         NotificationChange, NotificationList, PopupEvent, PopupView, ProviderFilter, Receipt,
-        Revision, SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
+        Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, TrustApproval,
+        TrustView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
@@ -209,6 +210,14 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         target: ForgetTarget,
     ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static;
+    /// How long finished history is kept.
+    fn retention(&self) -> impl Future<Output = Result<Retention, AppError>> + Send + 'static;
+    /// Keeps finished history 7 or 30 days. A shorter period also removes routine backups
+    /// that hold older history; the next cleanup applies it.
+    fn set_retention(
+        &self,
+        retention: Retention,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -257,6 +266,8 @@ enum Request {
     Rename(SessionRef, Option<String>, Reply<MutationOutcome>),
     Hide(SessionRef, Reply<MutationOutcome>),
     Forget(ForgetTarget, Reply<ChangeOutcome>),
+    Retention(Reply<Retention>),
+    SetRetention(Retention, Reply<()>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
@@ -293,6 +304,8 @@ impl Envelope {
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
             Request::Rename(_, _, reply) | Request::Hide(_, reply) => answer(reply, error),
             Request::Forget(_, reply) => answer(reply, error),
+            Request::Retention(reply) => answer(reply, error),
+            Request::SetRetention(_, reply) => answer(reply, error),
             Request::AcknowledgePendingSummary(reply)
             | Request::Retry(reply)
             | Request::PopupOpen(_, reply)
@@ -609,6 +622,19 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn retention(&self) -> impl Future<Output = Result<Retention, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::Retention)
+    }
+
+    fn set_retention(
+        &self,
+        retention: Retention,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::SetRetention(retention, reply)
+        })
+    }
+
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
@@ -876,6 +902,13 @@ impl Actor {
             Request::Forget(target, reply) => {
                 let _ = reply.send(self.forget(&target, deadline).await);
             }
+            Request::Retention(reply) => {
+                let _ = reply.send(self.retention(None, deadline).await);
+            }
+            Request::SetRetention(retention, reply) => {
+                let result = self.retention(Some(retention), deadline).await;
+                let _ = reply.send(result.map(|_| ()));
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -1121,6 +1154,29 @@ impl Actor {
         .await?;
         match result {
             MaintenanceResult::SessionRenamed(changed) => Ok(MutationOutcome { changed }),
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    /// Reads the stored retention, or stores `set` first and answers with it.
+    async fn retention(
+        &mut self,
+        set: Option<Retention>,
+        deadline: Instant,
+    ) -> Result<Retention, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let action = match set {
+            None => MaintenanceAction::ReadRetention,
+            Some(Retention::Seven) => MaintenanceAction::SetRetention(RetentionDays::Seven),
+            Some(Retention::Thirty) => MaintenanceAction::SetRetention(RetentionDays::Thirty),
+        };
+        let result = until_deadline(deadline, || host.maintenance(action.clone())).await?;
+        match (set, result) {
+            (Some(retention), MaintenanceResult::RetentionSet) => Ok(retention),
+            (None, MaintenanceResult::RetentionDays(RetentionDays::Seven)) => Ok(Retention::Seven),
+            (None, MaintenanceResult::RetentionDays(RetentionDays::Thirty)) => {
+                Ok(Retention::Thirty)
+            }
             _ => Err(AppError::Internal),
         }
     }

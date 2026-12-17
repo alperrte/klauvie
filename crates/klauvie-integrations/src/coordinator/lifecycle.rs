@@ -22,6 +22,8 @@ const RETRY_IDLE: Duration = Duration::from_secs(2);
 pub enum MaintenanceAction {
     Retention(SystemTime),
     SetRetention(RetentionDays),
+    /// Read-only: how many days finished history is kept.
+    ReadRetention,
     /// None starts a clear. Reuse the returned cursor while the returned step has more work.
     ClearActivity(Option<ActivityClear>),
     Backup(SystemTime),
@@ -113,6 +115,7 @@ pub(crate) enum TrustChange {
 pub enum MaintenanceResult {
     Retention(CleanupStep),
     RetentionSet,
+    RetentionDays(RetentionDays),
     ActivityCleared {
         run: ActivityClear,
         step: CleanupStep,
@@ -346,6 +349,9 @@ fn perform(
         MaintenanceAction::SetRetention(retention) => {
             storage.transaction(|tx| tx.set_retention_days(retention))?;
             MaintenanceResult::RetentionSet
+        }
+        MaintenanceAction::ReadRetention => {
+            MaintenanceResult::RetentionDays(storage.retention_days()?)
         }
         MaintenanceAction::ClearActivity(run) => {
             let run = match run {

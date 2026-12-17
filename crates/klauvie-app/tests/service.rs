@@ -17,8 +17,8 @@ use klauvie_app::{
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
         ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
         NotificationKindView, NotificationList, PopupEvent, PriorityView, ProviderFilter,
-        ProviderView, Receipt, Revision, ScopeView, SectionKind, SectionView, SessionRef,
-        SessionView, SurfaceView, TrustApproval,
+        ProviderView, Receipt, Retention, Revision, ScopeView, SectionKind, SectionView,
+        SessionRef, SessionView, SurfaceView, TrustApproval,
     },
     local_directory,
 };
@@ -1589,4 +1589,22 @@ fn a_service_without_popups_answers_popup_requests_with_nothing() {
     );
     block_on(service.popup_close(receipt)).unwrap();
     block_on(service.popup_suppress(true)).unwrap();
+}
+
+#[test]
+fn retention_reads_back_what_was_stored_and_refuses_an_unknown_value() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    assert_eq!(block_on(service.retention()), Ok(Retention::Seven));
+    assert_eq!(block_on(service.set_retention(Retention::Thirty)), Ok(()));
+    assert_eq!(block_on(service.retention()), Ok(Retention::Thirty));
+    assert_eq!(block_on(service.set_retention(Retention::Seven)), Ok(()));
+    assert_eq!(block_on(service.retention()), Ok(Retention::Seven));
+    drop(service);
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(
+        storage.retention_days().unwrap(),
+        klauvie_storage::RetentionDays::Seven
+    );
+    assert!(serde_json::from_str::<Retention>(r#""fourteen""#).is_err());
 }

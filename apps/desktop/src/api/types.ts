@@ -198,6 +198,9 @@ export interface MutationOutcome {
 /** What a forget deletes: one finished session, or every finished session not open now. */
 export type ForgetTarget = { kind: 'session'; session: SessionRef } | { kind: 'history' };
 
+/** How long finished history is kept: 7 days (the default) or 30 days. */
+export type Retention = 'seven' | 'thirty';
+
 // Notification centre (KL-011; crates/klauvie-app/src/dto/center.rs).
 
 /**

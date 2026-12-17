@@ -67,6 +67,8 @@ pub fn run() -> tauri::Result<()> {
             commands::rename_session,
             commands::hide_session,
             commands::forget_sessions,
+            commands::retention,
+            commands::set_retention,
             commands::notification_center,
             commands::change_notifications,
             commands::acknowledge_pending_summary,

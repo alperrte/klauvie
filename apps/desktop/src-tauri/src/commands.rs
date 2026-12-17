@@ -6,8 +6,8 @@ use klauvie_app::{
     dto::{
         CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
         HealthView, MutationOutcome, NotificationChange, NotificationList, PopupView,
-        ProviderFilter, Receipt, SectionKind, SessionNotificationsView, SessionRef, TrustApproval,
-        TrustView,
+        ProviderFilter, Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef,
+        TrustApproval, TrustView,
     },
 };
 use tauri::{AppHandle, Emitter, State, Wry};
@@ -104,6 +104,18 @@ pub async fn forget_sessions(
     target: ForgetTarget,
 ) -> Result<ChangeOutcome, AppError> {
     service.forget_sessions(target).await
+}
+
+/// How long finished history is kept.
+#[tauri::command]
+pub async fn retention(service: Service<'_>) -> Result<Retention, AppError> {
+    service.retention().await
+}
+
+/// Keeps finished history 7 or 30 days.
+#[tauri::command]
+pub async fn set_retention(service: Service<'_>, retention: Retention) -> Result<(), AppError> {
+    service.set_retention(retention).await
 }
 
 /// A window of the notification history with filters. The UI sends a project name, never a path.

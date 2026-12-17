@@ -15,10 +15,11 @@ use klauvie_app::{
         MutationOutcome, NotificationChange, NotificationContentView, NotificationCountView,
         NotificationItem, NotificationKindView, NotificationList, PendingSummaryView,
         PermissionOperationView, PhaseView, PopupView, PriorityView, ProviderFilter,
-        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Revision,
-        RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
-        SessionNotificationsView, SessionRef, SessionView, StorageHealthView, SurfaceView,
-        TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
+        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Retention,
+        Revision, RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView,
+        SessionCountView, SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
+        SurfaceView, TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView,
+        TrustView,
     },
 };
 
@@ -457,6 +458,8 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
     for (value, expected) in [
         (wire(CenterStatus::Dismissed), "dismissed"),
         (wire(CenterStatus::Earlier), "earlier"),
+        (wire(Retention::Seven), "seven"),
+        (wire(Retention::Thirty), "thirty"),
         (wire(CenterKind::ReadyToReview), "readyToReview"),
         (wire(ChangeAction::MarkUnread), "markUnread"),
         (wire(InputField::Selection), "selection"),

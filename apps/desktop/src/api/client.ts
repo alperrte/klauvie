@@ -19,6 +19,7 @@ import type {
   PopupView,
   ProviderFilter,
   Receipt,
+  Retention,
   SectionKind,
   SessionNotificationsView,
   SessionRef,
@@ -117,6 +118,10 @@ export const api = {
    * `affected` can be lower than asked.
    */
   forgetSessions: (target: ForgetTarget) => call<ChangeOutcome>('forget_sessions', { target }),
+  /** How long finished history is kept. */
+  retention: () => call<Retention>('retention'),
+  /** A shorter period also removes routine backups that hold older history. */
+  setRetention: (retention: Retention) => call<null>('set_retention', { retention }),
   acknowledgePendingSummary: () => call<null>('acknowledge_pending_summary'),
   retryRuntime: () => call<null>('retry_runtime'),
   openWorkspaceFolder: (session: SessionRef) => call<null>('open_workspace_folder', { session }),
