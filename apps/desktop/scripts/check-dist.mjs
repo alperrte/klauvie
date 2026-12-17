@@ -1,6 +1,10 @@
 // Checks the production build before it is packaged into the desktop app:
 // no dev-only gallery or fixtures, no remote URLs, and no inline script or style (the CSP
 // allows only 'self'). Exits non-zero with a list of findings.
+//
+// KL-014G: the ElevenLabs voice recordings (src/assets/vie/voice-local, git-ignored) are licensed
+// for local development and testing only. A build made on a machine that has them embeds them;
+// such a build must never be distributed, so any trace of them here is a finding.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,11 +34,19 @@ try {
 }
 
 const findings = [];
+// Voice line files (vie_<locale>_<provider>_<line>) and their envelope data.
+const VOICE = /vie_(tr|en)_(claude|codex)_|voice-local|voice_envelopes/;
+for (const path of all) {
+  const name = relative(dist, path);
+  if (VOICE.test(name))
+    findings.push(`${name}: local-only voice recording (licence: not for distribution)`);
+}
 for (const path of all.filter((file) => TEXT.test(file))) {
   const name = relative(dist, path);
   const text = readFileSync(path, 'utf8');
   if (/Gallery|fixtures/.test(text)) findings.push(`${name}: dev gallery or fixture code`);
   if (/localhost:\d+|127\.0\.0\.1/.test(text)) findings.push(`${name}: dev server address`);
+  if (VOICE.test(text)) findings.push(`${name}: reference to a local-only voice recording`);
   for (const [url] of text.matchAll(/https?:\/\/[^\s"'`)<>]+/g)) {
     if (!ALLOWED_URL.some((pattern) => pattern.test(url))) {
       findings.push(`${name}: remote URL ${url}`);
