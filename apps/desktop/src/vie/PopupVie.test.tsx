@@ -1,0 +1,136 @@
+import { act, render, screen } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { PopupView } from '../api/types';
+
+const reserveSpeech = vi.hoisted(() => vi.fn());
+vi.mock('./voice', () => ({ reserveSpeech }));
+const create = vi.hoisted(() => vi.fn());
+vi.mock('./VieRenderer', () => ({ VieRenderer: { create } }));
+
+import { PopupVie } from './PopupVie';
+import { setVieSettings } from './settings';
+
+function view(overrides: Partial<PopupView> = {}): PopupView {
+  return {
+    receipt: '7',
+    priority: 'p1',
+    kind: 'question',
+    provider: 'claude',
+    project: 'klauvie',
+    more: 0,
+    ...overrides,
+  };
+}
+
+function speech() {
+  return { durationMs: 1000, level: () => 0, stop: vi.fn(), done: new Promise<void>(() => {}) };
+}
+
+beforeEach(() => {
+  reserveSpeech.mockReset();
+  create.mockReset();
+});
+
+describe('PopupVie without WebGL', () => {
+  it('tells the window once that Vie has arrived, so its empty area lets clicks through', () => {
+    const onSettled = vi.fn();
+    const { rerender } = render(
+      <PopupVie view={view()} closing={false} onSettled={onSettled}>
+        <p>panel</p>
+      </PopupVie>,
+    );
+    expect(onSettled.mock.calls).toEqual([[true]]);
+    rerender(
+      <PopupVie view={view({ receipt: '9' })} closing={false} onSettled={onSettled}>
+        <p>panel</p>
+      </PopupVie>,
+    );
+    expect(onSettled.mock.calls).toEqual([[true]]);
+  });
+
+  it('shows the still picture and the panel at once, and never loads the model', () => {
+    const { container } = render(
+      <PopupVie view={view()} closing={false}>
+        <button type="button">panel</button>
+      </PopupVie>,
+    );
+    const stage = container.querySelector('.pop-stage');
+    expect(stage).toHaveAttribute('data-vie-phase', 'off');
+    expect(stage).not.toHaveAttribute('data-await');
+    expect(stage).not.toHaveAttribute('data-pull');
+    expect(container.querySelector('img.pop-vie-still')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByRole('button', { name: 'panel' })).toBeVisible();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('reserves the voice once per notification and starts it right away', () => {
+    const line = speech();
+    const start = vi.fn(() => line);
+    reserveSpeech.mockReturnValue({ start });
+    const { rerender } = render(
+      <PopupVie view={view()} closing={false}>
+        <span>panel</span>
+      </PopupVie>,
+    );
+    expect(reserveSpeech).toHaveBeenCalledTimes(1);
+    expect(reserveSpeech).toHaveBeenCalledWith({
+      receipt: '7',
+      kind: 'question',
+      provider: 'claude',
+      locale: 'tr',
+      enabled: true,
+    });
+    expect(start).toHaveBeenCalledTimes(1);
+
+    // The same notification updated (more count) is not voiced again.
+    rerender(
+      <PopupVie view={view({ more: 2 })} closing={false}>
+        <span>panel</span>
+      </PopupVie>,
+    );
+    expect(reserveSpeech).toHaveBeenCalledTimes(1);
+
+    // A new notification replaces the line: the old one stops.
+    rerender(
+      <PopupVie
+        view={view({ receipt: '8', kind: 'readyToReview', provider: 'codex' })}
+        closing={false}
+      >
+        <span>panel</span>
+      </PopupVie>,
+    );
+    expect(line.stop).toHaveBeenCalled();
+    expect(reserveSpeech).toHaveBeenCalledTimes(2);
+    expect(reserveSpeech).toHaveBeenLastCalledWith(
+      expect.objectContaining({ receipt: '8', kind: 'readyToReview', provider: 'codex' }),
+    );
+  });
+
+  it('passes the voice setting through and stops speaking when the popup closes', () => {
+    act(() => setVieSettings({ voice: false }));
+    reserveSpeech.mockReturnValue(null);
+    const { rerender, container } = render(
+      <PopupVie view={view()} closing={false}>
+        <span>panel</span>
+      </PopupVie>,
+    );
+    expect(reserveSpeech).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+
+    act(() => setVieSettings({ voice: true }));
+    const line = speech();
+    reserveSpeech.mockReturnValue({ start: () => line });
+    rerender(
+      <PopupVie view={view({ receipt: '9' })} closing={false}>
+        <span>panel</span>
+      </PopupVie>,
+    );
+    rerender(
+      <PopupVie view={view({ receipt: '9' })} closing>
+        <span>panel</span>
+      </PopupVie>,
+    );
+    expect(line.stop).toHaveBeenCalled();
+    expect(container.querySelector('.pop-stage')).toHaveAttribute('data-closing', 'true');
+  });
+});

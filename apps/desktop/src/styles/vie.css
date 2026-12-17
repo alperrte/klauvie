@@ -1,0 +1,303 @@
+/*
+ * Vie's settings in the side panel (KL-014G.1 §8): a still Vie with the slogan and a live greeting
+ * bubble, the nickname, three small mode cards, switches with volume and a voice sample, and
+ * "Try the animations". Only the app's existing tokens.
+ */
+.vset {
+  display: grid;
+  gap: 22px;
+}
+.vset-group {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.vset-group + .vset-group {
+  padding-top: 18px;
+  border-top: 1px solid var(--divider);
+}
+.vset-legend {
+  margin-bottom: 4px;
+  padding: 0;
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.vset-hint {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  line-height: 1.45;
+}
+.vset-input {
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-base);
+}
+.vset-input:focus-visible {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: 1px;
+}
+/* Thinner scrollbar in this panel only (8 px instead of the shared 12 px). */
+.drawer-body:has(> .vset)::-webkit-scrollbar {
+  width: 8px;
+}
+.drawer-body:has(> .vset)::-webkit-scrollbar-thumb {
+  border-width: 2px;
+}
+.vset-hero {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin: 4px 0 0;
+}
+.vset-vie {
+  width: 76px;
+  height: 76px;
+  object-fit: contain;
+  user-select: none;
+}
+.vset-hero-text {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.vset-slogan {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-style: italic;
+}
+.vset-bubble {
+  position: relative;
+  justify-self: start;
+  margin-left: 8px;
+  padding: 9px 13px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.vset-bubble::before {
+  content: '';
+  position: absolute;
+  top: calc(50% - 6px);
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  transform: rotate(45deg);
+}
+.vset-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.vset-mode {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--background);
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease-out),
+    background-color 160ms var(--ease-out);
+}
+.vset-mode:hover {
+  border-color: color-mix(in srgb, var(--status-review) 45%, var(--border));
+}
+.vset-mode:has(input:checked) {
+  border-color: var(--status-review);
+  background: color-mix(in srgb, var(--status-review) 12%, var(--background));
+}
+.vset-mode:has(input:focus-visible) {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: 2px;
+}
+/* The native radio stays for keyboard and screen readers; the card shows the choice. */
+.vset-mode input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.vset-mode-name {
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.vset-mode .vset-hint {
+  font-size: var(--font-size-xs);
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.vset-switch {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-height: 36px;
+  padding: 4px 0;
+  font-size: var(--font-size-base);
+  cursor: pointer;
+}
+.vset-switch {
+  justify-content: space-between;
+}
+.vset-switch-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+/* A plain checkbox drawn as a switch; role="switch" gives it the right name for screen readers. */
+.vset-switch input {
+  flex: none;
+  position: relative;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  appearance: none;
+  cursor: pointer;
+  transition: background-color 160ms var(--ease-out);
+}
+.vset-switch input::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--text-secondary);
+  transition: transform 160ms var(--ease-out);
+}
+.vset-switch input:checked {
+  border-color: var(--status-review);
+  background: var(--status-review);
+}
+.vset-switch input:checked::after {
+  background: var(--background);
+  transform: translateX(14px);
+}
+.vset-switch input:focus-visible {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: 2px;
+}
+.vset-voice {
+  display: grid;
+  gap: 10px;
+  margin: -2px 0 6px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface) 55%, var(--background));
+}
+.vset-volume {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 4.5ch;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--font-size-sm);
+}
+.vset-volume input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--status-review);
+}
+.vset-volume input:disabled {
+  opacity: 0.5;
+}
+.vset-volume-value {
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.vset-sample {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+.vset-sublegend {
+  margin: 6px 0 2px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.vset-note {
+  padding: 8px 10px;
+  border-radius: var(--radius-control);
+  background: color-mix(in srgb, var(--surface) 55%, var(--background));
+}
+.vset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vset-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 0 10px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition:
+    border-color 160ms var(--ease-out),
+    transform 120ms var(--ease-out);
+}
+.vset-chip:hover {
+  border-color: color-mix(in srgb, var(--status-review) 55%, var(--border));
+}
+.vset-chip:active {
+  transform: scale(0.97);
+}
+.vset-chip:focus-visible {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: 2px;
+}
+.vset-chip[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.vset-chip-code {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+.vset-status:empty {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vset-mode,
+  .vset-chip,
+  .vset-switch input,
+  .vset-switch input::after {
+    transition: none;
+  }
+}
