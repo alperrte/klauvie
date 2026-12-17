@@ -106,6 +106,9 @@ export const api = {
   health: () => call<HealthView>('health'),
   markRead: (receipt: Receipt) => call<MutationOutcome>('mark_read', { receipt }),
   dismiss: (receipt: Receipt) => call<MutationOutcome>('dismiss', { receipt }),
+  /** The user's own name for a session; null or blank text removes it. Checked in Rust. */
+  renameSession: (session: SessionRef, name: string | null) =>
+    call<MutationOutcome>('rename_session', { session, name }),
   acknowledgePendingSummary: () => call<null>('acknowledge_pending_summary'),
   retryRuntime: () => call<null>('retry_runtime'),
   openWorkspaceFolder: (session: SessionRef) => call<null>('open_workspace_folder', { session }),
@@ -195,6 +198,8 @@ export function errorMessage(i18n: I18n, error: AppError): string {
       return i18n.t(`error.folder.${error.reason}`);
     case 'trust':
       return i18n.t(`error.trust.${error.reason}`);
+    case 'invalidInput':
+      return i18n.t(error.field === 'name' ? 'error.invalidName' : 'error.invalidInput');
     default:
       return i18n.t(`error.${error.kind}`);
   }

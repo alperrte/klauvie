@@ -159,8 +159,45 @@ describe('Dashboard', () => {
     await user.click(screen.getByRole('button', { name: 'klauvie' }));
     expect(onOpen).toHaveBeenLastCalledWith({ provider: 'claude', sessionId: 's-wait' });
     await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Teknik ayrıntılar' }));
-    expect(onOpen).toHaveBeenLastCalledWith({ provider: 'claude', sessionId: 's-wait' }, 'tech');
+    await user.click(screen.getByRole('menuitem', { name: 'Bu oturumun bildirimleri' }));
+    expect(onOpen).toHaveBeenLastCalledWith(
+      { provider: 'claude', sessionId: 's-wait' },
+      'notifications',
+    );
+  });
+
+  it('shows the session number, never a provider id, and renames from the menu', async () => {
+    const user = userEvent.setup();
+    renderDashboard();
+    expect(screen.getAllByText('Claude Code · Oturum 1')[0]).toBeVisible();
+    expect(screen.queryByText(/s-wait/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Yeniden adlandır' }));
+    const dialog = screen.getByRole('dialog', { name: 'Oturumu yeniden adlandır' });
+    const input = within(dialog).getByRole('textbox', { name: 'Ad' });
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('placeholder', 'Oturum 1');
+
+    invoke.mockRejectedValueOnce({ kind: 'invalidInput', field: 'name' });
+    await user.type(input, 'Ödeme akışı');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(invoke).toHaveBeenLastCalledWith('rename_session', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+      name: 'Ödeme akışı',
+    });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('En fazla 64 karakter');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+
+    // Blank text removes the name; the dialog closes on success.
+    invoke.mockResolvedValueOnce({ changed: true });
+    await user.clear(input);
+    await user.type(input, '   {Enter}');
+    expect(invoke).toHaveBeenLastCalledWith('rename_session', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+      name: null,
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('sends only ids to open a folder and reports failures in a toast', async () => {

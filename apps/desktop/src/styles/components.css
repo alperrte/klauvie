@@ -919,3 +919,41 @@ button.paper-note:hover {
   background: var(--surface);
   color: var(--text-secondary);
 }
+
+/* ---------- Rename dialog (KL-014G.2 §8) ---------- */
+.rename-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.rename-input {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+.rename-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.rename-input:hover {
+  background: var(--hover);
+}
+.rename-input:focus-visible {
+  outline: 2px solid var(--status-review);
+  outline-offset: 2px;
+}
+.rename-input[aria-invalid='true'] {
+  border-color: var(--status-error);
+}
+.rename-error {
+  margin: 0;
+  color: var(--status-error);
+}
+.rename-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}

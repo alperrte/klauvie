@@ -61,6 +61,12 @@ export interface SessionView {
   activeNotifications: number;
   /** Agents the provider still reports in flight under this session. */
   agents: RunningAgentView[];
+  /** Stable number within its project, kept from first sight ("Session 2"). */
+  number: number | null;
+  /** The user's own name for the session. Klauvie never fills it in. */
+  name: string | null;
+  /** Groups the sessions of one folder; namesake folders elsewhere differ. Not shown. */
+  projectKey: string | null;
 }
 
 export type NotificationKind =
@@ -338,7 +344,7 @@ export interface TrustApproval {
 // Errors (crates/klauvie-app/src/error.rs). They never carry paths or payloads.
 
 export type InputField =
-  'receipt' | 'session' | 'configuration' | 'query' | 'range' | 'window' | 'selection';
+  'receipt' | 'session' | 'configuration' | 'query' | 'range' | 'window' | 'selection' | 'name';
 export type FolderProblem =
   'noWorkspace' | 'invalid' | 'networkLocation' | 'notFound' | 'openFailed' | 'unsupported';
 export type TrustProblem =

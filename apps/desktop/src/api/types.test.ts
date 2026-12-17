@@ -75,6 +75,9 @@ const SESSION = keys<SessionView>({
   unreadNotifications: true,
   activeNotifications: true,
   agents: true,
+  number: true,
+  name: true,
+  projectKey: true,
 });
 const AGENT = keys<RunningAgentView>({ kind: true, name: true });
 const ACTIVITY = keys<ActivityView>({ category: true, toolName: true, at: true });

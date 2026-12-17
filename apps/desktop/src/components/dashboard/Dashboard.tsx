@@ -12,7 +12,6 @@ import {
   SECTION_ORDER,
   bestUnread,
   isUnread,
-  needsShortId,
   providerTotals,
   sectionText,
   sectionTotal,
@@ -23,6 +22,7 @@ import { Button, EmptyState, Icon, SegmentedNav, type SegmentItem } from '../ui'
 import type { SegmentAccent } from '../ui/SegmentedNav';
 import { useSessionActions } from './actions';
 import { Desk } from './Desk';
+import { RenameDialog } from './RenameDialog';
 import { SessionCard } from './SessionCard';
 import type { OpenSession, Segment } from './types';
 
@@ -50,9 +50,9 @@ export interface DashboardProps {
 interface ListContext {
   now: number;
   selectedKey: string | null;
-  shortIds: ReadonlySet<string>;
   noteTones: ReadonlyMap<string, PaperTone>;
   onOpen: OpenSession;
+  onRename: (session: SessionView) => void;
   actions: ReturnType<typeof useSessionActions>;
 }
 
@@ -78,9 +78,9 @@ function SessionList({
               now={context.now}
               p1={kind === 'waiting'}
               selected={context.selectedKey === key}
-              showShortId={context.shortIds.has(key)}
               noteTone={context.noteTones.get(key)}
               onOpen={context.onOpen}
+              onRename={context.onRename}
               actions={context.actions}
             />
           </li>
@@ -200,6 +200,7 @@ export function Dashboard({
   const actions = useSessionActions();
   const sessions = useMemo(() => sessionIndex(view), [view]);
   const toneOf = usePaperTone();
+  const [renaming, setRenaming] = useState<SessionView | null>(null);
   const context = useMemo<ListContext>(() => {
     const noteTones = new Map<string, PaperTone>();
     for (const [key, item] of bestUnread(view.notifications, sessions)) {
@@ -208,9 +209,9 @@ export function Dashboard({
     return {
       now,
       selectedKey,
-      shortIds: needsShortId([...sessions.values()]),
       noteTones,
       onOpen,
+      onRename: setRenaming,
       actions,
     };
   }, [view, sessions, now, selectedKey, onOpen, actions, toneOf]);
@@ -308,6 +309,7 @@ export function Dashboard({
           )}
         </div>
       )}
+      {renaming && <RenameDialog session={renaming} onClose={() => setRenaming(null)} />}
     </>
   );
 }

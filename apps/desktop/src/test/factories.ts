@@ -30,6 +30,9 @@ export function session(overrides: Partial<SessionView> = {}): SessionView {
     unreadNotifications: 0,
     activeNotifications: 0,
     agents: [],
+    number: 1,
+    name: null,
+    projectKey: 'c:\\work\\klauvie',
     ...overrides,
   };
 }

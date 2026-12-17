@@ -9,10 +9,10 @@ import {
   drawerTime,
   isStillWaiting,
   lastKnownLabel,
-  needsShortId,
   notificationStatus,
   providerTotals,
   sessionKey,
+  sessionName,
   sessionLabel,
   sessionStatus,
   statusSentence,
@@ -157,14 +157,14 @@ describe('drawerTime', () => {
   });
 });
 
-describe('needsShortId', () => {
-  it('adds a short id only when project and provider repeat', () => {
-    const a = session({ sessionId: 'aaaa-1' });
-    const b = session({ sessionId: 'bbbb-2' });
-    const c = session({ sessionId: 'cccc-3', provider: 'codex' });
-    const d = session({ sessionId: 'dddd-4', projectName: 'other' });
-    const marked = needsShortId([a, b, c, d]);
-    expect([...marked].sort()).toEqual([sessionKey(a), sessionKey(b)].sort());
+describe('sessionName', () => {
+  it("prefers the user's name, then the stable number, and never shows a provider id", () => {
+    const en = i18nFor('en');
+    expect(sessionName(en, session({ number: 2 }))).toBe('Session 2');
+    expect(sessionName(tr, session({ number: 2 }))).toBe('Oturum 2');
+    expect(sessionName(tr, session({ number: 2, name: 'Ödeme akışı' }))).toBe('Ödeme akışı');
+    expect(sessionName(en, session({ number: null }))).toBe('Session');
+    expect(sessionName(tr, session({ number: 1200 }))).toBe('Oturum 1.200');
   });
 });
 

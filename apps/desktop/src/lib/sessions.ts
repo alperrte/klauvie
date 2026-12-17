@@ -207,22 +207,15 @@ export function refOf(session: SessionRef): SessionRef {
   return { provider: session.provider, sessionId: session.sessionId };
 }
 
-/** "· oturum a3f9" is added only when project and provider are the same (DASHBOARD §6.3). */
-export function needsShortId(sessions: readonly SessionView[]): Set<string> {
-  const groups = new Map<string, number>();
-  const groupOf = (session: SessionView) => `${session.provider}|${session.projectName ?? ''}`;
-  for (const session of sessions) {
-    groups.set(groupOf(session), (groups.get(groupOf(session)) ?? 0) + 1);
-  }
-  return new Set(
-    sessions
-      .filter((session) => (groups.get(groupOf(session)) ?? 0) > 1)
-      .map((session) => sessionKey(session)),
-  );
-}
-
-export function shortId(sessionId: string): string {
-  return sessionId.slice(0, 4);
+/**
+ * The user's name for a session, else its stable number in the project ("Session 2"). Provider
+ * ids never reach the normal interface (KL-014G.2 §8).
+ */
+export function sessionName(i18n: I18n, session: Pick<SessionView, 'name' | 'number'>): string {
+  if (session.name !== null) return session.name;
+  return session.number === null
+    ? i18n.t('session.unnumbered')
+    : i18n.t('session.number', { number: session.number });
 }
 
 // Counts

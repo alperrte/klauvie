@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Bell, Code, Copy, FolderOpen, PanelRight } from 'lucide-react';
+import { Bell, FolderOpen, PanelRight, PencilLine } from 'lucide-react';
 
 import type { SessionView } from '../../api/types';
 import { useI18n } from '../../i18n';
@@ -10,8 +10,8 @@ import {
   projectTitle,
   refOf,
   sessionLabel,
+  sessionName,
   sessionStatus,
-  shortId,
 } from '../../lib/sessions';
 import { STATUS, TONE_CLASS } from '../../lib/status';
 import { IconButton, Menu, PROVIDER_NAME, ProviderMark, StatusIcon } from '../ui';
@@ -24,11 +24,10 @@ export interface SessionCardProps {
   /** Waiting for the user: amber P1 frame (§6.2). */
   p1: boolean;
   selected: boolean;
-  /** Same project and provider as another card: add "· oturum a3f9" (§6.3). */
-  showShortId: boolean;
   /** Paper tone of the session's most important unread note, if any. */
   noteTone: PaperTone | undefined;
   onOpen: OpenSession;
+  onRename: (session: SessionView) => void;
   actions: SessionActions;
 }
 
@@ -38,9 +37,9 @@ export function SessionCard({
   now,
   p1,
   selected,
-  showShortId,
   noteTone,
   onOpen,
+  onRename,
   actions,
 }: SessionCardProps) {
   const i18n = useI18n();
@@ -77,13 +76,10 @@ export function SessionCard({
             </button>
           </h3>
           <span className="card-meta">
-            {PROVIDER_NAME[session.provider]}
-            {showShortId && (
-              <>
-                {t('card.session')}
-                <span className="mono-text">{shortId(session.sessionId)}</span>
-              </>
-            )}
+            {t('card.meta', {
+              provider: PROVIDER_NAME[session.provider],
+              session: sessionName(i18n, session),
+            })}
           </span>
         </div>
         <div id={statusId} className="card-l2">
@@ -128,16 +124,10 @@ export function SessionCard({
               onSelect: () => onOpen(ref, 'notifications'),
             },
             {
-              id: 'tech',
-              label: t('menu.technical'),
-              icon: Code,
-              onSelect: () => onOpen(ref, 'tech'),
-            },
-            {
-              id: 'copy',
-              label: t('menu.copyId'),
-              icon: Copy,
-              onSelect: () => void actions.copyId(session.sessionId),
+              id: 'rename',
+              label: t('menu.rename'),
+              icon: PencilLine,
+              onSelect: () => onRename(session),
             },
           ]}
         />
