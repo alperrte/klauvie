@@ -863,12 +863,14 @@ button.paper-note:hover {
   padding: 12px 20px 16px;
   border-top: 1px solid var(--divider);
 }
+/* Clipped sideways so a drawer sliding in from the right never makes the window scroll. */
 .drawer-layout {
   position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
   height: 100%;
+  overflow-x: clip;
 }
 .drawer-layout-main {
   flex: 1;
