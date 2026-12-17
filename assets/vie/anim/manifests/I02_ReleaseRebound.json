@@ -1,0 +1,87 @@
+{
+  "clip": "I02_ReleaseRebound",
+  "frames": 24,
+  "fps": 30,
+  "duration_s": 0.767,
+  "loop": false,
+  "kind": "interaction",
+  "start_pose": "DRAG",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": {
+    "any_frame": true,
+    "to": "REST (cross-fade 0.2-0.3 s); companions and FX are hidden at once and disposed",
+    "priority": "important notification > current pending state > opening/wake > user interaction > idle > Easter Egg (VIE_ANIMATIONS.md): any of the first five cuts an egg at once",
+    "reduced_motion": "eggs do not play; interaction clips fall back to a single held pose",
+    "3d_off": "no egg, no companion GLB is loaded"
+  },
+  "cues": [
+    {
+      "frame": 4,
+      "time_s": 0.1,
+      "cue": "boing"
+    }
+  ],
+  "audio": "none (timing markers only)",
+  "note": "Let go: squash, rebound and settle at REST.",
+  "safe_area": {
+    "vie_root_x_m": [
+      0.0,
+      0.0
+    ],
+    "vie_root_z_m": [
+      0.0,
+      0.0
+    ],
+    "vie_silhouette_x_m": [
+      -0.45,
+      0.45
+    ],
+    "vie_silhouette_z_m": [
+      0.0,
+      0.955
+    ],
+    "within_safe_band": true,
+    "required": {
+      "vie_root_band_m": {
+        "vie_root_x_m": [
+          -0.85,
+          0.85
+        ],
+        "vie_root_z_m": [
+          -0.35,
+          0.35
+        ]
+      },
+      "units": "metres in Vie's root space; Vie is 0.955 m tall; +X screen right, +Z up",
+      "rule": "play only when the whole silhouette box (plus companions) is free of app content and inside the window; the canvas never takes pointer events; never over a popup, a button or the cursor"
+    }
+  },
+  "sound_cues": [
+    {
+      "frame": 4,
+      "time_s": 0.1,
+      "cue": "boing"
+    }
+  ],
+  "effects": [],
+  "assets": [
+    {
+      "glb": "assets/vie/export/CH_Vie_anim.glb",
+      "animation": "I02_ReleaseRebound",
+      "role": "vie"
+    }
+  ],
+  "sync": null
+}

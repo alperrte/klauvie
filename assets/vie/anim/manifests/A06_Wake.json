@@ -1,0 +1,31 @@
+{
+  "clip": "A06_Wake",
+  "frames": 30,
+  "fps": 30,
+  "duration_s": 0.967,
+  "loop": false,
+  "kind": "oneshot",
+  "start_pose": "SLEEP",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      -0.01
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [
+    {
+      "frame": 7,
+      "time_s": 0.2,
+      "cue": "startle"
+    }
+  ],
+  "audio": "none (timing markers only)"
+}

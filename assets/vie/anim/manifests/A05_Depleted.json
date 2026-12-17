@@ -1,0 +1,32 @@
+{
+  "clip": "A05_Depleted",
+  "frames": 60,
+  "fps": 30,
+  "duration_s": 1.967,
+  "loop": false,
+  "kind": "oneshot",
+  "start_pose": "REST",
+  "end_pose": "A05_DEPLETED",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      -0.06
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [
+    {
+      "frame": 16,
+      "time_s": 0.5,
+      "cue": "voice",
+      "line": "Pffff..."
+    }
+  ],
+  "audio": "none (timing markers only)"
+}

@@ -1,0 +1,42 @@
+{
+  "clip": "A01_WakeUp",
+  "frames": 90,
+  "fps": 30,
+  "duration_s": 2.967,
+  "loop": false,
+  "kind": "oneshot",
+  "start_pose": "SLEEP",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      -0.01
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [
+    {
+      "frame": 28,
+      "time_s": 0.9,
+      "cue": "rub"
+    },
+    {
+      "frame": 52,
+      "time_s": 1.7,
+      "cue": "yawn"
+    },
+    {
+      "frame": 76,
+      "time_s": 2.5,
+      "cue": "voice",
+      "line": "Hemen işe koyuluyorum, {nickname}!"
+    }
+  ],
+  "audio": "none (timing markers only)"
+}

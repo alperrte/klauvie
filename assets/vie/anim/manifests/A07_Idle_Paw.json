@@ -1,0 +1,25 @@
+{
+  "clip": "A07_Idle_Paw",
+  "frames": 45,
+  "fps": 30,
+  "duration_s": 1.467,
+  "loop": false,
+  "kind": "idle",
+  "start_pose": "REST",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [],
+  "audio": "none (timing markers only)"
+}

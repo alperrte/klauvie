@@ -1,0 +1,32 @@
+{
+  "clip": "R01_ReadyToReview",
+  "frames": 42,
+  "fps": 30,
+  "duration_s": 1.367,
+  "loop": false,
+  "kind": "entry",
+  "start_pose": "REST",
+  "end_pose": "R01_CALM (smile .5, eyes toward the notification side)",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [
+    {
+      "frame": 10,
+      "time_s": 0.3,
+      "cue": "voice",
+      "line": "Bir göz atar mısın, {nickname}?"
+    }
+  ],
+  "audio": "none (timing markers only)"
+}

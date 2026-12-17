@@ -1,0 +1,118 @@
+{
+  "clip": "E02_SleepAccident",
+  "frames": 140,
+  "fps": 30,
+  "duration_s": 4.633,
+  "loop": false,
+  "kind": "easter_egg",
+  "start_pose": "SLEEP",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      -0.01
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": {
+    "any_frame": true,
+    "to": "REST (cross-fade 0.2-0.3 s); companions and FX are hidden at once and disposed",
+    "priority": "important notification > current pending state > opening/wake > user interaction > idle > Easter Egg (VIE_ANIMATIONS.md): any of the first five cuts an egg at once",
+    "reduced_motion": "eggs do not play; interaction clips fall back to a single held pose",
+    "3d_off": "no egg, no companion GLB is loaded"
+  },
+  "cues": [
+    {
+      "frame": 24,
+      "time_s": 0.767,
+      "cue": "slide"
+    },
+    {
+      "frame": 79,
+      "time_s": 2.6,
+      "cue": "startle"
+    },
+    {
+      "frame": 108,
+      "time_s": 3.567,
+      "cue": "lift"
+    },
+    {
+      "frame": 126,
+      "time_s": 4.167,
+      "cue": "sheepish"
+    }
+  ],
+  "audio": "none (timing markers only)",
+  "note": "Asleep in a corner, Vie slowly slides down, startles, looks around and lifts back up.",
+  "safe_area": {
+    "vie_root_x_m": [
+      -0.04,
+      0.0
+    ],
+    "vie_root_z_m": [
+      -0.3,
+      0.04
+    ],
+    "vie_silhouette_x_m": [
+      -0.49,
+      0.45
+    ],
+    "vie_silhouette_z_m": [
+      -0.3,
+      0.995
+    ],
+    "within_safe_band": true,
+    "required": {
+      "vie_root_band_m": {
+        "vie_root_x_m": [
+          -0.85,
+          0.85
+        ],
+        "vie_root_z_m": [
+          -0.35,
+          0.35
+        ]
+      },
+      "units": "metres in Vie's root space; Vie is 0.955 m tall; +X screen right, +Z up",
+      "rule": "play only when the whole silhouette box (plus companions) is free of app content and inside the window; the canvas never takes pointer events; never over a popup, a button or the cursor"
+    },
+    "extra": "needs 0.35 m of free space below Vie's resting root (the slide); no floor contact, no splat, no sticking to the screen edge"
+  },
+  "sound_cues": [
+    {
+      "frame": 24,
+      "time_s": 0.767,
+      "cue": "slide"
+    },
+    {
+      "frame": 79,
+      "time_s": 2.6,
+      "cue": "startle"
+    },
+    {
+      "frame": 108,
+      "time_s": 3.567,
+      "cue": "lift"
+    },
+    {
+      "frame": 126,
+      "time_s": 4.167,
+      "cue": "sheepish"
+    }
+  ],
+  "effects": [],
+  "assets": [
+    {
+      "glb": "assets/vie/export/CH_Vie_anim.glb",
+      "animation": "E02_SleepAccident",
+      "role": "vie"
+    }
+  ],
+  "sync": null
+}

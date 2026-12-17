@@ -1,0 +1,26 @@
+{
+  "clip": "A06_Sleep_Breath",
+  "frames": 60,
+  "fps": 30,
+  "duration_s": 1.967,
+  "loop": false,
+  "kind": "hold",
+  "start_pose": "SLEEP",
+  "end_pose": "SLEEP",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      -0.01
+    ],
+    "end": [
+      0.0,
+      0.0,
+      -0.01
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [],
+  "audio": "none (timing markers only)",
+  "note": "one breath; the runtime holds SLEEP (0 FPS) and may replay this rarely, never as an endless loop"
+}

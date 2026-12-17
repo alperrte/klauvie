@@ -1,0 +1,48 @@
+{
+  "clip": "A03_Celebration",
+  "frames": 60,
+  "fps": 30,
+  "duration_s": 1.967,
+  "loop": false,
+  "kind": "oneshot",
+  "start_pose": "REST",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [
+    {
+      "frame": 10,
+      "time_s": 0.3,
+      "cue": "hop"
+    },
+    {
+      "frame": 14,
+      "time_s": 0.433,
+      "cue": "stars"
+    },
+    {
+      "frame": 30,
+      "time_s": 0.967,
+      "cue": "land"
+    },
+    {
+      "frame": 32,
+      "time_s": 1.033,
+      "cue": "voice",
+      "line": "Yup yup, bittiii!"
+    }
+  ],
+  "audio": "none (timing markers only)",
+  "fx": "FX_Stars (assets/vie/export/FX_Stars.glb), frames 14-40 of this clip"
+}
