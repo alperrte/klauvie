@@ -11,7 +11,7 @@ use klauvie_app::{
 };
 use tauri::{AppHandle, Emitter, State, Wry};
 
-use crate::popup::POPUP_OPEN_EVENT;
+use crate::popup::{self, POPUP_OPEN_EVENT};
 use crate::tray::{TrayItems, TrayLanguage};
 use crate::window;
 
@@ -183,6 +183,14 @@ pub async fn popup_hold(
     held: bool,
 ) -> Result<(), AppError> {
     service.popup_hold(receipt, held).await
+}
+
+/// Vie has arrived next to the popup (`true`) or is flying in (`false`). Only the popup window's
+/// shape follows: once she has arrived, its empty transparent area lets clicks through to the
+/// desktop. Changes no popup, notification or session state.
+#[tauri::command]
+pub fn popup_settled(app: AppHandle<Wry>, settled: bool) {
+    popup::settle(&app, settled);
 }
 
 /// Switches the tray menu language. The front end sends `"en"` or `"tr"`; any other value is

@@ -43,7 +43,7 @@ fn main_capability_matches_snapshot() {
     assert!(capability.get("remote").is_none(), "no remote origins");
 }
 
-/// The popup window gets four popup commands and event listening, nothing of the main window's
+/// The popup window gets five popup commands and event listening, nothing of the main window's
 /// IPC (KL-012). Changing this list must change this test.
 #[test]
 fn popup_capability_matches_snapshot() {
@@ -58,7 +58,8 @@ fn popup_capability_matches_snapshot() {
             "allow-popup-current",
             "allow-popup-open",
             "allow-popup-close",
-            "allow-popup-hold"
+            "allow-popup-hold",
+            "allow-popup-settled"
         ])
     );
     assert!(capability.get("remote").is_none(), "no remote origins");

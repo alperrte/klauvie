@@ -2,13 +2,75 @@
  * Desktop popup window (KL-012). Warm Dark, compact, frameless. The window is created when a
  * popup shows and destroyed when none is left, so nothing here runs while no popup is visible.
  * Motion is one short slide-in; with reduced motion it is a plain fade.
+ *
+ * KL-014G: the window is a transparent stage. The panel keeps its size in the bottom-right corner;
+ * Vie stands in the strip to its left and above it (sizes match popup.rs VIE_LEFT / VIE_TOP).
  */
 .popup-body {
-  background: var(--background);
+  background: transparent;
+}
+
+.pop-stage {
+  --pop-vie-left: 184px;
+  --pop-vie-top: 28px;
+  position: fixed;
+  inset: 0;
+}
+
+/* Vie's canvas covers the whole window above the panel; it never takes a click. */
+.pop-stage > canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  transition: opacity 200ms linear;
+}
+
+.pop-vie-still {
+  position: absolute;
+  left: 24px;
+  bottom: 0;
+  width: 148px;
+  height: 148px;
+  object-fit: contain;
+  object-position: bottom;
+  pointer-events: none;
+}
+
+.pop-panel {
+  position: absolute;
+  z-index: 1;
+  top: var(--pop-vie-top);
+  left: var(--pop-vie-left);
+  right: 0;
+  bottom: 0;
+  transition: opacity 160ms var(--ease-out);
+}
+
+/* The panel waits (at most PANEL_WAIT_MS) for Vie, who then pulls it in: no slide of its own. */
+.pop-stage[data-await] .pop-panel {
+  visibility: hidden;
+}
+
+.pop-stage[data-pull] .pop {
+  animation: none;
+}
+
+.pop-stage[data-closing] .pop-panel {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.pop-stage[data-closing] > canvas {
+  opacity: 0;
+  transition-delay: 560ms;
 }
 
 .pop {
-  position: fixed;
+  position: absolute;
   inset: 0;
   display: flex;
   flex-direction: column;

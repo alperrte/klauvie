@@ -25,6 +25,7 @@ const COMMANDS: &[&str] = &[
     "popup_open",
     "popup_close",
     "popup_hold",
+    "popup_settled",
 ];
 
 fn main() {

@@ -1,9 +1,12 @@
 //! Klauvie desktop shell. Kept thin: the window, the tray, single-instance handling and the
 //! command wrappers around `klauvie-app`.
-#![forbid(unsafe_code)]
+// `deny`, not `forbid`: the only exception is `region::native` (five Win32 calls that give the
+// popup window its native shape, approved by the owner in KL-014G.1). Everything else stays safe.
+#![deny(unsafe_code)]
 
 mod commands;
 mod popup;
+mod region;
 mod tray;
 mod window;
 
@@ -48,7 +51,7 @@ pub fn run() -> tauri::Result<()> {
             )?;
             app.manage(service);
             // The main window may already be on screen at start.
-            window::sync_popups(app.handle());
+            window::sync_on_screen(app.handle());
             Ok(())
         })
         .on_window_event(window::on_event)
@@ -75,6 +78,7 @@ pub fn run() -> tauri::Result<()> {
             commands::popup_open,
             commands::popup_close,
             commands::popup_hold,
+            commands::popup_settled,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app, event| {
