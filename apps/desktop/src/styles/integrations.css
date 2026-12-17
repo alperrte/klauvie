@@ -1,10 +1,10 @@
-/* Minimal panel trust screen (DESKTOP.md "PanelTrust"). Reuses the Dashboard's section rhythm. */
+/* Integrations (DESKTOP.md "PanelTrust"): one card per provider, details collapsed. */
 
 .intg {
   max-width: 760px;
 }
 .intg-lead {
-  margin-bottom: 8px;
+  margin-bottom: 16px;
   color: var(--text-secondary);
   font-size: var(--font-size-base);
   line-height: 1.5;
@@ -37,30 +37,98 @@
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
 }
-.intg-badge {
+.intg-providers {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.intg-sub {
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+/* The state pill: icon plus text, so colour never carries the state alone. */
+.intg-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--background);
   color: var(--text-primary);
   font-size: var(--font-size-sm);
   font-weight: 600;
+  white-space: nowrap;
 }
-.intg-health {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr);
-  gap: 8px;
+.intg-hint {
+  max-width: 62ch;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   line-height: 1.5;
 }
-.intg-health b {
+.intg-hint b {
   color: var(--text-primary);
   font-weight: 600;
 }
-.intg-health-icon {
-  margin-top: 2px;
+.intg-more {
+  border-top: 1px solid var(--divider);
+  padding-top: 10px;
+  font-size: var(--font-size-sm);
+}
+.intg-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  min-height: 28px;
+  color: var(--text-secondary);
+  font-weight: 600;
+  cursor: pointer;
+}
+.intg-more > summary:hover {
+  color: var(--text-primary);
+}
+.intg-more[open] > summary {
+  margin-bottom: 8px;
+}
+.intg-tech dd {
+  overflow-wrap: anywhere;
+}
+.intg-others {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.intg-other {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: var(--radius-control);
+  background: var(--sidebar);
+}
+.intg-other-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.intg-other-name {
+  display: grid;
+  min-width: 0;
+  font-weight: 600;
 }
 .intg-warn {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  gap: 8px;
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
   padding: 12px 16px;
   margin-bottom: 16px;
   border-radius: var(--radius-card);
@@ -121,7 +189,18 @@
   line-height: 1.5;
 }
 .intg-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 8px 16px;
   margin: 0;
+  font-size: var(--font-size-sm);
+}
+.intg-facts dt {
+  color: var(--text-secondary);
+}
+.intg-facts dd {
+  margin: 2px 0 0;
+  font-weight: 600;
 }
 .intg-confirm {
   display: grid;
@@ -134,7 +213,7 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .intg-card[aria-busy='true'] .intg-health-icon {
+  .intg-pill-checking .intg-pill-icon {
     animation: intg-spin 1s linear infinite;
   }
 }

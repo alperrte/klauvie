@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { PAPER_TONES, paperToneFor } from './paper';
+import { PAPER_TONES, deskTones, paperToneFor } from './paper';
 
 describe('paperToneFor', () => {
   it('cycles peach → lavender → cream by arrival sequence', () => {
@@ -38,5 +38,25 @@ describe('paperToneFor', () => {
 
   it('rejects a negative bigint', () => {
     expect(() => paperToneFor(-1n)).toThrow(RangeError);
+  });
+});
+
+describe('deskTones', () => {
+  it('gives up to three notes on the desk three different colours', () => {
+    // Receipts 3 and 6 both prefer peach; the later one takes the next free tone.
+    const tones = deskTones(['3', '6', '9']);
+    expect(new Set(tones.values()).size).toBe(3);
+    expect(tones.get('3')).toBe('peach');
+    expect(tones.get('6')).toBe('lavender');
+    expect(tones.get('9')).toBe('cream');
+  });
+
+  it('keeps each note on its own tone when nothing collides', () => {
+    const tones = deskTones(['4', '2', '9']);
+    expect([...tones.values()]).toEqual([paperToneFor('4'), paperToneFor('2'), paperToneFor('9')]);
+  });
+
+  it('is empty for an empty desk', () => {
+    expect(deskTones([]).size).toBe(0);
   });
 });

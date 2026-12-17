@@ -96,13 +96,23 @@ describe('App shell', () => {
     await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
-    expect(await screen.findByText('Henüz onaylı bağlantı yok.')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
   });
 
   it('hides the pending summary once acknowledged and restores it on failure', async () => {
     const user = userEvent.setup();
     let fail = true;
-    backend(populated({ pendingSummary: { count: 2 } }), {
+    const twoUnread = [
+      {
+        provider: 'claude' as const,
+        kind: { kind: 'readyToReview' as const },
+        priority: 'p2' as const,
+        read: false,
+        dismissed: false,
+        count: 2,
+      },
+    ];
+    backend(populated({ pendingSummary: { count: 2 }, notificationCounts: twoUnread }), {
       acknowledge_pending_summary: () => {
         if (fail) throw { kind: 'busy' };
         return null;
@@ -198,8 +208,9 @@ describe('Language', () => {
     backend(populated());
     const { container } = render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Integrations' }));
-    expect(await screen.findByText('No approved connections yet.')).toBeVisible();
-    expect(screen.getByText('Configurations found')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Codex' })).toBeVisible();
+    expect(screen.getAllByText('Not connected').length).toBeGreaterThan(0);
     await expectNoAxeViolations(container);
   });
 

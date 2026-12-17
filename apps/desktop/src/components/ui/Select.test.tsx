@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { setLanguagePreference } from '../../i18n';
 import { expectNoAxeViolations } from '../../test/axe';
 import { Select, type SelectOption } from './Select';
 
@@ -186,5 +187,22 @@ describe('Select', () => {
     await expectNoAxeViolations(container);
     await user.click(trigger());
     await expectNoAxeViolations(container);
+  });
+
+  // The language picker is a Select: after switching to English, the announcement must not stay
+  // in the language that was active when the option was chosen.
+  it('announces the choice in the current language after the language changes', async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(trigger());
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(screen.getByText('Claude Code seçildi')).toBeInTheDocument();
+    try {
+      act(() => setLanguagePreference('en'));
+      expect(screen.getByText('Claude Code selected')).toBeInTheDocument();
+      expect(screen.queryByText('Claude Code seçildi')).not.toBeInTheDocument();
+    } finally {
+      act(() => setLanguagePreference('tr'));
+    }
   });
 });

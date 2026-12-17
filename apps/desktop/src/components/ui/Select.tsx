@@ -60,13 +60,20 @@ export function Select<V extends string>({
   const { open, mounted, show, hide, anchorRef, triggerRef, popoverRef } = usePopover();
   const optionRefs = useRef<(HTMLDivElement | null)[]>([]);
   const typeahead = useRef({ text: '', at: 0 });
-  const [announcement, setAnnouncement] = useState('');
+  // The chosen value, not a finished sentence: the announcement is written in the current language
+  // on every render, so switching the language (this is also the language picker) never leaves it
+  // in the old one.
+  const [announced, setAnnounced] = useState<V | null>(null);
 
   const selectedIndex = Math.max(
     0,
     options.findIndex((option) => option.value === value),
   );
   const selected = options[selectedIndex];
+  const announcedOption = options.find((option) => option.value === announced);
+  const announcement = announcedOption
+    ? t('common.selected', { label: announcedOption.label })
+    : '';
 
   // Focus the selected option when the list opens (keyboard or pointer).
   useEffect(() => {
@@ -86,7 +93,7 @@ export function Select<V extends string>({
     if (!option) return;
     hide({ returnFocus: true });
     if (option.value !== value) onChange(option.value);
-    setAnnouncement(t('common.selected', { label: option.label }));
+    setAnnounced(option.value);
   };
 
   const onTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {

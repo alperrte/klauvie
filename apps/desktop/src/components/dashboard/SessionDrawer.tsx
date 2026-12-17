@@ -16,7 +16,7 @@ import type {
 import { useI18n, type I18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { contentTense } from '../../lib/content';
-import { paperToneFor } from '../../lib/paper';
+import { usePaperTone } from '../../lib/paperTones';
 import {
   activityLabel,
   domainState,
@@ -152,6 +152,7 @@ function NoteSlip({
 }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const toneOf = usePaperTone();
   const kind = notificationStatus(item.kind);
   const says = noteSays(i18n, kind);
   const read = item.readAt !== null;
@@ -160,7 +161,7 @@ function NoteSlip({
   const speaks =
     isUnread(item) && says && session?.freshness !== 'lastKnown' && isStillWaiting(item, session);
   return (
-    <PaperSlip tone={paperToneFor(item.receipt)}>
+    <PaperSlip tone={toneOf(item.receipt)}>
       {speaks && <PaperSays>{`${says} ${t('vie.assurance')}`}</PaperSays>}
       {item.content && <NoteContent content={item.content} tense={tense} />}
       <PaperFoot status={kind}>

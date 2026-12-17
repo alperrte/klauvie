@@ -35,3 +35,28 @@ function toSequence(sequence: bigint | number | string): bigint {
   }
   return BigInt(sequence);
 }
+
+/**
+ * Tones for the notes shown together on the desk (KL-014G.1 §6), in desk order. Each note keeps
+ * its own tone (paperToneFor) unless an earlier note on the desk already has it; then it takes the
+ * next free tone, so up to three notes never share a colour. A note may change tone only when a
+ * note it collided with leaves the desk. The colour still carries no meaning.
+ */
+export function deskTones(receipts: readonly string[]): Map<string, PaperTone> {
+  const tones = new Map<string, PaperTone>();
+  const used = new Set<PaperTone>();
+  for (const receipt of receipts) {
+    const own = PAPER_TONES.indexOf(paperToneFor(receipt));
+    let tone = PAPER_TONES[own] as PaperTone;
+    for (let step = 0; step < PAPER_TONES.length; step += 1) {
+      const candidate = PAPER_TONES[(own + step) % PAPER_TONES.length] as PaperTone;
+      if (!used.has(candidate)) {
+        tone = candidate;
+        break;
+      }
+    }
+    used.add(tone);
+    tones.set(receipt, tone);
+  }
+  return tones;
+}

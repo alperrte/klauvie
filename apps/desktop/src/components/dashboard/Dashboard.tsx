@@ -4,7 +4,8 @@ import { ChevronRight } from 'lucide-react';
 import type { DashboardView, SectionKind, SessionView } from '../../api/types';
 import { useI18n, type I18n } from '../../i18n';
 import { cn } from '../../lib/cn';
-import { paperToneFor, type PaperTone } from '../../lib/paper';
+import type { PaperTone } from '../../lib/paper';
+import { usePaperTone } from '../../lib/paperTones';
 import {
   ALL_ICON,
   SECTION_META,
@@ -198,10 +199,11 @@ export function Dashboard({
   const { t } = i18n;
   const actions = useSessionActions();
   const sessions = useMemo(() => sessionIndex(view), [view]);
+  const toneOf = usePaperTone();
   const context = useMemo<ListContext>(() => {
     const noteTones = new Map<string, PaperTone>();
     for (const [key, item] of bestUnread(view.notifications, sessions)) {
-      noteTones.set(key, paperToneFor(item.receipt));
+      noteTones.set(key, toneOf(item.receipt));
     }
     return {
       now,
@@ -211,7 +213,7 @@ export function Dashboard({
       onOpen,
       actions,
     };
-  }, [view, sessions, now, selectedKey, onOpen, actions]);
+  }, [view, sessions, now, selectedKey, onOpen, actions, toneOf]);
 
   const segments = useMemo<SegmentItem<Segment>[]>(
     () => [

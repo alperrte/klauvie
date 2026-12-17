@@ -53,6 +53,7 @@ import {
   type SegmentItem,
   type SelectOption,
 } from '../ui';
+import { useVieSettings } from '../../vie/settings';
 import { NotificationRow } from './NotificationRow';
 
 const SEARCH_DEBOUNCE_MS = 250;
@@ -178,6 +179,7 @@ export function Notifications({
 }: NotificationsProps) {
   const i18n = useI18n();
   const { t } = i18n;
+  const { nickname } = useVieSettings();
   const { show } = useToast();
   const [filters, setFilters] = useState<CenterFilters>(DEFAULT_FILTERS);
   const [text, setText] = useState('');
@@ -511,7 +513,7 @@ export function Notifications({
     const key = narrowed ? 'filtered' : EMPTY_KEY[filters.status];
     body = (
       <EmptyState
-        title={t(`center.empty.${key}.title`)}
+        title={t(`center.empty.${key}.title`, { nickname })}
         action={
           narrowed ? (
             <Button size="sm" onClick={clearFilters}>
