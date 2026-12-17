@@ -15,24 +15,39 @@ import type { CenterKind } from '../api/types';
 import { CURIOUS_AIMED, CuriousPlanner } from './curious';
 import {
   CLIPS,
+  CURSOR_COOLDOWN_MS,
+  CURSOR_DWELL_MS,
+  CURSOR_HOLD_MS,
+  CURSOR_OUT_MS,
+  CURSOR_RETURN_MS,
+  CURSOR_TURN_MS,
   HOLD_LOOP_MS,
   HOLD_REPLAY_MS,
   IDLE_CLIPS,
+  IDLE_KINDS,
+  IDLE_KIND_CLIP,
   PENDING_EGG_AFTER_MS,
   RANDOM_EGGS,
   SLEEP_EGG,
   clipSeconds,
+  cursorGaze,
+  cursorNear,
+  cursorTurn,
   eggDelayMs,
   eggRetryMs,
-  idleDelayMs,
+  flightOffset,
+  idleGapMs,
   mayInteractOver,
+  nextIdle,
   noticeEntry,
   pick,
   pickEgg,
   voiceCue,
+  type IdleKind,
   type Layer,
   type Mood,
   type MotionRules,
+  type Point,
   type Rng,
 } from './director';
 import { EGGS, EggStage, type EggBox } from './eggs';
@@ -67,16 +82,19 @@ const SPEECH_GRACE_MS = 3_000;
 /** Watchdog for a clip whose end never arrives: its length times this, plus the extra. */
 const WATCHDOG_FACTOR = 1.5;
 const WATCHDOG_EXTRA_MS = 1_000;
-/** An idle slot glances at the pointer or a note this often (otherwise a small idle gesture). */
-const GLANCE_CHANCE = 0.4;
-const GLANCE_MS = 1_400;
-/** Pixels from Vie at which a glance reaches the side of the eye. */
-const GLANCE_SPAN_PX = 320;
+/** A breath: Vie's body rises a little and settles, over this long. */
+export const BREATH_MS = 1_600;
+const BREATH_RISE = 0.018;
+/** Rate at which the body turn eases (per second): 95 % of the way in CURSOR_TURN_MS. */
+const TURN_RATE = Math.log(20) / (CURSOR_TURN_MS / 1000);
+const TURN_SETTLE = 0.002;
+/** The gaze is updated only when it changes by more than this (no frame per pointer pixel). */
+const GAZE_STEP = 0.02;
 /** A waiting session's thinking gesture (A04) holds its pose this long before it goes back to REST. */
 export const PENDING_THINK_MS = 2_500;
 /**
  * While a session keeps waiting, idle slots think again at most this often; the slots between are
- * ordinary idle moments (a glance, a blink), so the thought does not tick like a metronome.
+ * ordinary idle moments (a blink, a bob), so the thought does not tick like a metronome.
  */
 export const PENDING_THINK_EVERY_MS = 90_000;
 /** A preview in a narrow desk plays when at least this share of Vie's sweep stays visible. */
@@ -183,7 +201,8 @@ const inside = (a: Rect, b: Rect, slack = 1) =>
   a.top >= b.top - slack &&
   a.right <= b.right + slack &&
   a.bottom <= b.bottom + slack;
-const clamp1 = (v: number) => Math.max(-1, Math.min(1, v));
+const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
+const easeInOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
 /** Rubber band: follows 1:1 near the start, then slows and never passes `reach`. */
 export function rubberBand(d: number, reach = DRAG_REACH): number {
@@ -206,14 +225,25 @@ export class DeskDirector {
   private idleTimer: number | undefined;
   private eggTimer: number | undefined;
   private holdTimer: number | undefined;
-  private glanceTimer: number | undefined;
+  private dwellTimer: number | undefined;
+  /** When each idle gesture is due next (Date.now()). */
+  private idleDue: Record<IdleKind, number>;
+  /** The body turn the ease hook moves toward (radians). */
+  private turnTarget = 0;
+  private readonly unhookTurn: () => void;
+  /** The gaze last sent while following the cursor, or null when the clip has the eyes. */
+  private gaze: Point | null = null;
+  /** Since when the pointer has stayed near Vie (Date.now()), or null. */
+  private nearSince: number | null = null;
+  private lastFlight = Number.NEGATIVE_INFINITY;
   private unhooks: (() => void)[] = [];
   private speech: Speech | null = null;
   /** Bumped by every clip the director starts or cuts: a stale end or watchdog does nothing. */
   private playToken = 0;
   /** Bumped by every notification: timers of an earlier one do nothing. */
   private noticeToken = 0;
-  private pointer: { x: number; y: number } | null = null;
+  /** The pointer in this window, for this moment only (never stored or sent). */
+  private pointer: Point | null = null;
   private press: {
     id: number;
     x: number;
@@ -238,6 +268,11 @@ export class DeskDirector {
     private readonly rng: Rng = Math.random,
   ) {
     this.inputs = inputs;
+    const now = Date.now();
+    this.idleDue = Object.fromEntries(
+      IDLE_KINDS.map((kind) => [kind, now + idleGapMs(kind, rng)]),
+    ) as Record<IdleKind, number>;
+    this.unhookTurn = vie.addStepHook((delta) => this.easeTurn(delta));
     this.pendingSince = inputs.mood === 'pending' ? Date.now() : null;
     this.eggs = new EggStage(vie);
     this.planner = new CuriousPlanner(vie);
@@ -261,6 +296,7 @@ export class DeskDirector {
       before.rules.idles !== next.rules.idles ||
       before.rules.cursor !== next.rules.cursor;
     if (rulesChanged || before.activity !== next.activity) this.scheduleEgg();
+    if (!next.rules.cursor || next.rules.reduced) this.unfollow();
     if (rulesChanged && this.layer !== 'notification') {
       this.cut();
       this.toBase(moodBefore);
@@ -315,6 +351,8 @@ export class DeskDirector {
       this.cut();
       this.clearTimers();
       this.layer = null;
+      this.turnTarget = 0;
+      this.vie.model.rotation.y = 0;
       this.vie.setActive(false);
     } else {
       this.vie.setActive(true);
@@ -527,9 +565,13 @@ export class DeskDirector {
 
   // ---------------------------------------------------------------- pointer input (anchor only)
 
-  /** The pointer anywhere in this window (never outside it), for E03 and glances. */
-  trackPointer(at: { x: number; y: number } | null): void {
+  /**
+   * The pointer anywhere in this window (never outside it), or null when it left. Vie follows it
+   * in stages (see `follow`); the position is not kept beyond the next one.
+   */
+  trackPointer(at: Point | null): void {
     this.pointer = at;
+    this.follow();
   }
 
   pointerDown(e: PointerEvent): void {
@@ -579,6 +621,7 @@ export class DeskDirector {
     window.clearTimeout(this.eggTimer);
     for (const off of this.unhooks) off();
     this.unhooks = [];
+    this.unhookTurn();
     this.eggs.dispose();
     this.planner.dispose();
     this.vie.setMouthSource(null);
@@ -626,7 +669,6 @@ export class DeskDirector {
     this.layer = null;
     this.playToken += 1;
     window.clearTimeout(this.idleTimer);
-    this.endGlance();
     const mood = this.mood();
     const clip = this.vie.currentClip;
     if (this.inputs.rules.reduced) {
@@ -669,6 +711,7 @@ export class DeskDirector {
         }
         this.vie.showPose(CLIPS.rest, { fade: 0.25 });
         this.scheduleIdle();
+        this.follow();
     }
   }
 
@@ -714,80 +757,266 @@ export class DeskDirector {
     }, HOLD_LOOP_MS);
   }
 
-  // ---------------------------------------------------------------- idle gestures and glances
+  // ---------------------------------------------------------------- idle gestures
 
+  /** Plans the timer for the idle gesture due first. Asleep, the hold breathes on its own. */
   private scheduleIdle(): void {
     window.clearTimeout(this.idleTimer);
-    const { rules, activity } = this.inputs;
+    const { rules } = this.inputs;
     if (this.disposed || !this.visible || rules.reduced || !rules.idles) return;
-    this.idleTimer = window.setTimeout(() => this.idleSlot(), idleDelayMs(activity, this.rng));
-  }
-
-  /** A small idle moment: a glance at the user or a note, or a short idle gesture. */
-  private idleSlot(): void {
-    if (this.disposed || !this.visible) return;
-    if (this.layer !== null || this.press || this.dragging) {
-      this.scheduleIdle();
-      return;
-    }
-    const mood = this.mood();
-    if (mood !== 'sleep' && this.inputs.rules.idles) {
-      if (this.rng() < GLANCE_CHANCE && this.glance()) {
-        this.scheduleIdle();
-        return;
-      }
-      // While a session waits, now and then the gesture is a moment of thought (at most once per
-      // PENDING_THINK_EVERY_MS); the other slots are ordinary idle clips.
-      if (mood === 'pending' && Date.now() - this.lastThinkAt >= PENDING_THINK_EVERY_MS) {
-        this.think();
-        return;
-      }
-      const clip = pick(IDLE_CLIPS, this.rng);
-      if (clip && this.vie.hasClip(clip)) {
-        this.layer = 'idle';
-        this.play(clip, () => this.toBase(), 0.2);
-        return;
-      }
-    }
-    // Asleep: the hold breathes on its own timer; only the next slot is planned.
-    this.scheduleIdle();
+    if (this.mood() === 'sleep') return;
+    const kind = nextIdle(this.idleDue);
+    const delay = Math.max(0, this.idleDue[kind] - Date.now());
+    this.idleTimer = window.setTimeout(() => this.idleSlot(), delay);
   }
 
   /**
-   * Vie's eyes go to the pointer (when cursor tracking is on and the pointer is in the window) or
-   * to one of the notes, then come back. Only the gaze moves: a few frames, then 0 FPS again.
+   * An idle gesture is due. A busy moment skips it (its own clock starts again); while a session
+   * waits, now and then the gesture is a moment of thought instead.
    */
-  private glance(): boolean {
-    const a = this.host.anchor.getBoundingClientRect();
-    const cx = a.left + a.width / 2;
-    const cy = a.top + a.height * 0.4;
-    let at: { x: number; y: number } | null =
-      this.inputs.rules.cursor && this.pointer ? this.pointer : null;
-    if (!at) {
-      const notes = [...document.querySelectorAll('.desk-notes > li')].filter(
-        (el) => el.getBoundingClientRect().width > 0,
-      );
-      const note = pick(notes, this.rng);
-      if (note) {
-        const r = note.getBoundingClientRect();
-        at = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      }
+  private idleSlot(): void {
+    if (this.disposed || !this.visible) return;
+    const kind = nextIdle(this.idleDue);
+    this.idleDue[kind] = Date.now() + idleGapMs(kind, this.rng);
+    const mood = this.mood();
+    if (this.layer !== null || this.press || this.dragging || mood === 'sleep') {
+      this.scheduleIdle();
+      return;
     }
-    if (!at) return false;
-    this.vie.setGaze({
-      x: clamp1((at.x - cx) / GLANCE_SPAN_PX),
-      y: clamp1((cy - at.y) / GLANCE_SPAN_PX),
+    // At most once per PENDING_THINK_EVERY_MS, so the thought does not tick like a metronome.
+    if (mood === 'pending' && Date.now() - this.lastThinkAt >= PENDING_THINK_EVERY_MS) {
+      this.think();
+      return;
+    }
+    if (kind === 'breath') {
+      this.breathe();
+      return;
+    }
+    const clip = IDLE_KIND_CLIP[kind];
+    if (!clip || !this.vie.hasClip(clip)) {
+      this.scheduleIdle();
+      return;
+    }
+    this.layer = 'idle';
+    const again = kind === 'doubleBlink';
+    this.play(
+      clip,
+      () =>
+        again && this.layer === 'idle' ? this.play(clip, () => this.toBase(), 0) : this.toBase(),
+      again ? 0 : 0.2,
+    );
+  }
+
+  /** A breath: the body rises a little and settles, drawn by a step hook on the REST pose. */
+  private breathe(): void {
+    this.layer = 'idle';
+    const token = this.playToken;
+    const scale = this.vie.model.scale;
+    let t = 0;
+    const off = this.vie.addStepHook((delta) => {
+      t = Math.min(BREATH_MS, t + delta * 1000);
+      scale.y = 1 + BREATH_RISE * Math.sin((Math.PI * t) / BREATH_MS);
+      return t < BREATH_MS;
     });
-    window.clearTimeout(this.glanceTimer);
-    this.glanceTimer = window.setTimeout(() => this.endGlance(), GLANCE_MS);
+    this.unhooks.push(off);
+    this.vie.requestFrame();
+    this.later(() => {
+      if (token !== this.playToken || this.layer !== 'idle') return;
+      this.cut();
+      this.toBase();
+    }, BREATH_MS + 100);
+  }
+
+  // ---------------------------------------------------------------- following the cursor
+
+  /** Whether Vie may follow the pointer now (cursor > egg > idle; never over anything higher). */
+  private mayFollow(): boolean {
+    const { rules } = this.inputs;
+    return (
+      this.pointer !== null &&
+      !this.disposed &&
+      this.visible &&
+      rules.cursor &&
+      !rules.reduced &&
+      this.mood() !== 'sleep' &&
+      !this.press &&
+      !this.dragging &&
+      (this.layer === null || this.layer === 'idle' || this.layer === 'cursor')
+    );
+  }
+
+  private centre(): { centre: Point; eyes: Point; rect: Rect } {
+    const a = this.host.anchor.getBoundingClientRect();
+    const rect = { left: a.left, top: a.top, right: a.left + a.width, bottom: a.top + a.height };
+    return {
+      rect,
+      centre: { x: a.left + a.width / 2, y: a.top + a.height / 2 },
+      eyes: { x: a.left + a.width / 2, y: a.top + a.height * 0.4 },
+    };
+  }
+
+  /**
+   * Stage 1, the eyes go to the pointer anywhere in the window; stage 2, within CURSOR_NEAR_PX the
+   * body turns toward it; stage 3, a pointer that stays near for CURSOR_DWELL_MS gets a short
+   * flight (see `fly`). Asleep Vie does not follow: only a click wakes it.
+   */
+  private follow(): void {
+    const at = this.pointer;
+    if (!at || !this.mayFollow()) {
+      this.unfollow();
+      return;
+    }
+    if (this.layer === 'cursor') return;
+    const { centre, eyes } = this.centre();
+    this.look(cursorGaze(at, eyes));
+    if (!cursorNear(at, centre)) {
+      this.nearSince = null;
+      this.clearDwell();
+      this.setTurn(0);
+      return;
+    }
+    this.setTurn(cursorTurn(at, centre));
+    if (this.nearSince === null) {
+      this.nearSince = Date.now();
+      this.armDwell(CURSOR_DWELL_MS);
+    }
+  }
+
+  /** Hands the eyes and the body back to the clips. */
+  private unfollow(): void {
+    this.nearSince = null;
+    this.clearDwell();
+    this.setTurn(0);
+    if (this.gaze !== null) {
+      this.gaze = null;
+      this.vie.setGaze(null);
+    }
+  }
+
+  private look(gaze: Point): void {
+    const last = this.gaze;
+    if (last && Math.abs(last.x - gaze.x) < GAZE_STEP && Math.abs(last.y - gaze.y) < GAZE_STEP) {
+      return;
+    }
+    this.gaze = gaze;
+    this.vie.setGaze(gaze);
+  }
+
+  private setTurn(turn: number): void {
+    if (Math.abs(turn - this.turnTarget) < TURN_SETTLE) return;
+    this.turnTarget = turn;
+    this.vie.requestFrame();
+  }
+
+  /** Step hook: eases the body turn toward its target; no frames once it has settled. */
+  private easeTurn(delta: number): boolean {
+    const rotation = this.vie.model.rotation;
+    const gap = this.turnTarget - rotation.y;
+    if (Math.abs(gap) <= TURN_SETTLE) {
+      rotation.y = this.turnTarget;
+      return false;
+    }
+    rotation.y += gap * (1 - Math.exp(-TURN_RATE * delta));
     return true;
   }
 
-  private endGlance(): void {
-    if (this.glanceTimer === undefined) return;
-    window.clearTimeout(this.glanceTimer);
-    this.glanceTimer = undefined;
-    this.vie.setGaze(null);
+  private armDwell(ms: number): void {
+    this.clearDwell();
+    this.dwellTimer = window.setTimeout(() => this.dwelt(), ms);
+  }
+
+  private clearDwell(): void {
+    window.clearTimeout(this.dwellTimer);
+    this.dwellTimer = undefined;
+  }
+
+  /** The pointer stayed near Vie: fly toward it unless the cooldown or something higher holds. */
+  private dwelt(): void {
+    this.dwellTimer = undefined;
+    const at = this.pointer;
+    if (!at || this.nearSince === null || this.disposed) return;
+    const wait = this.lastFlight + CURSOR_COOLDOWN_MS - Date.now();
+    if (wait > 0) {
+      this.armDwell(wait);
+      return;
+    }
+    const free =
+      this.inputs.rules.cursor &&
+      !this.inputs.rules.reduced &&
+      this.mood() !== 'sleep' &&
+      !this.press &&
+      !this.dragging &&
+      (this.layer === null || this.layer === 'idle' || this.layer === 'egg');
+    if (!free) {
+      this.armDwell(CURSOR_DWELL_MS);
+      return;
+    }
+    this.fly(at);
+  }
+
+  /**
+   * Stage 3: a short flight toward the pointer (at most CURSOR_FLIGHT_PX), a moment there and back
+   * in about CURSOR_RETURN_MS. Only where Vie's box stays inside the stage and the window and
+   * clear of every control and note; otherwise this dwell passes without one.
+   */
+  private fly(at: Point): void {
+    this.lastFlight = Date.now();
+    const { centre, eyes, rect } = this.centre();
+    const offset = flightOffset(at, centre);
+    const moved: Rect = {
+      left: rect.left + offset.x,
+      right: rect.right + offset.x,
+      top: rect.top + offset.y,
+      bottom: rect.bottom + offset.y,
+    };
+    const from = this.vie.clientToPlane(centre.x, centre.y);
+    const to = this.vie.clientToPlane(centre.x + offset.x, centre.y + offset.y);
+    if (!from || !to || !this.rectFits(moved)) return;
+    this.cut();
+    this.layer = 'cursor';
+    const token = this.playToken;
+    this.look(cursorGaze(at, eyes));
+    this.setTurn(cursorTurn(at, centre));
+    if (this.vie.hasClip(IDLE_KIND_CLIP.bob ?? '')) {
+      this.vie.play(IDLE_KIND_CLIP.bob ?? '', { fade: 0.15 });
+    }
+    const target = { x: to.x - from.x, y: to.y - from.y };
+    const position = this.vie.model.position;
+    const total = CURSOR_OUT_MS + CURSOR_HOLD_MS + CURSOR_RETURN_MS;
+    let t = 0;
+    const off = this.vie.addStepHook((delta) => {
+      t = Math.min(total, t + delta * 1000);
+      const back = t - CURSOR_OUT_MS - CURSOR_HOLD_MS;
+      const k =
+        t < CURSOR_OUT_MS
+          ? easeOut(t / CURSOR_OUT_MS)
+          : back <= 0
+            ? 1
+            : 1 - easeInOut(Math.min(1, back / CURSOR_RETURN_MS));
+      position.set(target.x * k, target.y * k, 0);
+      return t < total;
+    });
+    this.unhooks.push(off);
+    this.vie.requestFrame();
+    this.later(() => {
+      if (token !== this.playToken || this.layer !== 'cursor') return;
+      this.cut();
+      this.toBase();
+    }, total + 100);
+  }
+
+  /** A box (client pixels) inside the stage and the window, touching no control or note. */
+  private rectFits(rect: Rect): boolean {
+    const stage = this.host.stage.getBoundingClientRect();
+    const view: Rect = { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+    if (!inside(rect, stage) || !inside(rect, view)) return false;
+    for (const el of document.querySelectorAll(OBSTACLES)) {
+      if (this.host.anchor.contains(el)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (intersects(rect, r)) return false;
+    }
+    return true;
   }
 
   // ---------------------------------------------------------------- Easter eggs (own timer)
@@ -800,15 +1029,15 @@ export class DeskDirector {
     if (this.disposed || !this.visible || rules.reduced || !rules.eggs) return;
     const ms = delay ?? eggDelayMs(activity, this.rng);
     if (ms === null) return;
-    this.eggTimer = window.setTimeout(() => void this.eggSlot(), ms);
+    this.eggTimer = window.setTimeout(() => this.eggSlot(), ms);
   }
 
   /**
    * The egg timer fired. A safe moment plays an egg that fits; anything else (a notification,
-   * the user's own gesture, a fresh wait, no room) tries again in 30–60 s. An old pending wait
-   * does not hold eggs back forever.
+   * the user's own gesture, the pointer near Vie, a fresh wait, no room) tries again in 30–60 s.
+   * An old pending wait does not hold eggs back forever.
    */
-  private async eggSlot(): Promise<void> {
+  private eggSlot(): void {
     this.eggTimer = undefined;
     if (this.disposed || !this.visible) return;
     const retry = () => this.scheduleEgg(eggRetryMs(this.rng));
@@ -820,13 +1049,14 @@ export class DeskDirector {
       (this.layer !== null && this.layer !== 'idle') ||
       this.press !== null ||
       this.dragging ||
+      this.nearSince !== null ||
       this.speech !== null;
     if (busy || freshWait) {
       retry();
       return;
     }
     try {
-      const started = await this.startRandomEgg(mood);
+      const started = this.startRandomEgg(mood);
       if (started) this.scheduleEgg();
       else retry();
     } catch (error) {
@@ -836,38 +1066,21 @@ export class DeskDirector {
     }
   }
 
-  private async startRandomEgg(mood: Mood): Promise<boolean> {
+  private startRandomEgg(mood: Mood): boolean {
     if (mood === 'sleep') {
       const side = this.fits(SLEEP_EGG);
       if (!side) return false;
       this.startEgg(SLEEP_EGG, undefined, side === 'mirrored');
       return true;
     }
-    const { rules } = this.inputs;
     const sides = new Map<string, EggSide>();
     for (const name of RANDOM_EGGS) {
-      if (name === 'E03_CuriousCursor') continue;
       const side = this.fits(name);
       if (side) sides.set(name, side);
     }
-    const candidates = RANDOM_EGGS.filter((name) =>
-      name === 'E03_CuriousCursor' ? rules.cursor && this.pointer !== null : sides.has(name),
-    );
-    const name = pickEgg(candidates, this.rng, this.lastEgg);
+    const name = pickEgg([...sides.keys()], this.rng, this.lastEgg);
     if (!name) return false;
-    if (name !== 'E03_CuriousCursor') {
-      this.startEgg(name, undefined, sides.get(name) === 'mirrored');
-      return true;
-    }
-    if (await this.startCurious()) return true;
-    if (this.disposed || this.layer !== null) return false;
-    const other = pickEgg(
-      candidates.filter((n) => n !== 'E03_CuriousCursor'),
-      this.rng,
-      this.lastEgg,
-    );
-    if (!other) return false;
-    this.startEgg(other, undefined, sides.get(other) === 'mirrored');
+    this.startEgg(name, undefined, sides.get(name) === 'mirrored');
     return true;
   }
 
@@ -914,7 +1127,8 @@ export class DeskDirector {
       );
   }
 
-  private async startCurious(at: { x: number; y: number } | null = this.pointer): Promise<boolean> {
+  /** E03 aimed at `at`: a preview only (the automatic pool never plays it). */
+  private async startCurious(at: Point): Promise<boolean> {
     const point = at ? this.vie.clientToPlane(at.x, at.y) : null;
     if (!point) return false;
     this.cut();
@@ -1189,10 +1403,11 @@ export class DeskDirector {
     this.planner.cancel();
     if (this.eggs.playing) this.eggs.stop('interrupted');
     window.clearTimeout(this.idleTimer);
-    this.endGlance();
+    this.unfollow();
     this.clearHold();
     for (const off of this.unhooks) off();
     this.unhooks = [];
+    this.vie.model.scale.y = 1;
     if (!this.dragging) this.vie.model.position.set(0, 0, 0);
   }
 
@@ -1215,7 +1430,8 @@ export class DeskDirector {
     window.clearTimeout(this.idleTimer);
     window.clearTimeout(this.eggTimer);
     this.eggTimer = undefined;
-    this.endGlance();
+    this.nearSince = null;
+    this.clearDwell();
     this.clearHold();
   }
 }

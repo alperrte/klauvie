@@ -162,7 +162,8 @@ export function DeskVie({ notifications, sessions, now }: DeskVieProps) {
     });
   }, [phase]);
 
-  // The pointer inside this window only (E03 looks at it). Nothing outside the app is observed.
+  // The pointer inside this window only (Vie follows it in stages). Nothing outside the app is
+  // observed, and the position is never stored or sent.
   useEffect(() => {
     if (phase !== 'ready' || !rules.cursor) {
       director.current?.trackPointer(null);

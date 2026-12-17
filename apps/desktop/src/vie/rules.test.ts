@@ -1,14 +1,26 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SessionView } from '../api/types';
 import {
+  CURSOR_FLIGHT_PX,
+  CURSOR_MAX_TURN,
+  CURSOR_NEAR_PX,
+  IDLE_KINDS,
+  IDLE_KIND_CLIP,
+  IDLE_TIMINGS,
   NEVER_AUTOMATIC,
+  RANDOM_EGGS,
   SLEEP_AFTER_MS,
   canInterrupt,
+  cursorGaze,
+  cursorNear,
+  cursorTurn,
   dashboardMood,
   eggDelayMs,
   eggRetryMs,
-  idleDelayMs,
+  flightOffset,
+  idleGapMs,
   mayInteractOver,
+  nextIdle,
   motionRules,
   noticeEntry,
   pickEgg,
@@ -100,11 +112,20 @@ function session(patch: Partial<SessionView>): SessionView {
 
 describe('Vie director', () => {
   it('lets a higher or equal layer interrupt, never a lower one', () => {
-    expect(canInterrupt('egg', 'idle')).toBe(true);
     expect(canInterrupt('egg', 'notification')).toBe(true);
     expect(canInterrupt('notification', 'egg')).toBe(false);
     expect(canInterrupt('pending', 'interaction')).toBe(false);
     expect(canInterrupt(null, 'egg')).toBe(true);
+  });
+
+  it('orders notifications > interaction > cursor > egg > idle', () => {
+    expect(canInterrupt('interaction', 'notification')).toBe(true);
+    expect(canInterrupt('cursor', 'interaction')).toBe(true);
+    expect(canInterrupt('interaction', 'cursor')).toBe(false);
+    expect(canInterrupt('egg', 'cursor')).toBe(true);
+    expect(canInterrupt('cursor', 'egg')).toBe(false);
+    expect(canInterrupt('idle', 'egg')).toBe(true);
+    expect(canInterrupt('egg', 'idle')).toBe(false);
   });
 
   it('derives the mood only from live sessions', () => {
@@ -148,10 +169,10 @@ describe('Vie director', () => {
     });
   });
 
-  it('plays automatic eggs every 2–5 min (balanced) or 30–60 s (playful), none when quiet', () => {
+  it('plays automatic eggs every 60–120 s (balanced) or 30–60 s (playful), none when quiet', () => {
     expect(eggDelayMs('quiet', () => 0.5)).toBeNull();
-    expect(eggDelayMs('balanced', () => 0)).toBe(120_000);
-    expect(eggDelayMs('balanced', () => 1)).toBe(300_000);
+    expect(eggDelayMs('balanced', () => 0)).toBe(60_000);
+    expect(eggDelayMs('balanced', () => 1)).toBe(120_000);
     expect(eggDelayMs('playful', () => 0)).toBe(30_000);
     expect(eggDelayMs('playful', () => 1)).toBe(60_000);
     expect(eggRetryMs(() => 0)).toBe(30_000);
@@ -166,9 +187,44 @@ describe('Vie director', () => {
     expect(mayInteractOver('notification')).toBe(false);
   });
 
-  it('waits long between idle gestures', () => {
-    expect(idleDelayMs('balanced', () => 0)).toBe(25_000);
-    expect(idleDelayMs('playful', () => 1)).toBe(30_000);
+  it('gives every idle gesture its own clock', () => {
+    expect(IDLE_TIMINGS).toEqual({
+      blink: [3_000, 7_000],
+      doubleBlink: [20_000, 40_000],
+      breath: [8_000, 15_000],
+      bob: [15_000, 30_000],
+      tilt: [30_000, 60_000],
+    });
+    for (const kind of IDLE_KINDS) {
+      const [min, max] = IDLE_TIMINGS[kind];
+      expect(idleGapMs(kind, () => 0)).toBe(min);
+      expect(idleGapMs(kind, () => 1)).toBe(max);
+    }
+    expect(IDLE_KIND_CLIP.breath).toBeNull();
+    expect(Object.values(IDLE_KIND_CLIP)).not.toContain('A07_Idle_Look');
+    expect(nextIdle({ blink: 9, doubleBlink: 5, breath: 7, bob: 8, tilt: 6 })).toBe('doubleBlink');
+    expect(nextIdle({ blink: 5, doubleBlink: 5, breath: 5, bob: 5, tilt: 5 })).toBe('blink');
+  });
+
+  it('keeps the curious cursor out of the automatic eggs', () => {
+    expect(RANDOM_EGGS).not.toContain('E03_CuriousCursor');
+    expect(RANDOM_EGGS).not.toContain('E09_ClickWave');
+    expect(RANDOM_EGGS).not.toContain('E10_Tickle');
+  });
+
+  it('follows the cursor in stages: eyes anywhere, a turn when near, a short flight', () => {
+    const vie = { x: 500, y: 500 };
+    expect(cursorGaze({ x: 820, y: 500 }, vie)).toEqual({ x: 1, y: 0 });
+    expect(cursorGaze({ x: 500, y: 2_000 }, vie)).toEqual({ x: 0, y: -1 });
+    expect(cursorNear({ x: 500 + CURSOR_NEAR_PX, y: 500 }, vie)).toBe(true);
+    expect(cursorNear({ x: 500 + CURSOR_NEAR_PX + 1, y: 500 }, vie)).toBe(false);
+    expect(cursorTurn({ x: 500 + CURSOR_NEAR_PX, y: 500 }, vie)).toBeCloseTo(CURSOR_MAX_TURN);
+    expect(cursorTurn({ x: 500 - 90, y: 500 }, vie)).toBeCloseTo(-CURSOR_MAX_TURN / 2);
+    const far = flightOffset({ x: 500 + 300, y: 500 - 400 }, vie);
+    expect(Math.hypot(far.x, far.y)).toBeCloseTo(CURSOR_FLIGHT_PX);
+    expect(far.x / far.y).toBeCloseTo(300 / -400);
+    expect(flightOffset({ x: 530, y: 540 }, vie)).toEqual({ x: 30, y: 40 });
+    expect(flightOffset(vie, vie)).toEqual({ x: 0, y: 0 });
   });
 
   it('never repeats the last egg and plays none when nothing fits', () => {

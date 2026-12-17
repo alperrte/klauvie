@@ -1,18 +1,20 @@
 // What Vie does next, as plain functions (no Three.js, no DOM), so every rule is unit-tested.
 //
-// Priority (KL-014G §5): an important notification > the current pending state > opening/wake >
-// user interaction > idle > Easter egg. Anything above "egg" cuts a running egg at once.
+// Priority (KL-014G.2 §7): an important notification > the current pending state > opening/wake >
+// user interaction (click, pet, drag) > following the cursor > Easter egg > idle gesture. Anything
+// above "egg" cuts a running egg at once.
 import type { SessionView } from '../api/types';
 import vieData from './vieData.json';
 import type { VieActivity, VieSettings } from './settings';
 
 export const PRIORITY = {
-  notification: 5,
-  pending: 4,
-  wake: 3,
-  interaction: 2,
-  idle: 1,
-  egg: 0,
+  notification: 6,
+  pending: 5,
+  wake: 4,
+  interaction: 3,
+  cursor: 2,
+  egg: 1,
+  idle: 0,
 } as const;
 export type Layer = keyof typeof PRIORITY;
 
@@ -72,19 +74,52 @@ export function motionRules(settings: VieSettings, systemReduced: boolean): Moti
   };
 }
 
-/** Pause before the next idle gesture (ms). Long and random: Vie is mostly still (0 FPS). */
-export function idleDelayMs(activity: VieActivity, rng: Rng): number {
-  const [min, max] = activity === 'playful' ? [12_000, 30_000] : [25_000, 60_000];
+/**
+ * Idle gestures, each on its own random clock (KL-014G.2 §7): a blink every 3–7 s, a double blink
+ * every 20–40 s, a breath every 8–15 s, a little bob every 15–30 s and a head tilt every 30–60 s.
+ * Between them nothing is drawn (0 FPS).
+ */
+export type IdleKind = 'blink' | 'doubleBlink' | 'breath' | 'bob' | 'tilt';
+
+export const IDLE_TIMINGS: Readonly<Record<IdleKind, readonly [number, number]>> = {
+  blink: [3_000, 7_000],
+  doubleBlink: [20_000, 40_000],
+  breath: [8_000, 15_000],
+  bob: [15_000, 30_000],
+  tilt: [30_000, 60_000],
+};
+
+export const IDLE_KINDS = Object.keys(IDLE_TIMINGS) as IdleKind[];
+
+/** The clip of an idle gesture; a breath is drawn by the director itself (no clip). */
+export const IDLE_KIND_CLIP: Readonly<Record<IdleKind, string | null>> = {
+  blink: 'A07_Idle_Blink',
+  doubleBlink: 'A07_Idle_Blink',
+  breath: null,
+  bob: 'A07_Idle_Float',
+  tilt: 'A07_Idle_Tilt',
+};
+
+/** Pause until the next gesture of this kind (ms). */
+export function idleGapMs(kind: IdleKind, rng: Rng): number {
+  const [min, max] = IDLE_TIMINGS[kind];
   return Math.round(min + (max - min) * rng());
+}
+
+/** The gesture that is due first (ties go to the earlier kind in IDLE_KINDS). */
+export function nextIdle(due: Readonly<Record<IdleKind, number>>): IdleKind {
+  let best: IdleKind = IDLE_KINDS[0]!;
+  for (const kind of IDLE_KINDS) if (due[kind] < due[best]) best = kind;
+  return best;
 }
 
 /**
  * Pause before the next automatic Easter egg (ms), or null when eggs never start on their own
- * (quiet). Random, never a strict period: balanced about every 2–5 minutes, playful 30–60 seconds.
+ * (quiet). Random, never a strict period: balanced every 60–120 seconds, playful every 30–60.
  */
 export function eggDelayMs(activity: VieActivity, rng: Rng): number | null {
   if (activity === 'quiet') return null;
-  const [min, max] = activity === 'playful' ? [30_000, 60_000] : [2 * 60_000, 5 * 60_000];
+  const [min, max] = activity === 'playful' ? [30_000, 60_000] : [60_000, 120_000];
   return Math.round(min + (max - min) * rng());
 }
 
@@ -107,10 +142,12 @@ export const IDLE_CLIPS = [
   'A07_Idle_Look',
 ] as const;
 
-/** Eggs that may play on their own while Vie is awake and idle (E09/E10 answer clicks only). */
+/**
+ * Eggs that may play on their own while Vie is awake and idle. E09/E10 answer clicks only; E03
+ * (the curious cursor) is a preview only: following the cursor is its own staged behaviour.
+ */
 export const RANDOM_EGGS = [
   'E01_Heart',
-  'E03_CuriousCursor',
   'E04_CatChase',
   'E05_DogChase',
   'E06_BirdChase',
@@ -201,3 +238,59 @@ export const NEVER_AUTOMATIC = ['A03_Celebration', 'A05_Depleted'] as const;
 export const HOLD_LOOP_MS = 6_000;
 /** While frozen in a hold, it breathes again this often. */
 export const HOLD_REPLAY_MS = 45_000;
+
+/**
+ * Following the cursor, in stages (KL-014G.2 §7), only with cursor tracking on and only for the
+ * pointer inside this window. The position is used for the current frame and never kept.
+ * - eyes: the gaze eases toward the pointer (the renderer settles it in about 200 ms);
+ * - within CURSOR_NEAR_PX of Vie, the head and body turn toward it in about CURSOR_TURN_MS;
+ * - after CURSOR_DWELL_MS near Vie, a short flight toward it of at most CURSOR_FLIGHT_PX, back in
+ *   about CURSOR_RETURN_MS, then not again for CURSOR_COOLDOWN_MS.
+ */
+export const CURSOR_NEAR_PX = 180;
+export const CURSOR_TURN_MS = 400;
+export const CURSOR_DWELL_MS = 3_000;
+export const CURSOR_FLIGHT_PX = 80;
+export const CURSOR_OUT_MS = 450;
+export const CURSOR_HOLD_MS = 500;
+export const CURSOR_RETURN_MS = 400;
+export const CURSOR_COOLDOWN_MS = 20_000;
+/** Pixels from Vie at which the eyes reach their side. */
+export const GAZE_SPAN_PX = 320;
+/** Largest turn of Vie's body toward the pointer (radians, about 20°). */
+export const CURSOR_MAX_TURN = 0.35;
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+const clampUnit = (v: number) => Math.max(-1, Math.min(1, v));
+
+/** Eye direction for a pointer at `at`, seen from Vie's eyes at `eyes` (client pixels). */
+export function cursorGaze(at: Point, eyes: Point): { x: number; y: number } {
+  return {
+    x: clampUnit((at.x - eyes.x) / GAZE_SPAN_PX),
+    y: clampUnit((eyes.y - at.y) / GAZE_SPAN_PX),
+  };
+}
+
+/** True when the pointer is close enough for Vie to turn toward it. */
+export function cursorNear(at: Point, centre: Point): boolean {
+  return Math.hypot(at.x - centre.x, at.y - centre.y) <= CURSOR_NEAR_PX;
+}
+
+/** Body turn toward a pointer near Vie: a share of CURSOR_MAX_TURN, by its side and distance. */
+export function cursorTurn(at: Point, centre: Point): number {
+  return clampUnit((at.x - centre.x) / CURSOR_NEAR_PX) * CURSOR_MAX_TURN;
+}
+
+/** The flight's offset (client pixels): toward the pointer, at most CURSOR_FLIGHT_PX long. */
+export function flightOffset(at: Point, centre: Point): Point {
+  const dx = at.x - centre.x;
+  const dy = at.y - centre.y;
+  const length = Math.hypot(dx, dy);
+  if (length === 0) return { x: 0, y: 0 };
+  const k = Math.min(1, CURSOR_FLIGHT_PX / length);
+  return { x: dx * k, y: dy * k };
+}

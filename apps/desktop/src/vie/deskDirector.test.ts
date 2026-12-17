@@ -2,9 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   CLIPS,
+  CURSOR_COOLDOWN_MS,
+  CURSOR_DWELL_MS,
+  CURSOR_HOLD_MS,
+  CURSOR_OUT_MS,
+  CURSOR_RETURN_MS,
   HOLD_LOOP_MS,
-  IDLE_CLIPS,
+  IDLE_KIND_CLIP,
   PENDING_EGG_AFTER_MS,
+  cursorTurn,
   type Mood,
   type MotionRules,
 } from './director';
@@ -56,6 +62,7 @@ vi.mock('./curious', () => ({
 }));
 
 import {
+  BREATH_MS,
   DEMO_HOLD_MS,
   DEMO_POSE_MS,
   DeskDirector,
@@ -73,7 +80,12 @@ class FakeVie {
   resumes: boolean[] = [];
   gaze: unknown = null;
   private ends = new Map<string, () => void>();
-  readonly model = { position: { x: 0, y: 0, set: vi.fn() } };
+  readonly hooks = new Set<(delta: number) => boolean | void>();
+  readonly model = {
+    position: { x: 0, y: 0, set: vi.fn() },
+    rotation: { y: 0 },
+    scale: { y: 1 },
+  };
   hasClip = (clip: string) => clip !== 'missing';
   getClip = () => ({ duration: 1 });
   play(clip: string, opts: { onEnd?: () => void } = {}) {
@@ -105,11 +117,18 @@ class FakeVie {
   setActive() {}
   setMouthSource() {}
   requestFrame() {}
-  addStepHook() {
-    return () => {};
+  addStepHook(hook: (delta: number) => boolean | void) {
+    this.hooks.add(hook);
+    return () => {
+      this.hooks.delete(hook);
+    };
   }
-  clientToPlane() {
-    return { x: 0, y: 0 };
+  /** Runs the step hooks for `ms` of frames at 30 FPS (the renderer would draw them). */
+  step(ms: number) {
+    for (let t = 0; t < ms; t += 1000 / 30) for (const hook of [...this.hooks]) hook(1 / 30);
+  }
+  clientToPlane(x: number, y: number) {
+    return { x: (x - 500) / 100, y: (600 - y) / 100 };
   }
   /** One metre is 100 px, Vie's root at (500, 600): every box lies well inside the stage. */
   planeToClient(x: number, z: number) {
@@ -243,17 +262,18 @@ describe('DeskDirector recovery', () => {
     vi.advanceTimersByTime(PENDING_THINK_MS);
     vie.finish();
     expect(vie.currentClip).toBe(CLIPS.rest);
-    // The next slot (25 s) comes too soon after the thought: an ordinary idle clip, back to REST.
-    vi.advanceTimersByTime(25_000);
-    expect(desk.state).toMatchObject({ layer: 'idle', clip: IDLE_CLIPS[0] });
+    // The next slot (the first blink, due 3 s after the start) comes too soon after the thought:
+    // an idle clip, back to REST.
+    vi.advanceTimersByTime(3_000 - PENDING_THINK_MS);
+    expect(desk.state).toMatchObject({ layer: 'idle', clip: IDLE_KIND_CLIP.blink });
     vie.finish();
     expect(desk.state).toMatchObject({ layer: null, clip: CLIPS.rest });
     // Once PENDING_THINK_EVERY_MS has passed since the last thought, a slot thinks again.
     let thought = false;
-    for (let i = 0; i < 5 && !thought; i += 1) {
-      vi.advanceTimersByTime(25_000);
+    for (let i = 0; i < 400 && !thought; i += 1) {
+      vi.advanceTimersByTime(500);
       if (desk.state.clip === CLIPS.thinkIn) thought = true;
-      else vie.finish();
+      else if (vie.isPlaying) vie.finish();
     }
     expect(thought).toBe(true);
     expect(Date.now() - 1_000_000).toBeGreaterThanOrEqual(PENDING_THINK_EVERY_MS);
@@ -361,6 +381,153 @@ describe('DeskDirector clicks', () => {
     vie.finish();
     press(desk);
     expect(desk.state).toMatchObject({ layer: 'interaction', clip: CLIPS.wake });
+  });
+});
+
+describe('DeskDirector idle gestures', () => {
+  /** Runs the clock in small steps, ending every clip at once; returns [ms, clip] per play. */
+  function run(vie: FakeVie, ms: number) {
+    const start = Date.now();
+    const seen: [number, string][] = [];
+    let count = vie.plays.length;
+    for (let t = 0; t < ms; t += 50) {
+      vi.advanceTimersByTime(50);
+      vie.step(50);
+      while (count < vie.plays.length) seen.push([Date.now() - start, vie.plays[count++]!]);
+      if (vie.isPlaying) vie.finish();
+    }
+    return seen;
+  }
+
+  it('each gesture keeps its own clock: blinks often, a double blink, a bob and a tilt', () => {
+    const { vie } = director({ rules: { idles: true } });
+    vie.finish();
+    const seen = run(vie, 31_000);
+    const blinks = seen.filter(([, clip]) => clip === IDLE_KIND_CLIP.blink).map(([at]) => at);
+    // A blink about every 3 s (the fake random is 0: each clock's shortest gap)…
+    expect(blinks.length).toBeGreaterThanOrEqual(7);
+    // …and one double blink: two blinks back to back.
+    expect(blinks.some((at, i) => i > 0 && at - blinks[i - 1]! <= 100)).toBe(true);
+    expect(seen.some(([, clip]) => clip === IDLE_KIND_CLIP.bob)).toBe(true);
+    expect(seen.some(([, clip]) => clip === IDLE_KIND_CLIP.tilt)).toBe(true);
+    expect(seen.some(([, clip]) => clip === 'A07_Idle_Look')).toBe(false);
+  });
+
+  it('a breath lifts the body a little and settles back', () => {
+    const { vie, desk } = director({ rules: { idles: true } });
+    vie.finish();
+    run(vie, 7_950);
+    // At 8 s the breath is due (the blink at 9 s comes after it).
+    vi.advanceTimersByTime(50);
+    expect(desk.state).toMatchObject({ layer: 'idle', clip: CLIPS.rest });
+    vie.step(BREATH_MS / 2);
+    expect(vie.model.scale.y).toBeGreaterThan(1);
+    vie.step(BREATH_MS);
+    vi.advanceTimersByTime(BREATH_MS + 100);
+    expect(vie.model.scale.y).toBe(1);
+    expect(desk.state.layer).toBeNull();
+  });
+
+  it('a sleeping Vie makes no idle gesture', () => {
+    const { vie } = director({ mood: 'sleep', rules: { idles: true } });
+    vie.finish();
+    const seen = run(vie, 30_000);
+    expect(seen.map(([, clip]) => clip)).not.toContain(IDLE_KIND_CLIP.blink);
+  });
+});
+
+describe('DeskDirector following the cursor', () => {
+  // Vie's anchor is 430..570 × 460..600: its centre is (500, 530), its eyes (500, 516).
+  const NEAR = { x: 560, y: 530 };
+  const FAR = { x: 950, y: 60 };
+
+  it('the eyes follow the pointer anywhere in the window; the body turns only when near', () => {
+    const { vie, desk } = director({ rules: { cursor: true } });
+    vie.finish();
+    desk.trackPointer(FAR);
+    expect(vie.gaze).toMatchObject({ x: 1, y: 1 });
+    vie.step(500);
+    expect(vie.model.rotation.y).toBe(0);
+    desk.trackPointer(NEAR);
+    const turn = cursorTurn(NEAR, { x: 500, y: 530 });
+    vie.step(400);
+    expect(vie.model.rotation.y).toBeGreaterThan(turn * 0.9);
+    desk.trackPointer(null);
+    expect(vie.gaze).toBeNull();
+    vie.step(600);
+    expect(Math.abs(vie.model.rotation.y)).toBeLessThan(0.01);
+  });
+
+  it('a pointer that stays near flies Vie toward it and back, then rests for the cooldown', () => {
+    const { vie, desk } = director({ rules: { cursor: true } });
+    vie.finish();
+    desk.trackPointer(NEAR);
+    vi.advanceTimersByTime(CURSOR_DWELL_MS - 10);
+    expect(desk.state.layer).toBeNull();
+    vi.advanceTimersByTime(10);
+    expect(desk.state.layer).toBe('cursor');
+    vie.step(CURSOR_OUT_MS + 50);
+    // Toward the pointer (60 px to the right = 0.6 m), never more than the flight's reach.
+    const [x, y] = vie.model.position.set.mock.calls.at(-1)!;
+    expect(x).toBeCloseTo(0.6, 1);
+    expect(y).toBeCloseTo(0, 5);
+    vi.advanceTimersByTime(CURSOR_OUT_MS + CURSOR_HOLD_MS + CURSOR_RETURN_MS + 100);
+    expect(desk.state).toMatchObject({ layer: null, clip: CLIPS.rest });
+    // Still near: no second flight before the cooldown has passed…
+    vi.advanceTimersByTime(CURSOR_COOLDOWN_MS - 2_000);
+    expect(desk.state.layer).toBeNull();
+    // …and one once it has (the flight began CURSOR_COOLDOWN_MS after the first).
+    vi.advanceTimersByTime(1_000);
+    expect(desk.state.layer).toBe('cursor');
+  });
+
+  it('a click beats the flight; a notification beats both and takes the eyes back', () => {
+    const { vie, desk } = director({ rules: { cursor: true } });
+    vie.finish();
+    desk.trackPointer(NEAR);
+    vi.advanceTimersByTime(CURSOR_DWELL_MS);
+    expect(desk.state.layer).toBe('cursor');
+    press(desk);
+    expect(desk.state).toMatchObject({ layer: 'interaction', clip: CLIPS.wave });
+    desk.notice('question', null);
+    expect(desk.state.layer).toBe('notification');
+    expect(vie.gaze).toBeNull();
+    desk.trackPointer(FAR);
+    expect(vie.gaze).toBeNull();
+  });
+
+  it('a pointer near Vie holds automatic eggs back (cursor before egg)', async () => {
+    const { vie, desk } = director({ activity: 'playful', rules: { cursor: true } });
+    vie.finish();
+    desk.trackPointer(NEAR);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(eggPlays).toHaveLength(0);
+    desk.trackPointer(FAR);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(eggPlays).toHaveLength(1);
+  });
+
+  it('a sleeping Vie does not follow the pointer and only a click wakes it', () => {
+    const { vie, desk } = director({ mood: 'sleep', rules: { cursor: true } });
+    vie.finish();
+    desk.trackPointer(NEAR);
+    vi.advanceTimersByTime(CURSOR_DWELL_MS * 3);
+    expect(vie.gaze).toBeNull();
+    expect(desk.state.layer).toBeNull();
+    const e = { button: 0, pointerId: 1, clientX: 500, clientY: 480, pointerType: 'mouse' };
+    desk.pointerMove(e as PointerEvent);
+    expect(vie.currentClip).toBe(CLIPS.sleepHold);
+    press(desk);
+    expect(vie.currentClip).toBe(CLIPS.wake);
+  });
+
+  it('with cursor tracking off nothing follows the pointer', () => {
+    const { vie, desk } = director({ rules: { cursor: false } });
+    vie.finish();
+    desk.trackPointer(NEAR);
+    vi.advanceTimersByTime(CURSOR_DWELL_MS * 2);
+    expect(vie.gaze).toBeNull();
+    expect(desk.state.layer).toBeNull();
   });
 });
 
