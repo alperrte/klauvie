@@ -59,11 +59,13 @@
 }
 
 /* ---------- Filters ---------- */
-.cfilters {
+/* "Mark all as read" and "Clear history": the only whole-tab actions, under the tabs. */
+.cactions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
 /* ---------- Summary and selection ---------- */

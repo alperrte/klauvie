@@ -7,6 +7,7 @@ import {
   byUrgency,
   cardTime,
   currentSessions,
+  belongsOnDesk,
   deskNotes,
   drawerTime,
   historySessions,
@@ -291,6 +292,35 @@ describe('deskNotes with resolved sessions', () => {
     expect(desk.rest).toBe(3);
     const all = deskNotes(items.slice(0, 6), false, sessions);
     expect(all.rest + all.notes.length).toBe(6);
+  });
+
+  it('keeps a read P1 on the desk while its session still waits, and only then', () => {
+    const waiting = session({ sessionId: 'w' });
+    const moved = session({ sessionId: 'm', state: ready });
+    const before = session({ sessionId: 'b', freshness: 'lastKnown' });
+    const readP1 = (sessionId: string) =>
+      notification({
+        sessionId,
+        kind: { kind: 'needsAttention', attention: 'question' },
+        readAt: NOW,
+      });
+    const readReview = notification({
+      sessionId: 'w',
+      kind: ready,
+      priority: 'p2',
+      readAt: NOW,
+      createdAt: NOW + MINUTE,
+    });
+    const items = [readP1('w'), readP1('m'), readP1('b'), readP1('gone'), readReview];
+    const desk = deskNotes(items, false, index(waiting, moved, before));
+    // Read is not answered: the waiting session keeps its note. A session that moved on, one from
+    // the previous run, an unknown one and a read P2 do not.
+    expect(desk.notes.map((n) => n.sessionId)).toEqual(['w']);
+    expect(desk.notes[0]?.kind.kind).toBe('needsAttention');
+    expect(belongsOnDesk(readP1('w'), waiting)).toBe(true);
+    expect(belongsOnDesk({ ...readP1('w'), dismissedAt: NOW }, waiting)).toBe(false);
+    // Without sessions nothing proves a wait, so only unread notes count.
+    expect(deskNotes(items).notes).toEqual([]);
   });
 
   it('puts a last known P1 behind a current P1 and a current P2', () => {

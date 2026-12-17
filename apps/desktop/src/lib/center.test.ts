@@ -6,10 +6,10 @@ import { NOW, notification } from '../test/factories';
 import {
   DEFAULT_FILTERS,
   centerKind,
-  dateRange,
   groupByDay,
   isNarrowed,
   startOfDay,
+  tabCount,
   toInput,
   unreadTotal,
   wholeHistory,
@@ -23,57 +23,39 @@ function item(createdAt: number): CenterItem {
   return { notification: notification({ createdAt }), projectName: 'klauvie' };
 }
 
-describe('dateRange', () => {
-  it('has no bounds for "any time"', () => {
-    expect(dateRange('any', NOW)).toEqual({ since: null, until: null });
+describe('toInput', () => {
+  it('starts on the New tab with no search', () => {
+    expect(DEFAULT_FILTERS).toEqual({ status: 'unread', search: '' });
   });
 
-  it('covers exactly the local day for today and yesterday, end exclusive', () => {
-    const t = dateRange('today', NOW);
-    expect(t.since).toBe(today);
-    expect(t.until).toBe(new Date(2026, 11, 11).getTime());
-    const y = dateRange('yesterday', NOW);
-    expect(y.since).toBe(new Date(2026, 11, 9).getTime());
-    expect(y.until).toBe(today);
+  it('trims the search and sends an empty one as null', () => {
+    expect(toInput({ ...DEFAULT_FILTERS, search: '  klauvie ' }).search).toBe('klauvie');
+    expect(toInput({ ...DEFAULT_FILTERS, search: '   ' }).search).toBeNull();
   });
 
-  it('reaches back 7 and 30 calendar days including today, with no end', () => {
-    expect(dateRange('week', NOW)).toEqual({ since: new Date(2026, 11, 4).getTime(), until: null });
-    expect(dateRange('month', NOW)).toEqual({
-      since: new Date(2026, 10, 11).getTime(),
+  it('sends only the tab and the search, never a provider, project, kind or date', () => {
+    expect(toInput({ status: 'earlier', search: 'ödeme' })).toEqual({
+      status: 'earlier',
+      provider: 'all',
+      project: null,
+      kind: null,
+      since: null,
       until: null,
+      search: 'ödeme',
     });
   });
 });
 
-describe('toInput', () => {
-  it('trims the search and sends an empty one as null', () => {
-    expect(toInput({ ...DEFAULT_FILTERS, search: '  klauvie ' }, NOW).search).toBe('klauvie');
-    expect(toInput({ ...DEFAULT_FILTERS, search: '   ' }, NOW).search).toBeNull();
-  });
-
-  it('resolves the date preset and lets a status override the tab', () => {
-    const input = toInput({ ...DEFAULT_FILTERS, status: 'read', date: 'today' }, NOW, 'unread');
-    expect(input.status).toBe('unread');
-    expect(input.since).toBe(today);
-    expect(input.until).toBe(today + DAY_MS);
-  });
-});
-
-describe('isNarrowed and wholeHistory', () => {
-  it('ignores the status tab but counts every other control', () => {
-    expect(isNarrowed({ ...DEFAULT_FILTERS, status: 'unread' })).toBe(false);
-    expect(isNarrowed({ ...DEFAULT_FILTERS, provider: 'codex' })).toBe(true);
-    expect(isNarrowed({ ...DEFAULT_FILTERS, project: 'klauvie' })).toBe(true);
-    expect(isNarrowed({ ...DEFAULT_FILTERS, kind: 'question' })).toBe(true);
-    expect(isNarrowed({ ...DEFAULT_FILTERS, date: 'week' })).toBe(true);
+describe('isNarrowed, wholeHistory and tabCount', () => {
+  it('is narrowed only by a search, never by the tab', () => {
+    expect(isNarrowed({ status: 'earlier', search: '' })).toBe(false);
     expect(isNarrowed({ ...DEFAULT_FILTERS, search: ' x' })).toBe(true);
     expect(isNarrowed({ ...DEFAULT_FILTERS, search: '  ' })).toBe(false);
   });
 
-  it('ignores every filter for a whole-history change', () => {
-    expect(wholeHistory('read')).toEqual({
-      status: 'read',
+  it('ignores the search for a whole-tab change', () => {
+    expect(wholeHistory('earlier')).toEqual({
+      status: 'earlier',
       provider: 'all',
       project: null,
       kind: null,
@@ -81,6 +63,12 @@ describe('isNarrowed and wholeHistory', () => {
       until: null,
       search: null,
     });
+  });
+
+  it('counts read and dismissed notifications together under Earlier', () => {
+    const counts = { unread: 2, read: 3, dismissed: 4 };
+    expect(tabCount(counts, 'unread')).toBe(2);
+    expect(tabCount(counts, 'earlier')).toBe(7);
   });
 });
 

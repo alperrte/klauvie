@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DashboardView, TrustView } from './api/types';
+import type { DashboardView, NotificationItem, TrustView } from './api/types';
 import { LANGUAGE_STORAGE_KEY, setLanguagePreference } from './i18n';
 import { expectNoAxeViolations } from './test/axe';
 import { counts, dashboard, health, notification, session } from './test/factories';
@@ -82,16 +82,38 @@ describe('App shell', () => {
     await expectNoAxeViolations(container);
   });
 
-  it('opens the detail panel from a desk note and closes it when leaving the screen', async () => {
+  it('opens the detail panel from a desk note, reads the note, and closes when leaving the screen', async () => {
     const user = userEvent.setup();
-    backend(populated());
+    const view = populated();
+    const note = view.notifications[0] as NotificationItem;
+    backend(view, {
+      session_notifications: () => ({
+        revision: view.revision,
+        provider: 'claude',
+        sessionId: 's-wait',
+        session: waiting,
+        active: [note],
+        activeTotal: 1,
+        moreActive: false,
+        dismissed: [],
+        dismissedTotal: 0,
+        moreDismissed: false,
+      }),
+      change_notifications: () => ({ affected: 1, complete: true }),
+    });
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /^klauvie .*Ayrıntıyı aç$/ }));
     expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
     expect(invoke).toHaveBeenCalledWith('session_notifications', {
       session: { provider: 'claude', sessionId: 's-wait' },
     });
-    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('mark_read');
+    // Opening is reading: the note is marked read, never answered or dismissed.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('change_notifications', {
+        change: { action: 'markRead', target: { kind: 'receipts', receipts: [note.receipt] } },
+      }),
+    );
+    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('dismiss');
 
     await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
     expect(screen.queryByRole('complementary')).toBeNull();

@@ -125,17 +125,17 @@ describe('Notifications list', () => {
     expect(screen.getByText('3 notifications')).toBeInTheDocument();
   });
 
-  it('puts the state counts on the tabs', async () => {
+  it('has two tabs, New and Earlier, and counts read and dismissed together under Earlier', async () => {
     await renderCenter();
-    expect(screen.getByRole('radio', { name: 'All, 3 notifications' })).toBeChecked();
-    expect(screen.getByRole('radio', { name: 'Unread, 1 notification' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Dismissed, 1 notification' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'New, 1 notification' })).toBeChecked();
+    expect(screen.getByRole('radio', { name: 'Earlier, 2 notifications' })).toBeInTheDocument();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
   });
 
   it('asks the backend for a first window only, never the whole history', async () => {
     const { state } = await renderCenter();
     expect(state.queries[0]?.limit).toBe(50);
-    expect(state.queries[0]?.filter.status).toBe('all');
+    expect(state.queries[0]?.filter.status).toBe('unread');
   });
 
   it('shows more in controlled steps', async () => {
@@ -176,11 +176,11 @@ describe('Notifications list', () => {
   });
 });
 
-describe('filters', () => {
+describe('tabs and search', () => {
   it('sends the tab as a status filter and resets the window', async () => {
     const { user, state } = await renderCenter();
-    await user.click(screen.getByRole('radio', { name: /^Unread/ }));
-    await waitFor(() => expect(last(state.queries).filter.status).toBe('unread'));
+    await user.click(screen.getByRole('radio', { name: /^Earlier/ }));
+    await waitFor(() => expect(last(state.queries).filter.status).toBe('earlier'));
     expect(last(state.queries).limit).toBe(50);
   });
 
@@ -193,39 +193,24 @@ describe('filters', () => {
     expect(state.queries.length).toBe(before + 1);
   });
 
-  it('sends provider, project, type and date filters, and clears them in one step', async () => {
-    const { user, state } = await renderCenter();
-    await user.click(screen.getByRole('button', { name: /^Provider/ }));
-    await user.click(await screen.findByRole('option', { name: 'Codex' }));
-    await waitFor(() => expect(last(state.queries).filter.provider).toBe('codex'));
-
-    await user.click(screen.getByRole('button', { name: /^Project/ }));
-    await user.click(await screen.findByRole('option', { name: /billing/ }));
-    await waitFor(() => expect(last(state.queries).filter.project).toBe('billing'));
-
-    await user.click(screen.getByRole('button', { name: /^Type/ }));
-    await user.click(await screen.findByRole('option', { name: 'Question' }));
-    await waitFor(() => expect(last(state.queries).filter.kind).toBe('question'));
-
-    await user.click(screen.getByRole('button', { name: /^Date/ }));
-    await user.click(await screen.findByRole('option', { name: 'Today' }));
-    await waitFor(() => expect(last(state.queries).filter.since).not.toBeNull());
-
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
-    await waitFor(() => {
-      const { filter } = last(state.queries);
-      expect([filter.provider, filter.project, filter.kind, filter.since]).toEqual([
-        'all',
-        null,
-        null,
-        null,
-      ]);
-    });
+  it('has no provider, project, type or date filters and never narrows by them', async () => {
+    const { state } = await renderCenter();
+    for (const name of [/^Provider/, /^Project/, /^Type/, /^Date/, /^Whole-history/]) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
+    const { filter } = last(state.queries);
+    expect([filter.provider, filter.project, filter.kind, filter.since, filter.until]).toEqual([
+      'all',
+      null,
+      null,
+      null,
+      null,
+    ]);
   });
 });
 
 describe('empty states', () => {
-  it('speaks as Vie on an empty history', async () => {
+  it('speaks as Vie when nothing is new', async () => {
     backend(centerView({ items: [], total: 0, counts: { unread: 0, read: 0, dismissed: 0 } }));
     render(
       <ToastProvider>
@@ -238,26 +223,28 @@ describe('empty states', () => {
         />
       </ToastProvider>,
     );
-    expect(await screen.findByText('No notes yet, Boss.')).toBeInTheDocument();
-  });
-
-  it('says nothing matches and offers to clear when filters empty the list', async () => {
-    const state = backend();
-    const { user } = await renderCenter(state);
-    state.view = centerView({ items: [], total: 0 });
-    await user.click(screen.getByRole('radio', { name: /^Read/ }));
-    await user.click(screen.getByRole('button', { name: /^Provider/ }));
-    await user.click(await screen.findByRole('option', { name: 'Codex' }));
-    expect(await screen.findByText('Nothing matches that.')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Clear filters' }).length).toBeGreaterThan(0);
-  });
-
-  it('has its own words for an empty Unread tab', async () => {
-    const state = backend();
-    const { user } = await renderCenter(state);
-    state.view = centerView({ items: [], total: 0 });
-    await user.click(screen.getByRole('radio', { name: /^Unread/ }));
     expect(await screen.findByText('All caught up, Boss.')).toBeInTheDocument();
+    expect(screen.getByText(/under Earlier/)).toBeInTheDocument();
+  });
+
+  it('says nothing matches and offers to clear the search', async () => {
+    const state = backend();
+    const { user } = await renderCenter(state);
+    state.view = centerView({ items: [], total: 0 });
+    await user.type(screen.getByRole('searchbox', { name: 'Search notifications' }), 'zzz');
+    expect(await screen.findByText('Nothing matches that.')).toBeInTheDocument();
+    const [, inEmpty] = screen.getAllByRole('button', { name: 'Clear search' });
+    await user.click(inEmpty as HTMLElement);
+    await waitFor(() => expect(last(state.queries).filter.search).toBeNull());
+    expect(screen.getByRole('searchbox', { name: 'Search notifications' })).toHaveValue('');
+  });
+
+  it('has its own words for an empty Earlier tab', async () => {
+    const state = backend();
+    const { user } = await renderCenter(state);
+    state.view = centerView({ items: [], total: 0 });
+    await user.click(screen.getByRole('radio', { name: /^Earlier/ }));
+    expect(await screen.findByText('Nothing earlier yet.')).toBeInTheDocument();
   });
 });
 
@@ -324,16 +311,17 @@ describe('selection and bulk changes', () => {
     await user.click(b as HTMLElement);
     const bar = screen.getByRole('region', { name: 'Actions for the selection' });
     expect(within(bar).getByText('2 selected')).toBeInTheDocument();
-    await user.click(within(bar).getByRole('button', { name: 'Dismiss' }));
+    expect(within(bar).queryByRole('button', { name: 'Dismiss' })).toBeNull();
+    await user.click(within(bar).getByRole('button', { name: 'Mark as read' }));
     await waitFor(() => expect(state.changes).toHaveLength(1));
     expect(state.changes[0]).toEqual({
-      action: 'dismiss',
+      action: 'markRead',
       target: {
         kind: 'receipts',
         receipts: [allowed.notification.receipt, asked.notification.receipt],
       },
     });
-    expect(await screen.findByText('2 notifications dismissed')).toBeInTheDocument();
+    expect(await screen.findByText('2 notifications marked as read')).toBeInTheDocument();
     // The selection is cleared afterwards.
     expect(screen.queryByRole('region', { name: 'Actions for the selection' })).toBeNull();
   });
@@ -369,13 +357,13 @@ describe('selection and bulk changes', () => {
       ),
     );
     const dialog = await screen.findByRole('alertdialog', { name: 'Delete 120 notifications?' });
-    expect(within(dialog).getByText(/matching the current tab and filters/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/matching the current tab and search/)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Delete permanently' }));
     await waitFor(() => expect(state.changes).toHaveLength(1));
     const change = state.changes[0] as NotificationChange;
     expect(change.action).toBe('delete');
     expect(change.target).toMatchObject({ kind: 'matching', through: '900' });
-    expect((change.target as { filter: { status: string } }).filter.status).toBe('all');
+    expect((change.target as { filter: { status: string } }).filter.status).toBe('unread');
   });
 
   it('even a non-destructive change that reaches past the selection asks first', async () => {
@@ -395,21 +383,23 @@ describe('selection and bulk changes', () => {
     expect(state.changes).toHaveLength(0);
   });
 
-  it('drops the matching selection when a filter changes', async () => {
+  it('drops the matching selection when the tab changes', async () => {
     const state = backend(centerView({ more: true, total: 120 }));
     const { user } = await renderCenter(state);
     await user.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
     await user.click(screen.getByRole('button', { name: 'Select all 120 that match' }));
-    await user.click(screen.getByRole('radio', { name: /^Unread/ }));
+    await user.click(screen.getByRole('radio', { name: /^Earlier/ }));
     await waitFor(() => expect(screen.queryByText(/including those not shown/)).toBeNull());
   });
 
-  it('hides read and dismiss actions on the Dismissed tab', async () => {
+  it('offers mark-unread instead of mark-read on the Earlier tab', async () => {
     const { user } = await renderCenter();
-    await user.click(screen.getByRole('radio', { name: /^Dismissed/ }));
+    await user.click(screen.getByRole('radio', { name: /^Earlier/ }));
     await user.click(screen.getByRole('checkbox', { name: 'Select all shown' }));
     const bar = screen.getByRole('region', { name: 'Actions for the selection' });
+    expect(within(bar).getByRole('button', { name: 'Mark as unread' })).toBeInTheDocument();
     expect(within(bar).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(within(bar).queryByRole('button', { name: 'Mark as read' })).toBeNull();
     expect(within(bar).queryByRole('button', { name: 'Dismiss' })).toBeNull();
   });
 
@@ -425,73 +415,65 @@ describe('selection and bulk changes', () => {
   });
 });
 
-describe('whole-history actions', () => {
-  async function choose(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
-    await user.click(screen.getByRole('button', { name: 'Whole-history actions' }));
-    await user.click(await screen.findByRole('menuitem', { name }));
-  }
+describe('mark all as read and clear history', () => {
+  const HISTORY = {
+    status: 'earlier',
+    provider: 'all',
+    project: null,
+    kind: null,
+    since: null,
+    until: null,
+    search: null,
+  };
 
-  it('says the action covers the whole history and uses the stored totals', async () => {
+  it('clears every earlier notification after a confirmation, whatever was searched', async () => {
     const state = backend(centerView({ totals: { unread: 4, read: 6, dismissed: 2 } }));
-    state.outcome = { affected: 12, complete: true };
+    state.outcome = { affected: 8, complete: true };
     const { user } = await renderCenter(state);
-    await choose(user, /Clear all notifications/);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Clear all 12 notifications?' });
+    await user.type(screen.getByRole('searchbox', { name: 'Search notifications' }), 'klau');
+    await waitFor(() => expect(last(state.queries).filter.search).toBe('klau'));
+    await user.click(screen.getByRole('button', { name: 'Clear history' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Clear all 8 earlier notifications?',
+    });
     expect(
-      within(dialog).getByText('Applies to the whole history, whatever the tab and filters show.'),
+      within(dialog).getByText(/not only the ones that match your search/),
     ).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Clear all' }));
+    expect(within(dialog).getByText(/can’t be undone|can't be undone/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Clear history' }));
     await waitFor(() => expect(state.changes).toHaveLength(1));
     expect(state.changes[0]).toEqual({
       action: 'delete',
-      target: {
-        kind: 'matching',
-        filter: {
-          status: 'all',
-          provider: 'all',
-          project: null,
-          kind: null,
-          since: null,
-          until: null,
-          search: null,
-        },
-        through: '900',
-      },
+      target: { kind: 'matching', filter: HISTORY, through: '900' },
     });
+    expect(await screen.findByText('8 notifications deleted')).toBeInTheDocument();
   });
 
-  it('clears read notifications and notes that dismissed ones are excluded', async () => {
+  it('marks every unread notification as read after a confirmation', async () => {
     const state = backend(centerView({ totals: { unread: 4, read: 6, dismissed: 2 } }));
     const { user } = await renderCenter(state);
-    await choose(user, /Clear read notifications/);
+    await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
     const dialog = await screen.findByRole('alertdialog', {
-      name: 'Clear all 6 read notifications?',
+      name: 'Mark all 4 unread notifications as read?',
     });
-    expect(within(dialog).getByText(/also dismissed are not included/)).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'Clear read' }));
-    await waitFor(() =>
-      expect(state.changes[0]?.target).toMatchObject({ filter: { status: 'read' } }),
-    );
-  });
-
-  it('marks every unread notification as read, ignoring the filters on screen', async () => {
-    const state = backend(centerView({ totals: { unread: 4, read: 6, dismissed: 2 } }));
-    const { user } = await renderCenter(state);
-    await choose(user, /Mark all unread as read/);
-    await user.click(await screen.findByRole('button', { name: 'Mark all as read' }));
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('button', { name: 'Mark all as read' }));
     await waitFor(() => expect(state.changes).toHaveLength(1));
-    expect(state.changes[0]?.action).toBe('markRead');
-    expect(state.changes[0]?.target).toMatchObject({
-      kind: 'matching',
-      filter: { status: 'unread' },
+    expect(state.changes[0]).toEqual({
+      action: 'markRead',
+      target: { kind: 'matching', filter: { ...HISTORY, status: 'unread' }, through: '900' },
     });
   });
 
-  it('does nothing and says so when there is nothing to change', async () => {
-    const state = backend(centerView({ totals: { unread: 0, read: 6, dismissed: 2 } }));
+  it('cannot be used when there is nothing to change', async () => {
+    const state = backend(centerView({ totals: { unread: 0, read: 0, dismissed: 0 } }));
     const { user } = await renderCenter(state);
-    await choose(user, /Mark all unread as read/);
-    expect(await screen.findByText('Nothing needed changing.')).toBeInTheDocument();
+    const markAll = screen.getByRole('button', { name: 'Mark all as read' });
+    const clear = screen.getByRole('button', { name: 'Clear history' });
+    expect(markAll).toHaveAttribute('aria-disabled', 'true');
+    expect(clear).toHaveAttribute('aria-disabled', 'true');
+    await user.click(markAll);
+    await user.click(clear);
     expect(state.changes).toHaveLength(0);
     expect(screen.queryByRole('alertdialog')).toBeNull();
   });
@@ -513,7 +495,10 @@ describe('language, failures and accessibility', () => {
       </ToastProvider>,
     );
     expect(await screen.findByRole('list', { name: 'Bugün' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Okunmamış, 1 bildirim' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Yeni, 1 bildirim' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'Geçmiş, 2 bildirim' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Tümünü okundu işaretle' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Geçmişi temizle' })).toBeInTheDocument();
     expect(screen.getByRole('searchbox', { name: 'Bildirimlerde ara' })).toBeInTheDocument();
   });
 
@@ -589,26 +574,51 @@ describe('Notifications: bringing a popup notification forward', () => {
   const rowOf = (receipt: string) =>
     document.querySelector<HTMLElement>(`li[data-receipt="${receipt}"]`);
 
-  it('resets the filters, reads fresh data, then opens and marks the row', async () => {
+  it('clears the search, looks under Earlier (opening the popup read it), then opens and marks the row', async () => {
     const state = backend();
     const { rerender } = render(withFocus(null));
     const user = userEvent.setup();
     await screen.findByRole('list', { name: 'Today' });
-    await user.click(screen.getByRole('radio', { name: /^Dismissed/ }));
-    await waitFor(() => expect(last(state.queries).filter.status).toBe('dismissed'));
+    await user.type(screen.getByRole('searchbox', { name: 'Search notifications' }), 'x');
+    await waitFor(() => expect(last(state.queries).filter.search).toBe('x'));
     const before = state.queries.length;
 
     const receipt = asked.notification.receipt;
     rerender(withFocus({ receipt, count: 1 }));
 
-    await waitFor(() => expect(last(state.queries).filter.status).toBe('all'));
+    await waitFor(() =>
+      expect(last(state.queries).filter).toMatchObject({ status: 'earlier', search: null }),
+    );
+    expect(screen.getByRole('searchbox', { name: 'Search notifications' })).toHaveValue('');
     expect(state.queries.length).toBeGreaterThan(before);
     await waitFor(() => expect(rowOf(receipt)).toHaveClass('crow-flash'));
     expect(
       within(rowOf(receipt) as HTMLElement).getByRole('button', { name: /^Hide content/ }),
     ).toHaveAttribute('aria-expanded', 'true');
-    // Navigation only: no change request, so nothing was marked read or dismissed.
+    // Navigation only: the backend marked it read when the popup opened; nothing else changes.
     expect(state.changes).toEqual([]);
+  });
+
+  it('falls back to New when the read mark was not saved', async () => {
+    const state = backend();
+    const receipt = asked.notification.receipt;
+    invoke.mockImplementation((command: string, args: Record<string, unknown>) => {
+      if (command !== 'notification_center') return Promise.reject(new Error(command));
+      const query = args.query as CenterQuery;
+      state.queries.push(query);
+      const items = ROWS.filter((row) =>
+        query.filter.status === 'earlier'
+          ? row.notification.receipt !== receipt
+          : row.notification.receipt === receipt,
+      );
+      return Promise.resolve(centerView({ items, total: items.length, canGrow: false }));
+    });
+    const { rerender } = render(withFocus(null));
+    await screen.findByRole('list', { name: 'Today' });
+    rerender(withFocus({ receipt, count: 1 }));
+    await waitFor(() => expect(rowOf(receipt)).toHaveClass('crow-flash'));
+    expect(last(state.queries).filter.status).toBe('unread');
+    expect(screen.queryByText('That notification is no longer in the list.')).toBeNull();
   });
 
   it('can be asked for the same notification again', async () => {
@@ -637,8 +647,9 @@ describe('Notifications: bringing a popup notification forward', () => {
     await screen.findByRole('list', { name: 'Today' });
     rerender(withFocus({ receipt: '999999', count: 1 }));
     await waitFor(() => expect(Math.max(...state.queries.map((q) => q.limit))).toBeGreaterThan(50));
-    // It stops after a few windows instead of paging forever.
+    // It stops after a few windows on each of the two tabs instead of paging forever.
     expect(await screen.findByText('That notification is no longer in the list.')).toBeVisible();
-    expect(state.queries.length).toBeLessThanOrEqual(8);
+    expect(state.queries.map((query) => query.filter.status)).toContain('unread');
+    expect(state.queries.length).toBeLessThanOrEqual(13);
   });
 });

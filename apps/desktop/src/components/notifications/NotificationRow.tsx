@@ -1,4 +1,4 @@
-import { ChevronDown, Mail, MailOpen, BellOff, Trash2 } from 'lucide-react';
+import { ChevronDown, Mail, MailOpen, Trash2 } from 'lucide-react';
 import { memo, useId } from 'react';
 
 import type { CenterItem, ChangeAction, SessionRef } from '../../api/types';
@@ -132,15 +132,6 @@ export const NotificationRow = memo(function NotificationRow({
             label={t(unread ? 'center.row.markRead' : 'center.row.markUnread', { project })}
             disabled={busy}
             onClick={() => onAct(unread ? 'markRead' : 'markUnread', receipt)}
-          />
-        )}
-        {!dismissed && (
-          <IconButton
-            size="sm"
-            icon={BellOff}
-            label={t('center.row.dismiss', { project })}
-            disabled={busy}
-            onClick={() => onAct('dismiss', receipt)}
           />
         )}
         <IconButton

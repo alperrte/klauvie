@@ -176,6 +176,14 @@
 .desk-note {
   position: relative;
   display: flex;
+  /* A new note settles onto the desk softly; reduced motion makes it appear at once (base.css). */
+  animation: desk-note-in 240ms var(--ease-out) both;
+}
+@keyframes desk-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 .desk-notes .paper-note {
   display: flex;

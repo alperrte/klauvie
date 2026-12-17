@@ -1,8 +1,7 @@
 import {
-  BellOff,
   CheckCheck,
-  Eraser,
-  Layers,
+  History,
+  Inbox,
   Mail,
   MailOpen,
   Search,
@@ -13,28 +12,18 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { errorMessage, toAppError } from '../../api/client';
-import type {
-  CenterKind,
-  CenterStatus,
-  ChangeAction,
-  ChangeOutcome,
-  ChangeTarget,
-  ProviderFilter,
-  Receipt,
-  Revision,
-} from '../../api/types';
+import type { ChangeAction, ChangeOutcome, ChangeTarget, Receipt, Revision } from '../../api/types';
 import { useCenter } from '../../api/useCenter';
 import { useI18n, type MessageKey } from '../../i18n';
 import {
-  CENTER_KINDS,
-  CENTER_STATUSES,
-  DATE_PRESETS,
+  CENTER_TABS,
   DEFAULT_FILTERS,
   groupByDay,
   isNarrowed,
+  tabCount,
   wholeHistory,
   type CenterFilters,
-  type DatePreset,
+  type CenterTab,
 } from '../../lib/center';
 import { sessionKey } from '../../lib/sessions';
 import type { OpenSession } from '../dashboard/types';
@@ -43,56 +32,27 @@ import {
   ConfirmDialog,
   EmptyState,
   IconButton,
-  Menu,
-  ProviderMark,
   SegmentedNav,
-  Select,
   SkeletonList,
   useToast,
-  type MenuItem,
   type SegmentItem,
-  type SelectOption,
 } from '../ui';
 import { useVieSettings } from '../../vie/settings';
 import { NotificationRow } from './NotificationRow';
 
 const SEARCH_DEBOUNCE_MS = 250;
-const ALL = '*';
 
-const TAB_ICON: Record<CenterStatus, LucideIcon> = {
-  all: Layers,
-  unread: Mail,
-  read: MailOpen,
-  dismissed: BellOff,
-};
+const TAB_ICON: Record<CenterTab, LucideIcon> = { unread: Inbox, earlier: History };
 const TAB_LABEL = {
-  all: 'center.tab.all',
-  unread: 'center.tab.unread',
-  read: 'center.tab.read',
-  dismissed: 'center.tab.dismissed',
-} as const satisfies Record<CenterStatus, MessageKey>;
-const DATE_LABEL = {
-  any: 'center.date.any',
-  today: 'center.date.today',
-  yesterday: 'center.date.yesterday',
-  week: 'center.date.week',
-  month: 'center.date.month',
-} as const satisfies Record<DatePreset, MessageKey>;
-const KIND_LABEL = {
-  question: 'kind.question',
-  permission: 'kind.permission',
-  otherAttention: 'kind.attention',
-  readyToReview: 'kind.review',
-} as const satisfies Record<CenterKind, MessageKey>;
-const EMPTY_KEY: Record<CenterStatus, 'none' | 'unread' | 'read' | 'dismissed'> = {
-  all: 'none',
-  unread: 'unread',
-  read: 'read',
-  dismissed: 'dismissed',
-};
+  unread: 'center.tab.new',
+  earlier: 'center.tab.earlier',
+} as const satisfies Record<CenterTab, MessageKey>;
 
-/** What a bulk change is called in its confirmation: the three whole-history actions have their own words. */
-type Headline = ChangeAction | 'markAllRead' | 'clearRead' | 'clearAll';
+/**
+ * What a change is called in its confirmation: the two whole-tab actions have their own words.
+ * Dismissing is not offered here any more; old dismissed notifications simply live in "Earlier".
+ */
+type Headline = ChangeAction | 'markAllRead' | 'clearHistory';
 type Scope = 'selection' | 'filtered' | 'history';
 
 interface Pending {
@@ -109,8 +69,7 @@ const CONFIRM_TITLE = {
   dismiss: 'center.confirm.dismiss.title',
   delete: 'center.confirm.delete.title',
   markAllRead: 'center.confirm.markAllRead.title',
-  clearRead: 'center.confirm.clearRead.title',
-  clearAll: 'center.confirm.clearAll.title',
+  clearHistory: 'center.confirm.clearHistory.title',
 } as const satisfies Record<Headline, MessageKey>;
 const CONFIRM_ACTION = {
   markRead: 'center.confirm.markRead.action',
@@ -118,8 +77,7 @@ const CONFIRM_ACTION = {
   dismiss: 'center.confirm.dismiss.action',
   delete: 'center.confirm.delete.action',
   markAllRead: 'center.confirm.markAllRead.action',
-  clearRead: 'center.confirm.clearRead.action',
-  clearAll: 'center.confirm.clearAll.action',
+  clearHistory: 'center.confirm.clearHistory.action',
 } as const satisfies Record<Headline, MessageKey>;
 const CONFIRM_SCOPE = {
   selection: 'center.confirm.scope.selection',
@@ -144,7 +102,8 @@ export interface NotificationsProps {
   onChanged: () => void;
   /**
    * A notification to bring forward (the user opened its desktop popup). Grows on every request,
-   * so the same notification can be asked for again. Filters reset, the row opens and is marked.
+   * so the same notification can be asked for again. The search resets, the row opens and is
+   * marked. Opening the popup already marked it read, so it is looked for under "Earlier" first.
    */
   focus?: FocusRequest | null;
 }
@@ -154,9 +113,13 @@ export interface FocusRequest {
   count: number;
 }
 
-/** A notification being looked for: waits for a read newer than `since`, growing the window a few times. */
+/**
+ * A notification being looked for: waits for a read newer than `since`, growing the window a few
+ * times. If "Earlier" does not hold it (the read mark failed to save), "New" is tried once.
+ */
 interface Wanted {
   receipt: Receipt;
+  tab: CenterTab;
   since: number;
   grown: number;
 }
@@ -165,9 +128,9 @@ const FLASH_MS = 3200;
 const MAX_GROWS = 4;
 
 /**
- * Notification centre (KL-011): the stored history, filtered and read a window at a time.
- * Changes (read, dismiss, delete) never touch sessions, agent states, trust or hooks; the backend
- * enforces that, this screen only says clearly which notifications each action covers.
+ * Notification centre (KL-011, KL-014G.2): "New" and "Earlier" with a search, read a window at a
+ * time. Changes (read, unread, delete) never touch sessions, agent states, trust or hooks; the
+ * backend enforces that, this screen only says clearly which notifications each action covers.
  */
 export function Notifications({
   revision,
@@ -203,18 +166,20 @@ export function Notifications({
   const [gone, setGone] = useState(0);
   const { reload, grow } = center;
 
-  // A new request resets what could hide the row (search, filters, selection) and asks for a
-  // fresh read. State is adjusted while rendering, so no frame shows the old filters.
+  const seek = (receipt: Receipt, tab: CenterTab) => {
+    setText('');
+    setFilters({ status: tab, search: '' });
+    setSelected(new Set());
+    setMatchingFor(null);
+    setWanted({ receipt, tab, since: center.loads, grown: 0 });
+    reload();
+  };
+
+  // A new request resets what could hide the row (search, tab, selection) and asks for a fresh
+  // read. State is adjusted while rendering, so no frame shows the old filters.
   if (focus !== seen) {
     setSeen(focus);
-    if (focus !== null) {
-      setText('');
-      setFilters(DEFAULT_FILTERS);
-      setSelected(new Set());
-      setMatchingFor(null);
-      setWanted({ receipt: focus.receipt, since: center.loads, grown: 0 });
-      reload();
-    }
+    if (focus !== null) seek(focus.receipt, 'earlier');
   }
 
   // Only a read that finished after the request can say whether the row exists.
@@ -230,6 +195,8 @@ export function Notifications({
       } else if (view.more && view.canGrow && wanted.grown < MAX_GROWS) {
         setWanted({ ...wanted, since: center.loads, grown: wanted.grown + 1 });
         grow();
+      } else if (wanted.tab === 'earlier') {
+        seek(receipt, 'unread');
       } else {
         setWanted(null);
         setGone((count) => count + 1);
@@ -271,11 +238,6 @@ export function Notifications({
     setText('');
     update({ search: '' });
   };
-  const clearFilters = () => {
-    window.clearTimeout(timer.current);
-    setText('');
-    setFilters((current) => ({ ...DEFAULT_FILTERS, status: current.status }));
-  };
 
   const items = useMemo(() => view?.items ?? [], [view]);
   // Selection is only ever the rows on screen: a row that left the list is no longer selected.
@@ -288,65 +250,14 @@ export function Notifications({
   const allShown = items.length > 0 && chosen.length === items.length;
   const groups = useMemo(() => groupByDay(i18n, items, now), [i18n, items, now]);
 
-  const counts = view?.counts;
-  const tabCount: Record<CenterStatus, number> = {
-    all: counts ? counts.unread + counts.read + counts.dismissed : 0,
-    unread: counts?.unread ?? 0,
-    read: counts?.read ?? 0,
-    dismissed: counts?.dismissed ?? 0,
-  };
-  const tabs: SegmentItem<CenterStatus>[] = CENTER_STATUSES.map((status) => ({
-    value: status,
-    label: t(TAB_LABEL[status]),
-    shortLabel: t(TAB_LABEL[status]),
-    icon: TAB_ICON[status],
-    accent: status === 'unread' ? 'warning' : 'secondary',
-    count: tabCount[status],
-    highlightCount: status === 'unread',
-  }));
-
-  const providerOptions: SelectOption<ProviderFilter>[] = [
-    {
-      value: 'all',
-      label: t('header.allProviders'),
-      leading: (
-        <span className="pmark-pair">
-          <ProviderMark provider="claude" size={20} />
-          <ProviderMark provider="codex" size={20} />
-        </span>
-      ),
-      separatorAfter: true,
-    },
-    {
-      value: 'claude',
-      label: 'Claude Code',
-      leading: <ProviderMark provider="claude" size={20} />,
-    },
-    { value: 'codex', label: 'Codex', leading: <ProviderMark provider="codex" size={20} /> },
-  ];
-  const projectOptions: SelectOption[] = useMemo(() => {
-    const list = view?.projects ?? [];
-    const options: SelectOption[] = [
-      { value: ALL, label: t('center.filter.allProjects'), separatorAfter: list.length > 0 },
-      ...list.map((project) => ({
-        value: `p:${project.name}`,
-        label: project.name,
-        count: project.count,
-      })),
-    ];
-    // The chosen project stays selectable even when no notification names it any more.
-    if (filters.project !== null && !list.some((project) => project.name === filters.project)) {
-      options.push({ value: `p:${filters.project}`, label: filters.project });
-    }
-    return options;
-  }, [view, filters.project, t]);
-  const kindOptions: SelectOption[] = [
-    { value: ALL, label: t('center.filter.allKinds'), separatorAfter: true },
-    ...CENTER_KINDS.map((kind) => ({ value: kind, label: t(KIND_LABEL[kind]) })),
-  ];
-  const dateOptions: SelectOption[] = DATE_PRESETS.map((preset) => ({
-    value: preset,
-    label: t(DATE_LABEL[preset]),
+  const tabs: SegmentItem<CenterTab>[] = CENTER_TABS.map((tab) => ({
+    value: tab,
+    label: t(TAB_LABEL[tab]),
+    shortLabel: t(TAB_LABEL[tab]),
+    icon: TAB_ICON[tab],
+    accent: tab === 'unread' ? 'warning' : 'secondary',
+    count: view ? tabCount(view.counts, tab) : 0,
+    highlightCount: tab === 'unread',
   }));
 
   // ---- selection
@@ -442,22 +353,15 @@ export function Notifications({
     });
   };
 
-  const history = (headline: 'markAllRead' | 'clearRead' | 'clearAll') => {
+  /** "Mark all as read" covers every unread notification; "Clear history" every earlier one. */
+  const history = (headline: 'markAllRead' | 'clearHistory') => {
     if (view === null || view.through === null) return;
     const { totals } = view;
     const spec = {
-      markAllRead: { action: 'markRead', status: 'unread', count: totals.unread },
-      clearRead: { action: 'delete', status: 'read', count: totals.read },
-      clearAll: {
-        action: 'delete',
-        status: 'all',
-        count: totals.unread + totals.read + totals.dismissed,
-      },
-    } as const satisfies Record<
-      string,
-      { action: ChangeAction; status: CenterStatus; count: number }
-    >;
-    const { action, status, count } = spec[headline];
+      markAllRead: { action: 'markRead', tab: 'unread', count: totals.unread },
+      clearHistory: { action: 'delete', tab: 'earlier', count: totals.read + totals.dismissed },
+    } as const satisfies Record<string, { action: ChangeAction; tab: CenterTab; count: number }>;
+    const { action, tab, count } = spec[headline];
     if (count === 0) {
       show(t('center.toast.none'));
       return;
@@ -465,32 +369,11 @@ export function Notifications({
     setPending({
       action,
       headline,
-      target: { kind: 'matching', filter: wholeHistory(status), through: view.through },
+      target: { kind: 'matching', filter: wholeHistory(tab), through: view.through },
       count,
       scope: 'history',
     });
   };
-
-  const manage: MenuItem[] = [
-    {
-      id: 'markAllRead',
-      label: t('center.manage.markAllRead'),
-      icon: CheckCheck,
-      onSelect: () => history('markAllRead'),
-    },
-    {
-      id: 'clearRead',
-      label: t('center.manage.clearRead'),
-      icon: Eraser,
-      onSelect: () => history('clearRead'),
-    },
-    {
-      id: 'clearAll',
-      label: t('center.manage.clearAll'),
-      icon: Trash2,
-      onSelect: () => history('clearAll'),
-    },
-  ];
 
   // ---- body
 
@@ -510,14 +393,14 @@ export function Notifications({
       <SkeletonList count={4} label={t('center.loading')} />
     );
   } else if (items.length === 0) {
-    const key = narrowed ? 'filtered' : EMPTY_KEY[filters.status];
+    const key = narrowed ? 'filtered' : filters.status;
     body = (
       <EmptyState
         title={t(`center.empty.${key}.title`, { nickname })}
         action={
           narrowed ? (
-            <Button size="sm" onClick={clearFilters}>
-              {t('center.filter.clear')}
+            <Button size="sm" onClick={clearSearch}>
+              {t('center.search.clear')}
             </Button>
           ) : undefined
         }
@@ -571,7 +454,8 @@ export function Notifications({
     );
   }
 
-  const dismissedTab = filters.status === 'dismissed';
+  const earlierTab = filters.status === 'earlier';
+  const totals = view?.totals;
 
   return (
     <div className="center" ref={root}>
@@ -597,7 +481,6 @@ export function Notifications({
             />
           )}
         </div>
-        <Menu label={t('center.manage')} items={manage} />
       </div>
 
       <SegmentedNav
@@ -609,36 +492,25 @@ export function Notifications({
         className="center-tabs"
       />
 
-      <div className="cfilters" role="group" aria-label={t('center.filters')}>
-        <Select
-          label={t('center.filter.provider')}
-          options={providerOptions}
-          value={filters.provider}
-          onChange={(provider) => update({ provider })}
-        />
-        <Select
-          label={t('center.filter.project')}
-          options={projectOptions}
-          value={filters.project === null ? ALL : `p:${filters.project}`}
-          onChange={(value) => update({ project: value === ALL ? null : value.slice(2) })}
-        />
-        <Select
-          label={t('center.filter.kind')}
-          options={kindOptions}
-          value={filters.kind ?? ALL}
-          onChange={(value) => update({ kind: value === ALL ? null : (value as CenterKind) })}
-        />
-        <Select
-          label={t('center.filter.date')}
-          options={dateOptions}
-          value={filters.date}
-          onChange={(date) => update({ date: date as DatePreset })}
-        />
-        {narrowed && (
-          <Button variant="ghost" size="sm" icon={X} onClick={clearFilters}>
-            {t('center.filter.clear')}
-          </Button>
-        )}
+      <div className="cactions" role="group" aria-label={t('center.actions')}>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={CheckCheck}
+          disabled={working || !totals || totals.unread === 0}
+          onClick={() => history('markAllRead')}
+        >
+          {t('center.markAllRead')}
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={Trash2}
+          disabled={working || !totals || totals.read + totals.dismissed === 0}
+          onClick={() => history('clearHistory')}
+        >
+          {t('center.clearHistory')}
+        </Button>
       </div>
 
       {view !== null && items.length > 0 && (
@@ -669,33 +541,24 @@ export function Notifications({
               {t('center.select.count', { count: selectedCount })}
             </span>
             <div className="cbar-acts">
-              {!dismissedTab && (
-                <>
-                  <Button
-                    size="sm"
-                    icon={MailOpen}
-                    disabled={working || loading}
-                    onClick={() => bulk('markRead')}
-                  >
-                    {t('center.act.markRead')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    icon={Mail}
-                    disabled={working || loading}
-                    onClick={() => bulk('markUnread')}
-                  >
-                    {t('center.act.markUnread')}
-                  </Button>
-                  <Button
-                    size="sm"
-                    icon={BellOff}
-                    disabled={working || loading}
-                    onClick={() => bulk('dismiss')}
-                  >
-                    {t('center.act.dismiss')}
-                  </Button>
-                </>
+              {earlierTab ? (
+                <Button
+                  size="sm"
+                  icon={Mail}
+                  disabled={working || loading}
+                  onClick={() => bulk('markUnread')}
+                >
+                  {t('center.act.markUnread')}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  icon={MailOpen}
+                  disabled={working || loading}
+                  onClick={() => bulk('markRead')}
+                >
+                  {t('center.act.markRead')}
+                </Button>
               )}
               <Button
                 size="sm"
@@ -741,7 +604,6 @@ export function Notifications({
           onCancel={() => setPending(null)}
         >
           <p>{t(CONFIRM_SCOPE[pending.scope])}</p>
-          {pending.headline === 'clearRead' && <p>{t('center.confirm.clearRead.note')}</p>}
           <p>
             {pending.action === 'delete'
               ? t('center.confirm.permanent')

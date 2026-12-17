@@ -198,8 +198,10 @@ function NoteSlip({
 }
 
 /**
- * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks nothing read. Mark as read and Dismiss
- * touch only the notification, never the agent. "Go to session" stays off until it is verified.
+ * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks the session's unread notes read,
+ * once per opening (KL-014G.2): reading is not answering, so a waiting request stays on the desk.
+ * Mark as read and Dismiss touch only the notification, never the agent. "Go to session" stays off
+ * until it is verified.
  */
 export function SessionDrawer({
   target,
@@ -219,6 +221,8 @@ export function SessionDrawer({
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(false);
   const notesRef = useRef<HTMLHeadingElement>(null);
+  /** The opening whose unread notes were already marked read: at most once per opening. */
+  const readFor = useRef<string | null>(null);
   const notesInfo = useDisclosure();
   const dlineId = useId();
   const { provider, sessionId } = target;
@@ -259,6 +263,27 @@ export function SessionDrawer({
       active = false;
     };
   }, [settle, provider, sessionId, revision]);
+
+  // Opening the panel is reading its notes. Only the opening's first view counts, so a note the
+  // user marks unread here stays unread, and a note that arrives later waits to be read.
+  const opening = `${key}#${openCount}`;
+  useEffect(() => {
+    if (data === null || readFor.current === opening) return;
+    readFor.current = opening;
+    const receipts = data.active
+      .filter((note) => note.readAt === null && note.dismissedAt === null)
+      .map((note) => note.receipt);
+    if (receipts.length === 0) return;
+    api.changeNotifications({ action: 'markRead', target: { kind: 'receipts', receipts } }).then(
+      () => {
+        void load();
+        onChanged();
+      },
+      (error: unknown) => show(errorMessage(i18n, toAppError(error))),
+    );
+    // Runs when the opening's first view arrives; later views of the same opening change nothing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data, opening]);
 
   // Menu shortcut (§6.5): focus the notifications heading.
   useEffect(() => {

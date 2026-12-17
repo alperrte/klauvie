@@ -200,8 +200,11 @@ export type ForgetTarget = { kind: 'session'; session: SessionRef } | { kind: 'h
 
 // Notification centre (KL-011; crates/klauvie-app/src/dto/center.rs).
 
-/** The state tabs. A dismissed notification is dismissed whether or not it was read. */
-export type CenterStatus = 'all' | 'unread' | 'read' | 'dismissed';
+/**
+ * Which states a read covers. A dismissed notification is dismissed whether or not it was read.
+ * The centre shows two tabs: `unread` ("New") and `earlier` (read or dismissed).
+ */
+export type CenterStatus = 'all' | 'unread' | 'read' | 'dismissed' | 'earlier';
 export type CenterKind = 'question' | 'permission' | 'otherAttention' | 'readyToReview';
 
 /** Which notifications a read or a bulk change covers. `since` is inclusive, `until` exclusive. */

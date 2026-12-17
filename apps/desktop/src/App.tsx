@@ -34,6 +34,9 @@ interface Selection {
   count: number;
 }
 
+/** Where the notification panel keeps the width the user chose. */
+const CENTER_WIDTH_KEY = 'klauvie.centerWidth';
+
 const NAV_TITLE = {
   sessions: 'nav.sessions',
   history: 'nav.history',
@@ -286,6 +289,7 @@ function Shell() {
         title={t('nav.notifications')}
         sessionKey="history"
         closeLabel={t('common.closePanel')}
+        resize={{ storageKey: CENTER_WIDTH_KEY, label: t('center.resize') }}
       >
         <Notifications
           revision={view.revision}

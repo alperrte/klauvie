@@ -213,8 +213,9 @@ function DeskNote({ note, session, onOpen, ...text }: DeskNoteProps) {
 }
 
 /**
- * Vie's desk (D.4, D.3 §5 Dengeli). Notes come from unread notifications: one per session, P1
- * first, at most three. Vie's sentence is voice only; every fact is also in the list below.
+ * Vie's desk (D.4, D.3 §5 Dengeli). Notes come from unread notifications, and from read P1 notes
+ * whose session still waits: one per session, P1 first, at most three, then "+N". Vie's sentence
+ * is voice only; every fact is also in the list below.
  */
 export function Desk({ view, sessions, now, onOpen }: DeskProps) {
   const i18n = useI18n();

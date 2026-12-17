@@ -83,15 +83,46 @@ beforeEach(() => {
 });
 
 describe('SessionDrawer', () => {
-  it('loads the session without marking anything read', async () => {
+  it('loads the session and marks its unread notes read, once per opening', async () => {
     const unread = notification({ sessionId: 's-1', receipt: '7' });
-    invoke.mockResolvedValue(panel({ active: [unread], activeTotal: 1 }));
-    const { container } = renderDrawer();
+    const seen = notification({ sessionId: 's-1', receipt: '8', readAt: NOW - MINUTE });
+    invoke.mockImplementation((command: string) =>
+      command === 'session_notifications'
+        ? Promise.resolve(panel({ active: [unread, seen], activeTotal: 2 }))
+        : Promise.resolve({ affected: 1, complete: true }),
+    );
+    const { container, onChanged, rerender } = renderDrawer();
     expect(await screen.findByText(/P1 · İzin isteği · .* · okunmadı/)).toBeVisible();
     expect(screen.getByRole('heading', { level: 2, name: 'klauvie' })).toHaveFocus();
-    expect(commands()).toEqual(['session_notifications']);
     expect(invoke).toHaveBeenCalledWith('session_notifications', { session: target });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    // Only the unread note, by receipt; reading never answers or dismisses anything.
+    expect(invoke).toHaveBeenCalledWith('change_notifications', {
+      change: { action: 'markRead', target: { kind: 'receipts', receipts: ['7'] } },
+    });
+    expect(commands()).not.toContain('dismiss');
+
+    // A newer revision of the same opening refetches but marks nothing again.
+    rerender({ revision: '2' });
+    await waitFor(() =>
+      expect(commands().filter((name) => name === 'session_notifications').length).toBe(3),
+    );
+    expect(commands().filter((name) => name === 'change_notifications')).toHaveLength(1);
     await expectNoAxeViolations(container);
+  });
+
+  it('says so when the notes could not be marked read, and leaves the dashboard alone', async () => {
+    const unread = notification({ sessionId: 's-1', receipt: '7' });
+    invoke.mockImplementation((command: string) =>
+      command === 'session_notifications'
+        ? Promise.resolve(panel({ active: [unread], activeTotal: 1 }))
+        : Promise.reject({ kind: 'busy' }),
+    );
+    const { onChanged } = renderDrawer();
+    expect(
+      await screen.findByText('Klauvie şu an meşgul. Biraz sonra yeniden dene.'),
+    ).toBeVisible();
+    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('keeps "Oturuma git" off and explains why', async () => {
@@ -106,21 +137,25 @@ describe('SessionDrawer', () => {
   });
 
   it('marks read and dismisses separately, then refreshes the dashboard', async () => {
+    // The backend keeps answering "unread", so the buttons stay usable after the opening's read.
     const unread = notification({ sessionId: 's-1', receipt: '9' });
     invoke.mockImplementation((command: string) =>
       command === 'session_notifications'
         ? Promise.resolve(panel({ active: [unread], activeTotal: 1 }))
-        : Promise.resolve({ changed: true }),
+        : command === 'change_notifications'
+          ? Promise.resolve({ affected: 1, complete: true })
+          : Promise.resolve({ changed: true }),
     );
     const user = userEvent.setup();
     const { onChanged } = renderDrawer();
-    await user.click(await screen.findByRole('button', { name: 'Okundu olarak işaretle' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Okundu olarak işaretle' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(invoke).toHaveBeenCalledWith('mark_read', { receipt: '9' });
     expect(commands()).not.toContain('dismiss');
 
     await user.click(screen.getByRole('button', { name: 'Kapat' }));
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
     expect(invoke).toHaveBeenCalledWith('dismiss', { receipt: '9' });
   });
 
@@ -135,10 +170,12 @@ describe('SessionDrawer', () => {
   });
 
   it('tells a failed mutation and leaves the dashboard alone', async () => {
-    const unread = notification({ sessionId: 's-1' });
-    invoke
-      .mockResolvedValueOnce(panel({ active: [unread], activeTotal: 1 }))
-      .mockRejectedValueOnce({ kind: 'busy' });
+    const read = notification({ sessionId: 's-1', readAt: NOW - MINUTE });
+    invoke.mockImplementation((command: string) =>
+      command === 'session_notifications'
+        ? Promise.resolve(panel({ active: [read], activeTotal: 1 }))
+        : Promise.reject({ kind: 'busy' }),
+    );
     const { onChanged } = renderDrawer();
     await userEvent.click(await screen.findByRole('button', { name: 'Kapat' }));
     expect(

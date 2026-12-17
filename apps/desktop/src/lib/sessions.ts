@@ -408,10 +408,36 @@ export function bestUnread(
   notifications: readonly NotificationItem[],
   sessions?: ReadonlyMap<string, SessionView>,
 ): Map<string, NotificationItem> {
+  return bestPerSession(notifications, (item) => {
+    if (!isUnread(item)) return false;
+    return !sessions || isStillWaiting(item, sessions.get(sessionKey(item)));
+  });
+}
+
+/**
+ * A note that belongs on the desk: an unread one, as for `bestUnread`, or a read P1 whose session
+ * still waits in this run. Reading a question or a permission request is not answering it
+ * (KL-014G.2), so the note stays until the session moves on or the note is dismissed.
+ */
+export function belongsOnDesk(item: NotificationItem, session: SessionView | undefined): boolean {
+  if (item.dismissedAt !== null) return false;
+  if (item.readAt === null) return isStillWaiting(item, session);
+  return (
+    item.priority === 'p1' &&
+    item.kind.kind === 'needsAttention' &&
+    session !== undefined &&
+    session.freshness !== 'lastKnown' &&
+    session.state.kind === 'needsAttention'
+  );
+}
+
+function bestPerSession(
+  notifications: readonly NotificationItem[],
+  keep: (item: NotificationItem) => boolean,
+): Map<string, NotificationItem> {
   const best = new Map<string, NotificationItem>();
   for (const item of notifications) {
-    if (!isUnread(item)) continue;
-    if (sessions && !isStillWaiting(item, sessions.get(sessionKey(item)))) continue;
+    if (!keep(item)) continue;
     const key = sessionKey(item);
     const current = best.get(key);
     if (!current || moreImportant(item, current) < 0) best.set(key, item);
@@ -426,9 +452,10 @@ export function deskNotes(
 ): Desk {
   // Each group is newest first, so an old note never sits in front of a current one.
   const group = (item: NotificationItem) => deskGroup(item, sessions?.get(sessionKey(item)));
-  const ordered = [...bestUnread(notifications, sessions).values()].sort(
-    (a, b) => group(a) - group(b) || newestFirst(a, b),
-  );
+  const candidates = sessions
+    ? bestPerSession(notifications, (item) => belongsOnDesk(item, sessions.get(sessionKey(item))))
+    : bestUnread(notifications);
+  const ordered = [...candidates.values()].sort((a, b) => group(a) - group(b) || newestFirst(a, b));
   return {
     notes: ordered.slice(0, DESK_LIMIT),
     rest: Math.max(0, ordered.length - DESK_LIMIT),
