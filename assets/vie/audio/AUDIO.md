@@ -7,11 +7,16 @@ The files are **not wired into the app**: no sound manager, no settings screen (
 > numbers (LUFS, peak), spectrogram images and an ASR round trip only. **No one has listened to these files yet.**
 > The owner's listening review is the real quality gate. Pronunciation, charm and "is this Vie" are unverified.
 
+> **KL-014G.3:** the Chatterbox voice clips described below were rejected and are no longer in the repository.
+> The tables, cue map, mouth envelopes and manifest still name them as a record of how the set was built; the app
+> does not load them. The procedural `voice/A05_pffff.ogg` and the 35 sound effects remain.
+
 ## Contents
 
 ```
 audio/
-  voice/{tr,en}/<LINE>_<personality>.ogg   42 voice clips (7 line ids x 2 languages x 3 personalities)
+  voice/{tr,en}/<LINE>_<personality>.ogg   REMOVED: the 42 Chatterbox clips were rejected by the owner and taken out
+                                           of git history before the first push (KL-014G.3). Not tracked, not shipped.
   voice/A05_pffff.ogg                      procedural breath, language independent
   sfx/*.ogg                                35 sound effects
   cue_map.json                             which sound plays on which clip cue, with gain and ducking
