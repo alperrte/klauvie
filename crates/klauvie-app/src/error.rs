@@ -21,6 +21,8 @@ pub enum InputField {
     Window,
     /// The target of a bulk change: empty, too large or beyond the last read.
     Selection,
+    /// A session name: too long, or with control or direction characters.
+    Name,
 }
 
 /// Why a trust change was refused. Nothing was stored or changed.

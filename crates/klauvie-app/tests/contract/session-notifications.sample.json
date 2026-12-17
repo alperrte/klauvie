@@ -28,7 +28,10 @@
         "kind": "subagent",
         "name": "Explore"
       }
-    ]
+    ],
+    "number": 2,
+    "name": "Ödeme akışı",
+    "projectKey": "c:\\work\\demo-repo"
   },
   "active": [
     {

@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_domain::{Provider, SessionKey};
+use klauvie_domain::{Provider, SessionKey, SessionName};
 use klauvie_integrations::{
     Configuration, Launch, MaintenanceAction, MaintenanceResult, PanelCapability, PipelineError,
     RuntimeError, RuntimeHost, ShutdownOutcome, SilentPendingSummary,
@@ -190,6 +190,13 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         receipt: Receipt,
     ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
+    /// Gives a session in the most recent dashboard view or drawer the user's own name, or
+    /// removes it with `None`. Only the name changes; the session number stays.
+    fn rename_session(
+        &self,
+        session: SessionRef,
+        name: Option<String>,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -235,6 +242,7 @@ enum Request {
     Change(NotificationChange, Reply<ChangeOutcome>),
     MarkRead(Receipt, Reply<MutationOutcome>),
     Dismiss(Receipt, Reply<MutationOutcome>),
+    Rename(SessionRef, Option<String>, Reply<MutationOutcome>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
@@ -269,6 +277,7 @@ impl Envelope {
             Request::Center(_, reply) => answer(reply, error),
             Request::Change(_, reply) => answer(reply, error),
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
+            Request::Rename(_, _, reply) => answer(reply, error),
             Request::AcknowledgePendingSummary(reply)
             | Request::Retry(reply)
             | Request::PopupOpen(_, reply)
@@ -557,6 +566,16 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn rename_session(
+        &self,
+        session: SessionRef,
+        name: Option<String>,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Rename(session, name, reply)
+        })
+    }
+
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
@@ -815,6 +834,9 @@ impl Actor {
             Request::Dismiss(receipt, reply) => {
                 let _ = reply.send(self.mutate(receipt, true, deadline).await);
             }
+            Request::Rename(session, name, reply) => {
+                let _ = reply.send(self.rename(&session, name.as_deref(), deadline).await);
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -1029,6 +1051,37 @@ impl Actor {
         .await?;
         match result {
             MaintenanceResult::NotificationChanged(changed) => Ok(MutationOutcome { changed }),
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    /// Blank text removes the name. Only a session the UI was shown can be renamed.
+    async fn rename(
+        &mut self,
+        session: &SessionRef,
+        name: Option<&str>,
+        deadline: Instant,
+    ) -> Result<MutationOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let session = mapping::session_key(session)?;
+        let name = match name.map(str::trim).filter(|name| !name.is_empty()) {
+            None => None,
+            Some(name) => Some(SessionName::new(name).ok_or(AppError::InvalidInput {
+                field: InputField::Name,
+            })?),
+        };
+        if !self.workspaces.contains_key(&session) {
+            return Err(AppError::NotFound);
+        }
+        let result = until_deadline(deadline, || {
+            host.maintenance(MaintenanceAction::RenameSession {
+                session: session.clone(),
+                name: name.clone(),
+            })
+        })
+        .await?;
+        match result {
+            MaintenanceResult::SessionRenamed(changed) => Ok(MutationOutcome { changed }),
             _ => Err(AppError::Internal),
         }
     }

@@ -245,7 +245,7 @@ impl Storage {
             sessions::decode,
         )?;
         for saved in &mut records {
-            saved.session.agents = sessions::agents(&self.connection, &saved.session.key)?;
+            sessions::attach(&self.connection, saved)?;
         }
         let next = if let Some(last) = records.last().filter(|_| more) {
             Some(SessionCursor {

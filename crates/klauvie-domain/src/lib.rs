@@ -4,6 +4,7 @@ mod agent;
 pub mod content;
 mod event;
 mod identity;
+mod label;
 mod session;
 mod state;
 
@@ -19,5 +20,6 @@ pub use identity::{
     ConfigurationId, InvalidIdentifier, Provider, ProviderEventId, SessionId, SessionKey, TurnId,
     WorkspaceId,
 };
+pub use label::{MAX_SESSION_NAME_CHARS, SessionLabel, SessionName, project_key};
 pub use session::{ActivityObservation, Session, SessionMetadata};
 pub use state::{AgentState, SessionLifecycle};

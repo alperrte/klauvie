@@ -1,7 +1,7 @@
 use klauvie_domain::{
     Activity, ActivityObservation, AgentId, AgentName, AgentState, ConfigurationId,
-    MAX_RUNNING_AGENTS, RunningAgent, Session, SessionId, SessionKey, SessionLifecycle,
-    SessionMetadata, WorkspaceId,
+    MAX_RUNNING_AGENTS, RunningAgent, Session, SessionId, SessionKey, SessionLabel,
+    SessionLifecycle, SessionMetadata, SessionName, WorkspaceId, project_key,
 };
 use rusqlite::{Connection, Row, params};
 
@@ -17,6 +17,8 @@ pub(crate) const COLUMN_COUNT: usize = 12;
 pub struct LastKnownSession {
     pub id: i64,
     pub session: Session,
+    /// The user's label: never part of a provider snapshot.
+    pub label: SessionLabel,
 }
 
 impl Storage {
@@ -39,7 +41,7 @@ impl Storage {
             result.push(decode(row)?);
         }
         for saved in &mut result {
-            saved.session.agents = agents(&self.connection, &saved.session.key)?;
+            attach(&self.connection, saved)?;
         }
         Ok(result)
     }
@@ -56,8 +58,35 @@ pub(crate) fn last_known(
     let Some(mut saved) = rows.next()?.map(decode).transpose()? else {
         return Ok(None);
     };
-    saved.session.agents = agents(connection, key)?;
+    attach(connection, &mut saved)?;
     Ok(Some(saved))
+}
+
+/// Adds what is stored beside the session row: its running agents and its label.
+pub(crate) fn attach(connection: &Connection, saved: &mut LastKnownSession) -> Result<()> {
+    saved.session.agents = agents(connection, &saved.session.key)?;
+    saved.label = label(connection, &saved.session.key)?;
+    Ok(())
+}
+
+fn label(connection: &Connection, key: &SessionKey) -> Result<SessionLabel> {
+    let mut query = connection.prepare_cached(
+        "SELECT ordinal, name FROM session_labels
+         WHERE provider = ?1 AND provider_session_id = ?2",
+    )?;
+    let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
+    let Some(row) = rows.next()? else {
+        return Ok(SessionLabel::default());
+    };
+    Ok(SessionLabel {
+        ordinal: Some(
+            u32::try_from(row.get::<_, i64>(0)?).map_err(|_| StorageError::InvalidSchema)?,
+        ),
+        name: row
+            .get::<_, Option<String>>(1)?
+            .map(|name| SessionName::new(&name).ok_or(StorageError::InvalidSchema))
+            .transpose()?,
+    })
 }
 
 /// The running agents saved with a session, in the order the provider reported them.
@@ -148,6 +177,21 @@ impl WriteTransaction<'_> {
             "DELETE FROM session_agents WHERE provider = ?1 AND provider_session_id = ?2",
             key,
         )?;
+        // The session's number within its project is given once, in first-seen order. It moves
+        // only if the project itself was not known yet when the number was given.
+        self.connection.execute(
+            "INSERT INTO session_labels (provider, provider_session_id, project_key, ordinal)
+             SELECT ?1, ?2, ?3, coalesce(max(ordinal), 0) + 1 FROM session_labels
+             WHERE project_key IS ?3
+             ON CONFLICT (provider, provider_session_id) DO UPDATE SET
+                 project_key = excluded.project_key, ordinal = excluded.ordinal
+             WHERE session_labels.project_key IS NOT excluded.project_key",
+            params![
+                provider(session.key.provider),
+                session.key.session_id.as_str(),
+                session.metadata.workspace.as_ref().map(project_key),
+            ],
+        )?;
         let mut insert = self
             .connection
             .prepare_cached("INSERT INTO session_agents VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
@@ -162,6 +206,20 @@ impl WriteTransaction<'_> {
             ])?;
         }
         Ok(())
+    }
+
+    /// Sets or clears the user's name for a session. Provider events never change it. False
+    /// when the session is not stored.
+    pub fn rename_session(&self, key: &SessionKey, name: Option<&SessionName>) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE session_labels SET name = ?3 WHERE provider = ?1 AND provider_session_id = ?2",
+            params![
+                provider(key.provider),
+                key.session_id.as_str(),
+                name.map(SessionName::as_str),
+            ],
+        )?;
+        Ok(changed == 1)
     }
 }
 
@@ -218,5 +276,6 @@ pub(crate) fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
             state_changed_at: row.get::<_, Option<i64>>(9)?.map(from_utc).transpose()?,
             agents: Vec::new(),
         },
+        label: SessionLabel::default(),
     })
 }

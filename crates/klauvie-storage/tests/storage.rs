@@ -9,7 +9,7 @@ use klauvie_domain::{
     Activity, ActivityCategory, ActivityObservation, AgentId, AgentKind, AgentName, AgentState,
     AttentionKind, ConfigurationId, EventIdentity, EventKind, NormalizedEvent, Provider,
     ProviderEventId, RunningAgent, Session, SessionId, SessionKey, SessionLifecycle,
-    SessionMetadata, WorkspaceId,
+    SessionMetadata, SessionName, WorkspaceId,
 };
 use klauvie_storage::{
     EventInsert, NotificationView, RetentionDays, SCHEMA_VERSION, Storage, StorageError,
@@ -486,4 +486,76 @@ fn running_agents_survive_a_restart_and_follow_the_newest_snapshot() {
         reopened.transaction(|tx| tx.save_session(&crowded)),
         Err(StorageError::InvalidInput(_))
     ));
+}
+
+#[test]
+fn sessions_are_numbered_per_project_and_a_rename_outlives_provider_snapshots() {
+    let (_root, path, mut storage) = fixture();
+    let in_folder = |id: &str, folder: Option<&str>, at: u64| {
+        let mut snapshot = session(
+            &event(&key(Provider::Claude, id), EventKind::Stop, at),
+            AgentState::ActivityObserved,
+        );
+        snapshot.metadata.workspace = folder.map(|folder| WorkspaceId::new(folder).unwrap());
+        snapshot
+    };
+    let ordinal = |storage: &Storage, id: &str| {
+        let saved = storage
+            .last_known_session(&key(Provider::Claude, id))
+            .unwrap()
+            .unwrap();
+        (
+            saved.label.ordinal,
+            saved.label.name.map(|name| name.to_string()),
+        )
+    };
+    for snapshot in [
+        in_folder("first", Some(r"C:\Work\App"), 100),
+        in_folder("second", Some("c:/work/app/"), 110),
+        in_folder("namesake", Some(r"D:\Clients\App"), 120),
+        // The workspace is not known yet: numbered among sessions without one, then moved once.
+        in_folder("late", None, 130),
+    ] {
+        storage
+            .transaction(|tx| tx.save_session(&snapshot))
+            .unwrap();
+    }
+    assert_eq!(ordinal(&storage, "first"), (Some(1), None));
+    assert_eq!(ordinal(&storage, "second"), (Some(2), None));
+    assert_eq!(ordinal(&storage, "namesake"), (Some(1), None));
+    assert_eq!(ordinal(&storage, "late"), (Some(1), None));
+    let late = in_folder("late", Some(r"C:\Work\App"), 140);
+    storage.transaction(|tx| tx.save_session(&late)).unwrap();
+    assert_eq!(ordinal(&storage, "late"), (Some(3), None));
+
+    let name = SessionName::new("  Ödeme akışı  ").unwrap();
+    assert!(
+        storage
+            .transaction(|tx| tx.rename_session(&key(Provider::Claude, "second"), Some(&name)))
+            .unwrap()
+    );
+    assert!(
+        !storage
+            .transaction(|tx| tx.rename_session(&key(Provider::Claude, "missing"), Some(&name)))
+            .unwrap()
+    );
+    // Later provider snapshots, stale or newer, keep the user's name and the number.
+    for at in [105, 200] {
+        let snapshot = in_folder("second", Some("c:/work/app/"), at);
+        storage
+            .transaction(|tx| tx.save_session(&snapshot))
+            .unwrap();
+    }
+    drop(storage);
+    let mut reopened = Storage::open(&path).unwrap();
+    assert_eq!(
+        ordinal(&reopened, "second"),
+        (Some(2), Some("Ödeme akışı".to_owned()))
+    );
+    assert!(
+        reopened
+            .transaction(|tx| tx.rename_session(&key(Provider::Claude, "second"), None))
+            .unwrap()
+    );
+    assert_eq!(ordinal(&reopened, "second"), (Some(2), None));
 }

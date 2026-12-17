@@ -76,6 +76,16 @@ pub async fn dismiss(service: Service<'_>, receipt: Receipt) -> Result<MutationO
     service.dismiss(receipt).await
 }
 
+/// The user's own name for a session; `None` or blank text removes it. Validated in Rust.
+#[tauri::command]
+pub async fn rename_session(
+    service: Service<'_>,
+    session: SessionRef,
+    name: Option<String>,
+) -> Result<MutationOutcome, AppError> {
+    service.rename_session(session, name).await
+}
+
 /// A window of the notification history with filters. The UI sends a project name, never a path.
 #[tauri::command]
 pub async fn notification_center(

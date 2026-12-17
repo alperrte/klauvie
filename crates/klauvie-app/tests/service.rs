@@ -900,6 +900,65 @@ fn workspace_folders_open_only_for_sessions_in_view_and_only_local_directories()
     );
 }
 
+#[test]
+fn sessions_carry_a_stable_number_and_only_sessions_in_view_can_be_renamed() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    std::fs::create_dir(&workspace).unwrap();
+    seed_workspaces(&path, &workspace);
+    let (service, _) = service(&path);
+    let rename = |id: &str, name: Option<&str>| {
+        block_on(service.rename_session(claude(id), name.map(str::to_owned)))
+    };
+    let label = |view: &DashboardView, id: &str| {
+        let session = only_last_known(view)
+            .sessions
+            .iter()
+            .find(|session| session.session_id == id)
+            .unwrap()
+            .clone();
+        (session.number, session.name, session.project_key.is_some())
+    };
+
+    // Before any view no session is known, so nothing is renamed.
+    assert_eq!(
+        rename("session-local", Some("Ödeme")),
+        Err(AppError::NotFound)
+    );
+    let view = dashboard(&service);
+    assert_eq!(label(&view, "session-local"), (Some(1), None, true));
+    // A different folder counts from one again; without a workspace there is no project.
+    assert_eq!(label(&view, "session-foreign"), (Some(1), None, true));
+    assert_eq!(label(&view, "session-bare-0"), (Some(1), None, false));
+
+    assert!(
+        rename("session-local", Some("  Ödeme akışı  "))
+            .unwrap()
+            .changed
+    );
+    let view = dashboard(&service);
+    assert_eq!(
+        label(&view, "session-local"),
+        (Some(1), Some("Ödeme akışı".to_owned()), true)
+    );
+    for invalid in ["x".repeat(65), "a\u{202E}b".to_owned(), "a\nb".to_owned()] {
+        assert_eq!(
+            rename("session-local", Some(&invalid)),
+            Err(AppError::InvalidInput {
+                field: InputField::Name
+            })
+        );
+    }
+    assert_eq!(rename("not-a-session", Some("x")), Err(AppError::NotFound));
+    // Blank text removes the name, like `None`; the number stays.
+    assert!(rename("session-local", Some("   ")).unwrap().changed);
+    assert_eq!(
+        label(&dashboard(&service), "session-local"),
+        (Some(1), None, true)
+    );
+    assert!(rename("session-local", None).unwrap().changed);
+}
+
 fn reference(provider: ProviderView, configuration_id: &str) -> ConfigurationRef {
     ConfigurationRef {
         provider,

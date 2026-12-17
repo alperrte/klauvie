@@ -260,6 +260,12 @@ pub struct SessionView {
     pub active_notifications: u32,
     /// Agents the provider still reports in flight under this session.
     pub agents: Vec<RunningAgentView>,
+    /// Stable number of the session within its project, kept from first sight.
+    pub number: Option<u32>,
+    /// The user's own name for the session. Klauvie never fills it in.
+    pub name: Option<String>,
+    /// Groups sessions of one folder; namesake folders elsewhere get their own key.
+    pub project_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

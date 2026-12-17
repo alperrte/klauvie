@@ -2,8 +2,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    Activity, AgentState, AttentionContent, Provider, RunningAgent, SessionKey, SessionLifecycle,
-    SessionMetadata, WorkspaceId,
+    Activity, AgentState, AttentionContent, Provider, RunningAgent, SessionKey, SessionLabel,
+    SessionLifecycle, SessionMetadata, WorkspaceId,
 };
 use klauvie_storage::{
     CenterPage, DashboardOverview, HistoryPage, LastKnownSession, NotificationCount,
@@ -47,6 +47,8 @@ pub struct SessionSummary {
     pub freshness: SessionFreshness,
     /// Subagents and other background agents the provider still reports in flight.
     pub agents: Vec<RunningAgent>,
+    /// The stable per-project number and the user's own name, never a provider title.
+    pub label: SessionLabel,
 }
 
 /// A durable history entry. Only the separate live queue is eligible for popup or audio.
@@ -263,6 +265,7 @@ fn summary(saved: LastKnownSession, live: bool) -> klauvie_storage::Result<Sessi
             .transpose()?,
         freshness: freshness(live),
         agents: session.agents,
+        label: saved.label,
     })
 }
 

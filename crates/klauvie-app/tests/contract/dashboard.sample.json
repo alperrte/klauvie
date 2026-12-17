@@ -45,7 +45,10 @@
               "kind": "subagent",
               "name": "Explore"
             }
-          ]
+          ],
+          "number": 2,
+          "name": "Ödeme akışı",
+          "projectKey": "c:\\work\\demo-repo"
         }
       ],
       "total": 201,
@@ -74,7 +77,10 @@
           "freshness": "liveVerified",
           "unreadNotifications": 0,
           "activeNotifications": 0,
-          "agents": []
+          "agents": [],
+          "number": 1,
+          "name": null,
+          "projectKey": "c:\\work\\demo-repo"
         }
       ],
       "total": 1,
@@ -103,7 +109,10 @@
           "freshness": "lastKnown",
           "unreadNotifications": 0,
           "activeNotifications": 1,
-          "agents": []
+          "agents": [],
+          "number": 1,
+          "name": null,
+          "projectKey": null
         }
       ],
       "total": 260,

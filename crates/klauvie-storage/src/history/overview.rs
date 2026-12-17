@@ -361,7 +361,7 @@ fn section_page(
         // Columns: the session, then live, unread, active.
         let width = sessions::COLUMN_COUNT;
         let mut record = sessions::decode(row)?;
-        record.session.agents = sessions::agents(connection, &record.session.key)?;
+        sessions::attach(connection, &mut record)?;
         records.push(OverviewSession {
             record,
             live: row.get(width)?,

@@ -50,6 +50,9 @@ fn question_session() -> SessionView {
             kind: AgentKindView::Subagent,
             name: Some("Explore".into()),
         }],
+        number: Some(2),
+        name: Some("Ödeme akışı".into()),
+        project_key: Some(r"c:\work\demo-repo".into()),
     }
 }
 
@@ -135,6 +138,9 @@ fn sample() -> DashboardView {
                     unread_notifications: 0,
                     active_notifications: 0,
                     agents: Vec::new(),
+                    number: Some(1),
+                    name: None,
+                    project_key: Some(r"c:\work\demo-repo".into()),
                 }],
                 total: 1,
                 more: false,
@@ -156,6 +162,9 @@ fn sample() -> DashboardView {
                     unread_notifications: 0,
                     active_notifications: 1,
                     agents: Vec::new(),
+                    number: Some(1),
+                    name: None,
+                    project_key: None,
                 }],
                 total: 260,
                 more: true,
@@ -450,6 +459,7 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
         (wire(CenterKind::ReadyToReview), "readyToReview"),
         (wire(ChangeAction::MarkUnread), "markUnread"),
         (wire(InputField::Selection), "selection"),
+        (wire(InputField::Name), "name"),
     ] {
         assert_eq!(value, serde_json::json!(expected));
     }

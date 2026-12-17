@@ -309,6 +309,61 @@ fn deleting_notifications_leaves_sessions_and_drops_the_live_alert() {
 }
 
 #[test]
+fn renaming_a_session_refreshes_views_and_survives_new_events() {
+    let (_temp, path) = fixture();
+    let mut host = host(&path);
+    executor().block_on(async {
+        submit(
+            &host,
+            event(
+                "a",
+                EventKind::Attention(AttentionKind::Permission),
+                Some(1),
+            ),
+            SignalEvidence::LiveVerified,
+        )
+        .result()
+        .await
+        .unwrap();
+        let before = host.snapshot(None, None, None).await.unwrap();
+        let label = &session(&before, "a").label;
+        assert_eq!((label.ordinal, label.name.as_ref()), (Some(1), None));
+
+        let key = session(&before, "a").key.clone();
+        let name = klauvie_domain::SessionName::new("Ödeme akışı").unwrap();
+        let rename = |name: Option<klauvie_domain::SessionName>, session: SessionKey| {
+            host.maintenance(MaintenanceAction::RenameSession { session, name })
+        };
+        assert_eq!(
+            rename(Some(name.clone()), key.clone()).await.unwrap(),
+            MaintenanceResult::SessionRenamed(true)
+        );
+        let mut missing = key.clone();
+        missing.session_id = SessionId::new("missing").unwrap();
+        assert_eq!(
+            rename(Some(name.clone()), missing).await.unwrap(),
+            MaintenanceResult::SessionRenamed(false)
+        );
+        let after = host.snapshot(None, None, None).await.unwrap();
+        assert!(after.revision > before.revision, "views must refresh");
+
+        // A newer provider event rewrites the session but never the user's name.
+        submit(
+            &host,
+            event("a", EventKind::Stop, Some(2)),
+            SignalEvidence::LiveVerified,
+        )
+        .result()
+        .await
+        .unwrap();
+        let later = host.snapshot(None, None, None).await.unwrap();
+        assert_eq!(session(&later, "a").label.name.as_ref(), Some(&name));
+        assert_eq!(session(&later, "a").label.ordinal, Some(1));
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
 fn recovery_preserves_state_watermarks_and_pending_without_replaying_live_alerts() {
     let (_temp, path) = fixture();
     let mut first = host(&path);

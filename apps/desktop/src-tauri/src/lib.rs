@@ -64,6 +64,7 @@ pub fn run() -> tauri::Result<()> {
             commands::health,
             commands::mark_read,
             commands::dismiss,
+            commands::rename_session,
             commands::notification_center,
             commands::change_notifications,
             commands::acknowledge_pending_summary,

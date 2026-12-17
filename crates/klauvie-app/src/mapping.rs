@@ -5,6 +5,7 @@ use klauvie_domain::{
     ActivityCategory, AgentKind, AgentState, AttentionContent, AttentionKind, Provider, SessionId,
     SessionKey, SessionLifecycle,
     content::{ContentText, PermissionOperation},
+    project_key,
 };
 use klauvie_integrations::{
     IpcHealth, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot, ProviderHealth,
@@ -250,6 +251,7 @@ fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
         provider,
         session_id,
     } = session.key;
+    let project = session.metadata.workspace.as_ref().map(project_key);
     let workspace = session.metadata.workspace.map(|id| id.as_str().to_owned());
     Ok(SessionView {
         provider: provider_view(provider),
@@ -299,6 +301,9 @@ fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
                 name: agent.name.map(|name| name.to_string()),
             })
             .collect(),
+        number: session.label.ordinal,
+        name: session.label.name.map(|name| name.to_string()),
+        project_key: project,
     })
 }
 

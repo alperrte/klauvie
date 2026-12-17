@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant, SystemTime};
 
-use klauvie_domain::{ConfigurationId, Provider, SessionKey};
+use klauvie_domain::{ConfigurationId, Provider, SessionKey, SessionName};
 use klauvie_storage::{
     ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
     Checkpoint, CleanupStep, DAILY_INTERVAL, NotificationCursor, NotificationHistoryFilter,
@@ -69,6 +69,12 @@ pub enum MaintenanceAction {
         receipt: i64,
         at: SystemTime,
     },
+    /// Give a stored session the user's own name, or remove it with `None`. Provider
+    /// snapshots never overwrite it; the session number stays as it is.
+    RenameSession {
+        session: SessionKey,
+        name: Option<SessionName>,
+    },
     /// Persist or remove one approval. Only `RuntimeHost::approve_panel_trust` and
     /// `RuntimeHost::revoke_panel_trust` can build the change; they also check consent,
     /// health and the capability contract and update the live trust list.
@@ -114,6 +120,8 @@ pub enum MaintenanceResult {
     NotificationProjects(Vec<ProjectCount>),
     WaitingNotifications(Vec<WaitingNotification>),
     NotificationsChanged(BulkOutcome),
+    /// False when the session is not stored.
+    SessionRenamed(bool),
     /// False when a revoked approval was not stored.
     PanelTrustChanged(bool),
 }
@@ -244,6 +252,7 @@ fn execute(
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
             | MaintenanceAction::ChangeNotifications { .. }
+            | MaintenanceAction::RenameSession { .. }
             | MaintenanceAction::PanelTrust(_)
     );
     let kind = action.kind();
@@ -419,6 +428,9 @@ fn perform(
         ),
         MaintenanceAction::Dismiss { receipt, at } => MaintenanceResult::NotificationChanged(
             storage.transaction(|tx| tx.dismiss_notification(receipt, at))?,
+        ),
+        MaintenanceAction::RenameSession { session, name } => MaintenanceResult::SessionRenamed(
+            storage.transaction(|tx| tx.rename_session(&session, name.as_ref()))?,
         ),
         MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Approve(record))) => {
             storage.transaction(|tx| tx.upsert_panel_trust(&record))?;

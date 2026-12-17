@@ -28,6 +28,7 @@ fn main_capability_matches_snapshot() {
             "allow-health",
             "allow-mark-read",
             "allow-dismiss",
+            "allow-rename-session",
             "allow-notification-center",
             "allow-change-notifications",
             "allow-acknowledge-pending-summary",

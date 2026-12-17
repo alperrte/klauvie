@@ -229,6 +229,7 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         "DROP TABLE session_attention_turns;",
         "DROP TABLE notification_question_options;",
         "DROP TABLE session_agents;",
+        "DROP TABLE session_labels;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -542,7 +543,10 @@ fn v6_to_v7_upgrade_keeps_data_and_adds_an_empty_agent_table() {
     old.execute_batch(PENDING).unwrap();
     drop(old);
     let store = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 7);
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     assert_eq!(count(&store.connection, "session_agents"), 0);
     for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
         assert_eq!(count(&store.connection, table), expected);
@@ -587,4 +591,84 @@ fn session_agents_are_bounded_and_deleted_with_their_session() {
         )
         .unwrap();
     assert_eq!(count(&connection, "session_agents"), 0);
+}
+
+#[test]
+fn v7_to_v8_upgrade_numbers_existing_sessions_per_project_in_first_seen_order() {
+    let (_root, path, old) = fixture(7);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(
+        r"INSERT INTO sessions(provider, provider_session_id, workspace_id, state, lifecycle, last_seen_utc)
+          VALUES (1, 'app-first', 'C:/Work/App/', 1, 0, 10002),
+                 (2, 'app-second', 'c:\work\app', 1, 0, 10003),
+                 (1, 'namesake', 'D:\Clients\App', 1, 0, 10004),
+                 (1, 'nowhere', NULL, 0, 0, 10005);",
+    )
+    .unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    let label = |provider, id: &str| {
+        store
+            .last_known_session(&key(provider, id))
+            .unwrap()
+            .unwrap()
+            .label
+    };
+    assert_eq!(label(Provider::Claude, "shared-fixture").ordinal, Some(1));
+    assert_eq!(label(Provider::Codex, "shared-fixture").ordinal, Some(2));
+    // One folder written two ways is one project; a folder with the same last name is another.
+    assert_eq!(label(Provider::Claude, "app-first").ordinal, Some(1));
+    assert_eq!(label(Provider::Codex, "app-second").ordinal, Some(2));
+    assert_eq!(label(Provider::Claude, "namesake").ordinal, Some(1));
+    assert_eq!(label(Provider::Claude, "nowhere").ordinal, Some(1));
+    assert!(label(Provider::Claude, "app-first").name.is_none());
+    // The SQL backfill and the Rust key agree, so a later save does not renumber anything.
+    let stored: String = store
+        .connection
+        .query_row(
+            "SELECT project_key FROM session_labels WHERE provider_session_id = 'app-first'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let workspace = klauvie_domain::WorkspaceId::new("C:/Work/App/").unwrap();
+    assert_eq!(stored, klauvie_domain::project_key(&workspace));
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 7);
+    assert!(backup.prepare("SELECT 1 FROM session_labels").is_err());
+}
+
+#[test]
+fn session_labels_are_bounded_and_deleted_with_their_session() {
+    let (_root, _path, connection) = fixture(8);
+    connection.execute_batch(BASE).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO session_labels VALUES (1, 'shared-fixture', 'k', 1, 'Refactor', NULL);",
+        )
+        .unwrap();
+    for invalid in [
+        "INSERT INTO session_labels VALUES (2, 'shared-fixture', 'k', 0, NULL, NULL)".to_owned(),
+        "INSERT INTO session_labels VALUES (1, 'shared-fixture', 'k', 2, NULL, NULL)".to_owned(),
+        "INSERT INTO session_labels VALUES (2, 'shared-fixture', 'k', 2, '', NULL)".to_owned(),
+        format!(
+            "INSERT INTO session_labels VALUES (2, 'shared-fixture', 'k', 2, '{}', NULL)",
+            "ş".repeat(65)
+        ),
+        "INSERT INTO session_labels VALUES (1, 'missing', 'k', 1, NULL, NULL)".to_owned(),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute(
+            "DELETE FROM sessions WHERE provider = 1 AND provider_session_id = 'shared-fixture'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_labels"), 0);
 }
