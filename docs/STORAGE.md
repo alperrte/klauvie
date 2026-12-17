@@ -102,3 +102,21 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
 - `WriteTransaction::change_notifications` dört eylem yapar: `MarkRead`, `MarkUnread`, `Dismiss`, `Delete`. Hedef bir makbuz listesidir (en çok `MAX_BULK_RECEIPTS = 500`, tek işlem) ya da `through` ile sınırlı bir filtredir (her çağrı en çok `BULK_CHUNK = 500` satır, `more` döner).
 - **Silme kalıcıdır ve okundu/kapatıldı'dan bağımsızdır.** Satır `notifications` tablosundan silinir; migration 006'daki üç içerik tablosu `ON DELETE CASCADE` ile aynı işlemde temizlenir. Oturum anlık görüntüleri, ajan durumları, PanelTrust ve hook ayarları bu işlemlerin dışındadır.
 - Okundu ve kapatma yalnızca henüz o durumda olmayan satırları değiştirir ve zamanı korur. "Kapatmayı geri al" yoktur.
+
+
+## Migration 007 ve 008 (KL-014G.2)
+
+- **007 `session_agents`:** sağlayıcının bildirdiği devam eden alt ajanlar.
+  - Oturum başına en çok 8 kayıt (`position` 0–7).
+  - `agent_id` 1–128 bayttır; `kind` 1–4 aralığındadır (subagent, workflow, teammate, bulut oturumu). Ad isteğe bağlıdır ve en çok 64 bayttır.
+  - Bir oturumun her yeni raporu, o oturumun eski listesinin yerine geçer.
+  - Oturum silinince satırlar `ON DELETE CASCADE` ile silinir.
+- **008 `session_labels`:**
+  - Her oturum, proje anahtarı içinde kalıcı bir sıra numarası alır (`ordinal`).
+  - Kullanıcının verdiği ad isteğe bağlıdır ve en çok 64 karakterdir.
+  - `hidden_utc` "Oturumu temizle" ile gizlemeyi tutar. Gizlemede hiçbir şey silinmez; oturumun bir sonraki olayı onu yeniden gösterir.
+  - Proje anahtarı ilk çalışma klasöründen türetilir: `/` → `\`, sondaki ayırıcı atılır, küçük harfe çevrilir.
+  - Migration, mevcut oturumları proje başına satır sırasıyla numaralar. Yükseltme ve sınır regresyon testleri vardır.
+- **Unutma (`forget_sessions`):** bitmiş oturumları kalıcı siler. Bağlı bildirimler, içerikleri, ajanlar ve etiketler aynı işlemde cascade ile silinir. Açık oturumlar hiçbir zaman silinmez.
+- **Saklama süresi:** 7 ya da 30 gün olarak Ayarlar ekranından okunur (`ReadRetention`, salt okunur) ve yazılır (`set_retention`). Mevcut temizlik kuralı değişmedi.
+- **Bildirim merkezi Geçmiş sekmesi:** `ReadFilter::ReadOrDismissed` (`read_at_utc IS NOT NULL OR dismissed_at_utc IS NOT NULL`) ile okunur. Veri migration'ı gerekmedi; eski kapatılmış bildirimler Geçmiş'te görünür.

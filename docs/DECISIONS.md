@@ -273,6 +273,28 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 
 **APPROVED (2026-12-15, KL-014G.1):** one narrowly scoped `unsafe` exception in `klauvie-desktop`. The crate stays `#![deny(unsafe_code)]`; only the Windows-only `native` module in `src-tauri/src/region.rs` may use it, to give the transparent popup window a native region (`SetWindowRgn`) so clicks outside the panel and Vie reach the application below. Every block carries a `SAFETY:` note, region handles are owned and freed by a `Drop` guard, errors are typed (`RegionError`) and no dependency was added. Any further `unsafe` needs its own approval. Details: [DESKTOP.md](DESKTOP.md).
 
+**IMPLEMENTED, AWAITING OWNER ACCEPTANCE (2026-12-17, KL-014G.2):**
+- **Sessions:**
+  - Provider-reported in-flight subagents keep a session busy.
+  - The project is the first working folder.
+  - Sessions have per-project numbers and user names (migrations 007 and 008).
+  - Sessions are grouped by project, with a separate history screen.
+  - Hide and forget are separate actions.
+- **Notification centre:**
+  - The tabs are New and Earlier; Earlier means read or dismissed.
+  - Opening a session's drawer auto-reads its notes.
+  - The centre width can be resized.
+- **Settings:** Settings is its own screen. Language and 7/30-day history retention moved there.
+- **Vie motion:**
+  - Vie follows the cursor in stages; the pointer is never stored.
+  - Per-kind idle clocks; random glance is removed.
+  - Egg cadence is 60–120 s; E03 is preview-only.
+- **Not shipped:**
+  - Usage limits and Go to session are not shipped: there is no real source, and there is a wrong-chat risk.
+  - Hooks for SubagentStart/Stop, SessionEnd and Interrupt, the Claude statusLine and the Codex App Server wait for the owner's consent.
+
+Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md). KL-014G is not complete until the owner's final visual and functional approval.
+
 ## 12. Open decisions (do not silently decide)
 
 - Final Vie artwork, precise animation and greeting sound (name, character concept and colour system are approved).
@@ -280,6 +302,10 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 - Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
+- Usage-limit source: installing a Claude statusLine (global config) or connecting to the Codex App Server. Neither is done without consent.
+- Go to session (KL-015): a reliable way to target the right VS Code window without an extension install, global config change or UI automation.
+- Installing SubagentStart/Stop, SessionEnd and Interrupt hooks (provider re-trust required).
+- Licensed voice recordings for distribution (the local ElevenLabs recordings are dev-only).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
 
 ## 13. Branding, website, and AI development workflow (updated 2026-12-04)

@@ -71,3 +71,25 @@ Popup ayrı bir pencere (`popup` etiketi) ve ayrı bir yetki dosyasıdır (`capa
 - **Yetki.** Popup penceresi yalnızca `core:event:allow-listen`, `core:event:allow-unlisten` ve bu dört komutu alır. Dosya, kabuk, pencere, yol ve diğer çekirdek yetkileri yoktur; `tests/capability.rs` bir anlık görüntüyle bunu sabitler. Komutlar yalnızca makbuz taşır. `popup_open` makbuz o an gösterilen popup'la eşleşmezse `NotFound` ile reddedilir (ana pencere hiç yönlendirilmez); gecikmiş ya da tekrarlanan `popup_close` ve `popup_hold` zararsızdır ve hiçbir şeyi değiştirmez.
 - **Olaylar.** `popup://update` yalnızca popup penceresine tam `PopupView` taşır. `popup://open` yalnızca ana pencereye makbuz dizgesi taşır. İkisi de arayüzde doğrulanır; sözleşmeye uymayan yük yok sayılır.
 - **Gizlilik.** `PopupView` yalnızca `receipt`, `priority`, `kind`, `provider`, `project` (ad, yol değil) ve `more` taşır. Soru, seçenek, komut ya da başka sağlayıcı metni popup'a hiç gönderilmez. Örnek: `crates/klauvie-app/tests/contract/popup.sample.json`; Rust ve TypeScript testleri aynı JSON'u okur.
+
+
+## KL-014G.2 · Oturum ve saklama komutları
+
+Bu komutlar yalnızca ana pencerenin yetki dosyasında açıktır: `allow-rename-session`, `allow-hide-session`, `allow-forget-sessions`, `allow-retention` ve `allow-set-retention`. Popup yeteneği değişmedi.
+
+| Komut | Girdi | Çıktı |
+| --- | --- | --- |
+| `rename_session` | `SessionRef` ve `name: string \| null`. Boş metin adı kaldırır; ad en çok 64 karakterdir ve Rust'ta doğrulanır | `MutationOutcome` |
+| `hide_session` | `SessionRef` | `MutationOutcome` |
+| `forget_sessions` | `ForgetTarget`: `session` (bitmiş tek oturum) ya da `history` (açık olmayan bütün oturumlar) | `ChangeOutcome` |
+| `retention` | — | `Retention` (`seven` ya da `thirty`) |
+| `set_retention` | `Retention` | — |
+
+- `notification_center` artık `status: earlier` değerini de kabul eder. Bu değer okunmuş veya kapatılmış bildirimleri seçer.
+- Hiçbir komut PanelTrust kaydını, hook ayarlarını veya sağlayıcı oturumlarını değiştirmez.
+
+**Test IPC ad alanı (`isolated-tests`).** Testler eskiden üretimdeki kira borusuna ve kimlik bilgisine bağlanıyordu. Uygulama açıkken bu yüzden erişim reddi alıyorlardı. Uygulama kapalıyken ise sahibin gerçek hook olaylarını alıyor ve bitişte üretim kimlik bilgisini siliyorlardı. Artık test derlemeleri ayrı bir `.test` kapsamı kullanır:
+
+- Bu kapsamı `klauvie-ipc` içindeki `isolated-tests` özelliği açar. Özellik yalnızca `klauvie-hook`'un dev-dependency'sidir.
+- Release derlemesinde açılırsa `compile_error!` verir.
+- Normal derlemelerde, CI'da ve dağıtımda kapalıdır.

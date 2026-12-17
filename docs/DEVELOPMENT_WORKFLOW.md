@@ -45,3 +45,17 @@ An approved design handoff should include component states, Warm Dark tokens (no
 ## Release discipline
 
 The first public version is **v0.1.0** only after there is a usable, tested Windows build. Each later release should have a changelog, test evidence and an explicit release approval. There is no promise of a fixed release cadence.
+
+
+## Build features (KL-014G.2)
+
+The normal executable has no default features. Two compile-time features exist and both are off in normal builds, CI and distribution:
+
+- `panel-validation`: a temporary live-validation feature with its own data directory (see AGENTS.md).
+- `isolated-tests` (`klauvie-ipc`): gives tests their own `.test` pipe and credential scope, so a test run never binds or deletes the production IPC objects of a running Klauvie. It is enabled only as a dev-dependency of `klauvie-hook`, and a release build that enables it fails with `compile_error!`.
+
+After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e features` to confirm neither feature is active.
+
+## Distribution check
+
+`npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, unlicensed) are present. To produce a clean candidate build, temporarily move the folder aside, build and run the check (expected result: `check-dist: ok`), then restore it. Recordings are never committed or shipped.

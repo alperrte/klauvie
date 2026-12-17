@@ -273,12 +273,13 @@ En küçük boyut 800×600, açılış 1280×800. Kapatma pencereyi tray'e gizle
 Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Klauvie'nin dikkat merkezidir. Oturumlar başlığındaki **zil** düğmesi, sağlayıcı seçiciden bağımsız tüm okunmamış bildirimleri (okunmamış ve kapatılmamış) rozet olarak taşır; ekran okuyucu "Bildirimler, N okunmamış bildirim" okur. Zil geçmişi, ayrıntı çekmecesiyle aynı yuvada bir **çekmece** olarak açar; iki çekmece aynı anda açık olmaz (zil oturum çekmecesini, satırdan oturum açmak geçmişi kapatır). Esc veya × kapatır. Sağlayıcı seçici yalnızca Oturumlar ekranındadır.
 
 - **Liste.** Gerçek geçmiş Bugün, Dün ve daha eski günlere göre gruplanır (yerel gün, `Intl`). Her satır: sağlayıcı işareti, proje, saat, tür simgesi ve adı, durum metni, tek satırlık içerik önizlemesi ve açılır tam içerik (çekmecedeki `NoteContent`, geçmiş zaman, salt okunur). Proje düğmesi mevcut ayrıntı çekmecesini açar.
-- **Filtreler.** Durum sekmeleri (Tümü / Okunmamış / Okunmuş / Kapatılmış, sayaçlarıyla), sağlayıcı, proje, tür ve tarih; proje adı ve içerikte arama (250 ms gecikmeli). Her değişiklik pencereyi 50'ye sıfırlar. "Daha fazla göster" 50'şer artırır, 500'de durur ve bunu söyler.
-- **Seçim ve toplu işlem.** Tekli ve çoklu seçim, gösterilenlerin hepsi (ara durumlu). Filtreyle eşleşen ama yüklenmemiş bildirimler için "Eşleşen N bildirimin hepsini seç" önerilir; seçim filtre değişince sıfırlanır. Seçim çubuğunda okundu / okunmadı / kapat / sil vardır.
-- **Kapsam açıkça yazılır.** Seçim eylemleri yalnızca seçilenlere uygulanır. "Tüm geçmiş işlemleri" menüsü (hepsini okundu işaretle, okunmuşları temizle, tümünü temizle) sekme ve filtrelerden bağımsız olarak **tüm geçmişe** uygulanır ve onay metni bunu söyler. "Okunmuşları temizle" kapatılmış bildirimleri kapsamaz.
+- **Sekmeler ve arama (KL-014G.2 ile değişti).** İki sekme vardır: **Yeni** (okunmamış ve kapatılmamış) ve **Geçmiş** (okunmuş *veya* kapatılmış; `CenterStatus::Earlier` = `ReadFilter::ReadOrDismissed`). Eski Tümü / Okunmamış / Okunmuş / Kapatılmış sekmeleri, sağlayıcı, proje, tür ve tarih filtreleri ile "Tüm geçmiş işlemleri" menüsü kaldırıldı. Proje adı ve içerikte arama kalır (250 ms gecikmeli). Her değişiklik pencereyi 50'ye sıfırlar. "Daha fazla göster" 50'şer artırır, 500'de durur ve bunu söyler.
+- **Seçim ve toplu işlem.** Tekli ve çoklu seçim, gösterilenlerin hepsi (ara durumlu). Aramayla eşleşen ama yüklenmemiş bildirimler için "Eşleşen N bildirimin hepsini seç" önerilir; seçim sekme veya arama değişince sıfırlanır. Seçim çubuğunda okundu / okunmadı / sil vardır. Kapatma (dismiss) satırlardan ve seçim çubuğundan kaldırıldı; komut ve veri modeli korunur.
+- **Kapsam açıkça yazılır.** Seçim eylemleri yalnızca seçilenlere uygulanır. Başlıktaki iki düğme sekmeden bağımsız kapsamını söyler ve onay ister: **Tümünü okundu işaretle** bütün okunmamışları, **Geçmişi temizle** Geçmiş sekmesindeki (okunmuş veya kapatılmış) bütün bildirimleri kalıcı olarak siler.
 - **Onay.** Her silme ve her geçmiş ya da eşleşen kapsamlı eylem, etkilenecek kayıt sayısını ve geri alınamayacağını söyleyen bir onay diyaloğu ister (odak Vazgeç'te açılır, Tab içeride kalır, Esc ve dışarı tıklama vazgeçer, odak geri döner). Açık seçime uygulanan okundu, okunmadı ve kapat anında yapılır ve sonucu bir bildirimle (toast) söyler.
 - **Güncelleme.** Her değişiklikten sonra Dashboard yeniden okunur; rozet, Vie'nin masadaki notları ve sayaçlar birlikte güncellenir. Ekran `dashboard://changed` ile de yeniden okur. Oturumlar ve ajan durumları değişmez.
-- **Boş durumlar** Vie'nin dilindedir (hiç not yok, filtreye uyan yok, hepsi okundu...). Metinlerin hepsi `center.*` anahtarlarıyla TR/EN'dir. Dar pencerede (560 px altı) satır eylemleri metnin altına iner.
+- **Boş durumlar** Vie'nin dilindedir (hiç not yok, aramaya uyan yok, hepsi okundu...). Metinlerin hepsi `center.*` anahtarlarıyla TR/EN'dir. Dar pencerede (560 px altı) satır eylemleri metnin altına iner.
+- KL-014G.2 eklemeleri (otomatik okundu, genişlik ayarı, masa kuralı) aşağıdaki KL-014G.2 bölümündedir.
 
 
 ## Masaüstü popup bildirimleri (KL-012)
@@ -334,3 +335,115 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 **Çelişki giderildi.** `design/screens/DASHBOARD.md` §14.2 artık sahibin KL-014G.1 talimatıyla uyumludur: Vie kalıcı düşünme pozunda beklemez; A04 geçici bir jesttir ve bitince REST'e dönülür.
 
 **Egg alanı.** Otomatik egg'ler katı sığma kuralını (`fits`) kullanır: Vie'nin yolu ve varsa hayvan ya da kuş, sahnenin içinde kalmalı ve not ya da baloncuğun üstüne binmemelidir. Ayarlar çekmecesi açıkken masa daralır. "Animasyonları dene" önizlemesi bu yüzden daha gevşek bir kural kullanır (`previewSide`): Vie'nin yolunun en az %80'i ve eşlikçinin en az %30'u görünür olmalıdır, eşlikçi ise dikey olarak sahnede kalmalıdır. Sahne notların altına boyanır ve tıklama almaz, bu yüzden önizlemede notlar engel sayılmaz. E06 kuşu Vie'nin kökünden 2,1 m yukarı uçar. 760 px'ten yüksek pencerelerde masa yüksekliği `--desk-vie-h × 2,15 + 30px` olur (`dashboard.css`). Daha kısa pencerelerde kuş otomatik oynamaz ve bir sonraki egg aralığını bekler.
+
+## KL-014G.2 ajan zekâsı, arayüz yenilemesi ve kararlılık (geliştirmede)
+
+Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. Kullanıcının son görsel ve işlevsel onayı olmadan KL-014G tamamlanmış sayılmaz.
+
+### Ajan yaşam döngüsü ve alt ajanlar
+
+- Claude `Stop` ve `SubagentStop` yükleri, görev kaydına ulaşılabildiğinde `background_tasks` dizisini taşır. Devam eden `subagent`, `workflow`, `teammate` ve bulut oturumu girişleri ana oturumu **meşgul** tutar: ana ajan durmuş olsa bile "incelemeye hazır" bildirimi ve sesi gelmez, kart "çalışıyor" der. Kabuk, monitör ve MCP görevleri ile zamanlanmış görevler (`session_crons`) beklemez. Dizi yoksa kapsam bilinmez ve eski kural (`Stop` → incelemeye hazır) geçerlidir.
+- Sağlayıcının bildirdiği devam eden ajanlar oturum başına en çok 8 kayıtla `session_agents` tablosunda tutulur (migration 007). Kart üzerindeki "Ajanlar" düğmesi bunları açar. Bu, "yalnızca doğrulanmış durum" kuralının tek istisnasıdır: kart "çalışıyor" diyebilir, çünkü bu bilgi sağlayıcının kendi raporudur.
+- `StopFailure` (rate_limit, billing_error, server_error ...) bir PanelCapability değildir. Bu yüzden yalnızca gözlenir (`ObservedOnly`), durum değiştirmez ve kırmızı hata ya da limit durumu üretmez.
+- Codex'te arka plan alanı ve `StopFailure` yoktur; Codex alt ajan hook'ları ana oturum kimliğini kullanır. SubagentStart/Stop, SessionEnd ve Interrupt hook'ları her iki sağlayıcıda da kurulu değildir ve kurulum onayı bekler.
+- Yinelenen ve sırası bozuk olaylar, bağlantı kopması ve yeniden başlatma fixture'lı Rust testleriyle korunur. Canlı sağlayıcı testleri kullanıcı katılımı gerektirir ve DOĞRULANMADI olarak işaretlidir.
+
+### Proje ve oturum kimliği
+
+- Bir oturumun projesi **ilk** çalışma klasörüdür. Oturum sırasında cwd değişse de proje değişmez (DEC-025).
+- Proje anahtarı Windows yoluna göre normalleştirilir: `/` → `\`, sondaki ayırıcı atılır, küçük harfe çevrilir. Aynı adlı iki farklı proje farklı anahtar alır ve kartlarda numaralanır. Türkçe karakterler korunur.
+- Her oturum, projesi içinde kalıcı bir sıra numarası alır ("Claude · Oturum 3"). Kullanıcı oturuma ad verebilir (en çok 64 karakter, Rust'ta doğrulanır). İkisi de migration 008 `session_labels` tablosundadır; mevcut oturumlar migration sırasında numaralanır. Sağlayıcının oturum başlığı hook'larda yoktur; uydurulmaz.
+
+### Oturumlar ekranı ve geçmiş
+
+- Açık oturumlar (bu süreçte doğrulanmış, bitmemiş) proje gruplarında gösterilir. Gruplar katlanabilir ve aciliyete göre sıralanır (bekleyen > incelemeye hazır > etkinlik). Eski kategori sekmeleri kaldırıldı. Rust bölümleri (`DashboardSection`) değişmedi; gruplama yalnızca arayüzdedir.
+- Son bilinen (`lastKnown`) oturumlar katlanmış bir **Son görülen** grubunda durur.
+- **Geçmiş ekranı:** açık olmayan bütün oturumlar. Arama, proje grupları ve onaylı tek tek ya da toplu silme vardır.
+- **Gizle ve unut ayrıdır.**
+  - Kart menüsündeki "Oturumu temizle" (`hide_session`) yalnızca gizler ve hiçbir şey silmez. Oturumun bir sonraki olayı onu yeniden gösterir.
+  - `forget_sessions` (`Session` ya da `History`) bitmiş oturumları kalıcı siler. Açık oturumlara dokunmaz.
+- Yeni komutlar: `rename_session`, `hide_session`, `forget_sessions`, `retention`, `set_retention`. Yalnızca ana pencere yetkisindedirler.
+- Kart menüsünden teknik ayrıntılar ve kimlik kopyalama kaldırıldı. Yeniden adlandırma ortak `Modal` kabuğunu kullanan bir diyalogdur.
+
+### Bildirim merkezi eklemeleri
+
+- **Otomatik okundu:**
+  - Bildirimi aç: popup'tan açmak, o makbuzu okundu yapar.
+  - Oturum çekmecesi: açıldığında, o oturumun okunmamış notlarını açılış başına bir kez okundu yapar. Kart, masa notu ve merkez satırı aynı yolu kullanır.
+  - Bir işlem sürerken gelen yeni bildirim bu okumaya girmez.
+- **Masa:** en çok 3 not, oturum başına bir not, önce P1. Okunmuş bir P1, oturum hâlâ bekliyorsa masada kalır. Post-it ancak bekleme bitince masadan ayrılır.
+- **Genişlik:** merkez çekmecesi sol kenarından yeniden boyutlandırılır. Bu, fareyle ve klavyeyle (ok tuşları) yapılır ve ayırıcının erişilebilir değerleri vardır. Genişlik 360–720 px arasında kalır ve `localStorage` `klauvie.centerWidth` anahtarıyla yeniden başlatmadan sonra da korunur.
+- Zil ve bekleyen şerit aynı `unreadTotal` sayısını gösterir.
+
+### Ayarlar ekranı
+
+Ayarlar ayrı bir ekrandır: kenar çubuğunun altındaki "Ayarlar" ile açılır, başlıktaki Geri düğmesi önceki ekrana döner. Gruplar:
+
+- **Genel:** dil. Dil seçicisi başlıktan buraya taşındı.
+- **Vie:** takma ad, etkinlik düzeyi, 3D.
+- **Ses ve bildirimler:** ses, düzey, örnek. Limit uyarısı seçeneği yoktur, çünkü gerçek kaynak yoktur.
+- **Animasyonlar:** egg'ler, imleç takibi ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
+- **Geçmiş ve depolama:** 7 ya da 30 gün. Değer `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek onay ister.
+- **Erişilebilirlik:** azaltılmış hareket.
+
+Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
+
+### Hareket
+
+- Yan çekmeceler sağdan, merkez çekmecesi zilden aşağı 220 ms'de girer. Giriş mikro animasyonları en az 180 ms sürer, çıkışlar bilerek 100 ms'dir.
+- Popup paneli sağdan kayar (32 px, 240 ms). Kayma `settled_shape` kutusunun içinde kalır, bu yüzden pencere bölgesi kırpılmaz. Bölge mantığı ve `unsafe` istisnası değişmedi.
+- Azaltılmış harekette süreler 0,01 ms'ye iner ve çekmece animasyonu kapanır.
+- Yan çekmece girerken sayfa 16 px genişliyordu (yatay kaydırma). `.drawer-layout` artık `overflow-x: clip` kullanıyor.
+
+### Vie davranışı
+
+- **İmleç kademeleri:** yalnızca pencere içindedir. İmleç konumu saklanmaz ve gönderilmez.
+  - Gözler yaklaşık 200 ms'de döner.
+  - 180 px yakında kök en çok 0,35 rad döner (400 ms).
+  - 3 sn beklenirse en çok 80 px meraklı bir yaklaşım yapılır (450 / 500 / 400 ms). Bu yalnızca yeni kutu sahneye, pencereye ve engellere sığıyorsa olur.
+  - Yaklaşımdan sonra 20 sn bekleme süresi vardır.
+  - Uykuda imleç izlenmez, yalnızca tıklama uyandırır.
+- **Boşta saatleri:** göz kırpma 3–7 sn, çift kırpma 20–40 sn, nefes 8–15 sn, süzülme 15–30 sn, baş eğme 30–60 sn. Rastgele bakış kaldırıldı.
+- **Egg aralığı:** dengeli modda 60–120 sn, oyuncu modda 30–60 sn, sakin modda hiç. E03 yalnızca önizlemede oynar.
+- **Öncelik:** bildirim > bekleyen > uyanma > sürükleme > imleç > egg > boşta. İmleç Vie'nin yanındayken egg beklemeye alınır.
+
+### Limitler ve oturuma git
+
+- **Kullanım limitleri:** gerçek kaynak yoktur, bu yüzden hiçbir değer gösterilmez ve 75 / 90 / 100 uyarıları yoktur.
+  - Claude limitleri yalnızca statusLine ile gelir. Bunu kurmak genel bir yapılandırma değişikliğidir.
+  - Codex limitleri Klauvie'nin sahip olmadığı bir App Server bağlantısı ister.
+  - İkisi de kullanıcı onayı bekler.
+- **Oturuma git (KL-015):** etkin değil.
+  - Belgelenmiş `vscode://anthropic.claude-code/open?session=` adresi odaktaki VS Code penceresinde açılır. Oturum o klasörde değilse yeni bir sohbet başlar; bu, yanlış oturuma gitme riskidir.
+  - Eklenti kurmadan, genel ayar değiştirmeden ve fare makrosu kullanmadan doğru pencereyi seçmenin yolu yoktur.
+
+### Ölçümler (gerçek uygulama, 2026-12-17, 144 Hz ekran, 16 çekirdek)
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Vie çizimi, REST'te | 0 kare/sn |
+| Vie çizimi, boşta jestlerde | en çok 30 kare/sn (30 sn ortalaması yaklaşık 11) |
+| Vie çizimi, imleç hareketinde | 29 kare/sn |
+| Gizli pencere | 0 kare, `visibilitychange` 'hidden', CPU %0,01–0,02 |
+| Görünür CPU, Oturumlar | %0,29 |
+| Görünür CPU, Entegrasyonlar | %0,01 |
+| Bellek, gizli pencere (özel MB) | uygulama 7,6; GPU 128,9; renderer 76,3; tarayıcı 35,8 |
+| Vie 3D'nin JS yığını maliyeti | +2,5 MB |
+| Vie 3D'nin GPU maliyeti | GPU sürecinin gürültüsü içinde (yaklaşık 40 MB salınım) |
+
+- Önceki "148 kare/sn" ölçümü, 144 Hz ekrandaki rAF çağrılarıydı; çizilen kare değildi.
+- Ölçüm tuzağı: Playwright `connectOverCDP` gizli bir sayfayı yeniden 'visible' gösterir. Gizli ölçümler bu yüzden CDP bağlanmadan yapıldı.
+- Düşük donanım, çoklu monitör ve uzun süreli testler yapılmadı.
+
+### Yayın engelleri
+
+- Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
+- Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
+- Bekleyen onaylar ve doğrulamalar:
+  - SubagentStart/Stop, SessionEnd ve Interrupt hook'ları;
+  - Claude statusLine;
+  - Codex App Server;
+  - Oturuma git;
+  - canlı sağlayıcı testleri.
+- Son görsel ve işlevsel onay sahibe aittir.
+

@@ -31,3 +31,20 @@ Kaynak: sağlayıcıların hook giriş şemaları (Claude Code `AskUserQuestion`
 | `Elicitation`, `Notification` | İçerik yok | Genel metin |
 
 Ham komut satırı, dosya içeriği, tam yol, ortam değişkenleri ve ham payload saklanmaz. Gizli değer gibi görünen kelimeler `•••` ile değiştirilir. İçerik yalnızca okunur gösterilir: Klauvie soruya yanıt vermez, izni onaylamaz. Sağlayıcıdan gelen metin çevrilmez.
+
+
+## Yetenek matrisi (KL-014G.2)
+
+Bu matris kaynakları belge okumasına ve fixture testlerine dayanır. "Canlı" sütunu yalnızca gerçek panelde görülmüş olanı işaretler.
+
+| Yetenek | Claude Code | Codex | Canlı |
+| --- | --- | --- | --- |
+| `Stop` → incelemeye hazır | Var | Var | Doğrulandı (iki sağlayıcı) |
+| Arka plan görevleri (`background_tasks`) | `Stop`/`SubagentStop` yükünde. Yalnızca görev kaydına ulaşılabildiğinde gelir; yoksa kapsam bilinmez | Yok | Doğrulanmadı |
+| Alt ajan kimliği (`agent_id`, `agent_type`) | Alt ajan içinde tetiklenen hook'larda | Alt ajan hook'ları ana oturum kimliğini kullanır | Doğrulanmadı |
+| SubagentStart/Stop, SessionEnd, Interrupt hook'ları | Ayrıştırılır, kurulu değil | Ayrıştırılır, kurulu değil | Kurulum onayı bekliyor |
+| `StopFailure` (rate_limit, billing_error ...) | Var, yalnızca gözlenir (PanelCapability değil) | Yok | Yalnızca fixture. Gerçek limit token harcamamak için tetiklenmedi |
+| Kullanım limiti | Yalnızca statusLine ile gelir. Kurmak genel yapılandırma değişikliğidir | App Server bağlantısı gerekir | Kaynak yok; hiçbir değer gösterilmez |
+| Oturum başlığı | Hook yükünde yok | Hook yükünde yok | Kullanıcı adı ve sıra numarası kullanılır |
+| Oturuma git | `vscode://anthropic.claude-code/open?session=` odaktaki pencerede açılır. Oturum orada değilse yeni sohbet başlar | Belgelenmiş yol yok | Etkin değil (yanlış oturum riski) |
+| İlk çalışma klasörü = proje | Var (DEC-025) | Var | Fixture |
