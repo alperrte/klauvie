@@ -15,6 +15,9 @@ pub enum EventKind {
     PermissionRequest,
     UserInputRequested,
     RateLimited,
+    /// An interrupt ended the main turn: the user stopped it, a permission was denied, or the
+    /// conversation was rewound. It is not a finish, so it never notifies.
+    Interrupted,
     Unknown,
 }
 

@@ -11,12 +11,18 @@ use crate::{Configuration, storage::read_optional};
 const MARKER: &str = "Klauvie managed local hook v1";
 const POWERSHELL_RELATIVE: &str = r"System32\WindowsPowerShell\v1.0\powershell.exe";
 const CODEX_LAUNCH_ARGS: &str = " -NoLogo -NoProfile -NonInteractive -Command \"& '";
+/// Events both providers document. `SubagentStart`, `SubagentStop`, `Interrupt` and
+/// `SessionEnd` were added in KL-014G.3: a Repair adds them next to the existing groups.
 const EVENTS: &[&str] = &[
     "Stop",
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
     "PermissionRequest",
+    "SubagentStart",
+    "SubagentStop",
+    "Interrupt",
+    "SessionEnd",
 ];
 const CLAUDE_EVENTS: &[&str] = &[
     "Notification",

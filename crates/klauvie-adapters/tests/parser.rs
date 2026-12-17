@@ -122,6 +122,11 @@ fn classifies_documented_event_names_per_provider() {
             HookKind::Interrupt,
         ),
         (
+            Claude,
+            r#""hook_event_name":"Interrupt","source":"user","reason":"stop""#,
+            HookKind::Interrupt,
+        ),
+        (
             Codex,
             r#""hook_event_name":"PostModelRequest""#,
             HookKind::PostModelRequest,
@@ -314,22 +319,58 @@ fn codex_permission_and_question_are_distinct_attention() {
 }
 
 #[test]
-fn codex_subagent_events_never_look_like_the_main_session_ending() {
-    use klauvie_domain::EventKind;
-    for name in ["SubagentStart", "SubagentStop"] {
-        let event = codex(&format!(
-            r#"{{"hook_event_name":"{name}","session_id":"s","turn_id":"t","agent_id":"a","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}}"#
-        ));
-        let encoded = klauvie_adapters::encode_observation(&event).unwrap();
-        assert!(!String::from_utf8_lossy(&encoded).contains("SYNTHETIC_CONTENT_MARKER"));
-        let kind = normalized(event).kind;
-        assert_eq!(kind, EventKind::Unknown);
-        assert_ne!(kind, EventKind::Stop);
+fn subagent_events_name_their_agent_and_never_look_like_the_main_session_ending() {
+    use klauvie_domain::{Activity, ActivityCategory, EventKind};
+    for provider in [Claude, Codex] {
+        for (name, expected) in [
+            (
+                "SubagentStart",
+                EventKind::Activity(Activity {
+                    category: ActivityCategory::ToolActivity,
+                    tool_name: None,
+                }),
+            ),
+            ("SubagentStop", EventKind::Stop),
+        ] {
+            let body = format!(
+                r#"{{"hook_event_name":"{name}","session_id":"s","turn_id":"t","agent_id":"a","agent_type":"Explore","last_assistant_message":"SYNTHETIC_CONTENT_MARKER","agent_transcript_path":"C:/SYNTHETIC_CONTENT_MARKER"}}"#
+            );
+            let event = parse_hook(provider, body.as_bytes()).unwrap();
+            let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+            assert!(!String::from_utf8_lossy(&encoded).contains("SYNTHETIC_CONTENT_MARKER"));
+            let decoded = klauvie_adapters::decode_observation(&encoded).unwrap();
+            let event = normalized(decoded);
+            assert_eq!(event.kind, expected, "{provider:?} {name}");
+            let within = event.agents.within.expect("the agent is named");
+            assert_eq!(within.id.as_str(), "a");
+            assert_eq!(
+                within.name.as_ref().map(|name| name.as_str()),
+                Some("Explore")
+            );
+            // Without an agent the event says nothing, least of all that the turn ended.
+            let anonymous = parse_hook(
+                provider,
+                format!(r#"{{"hook_event_name":"{name}","session_id":"s"}}"#).as_bytes(),
+            )
+            .unwrap();
+            assert_eq!(normalized(anonymous).kind, EventKind::Unknown);
+        }
+        let interrupt = parse_hook(
+            provider,
+            br#"{"hook_event_name":"Interrupt","session_id":"s","source":"user","reason":"stop"}"#,
+        )
+        .unwrap();
+        assert_eq!(normalized(interrupt).kind, EventKind::Interrupted);
+        // An interrupt that names an agent is not the main turn's: it says nothing.
+        let inside = parse_hook(
+            provider,
+            br#"{"hook_event_name":"Interrupt","session_id":"s","agent_id":"a"}"#,
+        )
+        .unwrap();
+        assert_eq!(normalized(inside).kind, EventKind::Unknown);
     }
     for invalid in [
-        br#"{"provider":"Claude","kind":"SubagentStart"}"#.as_slice(),
-        br#"{"provider":"Claude","kind":"SubagentStop"}"#,
-        br#"{"provider":"Claude","kind":{"PreToolUse":"RequestUserInput"}}"#,
+        br#"{"provider":"Claude","kind":{"PreToolUse":"RequestUserInput"}}"#.as_slice(),
         br#"{"provider":"Codex","kind":{"PermissionRequest":"AskUserQuestion"}}"#,
     ] {
         assert_eq!(

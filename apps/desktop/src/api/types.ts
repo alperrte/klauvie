@@ -292,7 +292,9 @@ export type Capability =
   | 'claudeWrite'
   | 'claudePermissionRequest'
   | 'claudeAskUserQuestion'
-  | 'codexRequestUserInput';
+  | 'codexRequestUserInput'
+  | 'subagents'
+  | 'interrupt';
 export type TrustValidity = 'valid' | 'needsReapproval' | 'unreadable';
 export type ConnectionHealth =
   | 'notChecked'

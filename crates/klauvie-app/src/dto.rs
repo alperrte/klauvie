@@ -562,6 +562,8 @@ pub enum CapabilityView {
     ClaudePermissionRequest,
     ClaudeAskUserQuestion,
     CodexRequestUserInput,
+    Subagents,
+    Interrupt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

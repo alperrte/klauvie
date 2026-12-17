@@ -37,12 +37,14 @@ const MAX_PROJECTS: usize = 32;
 /// The forwarder hooks call, installed next to the desktop executable.
 const FORWARDER: &str = "klauvie-hook.exe";
 
-const CAPABILITIES: [PanelCapability; 5] = [
+const CAPABILITIES: [PanelCapability; 7] = [
     PanelCapability::Stop,
     PanelCapability::ClaudeWrite,
     PanelCapability::ClaudePermissionRequest,
     PanelCapability::ClaudeAskUserQuestion,
     PanelCapability::CodexRequestUserInput,
+    PanelCapability::Subagents,
+    PanelCapability::Interrupt,
 ];
 
 struct Check {
@@ -284,13 +286,20 @@ fn options(provider: Provider) -> Vec<CapabilityOptionView> {
     CAPABILITIES
         .into_iter()
         .filter(|capability| match capability {
-            PanelCapability::Stop => true,
+            PanelCapability::Stop | PanelCapability::Subagents | PanelCapability::Interrupt => true,
             PanelCapability::ClaudeWrite
             | PanelCapability::ClaudePermissionRequest
             | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
             PanelCapability::CodexRequestUserInput => provider == Provider::Codex,
             // Never offered: the contract keeps Codex `PermissionRequest` closed.
             PanelCapability::CodexPermissionRequest => false,
+        })
+        // A capability the contract allows on no surface is not offered at all: it opens only
+        // with a new contract version, after a live test.
+        .filter(|capability| {
+            [PanelSurface::VsCodePanel, PanelSurface::Cli]
+                .into_iter()
+                .any(|surface| production_allowed(provider, surface, *capability))
         })
         .filter_map(|capability| {
             Some(CapabilityOptionView {
@@ -379,6 +388,8 @@ pub fn capability(capability: CapabilityView) -> PanelCapability {
         CapabilityView::ClaudePermissionRequest => PanelCapability::ClaudePermissionRequest,
         CapabilityView::ClaudeAskUserQuestion => PanelCapability::ClaudeAskUserQuestion,
         CapabilityView::CodexRequestUserInput => PanelCapability::CodexRequestUserInput,
+        CapabilityView::Subagents => PanelCapability::Subagents,
+        CapabilityView::Interrupt => PanelCapability::Interrupt,
     }
 }
 
@@ -390,6 +401,8 @@ fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
         PanelCapability::ClaudePermissionRequest => CapabilityView::ClaudePermissionRequest,
         PanelCapability::ClaudeAskUserQuestion => CapabilityView::ClaudeAskUserQuestion,
         PanelCapability::CodexRequestUserInput => CapabilityView::CodexRequestUserInput,
+        PanelCapability::Subagents => CapabilityView::Subagents,
+        PanelCapability::Interrupt => CapabilityView::Interrupt,
         PanelCapability::CodexPermissionRequest => return None,
     })
 }

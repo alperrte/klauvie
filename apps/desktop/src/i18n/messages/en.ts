@@ -379,6 +379,8 @@ export const en = {
   'capability.claudePermissionRequest': 'Permission requests',
   'capability.claudeAskUserQuestion': 'Questions',
   'capability.codexRequestUserInput': 'Codex questions',
+  'capability.subagents': 'Subagents starting and finishing',
+  'capability.interrupt': 'Stopped turns (Interrupt)',
 
   'integrations.health.notChecked.label': 'Not checked.',
   'integrations.health.notChecked.hint': 'Check the connection before approving.',

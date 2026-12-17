@@ -33,6 +33,10 @@ pub enum PanelCapability {
     CodexPermissionRequest,
     /// Codex `request_user_input`. Not allowed by the production contract until live-verified.
     CodexRequestUserInput,
+    /// `SubagentStart` and `SubagentStop`: a named subagent opening and closing.
+    Subagents,
+    /// `Interrupt`: the main turn ended without finishing.
+    Interrupt,
 }
 
 /// Caller attestation for a live-tested configuration dedicated to one panel surface.
@@ -86,7 +90,14 @@ impl PanelTrust {
             return false;
         }
         let capability = match (event.provider, event.kind) {
+            // A stop from within an agent closes that agent only; see `event_capability`.
+            (_, HookKind::Stop | HookKind::SubagentStop | HookKind::SubagentStart)
+                if event.agents.within.is_some() =>
+            {
+                PanelCapability::Subagents
+            }
             (_, HookKind::Stop) => PanelCapability::Stop,
+            (_, HookKind::Interrupt) if event.agents.within.is_none() => PanelCapability::Interrupt,
             (
                 Provider::Claude,
                 HookKind::PreToolUse(Tool::Write) | HookKind::PostToolUse(Tool::Write),
@@ -117,7 +128,15 @@ impl PanelTrust {
 /// Used to withdraw verification after trust narrows, never to grant it; None is untrusted.
 pub(crate) fn event_capability(event: &NormalizedEvent) -> Option<PanelCapability> {
     match (event.provider, event.kind) {
+        (_, EventKind::Stop) if event.agents.within.is_some() => Some(PanelCapability::Subagents),
         (_, EventKind::Stop) => Some(PanelCapability::Stop),
+        (
+            _,
+            EventKind::Activity(Activity {
+                tool_name: None, ..
+            }),
+        ) if event.agents.within.is_some() => Some(PanelCapability::Subagents),
+        (_, EventKind::Interrupted) => Some(PanelCapability::Interrupt),
         (
             Provider::Claude,
             EventKind::Activity(Activity {

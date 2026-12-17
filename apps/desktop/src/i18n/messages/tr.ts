@@ -374,6 +374,8 @@ export const tr: Record<MessageKey, Message> = {
   'capability.claudePermissionRequest': 'İzin istekleri',
   'capability.claudeAskUserQuestion': 'Sorular',
   'capability.codexRequestUserInput': 'Codex soruları',
+  'capability.subagents': 'Alt ajanların başlaması ve bitmesi',
+  'capability.interrupt': 'Durdurulan turlar (Interrupt)',
 
   'integrations.health.notChecked.label': 'Kontrol edilmedi.',
   'integrations.health.notChecked.hint': 'Onaydan önce bağlantıyı kontrol et.',

@@ -55,10 +55,11 @@ pub enum HookKind {
         rate_limited: bool,
     },
     PostModelRequest,
+    /// An interrupt ended the main turn. Claude and Codex fire it in place of `Stop`.
     Interrupt,
-    /// A Codex subagent began. Never a statement about the main session.
+    /// A subagent began. Never a statement about the main session.
     SubagentStart,
-    /// A Codex subagent ended. Never the end of the main turn.
+    /// A subagent ended. Never the end of the main turn.
     SubagentStop,
     Unknown,
 }
@@ -149,9 +150,9 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
             rate_limited: payload.error.as_deref() == Some("rate_limit"),
         },
         (Provider::Codex, "PostModelRequest") => HookKind::PostModelRequest,
-        (Provider::Codex, "Interrupt") => HookKind::Interrupt,
-        (Provider::Codex, "SubagentStart") => HookKind::SubagentStart,
-        (Provider::Codex, "SubagentStop") => HookKind::SubagentStop,
+        (_, "Interrupt") => HookKind::Interrupt,
+        (_, "SubagentStart") => HookKind::SubagentStart,
+        (_, "SubagentStop") => HookKind::SubagentStop,
         _ => HookKind::Unknown,
     };
 

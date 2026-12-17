@@ -141,7 +141,11 @@ impl WriteTransaction<'_> {
 
 pub(crate) fn encode_kind(kind: EventKind) -> (i64, Option<i64>, Option<i64>) {
     match kind {
-        EventKind::Unknown => (0, None, None),
+        // The audit log has no code of its own for an interrupt: its CHECK predates it, and
+        // rebuilding the table would also rebuild every notification that references it.
+        // Events are never replayed, so the row reads back as unclassified; the session's own
+        // state already holds the interrupt's effect.
+        EventKind::Unknown | EventKind::Interrupted => (0, None, None),
         EventKind::Stop => (1, None, None),
         EventKind::Activity(item) => (2, None, Some(category(item.category))),
         EventKind::Attention(kind) => (3, Some(attention(kind)), None),

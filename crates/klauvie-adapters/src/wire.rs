@@ -233,9 +233,6 @@ fn valid_kind(provider: Provider, kind: HookKind) -> bool {
         (
             Provider::Claude,
             HookKind::PostModelRequest
-            | HookKind::Interrupt
-            | HookKind::SubagentStart
-            | HookKind::SubagentStop
             | HookKind::PreToolUse(Tool::ApplyPatch)
             | HookKind::PostToolUse(Tool::ApplyPatch)
             | HookKind::PostToolUseFailure(Tool::ApplyPatch),

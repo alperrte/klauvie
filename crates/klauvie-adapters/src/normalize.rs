@@ -35,8 +35,16 @@ pub fn normalize_observation(
         | HookKind::PostToolUse(tool)
         | HookKind::PostToolUseFailure(tool) => EventKind::Activity(tool_activity(tool)),
         HookKind::StopFailure { rate_limited: true } => EventKind::RateLimited,
-        // A subagent's start or stop says nothing about the main session or its turn.
-        // `Interrupt` stays unmapped until its effect on a pending attention is verified.
+        // A subagent's start and stop name the agent, so they open and close that agent only:
+        // the state machine treats an activity or a `Stop` from within an agent that way, and
+        // neither is ever the end of the main turn. Without an agent they say nothing.
+        HookKind::SubagentStart if hook.agents.within.is_some() => EventKind::Activity(Activity {
+            category: Category::ToolActivity,
+            tool_name: None,
+        }),
+        HookKind::SubagentStop if hook.agents.within.is_some() => EventKind::Stop,
+        // Both providers fire `Interrupt` for the main turn only.
+        HookKind::Interrupt if hook.agents.within.is_none() => EventKind::Interrupted,
         _ => EventKind::Unknown,
     };
     NormalizedEvent {

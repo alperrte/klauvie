@@ -355,3 +355,68 @@ fn health_timeout_and_cancellation_do_not_block_other_checks() {
     let _ = tx.send(());
     assert_eq!(slow.poll().status, ConnectionHealth::Unknown);
 }
+
+/// KL-014G.3 added `SubagentStart`, `SubagentStop`, `Interrupt` and `SessionEnd`. An install from
+/// before them needs repair, and the repair only adds groups: the existing Klauvie groups and the
+/// user's own hooks on the new events stay exactly as they were.
+#[test]
+fn repair_adds_the_lifecycle_events_next_to_existing_and_foreign_hooks() {
+    let (_root, config, exe) = fixture();
+    let path = config.hooks_path();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let mut legacy = read(&path);
+    let new_events = ["SubagentStart", "SubagentStop", "Interrupt", "SessionEnd"];
+    let hooks = legacy["hooks"].as_object_mut().unwrap();
+    for event in new_events {
+        assert!(hooks.shift_remove(event).is_some(), "{event} installed");
+    }
+    let foreign = json!([{"hooks":[{"type":"command","command":"users-own-session-end"}]}]);
+    hooks.insert("SessionEnd".into(), foreign.clone());
+    hooks.insert(
+        "SessionStart".into(),
+        json!([{"hooks":[{"type":"command","command":"users-own-start"}]}]),
+    );
+    let legacy_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+    fs::write(&path, &legacy_bytes).unwrap();
+
+    let repair = HookPlan::prepare(&config, Action::Repair, &exe, &[]).unwrap();
+    assert!(repair.changes_file());
+    let Change::Updated {
+        backup: Some(backup),
+    } = repair.apply(true).unwrap()
+    else {
+        panic!("missing backup");
+    };
+    assert_eq!(fs::read(backup).unwrap(), legacy_bytes);
+    let repaired = read(&path);
+    for (event, groups) in legacy["hooks"].as_object().unwrap() {
+        let now = repaired["hooks"][event].as_array().unwrap();
+        // Every group that was there is still there, unchanged and in its place.
+        assert_eq!(
+            &now[..groups.as_array().unwrap().len()],
+            groups.as_array().unwrap()
+        );
+    }
+    assert_eq!(repaired["hooks"]["SessionEnd"][0], foreign[0]);
+    assert_eq!(repaired["hooks"]["SessionEnd"].as_array().unwrap().len(), 2);
+    for event in new_events {
+        let groups = repaired["hooks"][event].as_array().unwrap();
+        assert_eq!(
+            groups.last().unwrap(),
+            &repaired["hooks"]["Stop"].as_array().unwrap()[0],
+            "{event} uses the same managed group"
+        );
+    }
+    assert!(
+        repaired["hooks"]["SessionStart"].as_array().unwrap().len() == 1,
+        "Klauvie adds no SessionStart hook"
+    );
+    assert!(
+        !HookPlan::prepare(&config, Action::Repair, &exe, &[])
+            .unwrap()
+            .changes_file()
+    );
+}

@@ -1,8 +1,8 @@
 use std::{fmt, time::SystemTime};
 
 use klauvie_domain::{
-    ActivityObservation, AgentState, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent, Session,
-    SessionKey, SessionLifecycle, SessionMetadata, TurnId,
+    ActivityObservation, AgentState, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent, Provider,
+    Session, SessionKey, SessionLifecycle, SessionMetadata, TurnId,
 };
 
 use crate::NotificationKind;
@@ -176,9 +176,16 @@ impl SessionStateMachine {
                 let may_replace = !matches!(next, AgentState::NeedsAttention(_))
                     || order == EventOrder::InOrder
                     || resolves_attention;
-                // The provider's in-flight list replaces the old one. Without a list the old one
-                // is dropped too: keeping it would show agents nobody vouches for any more.
-                self.session.agents = event.agents.background.clone().unwrap_or_default();
+                // The provider's in-flight list replaces the old one. Claude reports one when it
+                // can; without it the old list is dropped, as keeping it would show agents nobody
+                // vouches for any more. Codex never reports a list: its subagents are opened and
+                // closed only by their own `SubagentStart` and `SubagentStop`, so the ones still
+                // open stay, and the main turn pausing for them is not a finish.
+                match &event.agents.background {
+                    Some(background) => self.session.agents = background.clone(),
+                    None if event.provider == Provider::Codex => {}
+                    None => self.session.agents.clear(),
+                }
                 if self.session.agents.is_empty() {
                     if may_replace {
                         next = AgentState::ReadyToReview;
@@ -227,6 +234,23 @@ impl SessionStateMachine {
                     self.attention_turn = event.turn.clone();
                 }
                 Some(NotificationKind::NeedsAttention(kind))
+            }
+            // The user, a denied permission or a rewind ended the main turn. Nothing finished, so
+            // nothing notifies. Like a `Stop`, it resolves the attention of its own turn, and of
+            // any turn when it names none: an interrupt closes the open dialog with the turn.
+            EventKind::Interrupted => {
+                let resolves_attention = event.turn.is_none() || event.turn == self.attention_turn;
+                if !matches!(next, AgentState::NeedsAttention(_))
+                    || order == EventOrder::InOrder
+                    || resolves_attention
+                {
+                    next = if self.session.agents.is_empty() {
+                        AgentState::ReadyToReview
+                    } else {
+                        AgentState::ActivityObserved
+                    };
+                }
+                None
             }
             EventKind::SessionEnd if order == EventOrder::InOrder => {
                 self.session.lifecycle = SessionLifecycle::Ended;

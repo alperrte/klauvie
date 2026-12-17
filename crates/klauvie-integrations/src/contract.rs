@@ -18,13 +18,15 @@ pub enum PanelSurface {
     Cli,
 }
 
-pub(crate) const ALL_CAPABILITIES: [PanelCapability; 6] = [
+pub(crate) const ALL_CAPABILITIES: [PanelCapability; 8] = [
     PanelCapability::Stop,
     PanelCapability::ClaudeWrite,
     PanelCapability::ClaudePermissionRequest,
     PanelCapability::ClaudeAskUserQuestion,
     PanelCapability::CodexPermissionRequest,
     PanelCapability::CodexRequestUserInput,
+    PanelCapability::Subagents,
+    PanelCapability::Interrupt,
 ];
 
 /// Contract version 2. `Stop` from a VS Code panel is live-verified for both providers.
@@ -46,6 +48,8 @@ pub fn production_allowed(
             | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
             PanelCapability::CodexRequestUserInput => provider == Provider::Codex,
             PanelCapability::CodexPermissionRequest => false,
+            // Not verified yet: closed for both providers until a live test opens them.
+            PanelCapability::Subagents | PanelCapability::Interrupt => false,
         }
 }
 
@@ -71,6 +75,8 @@ fn capability_bit(capability: PanelCapability) -> u16 {
         PanelCapability::ClaudeAskUserQuestion => 8,
         PanelCapability::CodexPermissionRequest => 16,
         PanelCapability::CodexRequestUserInput => 32,
+        PanelCapability::Subagents => 64,
+        PanelCapability::Interrupt => 128,
     }
 }
 
@@ -141,6 +147,8 @@ mod tests {
                                         capability,
                                         PanelCapability::CodexPermissionRequest
                                             | PanelCapability::CodexRequestUserInput
+                                            | PanelCapability::Subagents
+                                            | PanelCapability::Interrupt
                                     ))),
                         "{provider:?} {surface:?} {capability:?}"
                     );
@@ -201,12 +209,12 @@ mod tests {
 
     #[test]
     fn codes_round_trip_and_reject_unknown_values() {
-        for bits in 1..=63 {
+        for bits in 1..=255 {
             let decoded = decode_capabilities(bits).unwrap();
             assert_eq!(encode_capabilities(&decoded), bits);
         }
         assert_eq!(decode_capabilities(0), None);
-        assert_eq!(decode_capabilities(64), None);
+        assert_eq!(decode_capabilities(256), None);
         assert_eq!(decode_capabilities(u16::MAX), None);
         for surface in [PanelSurface::VsCodePanel, PanelSurface::Cli] {
             assert_eq!(decode_surface(encode_surface(surface)), Some(surface));

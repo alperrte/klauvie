@@ -185,3 +185,110 @@ fn session_end_clears_running_agents() {
     fixture.ingest(end);
     assert_eq!(fixture.agent_ids(), ["a1"]);
 }
+
+/// What `SubagentStart` normalizes to: an activity from within the named agent.
+fn subagent_start(second: u64, id: &str) -> NormalizedEvent {
+    event(
+        EventKind::Activity(Activity {
+            category: ActivityCategory::ToolActivity,
+            tool_name: None,
+        }),
+        second,
+        AgentReport {
+            within: Some(agent(id, Some("Explore"))),
+            background: None,
+        },
+    )
+}
+
+/// What `SubagentStop` normalizes to: a stop from within the named agent.
+fn subagent_stop(second: u64, id: &str) -> NormalizedEvent {
+    event(
+        EventKind::Stop,
+        second,
+        AgentReport {
+            within: Some(agent(id, Some("Explore"))),
+            background: None,
+        },
+    )
+}
+
+fn codex(mut event: NormalizedEvent) -> NormalizedEvent {
+    event.provider = Provider::Codex;
+    event
+}
+
+#[test]
+fn a_foreground_subagent_opens_and_closes_under_its_parent_without_a_finish() {
+    let mut fixture = Fixture::new();
+    assert_eq!(fixture.ingest(subagent_start(1, "a1")), None);
+    assert_eq!(fixture.agent_ids(), ["a1"]);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.ingest(subagent_stop(2, "a1")), None);
+    assert!(fixture.agent_ids().is_empty());
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    // Only the main turn's own Stop finishes it.
+    assert_eq!(
+        fixture.ingest(stop(3, Some(Vec::new()))),
+        Some(NotificationKind::ReadyToReview)
+    );
+}
+
+#[test]
+fn a_codex_stop_never_finishes_while_its_subagent_runs() {
+    let mut fixture = Fixture::new();
+    fixture.key = codex(stop(0, None)).session_key().unwrap();
+    fixture.ingest(codex(subagent_start(1, "c1")));
+    // Codex reports no in-flight list. The open subagent keeps the session working, silently.
+    assert_eq!(fixture.ingest(codex(stop(2, None))), None);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.agent_ids(), ["c1"]);
+    // The subagent's own stop is not a finish either.
+    assert_eq!(fixture.ingest(codex(subagent_stop(3, "c1"))), None);
+    assert!(fixture.agent_ids().is_empty());
+    assert_eq!(
+        fixture.ingest(codex(stop(4, None))),
+        Some(NotificationKind::ReadyToReview)
+    );
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+}
+
+#[test]
+fn an_interrupt_ends_the_turn_silently_and_closes_its_dialog() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(
+        EventKind::Attention(AttentionKind::Permission),
+        1,
+        AgentReport::default(),
+    ));
+    let mut interrupt = event(EventKind::Interrupted, 2, AgentReport::default());
+    interrupt.turn = None;
+    assert_eq!(fixture.ingest(interrupt), None);
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+}
+
+#[test]
+fn an_interrupt_of_another_turn_leaves_the_dialog_and_running_agents_keep_working() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(
+        EventKind::Attention(AttentionKind::Question),
+        1,
+        AgentReport::default(),
+    ));
+    let mut other = event(EventKind::Interrupted, 2, AgentReport::default());
+    other.turn = Some(TurnId::new("turn-0").unwrap());
+    assert_eq!(fixture.ingest(other), None);
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+
+    let mut fixture = Fixture::new();
+    fixture.ingest(stop(1, Some(vec![agent("a1", None)])));
+    assert_eq!(
+        fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default())),
+        None
+    );
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.agent_ids(), ["a1"]);
+}

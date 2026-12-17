@@ -34,6 +34,8 @@ const CAPABILITY_KEY = {
   claudePermissionRequest: 'capability.claudePermissionRequest',
   claudeAskUserQuestion: 'capability.claudeAskUserQuestion',
   codexRequestUserInput: 'capability.codexRequestUserInput',
+  subagents: 'capability.subagents',
+  interrupt: 'capability.interrupt',
 } as const satisfies Record<Capability, MessageKey>;
 
 export function capabilityLabel(t: Translate, capability: Capability): string {

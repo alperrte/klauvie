@@ -1650,7 +1650,8 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
     // one with a capability bit this version does not know.
     let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
     let directory = narrowed.directory.to_str().unwrap();
-    for (provider, id, capabilities) in [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 64)]
+    for (provider, id, capabilities) in
+        [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 256)]
     {
         raw.execute(
             "INSERT INTO panel_trust VALUES (?4, ?1, 1, 1, ?2, 2, 0, ?3)",

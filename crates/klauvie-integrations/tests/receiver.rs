@@ -295,3 +295,69 @@ fn codex_panel_question_needs_its_own_approval_and_a_stop_alone_is_p2() {
         ]
     );
 }
+
+/// Subagent and interrupt hooks change state only under their own approval. `Stop` alone never
+/// lets a subagent's stop, or an interrupt, through.
+#[test]
+fn subagent_and_interrupt_hooks_are_live_only_under_their_own_approval() {
+    let id = configuration_from_argument(&"5".repeat(64)).unwrap();
+    let run = |capabilities: Vec<PanelCapability>, steps: &[(&str, &str)]| {
+        let trust = PanelTrust::approve(Provider::Claude, id.clone(), capabilities, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        let notices: Vec<_> = steps
+            .iter()
+            .map(|(name, extra)| {
+                let body = format!(
+                    r#"{{"hook_event_name":"{name}","session_id":"synthetic-claude"{extra}}}"#
+                );
+                let mut event = parse_hook(Provider::Claude, body.as_bytes()).unwrap();
+                event.configuration = Some(id.clone());
+                let result =
+                    receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+                assert_eq!(result.ack, Ack::Accepted);
+                result.notification.map(|notice| notice.kind)
+            })
+            .collect();
+        let session = receiver
+            .registry()
+            .sessions()
+            .next()
+            .map(|s| s.session.clone())
+            .unwrap();
+        (notices, session)
+    };
+    let agent = r#","agent_id":"agent-1","agent_type":"Explore""#;
+    let steps = [("SubagentStart", agent), ("SubagentStop", agent)];
+
+    let (notices, session) = run(vec![PanelCapability::Stop], &steps[..1]);
+    assert_eq!(notices, [None]);
+    assert!(session.agents.is_empty());
+    assert_eq!(session.state, AgentState::Unknown);
+
+    let both = vec![PanelCapability::Stop, PanelCapability::Subagents];
+    let (notices, session) = run(both.clone(), &steps[..1]);
+    assert_eq!(notices, [None]);
+    assert_eq!(session.agents.len(), 1);
+    assert_eq!(session.agents[0].id.as_str(), "agent-1");
+    assert_eq!(session.state, AgentState::ActivityObserved);
+
+    let (notices, session) = run(both.clone(), &steps);
+    assert_eq!(
+        notices,
+        [None, None],
+        "a subagent stopping is never a finish"
+    );
+    assert!(session.agents.is_empty());
+    assert_eq!(session.state, AgentState::ActivityObserved);
+
+    let interrupt = [("Interrupt", r#","source":"user","reason":"stop""#)];
+    let (notices, session) = run(both, &interrupt);
+    assert_eq!(notices, [None]);
+    assert_eq!(session.state, AgentState::Unknown);
+    let (notices, session) = run(
+        vec![PanelCapability::Stop, PanelCapability::Interrupt],
+        &interrupt,
+    );
+    assert_eq!(notices, [None], "an interrupt is never a finish");
+    assert_eq!(session.state, AgentState::ReadyToReview);
+}
