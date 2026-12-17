@@ -13,6 +13,8 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "check:dist": "node scripts/check-dist.mjs",
+    "notices": "node scripts/third-party-notices.mjs",
+    "check:notices": "node scripts/third-party-notices.mjs --check",
     "tauri": "tauri",
     "test:e2e": "npm run build && playwright test"
   },

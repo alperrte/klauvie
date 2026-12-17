@@ -59,3 +59,9 @@ After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e fea
 ## Distribution check
 
 `npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, unlicensed) are present. To produce a clean candidate build, temporarily move the folder aside, build and run the check (expected result: `check-dist: ok`), then restore it. Recordings are never committed or shipped.
+
+## Third-party notices (KL-014G.3)
+
+`THIRD_PARTY_NOTICES.txt` at the repository root lists every third-party package that ships in Klauvie and reproduces each distinct licence text once. `npm run notices` (from `apps/desktop`) generates it offline from the installed npm production dependencies and from `cargo metadata` for the normal dependencies of `klauvie-desktop` and `klauvie-hook` on `x86_64-pc-windows-msvc`. The bundle ships it with `LICENSE` through `bundle.resources` in `tauri.conf.json`.
+
+Before a release candidate, and whenever `package-lock.json` or `Cargo.lock` changes, run `npm run check:notices`; it fails when the file is stale. It is not a CI step because the front-end CI job has no Rust toolchain.
