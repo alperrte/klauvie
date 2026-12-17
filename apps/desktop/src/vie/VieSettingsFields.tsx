@@ -1,5 +1,5 @@
 import { Volume2 } from 'lucide-react';
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import fallbackSrc from '../assets/vie/vie-fallback.webp';
 import { Button } from '../components/ui/Button';
@@ -16,17 +16,14 @@ import {
 import { VieDemoList } from './VieDemoList';
 import { hasVoice, previewSpeech, type Speech } from './voice';
 
-type Flag = 'voice' | 'easterEggs' | 'mouseTracking' | 'reducedMotion' | 'threeD';
+// Vie's personal settings (design/VIE_SETTINGS.md §1–§4), as fields the Settings screen places in
+// its groups. Every change applies at once, in this window and the popup, and stays on this
+// computer only.
 
-const FLAGS: readonly { flag: Flag; hint: boolean }[] = [
-  { flag: 'voice', hint: true },
-  { flag: 'easterEggs', hint: false },
-  { flag: 'mouseTracking', hint: true },
-  { flag: 'reducedMotion', hint: true },
-  { flag: 'threeD', hint: true },
-];
+export type VieFlag = 'voice' | 'easterEggs' | 'mouseTracking' | 'reducedMotion' | 'threeD';
 
-function Switch({
+/** A plain checkbox drawn as a switch, with its label and an optional hint. */
+export function SettingSwitch({
   checked,
   onChange,
   label,
@@ -59,30 +56,42 @@ function Switch({
   );
 }
 
-/**
- * Vie's personal settings (design/VIE_SETTINGS.md §1–§4), shown in the side panel. Every change
- * applies at once, in this window and the popup, and stays on this computer only.
- *
- * The screen follows VIE_SETTINGS.md §6 in the app's tokens; its final design is not approved yet.
- */
-export function VieSettingsPanel() {
+/** One of Vie's on/off settings. Reduce motion says so when the system already asks for it. */
+export function VieFlagSwitch({ flag }: { flag: VieFlag }) {
   const { t } = useI18n();
   const settings = useVieSettings();
   const systemReduced = useReducedMotion();
+  const hint =
+    flag === 'reducedMotion' && systemReduced
+      ? t('vieSettings.systemReduced')
+      : flag === 'easterEggs'
+        ? null
+        : t(`vieSettings.${flag}Hint`);
+  return (
+    <SettingSwitch
+      checked={settings[flag]}
+      onChange={(next) => setVieSettings({ [flag]: next } as Partial<VieSettings>)}
+      label={t(`vieSettings.${flag}`)}
+      hint={hint}
+    />
+  );
+}
+
+/** The still Vie with the slogan and a live greeting, then the nickname field. */
+export function VieNicknameField() {
+  const { t } = useI18n();
+  const settings = useVieSettings();
   const nicknameId = useId();
   const nicknameHintId = useId();
-  const activityName = useId();
   // What the user is typing while the field has focus; the stored nickname is its cleaned form
   // (empty falls back to the default), shown again once the field loses focus.
   const [draft, setDraft] = useState<string | null>(null);
-
-  const set = (patch: Partial<VieSettings>) => setVieSettings(patch);
   const greeting = t('desk.greeting', { nickname: settings.nickname });
 
   return (
-    <div className="vset">
+    <>
       <figure className="vset-hero">
-        {/* A still picture: the drawer never starts a second 3D renderer. */}
+        {/* A still picture: the settings never start a second 3D renderer. */}
         <img className="vset-vie" src={fallbackSrc} alt="" draggable={false} />
         <figcaption className="vset-hero-text">
           <span className="vset-slogan">{t('vieSettings.slogan')}</span>
@@ -92,13 +101,12 @@ export function VieSettingsPanel() {
           </span>
         </figcaption>
       </figure>
-
-      <section className="vset-group" aria-labelledby={nicknameId}>
-        <label id={nicknameId} htmlFor={`${nicknameId}-input`} className="vset-legend">
+      <div className="vset-group">
+        <label htmlFor={nicknameId} className="vset-legend">
           {t('vieSettings.nickname')}
         </label>
         <input
-          id={`${nicknameId}-input`}
+          id={nicknameId}
           className="vset-input"
           type="text"
           value={draft ?? settings.nickname}
@@ -110,63 +118,46 @@ export function VieSettingsPanel() {
           onBlur={() => setDraft(null)}
           onChange={(event) => {
             setDraft(event.target.value);
-            set({ nickname: cleanNickname(event.target.value) });
+            setVieSettings({ nickname: cleanNickname(event.target.value) });
           }}
         />
         <p id={nicknameHintId} className="vset-hint">
           {t('vieSettings.nicknameHint')}
         </p>
-      </section>
+      </div>
+    </>
+  );
+}
 
-      <fieldset className="vset-group">
-        <legend className="vset-legend">{t('vieSettings.activity')}</legend>
-        <div className="vset-modes">
-          {VIE_ACTIVITIES.map((activity) => (
-            <label key={activity} className="vset-mode">
-              <input
-                type="radio"
-                name={activityName}
-                value={activity}
-                checked={settings.activity === activity}
-                onChange={() => set({ activity })}
-              />
-              <span className="vset-mode-name">{t(`vieSettings.activity.${activity}`)}</span>
-              <span className="vset-hint">{t(`vieSettings.activity.${activity}Hint`)}</span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
-
-      <fieldset className="vset-group">
-        <legend className="vset-legend">{t('vieSettings.options')}</legend>
-        {FLAGS.map(({ flag, hint }) => (
-          <Fragment key={flag}>
-            <Switch
-              checked={settings[flag]}
-              onChange={(next) => set({ [flag]: next })}
-              label={t(`vieSettings.${flag}`)}
-              hint={
-                flag === 'reducedMotion' && systemReduced
-                  ? t('vieSettings.systemReduced')
-                  : hint
-                    ? t(
-                        `vieSettings.${flag}Hint` as `vieSettings.${Exclude<Flag, 'easterEggs'>}Hint`,
-                      )
-                    : null
-              }
+/** Calm, Balanced or Playful, as three small cards. */
+export function VieActivityField() {
+  const { t } = useI18n();
+  const settings = useVieSettings();
+  const name = useId();
+  return (
+    <fieldset className="vset-group">
+      <legend className="vset-legend">{t('vieSettings.activity')}</legend>
+      <div className="vset-modes">
+        {VIE_ACTIVITIES.map((activity) => (
+          <label key={activity} className="vset-mode">
+            <input
+              type="radio"
+              name={name}
+              value={activity}
+              checked={settings.activity === activity}
+              onChange={() => setVieSettings({ activity })}
             />
-            {flag === 'voice' ? <VoiceControls /> : null}
-          </Fragment>
+            <span className="vset-mode-name">{t(`vieSettings.activity.${activity}`)}</span>
+            <span className="vset-hint">{t(`vieSettings.activity.${activity}Hint`)}</span>
+          </label>
         ))}
-      </fieldset>
-
-      <VieDemoList reduced={motionRules(settings, systemReduced).reduced} />
-    </div>
+      </div>
+    </fieldset>
   );
 }
 
 /** Volume and the sample line, under the voice switch. The sample plays only on a press. */
-function VoiceControls() {
+export function VoiceControls() {
   const { t, percent, locale } = useI18n();
   const settings = useVieSettings();
   const volumeId = useId();
@@ -175,7 +166,6 @@ function VoiceControls() {
   const playing = useRef<Speech | null>(null);
   useEffect(() => () => playing.current?.stop(), []);
   const recordings = hasVoice();
-  const value = Math.round(settings.volume * 100);
   const reason = !settings.voice
     ? t('vieSettings.voicePreviewOff')
     : !recordings
@@ -192,7 +182,7 @@ function VoiceControls() {
           min={0}
           max={100}
           step={5}
-          value={value}
+          value={Math.round(settings.volume * 100)}
           disabled={!settings.voice}
           aria-valuetext={percent(settings.volume)}
           onChange={(event) => setVieSettings({ volume: Number(event.target.value) / 100 })}
@@ -225,6 +215,17 @@ function VoiceControls() {
           {reason ?? status}
         </span>
       </div>
+    </div>
+  );
+}
+
+/** "Try the animations" in the side panel of the Sessions screen, next to the desk Vie. */
+export function VieDemoPanel() {
+  const settings = useVieSettings();
+  const systemReduced = useReducedMotion();
+  return (
+    <div className="vset">
+      <VieDemoList reduced={motionRules(settings, systemReduced).reduced} />
     </div>
   );
 }

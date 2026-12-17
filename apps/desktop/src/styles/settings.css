@@ -1,0 +1,38 @@
+/*
+ * Settings screen (KL-014G.2 §26): one card per group, in the same surface as the integration
+ * cards. The fields reuse Vie's settings classes (vie.css).
+ */
+
+.settings {
+  display: grid;
+  gap: 16px;
+  max-width: 680px;
+}
+.settings-group {
+  padding: 16px 18px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.settings-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-card-title);
+  font-weight: 700;
+}
+.settings .vset-group + .vset-group {
+  padding-top: 16px;
+}
+.settings .vset-modes.settings-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.settings-try {
+  justify-items: start;
+}
+.settings-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-primary);
+}

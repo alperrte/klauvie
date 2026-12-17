@@ -5,10 +5,10 @@ import type { DashboardView, Receipt, SectionKind, SessionRef } from './api/type
 import { useDashboard } from './api/useDashboard';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
-import { VieSettingsButton } from './components/shell/VieSettingsButton';
 import type { DrawerFocus, OpenSession } from './components/dashboard/types';
 import { History } from './components/history/History';
 import { Integrations } from './components/integrations/Integrations';
+import { Settings } from './components/settings/Settings';
 import { Notifications, type FocusRequest } from './components/notifications/Notifications';
 import { useTrust } from './components/integrations/useTrust';
 import { Header } from './components/shell/Header';
@@ -18,7 +18,7 @@ import { Sidebar, type ShellView } from './components/shell/Sidebar';
 import { StartupFailed } from './components/shell/StartupFailed';
 import { SystemStrip } from './components/shell/SystemStrip';
 import { Drawer, DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
-import { VieSettingsPanel } from './vie/VieSettingsPanel';
+import { VieDemoPanel } from './vie/VieSettingsFields';
 import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
 import { unreadTotal } from './lib/center';
 import { deskTones } from './lib/paper';
@@ -41,6 +41,7 @@ const NAV_TITLE = {
   sessions: 'nav.sessions',
   history: 'nav.history',
   integrations: 'nav.integrations',
+  settings: 'nav.settings',
 } as const satisfies Record<ShellView, MessageKey>;
 
 const loadFailed = (t: Translate): StripItem => ({
@@ -125,13 +126,16 @@ function Shell() {
   const now = useNow();
   const compact = useMediaQuery(NARROW_QUERY);
   const [screen, setScreen] = useState<ShellView>('sessions');
+  // Settings has a back button; it returns to the screen it was opened from.
+  const [previous, setPrevious] = useState<ShellView>('sessions');
   const [selection, setSelection] = useState<Selection | null>(null);
   // The pending count the user acknowledged; a different count asks again.
   const [acknowledgedCount, setAcknowledgedCount] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   // The notification history is one of the two things the side panel can show, never both.
   const [historyOpen, setHistoryOpen] = useState(false);
-  // Vie's settings take the side panel the same way (KL-014G).
+  // The animation previews (opened from Settings) take the side panel the same way, next to the
+  // desk Vie that plays them.
   const [vieOpen, setVieOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
   const openFromPopup = useCallback((receipt: Receipt) => {
@@ -189,15 +193,6 @@ function Shell() {
     setVieOpen(false);
     setHistoryOpen(true);
   };
-  const toggleVie = () => {
-    if (vieOpen) {
-      setVieOpen(false);
-      return;
-    }
-    setSelection(null);
-    closeHistory();
-    setVieOpen(true);
-  };
   const onChanged = useCallback(() => void refresh(), [refresh]);
   const showMoreOf = useCallback(
     async (sections: readonly SectionKind[]) => {
@@ -229,22 +224,32 @@ function Shell() {
   };
 
   const navigate = (next: ShellView) => {
+    if (next === 'settings' && screen !== 'settings') setPrevious(screen);
     setScreen(next);
     setFocusRequest(null);
-    // The side panels belong to the Sessions screen.
-    if (next === 'integrations') {
+    // The side panels belong to the Sessions and History screens.
+    if (next === 'integrations' || next === 'settings') {
       setSelection(null);
       setHistoryOpen(false);
-      setVieOpen(false);
-      void trust.reload();
     }
+    setVieOpen(false);
+    if (next === 'integrations') void trust.reload();
   };
+  const tryAnimations = () => {
+    setScreen('sessions');
+    setSelection(null);
+    closeHistory();
+    setVieOpen(true);
+  };
+  // A screen that has its own content, whatever the runtime is doing.
+  const standalone = screen === 'integrations' || screen === 'settings';
 
   const strip: StripItem[] = view ? stripItems(t, view, pendingAcknowledged) : [];
   if (error) strip.unshift(view ? staleView(t) : loadFailed(t));
 
   const content = () => {
     if (screen === 'integrations') return <Integrations state={trust} />;
+    if (screen === 'settings') return <Settings onTryAnimations={tryAnimations} />;
     if (view && isStartupFailure(view)) {
       return (
         <StartupFailed
@@ -282,7 +287,7 @@ function Shell() {
   };
 
   const historyDrawer =
-    screen !== 'integrations' && historyOpen && view && !starting ? (
+    !standalone && historyOpen && view && !starting ? (
       <Drawer
         open
         onClose={closeHistory}
@@ -303,22 +308,22 @@ function Shell() {
     ) : null;
 
   const vieDrawer =
-    screen !== 'integrations' && vieOpen ? (
+    screen === 'sessions' && vieOpen ? (
       <Drawer
         open
         onClose={() => setVieOpen(false)}
-        title={t('vieSettings.title')}
+        title={t('vieSettings.demo.title')}
         sessionKey="vie"
         closeLabel={t('common.closePanel')}
       >
-        <VieSettingsPanel />
+        <VieDemoPanel />
       </Drawer>
     ) : null;
 
   const drawer =
     historyDrawer ??
     vieDrawer ??
-    (screen !== 'integrations' && selection && view ? (
+    (!standalone && selection && view ? (
       <SessionDrawer
         target={selection.ref}
         focus={selection.focus}
@@ -331,7 +336,7 @@ function Shell() {
       />
     ) : null);
 
-  const showPicker = screen !== 'integrations' && view !== null && !starting;
+  const showPicker = !standalone && view !== null && !starting;
 
   return (
     <PaperTonesContext value={tones}>
@@ -342,12 +347,10 @@ function Shell() {
             title={t(NAV_TITLE[screen])}
             chip={view ? chipFor(t, view.health) : null}
             compact={compact}
+            onBack={screen === 'settings' ? () => navigate(previous) : undefined}
             bell={
               showPicker ? (
-                <>
-                  <VieSettingsButton open={vieOpen} onToggle={toggleVie} />
-                  <NotificationBell unread={unread} open={historyOpen} onToggle={toggleHistory} />
-                </>
+                <NotificationBell unread={unread} open={historyOpen} onToggle={toggleHistory} />
               ) : undefined
             }
             provider={
