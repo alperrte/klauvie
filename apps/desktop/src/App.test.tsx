@@ -99,6 +99,31 @@ describe('App shell', () => {
     expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
   });
 
+  it('moves finished sessions to the history screen in the sidebar', async () => {
+    const user = userEvent.setup();
+    const ended = session({
+      sessionId: 's-end',
+      projectName: 'eski-proje',
+      projectKey: 'c:\\work\\eski-proje',
+      lifecycle: 'ended',
+    });
+    backend(
+      dashboard({
+        sections: { waiting: [waiting], other: [ended] },
+        sessionCounts: counts([waiting, ended]),
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByRole('article', { name: 'klauvie' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'eski-proje' })).toBeNull();
+
+    const nav = screen.getByRole('navigation', { name: 'Ana gezinme' });
+    await user.click(within(nav).getByRole('button', { name: 'Geçmiş oturumlar' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Geçmiş oturumlar' })).toBeVisible();
+    expect(screen.getByRole('article', { name: 'eski-proje' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'klauvie' })).toBeNull();
+  });
+
   it('hides the pending summary once acknowledged and restores it on failure', async () => {
     const user = userEvent.setup();
     let fail = true;

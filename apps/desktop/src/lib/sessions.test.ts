@@ -1,15 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
 import { i18nFor } from '../i18n';
-import { MINUTE, NOW, notification, session } from '../test/factories';
+import { MINUTE, NOW, dashboard, notification, session } from '../test/factories';
 import {
   agentName,
+  byUrgency,
   cardTime,
+  currentSessions,
   deskNotes,
   drawerTime,
+  historySessions,
+  isCurrent,
   isStillWaiting,
   lastKnownLabel,
+  matchesSearch,
   notificationStatus,
+  projectGroups,
   providerTotals,
   sessionKey,
   sessionName,
@@ -357,5 +363,81 @@ describe('counts', () => {
 
   it('counts live waiting sessions only for the badge', () => {
     expect(waitingTotal(counts)).toBe(2);
+  });
+});
+
+describe('open sessions and history', () => {
+  const live = session({ sessionId: 'live', state: { kind: 'unknown' } });
+  const ended = session({ sessionId: 'ended', lifecycle: 'ended' });
+  const endedLive = session({ sessionId: 'ended-live', lifecycle: 'ended' });
+  const stale = session({ sessionId: 'stale', state: { kind: 'unknown' }, freshness: 'lastKnown' });
+
+  it('counts only an observed, live-verified session as open', () => {
+    expect(isCurrent(live)).toBe(true);
+    expect(isCurrent(ended)).toBe(false);
+    expect(isCurrent(stale)).toBe(false);
+  });
+
+  it('splits the other section between the open list and the history', () => {
+    const waiting = session({ sessionId: 'waiting' });
+    const view = dashboard({
+      sections: { waiting: [waiting], other: [live, ended, stale] },
+    });
+    expect(currentSessions(view).map((s) => s.sessionId)).toEqual(['waiting', 'live']);
+    expect(historySessions(view).map((s) => s.sessionId)).toEqual(['ended', 'stale']);
+    expect(historySessions(dashboard({ sections: { other: [endedLive] } }))).toHaveLength(1);
+  });
+
+  it('orders by urgency, then by the newest sight', () => {
+    const review = session({ sessionId: 'review', state: { kind: 'readyToReview' } });
+    const busy = session({ sessionId: 'busy', state: { kind: 'activityObserved' } });
+    const older = session({ sessionId: 'older', lastSeenAt: NOW - 60 * MINUTE });
+    const newer = session({ sessionId: 'newer', lastSeenAt: NOW });
+    expect([busy, live, review, older, newer].sort(byUrgency).map((s) => s.sessionId)).toEqual([
+      'newer',
+      'older',
+      'review',
+      'busy',
+      'live',
+    ]);
+  });
+});
+
+describe('projectGroups', () => {
+  it('groups by folder and numbers namesakes by folder, whatever the order', () => {
+    const a = session({ sessionId: 'a', projectName: 'app', projectKey: 'c:\\b\\app' });
+    const b = session({ sessionId: 'b', projectName: 'app', projectKey: 'c:\\a\\app' });
+    const c = session({ sessionId: 'c', projectName: 'app', projectKey: 'c:\\b\\app' });
+    const other = session({ sessionId: 'd', projectName: 'api', projectKey: 'c:\\api' });
+    const groups = projectGroups(tr, [a, b, c, other]);
+    expect(groups.map((g) => [g.title, g.sessions.map((s) => s.sessionId)])).toEqual([
+      ['app (2)', ['a', 'c']],
+      ['app (1)', ['b']],
+      ['api', ['d']],
+    ]);
+  });
+
+  it('keeps sessions without a folder apart by name and marks unnamed ones', () => {
+    const unnamed = session({ sessionId: 'x', projectName: null, projectKey: null });
+    const groups = projectGroups(tr, [unnamed]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0]!.unnamed).toBe(true);
+    expect(groups[0]!.key).toBe('unknown:');
+  });
+});
+
+describe('matchesSearch', () => {
+  const named = session({ projectName: 'IŞIK', name: 'Ödeme akışı' });
+
+  it('matches project, session name and provider, ignoring case in the language', () => {
+    expect(matchesSearch(tr, named, 'Claude Code', 'ışık')).toBe(true);
+    expect(matchesSearch(tr, named, 'Claude Code', 'ÖDEME')).toBe(true);
+    expect(matchesSearch(tr, named, 'Claude Code', 'claude')).toBe(true);
+    expect(matchesSearch(tr, named, 'Claude Code', 'codex')).toBe(false);
+  });
+
+  it('matches everything on a blank query and never the session id', () => {
+    expect(matchesSearch(tr, named, 'Claude Code', '   ')).toBe(true);
+    expect(matchesSearch(tr, named, 'Claude Code', 'a3f9c2d1')).toBe(false);
   });
 });

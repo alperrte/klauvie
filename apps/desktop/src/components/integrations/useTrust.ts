@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, toAppError } from '../../api/client';
-import type { AppError, SessionView, Surface, TrustView } from '../../api/types';
+import type { AppError, TrustView } from '../../api/types';
 
 /** A running connection check is polled until it settles; the backend bounds its duration. */
 export const CHECK_POLL_MS = 500;
@@ -65,17 +65,4 @@ export function useTrust(): TrustState {
   }, [checking, reload]);
 
   return { trust, error, reload, apply };
-}
-
-/** The declared surface of an approved configuration. A declaration, never a domain fact. */
-export function declaredSurface(trust: TrustView | null) {
-  const surfaces = new Map<string, Surface>();
-  for (const record of trust?.records ?? []) {
-    if (record.surface)
-      surfaces.set(`${record.provider}:${record.configurationId}`, record.surface);
-  }
-  return (session: SessionView): Surface | undefined =>
-    session.configurationId === null
-      ? undefined
-      : surfaces.get(`${session.provider}:${session.configurationId}`);
 }

@@ -195,6 +195,9 @@ export interface MutationOutcome {
   changed: boolean;
 }
 
+/** What a forget deletes: one finished session, or every finished session not open now. */
+export type ForgetTarget = { kind: 'session'; session: SessionRef } | { kind: 'history' };
+
 // Notification centre (KL-011; crates/klauvie-app/src/dto/center.rs).
 
 /** The state tabs. A dismissed notification is dismissed whether or not it was read. */

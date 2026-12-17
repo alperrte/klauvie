@@ -4,14 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TrustCandidateView, TrustRecordView, TrustView } from '../../api/types';
 import { expectNoAxeViolations } from '../../test/axe';
-import { NOW, session } from '../../test/factories';
+import { NOW } from '../../test/factories';
 import { ToastProvider } from '../ui';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 const { Integrations } = await import('./Integrations');
-const { declaredSurface, useTrust } = await import('./useTrust');
+const { useTrust } = await import('./useTrust');
 
 const DIRECTORY = 'C:\\Users\\dev\\.claude';
 
@@ -327,16 +327,6 @@ describe('useTrust', () => {
     const calls = invoke.mock.calls.length;
     await new Promise((done) => setTimeout(done, 700));
     expect(invoke.mock.calls.length).toBe(calls);
-  });
-});
-
-describe('declaredSurface', () => {
-  it('maps a session to its approved configuration only', () => {
-    const surfaceOf = declaredSurface(trust({ records: [record()] }));
-    expect(surfaceOf(session({ configurationId: 'cfg-user' }))).toBe('vsCodePanel');
-    expect(surfaceOf(session({ configurationId: 'other' }))).toBeUndefined();
-    expect(surfaceOf(session({ configurationId: null }))).toBeUndefined();
-    expect(surfaceOf(session({ provider: 'codex', configurationId: 'cfg-user' }))).toBeUndefined();
   });
 });
 

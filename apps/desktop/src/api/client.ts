@@ -11,6 +11,7 @@ import type {
   ChangeOutcome,
   ConfigurationRef,
   DashboardView,
+  ForgetTarget,
   HealthView,
   MutationOutcome,
   NotificationChange,
@@ -109,6 +110,13 @@ export const api = {
   /** The user's own name for a session; null or blank text removes it. Checked in Rust. */
   renameSession: (session: SessionRef, name: string | null) =>
     call<MutationOutcome>('rename_session', { session, name }),
+  /** Takes a session off the dashboard without deleting it; its next event brings it back. */
+  hideSession: (session: SessionRef) => call<MutationOutcome>('hide_session', { session }),
+  /**
+   * Permanently deletes finished sessions and their notifications. Sessions open now are kept, so
+   * `affected` can be lower than asked.
+   */
+  forgetSessions: (target: ForgetTarget) => call<ChangeOutcome>('forget_sessions', { target }),
   acknowledgePendingSummary: () => call<null>('acknowledge_pending_summary'),
   retryRuntime: () => call<null>('retry_runtime'),
   openWorkspaceFolder: (session: SessionRef) => call<null>('open_workspace_folder', { session }),

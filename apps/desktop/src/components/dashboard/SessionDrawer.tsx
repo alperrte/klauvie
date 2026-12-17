@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronRight, Code, Copy, FolderOpen, History, X } from 'lucide-react';
+import { Check, FolderOpen, History, X } from 'lucide-react';
 
 import { api, errorMessage, toAppError } from '../../api/client';
 import { isStale } from '../../api/useDashboard';
@@ -11,7 +11,6 @@ import type {
   SessionNotificationsView,
   SessionRef,
   SessionView,
-  Surface,
 } from '../../api/types';
 import { useI18n, type I18n } from '../../i18n';
 import { cn } from '../../lib/cn';
@@ -19,7 +18,6 @@ import { contentTense } from '../../lib/content';
 import { usePaperTone } from '../../lib/paperTones';
 import {
   agentName,
-  domainState,
   drawerTime,
   isStillWaiting,
   isUnread,
@@ -28,11 +26,11 @@ import {
   notificationStatus,
   projectTitle,
   sessionLabel,
+  sessionName,
   sessionStatus,
   statusSentence,
   whenLabel,
 } from '../../lib/sessions';
-import { absolute } from '../../lib/time';
 import { STATUS, TONE_CLASS } from '../../lib/status';
 import {
   Button,
@@ -53,7 +51,7 @@ import {
   useDisclosure,
   useToast,
 } from '../ui';
-import { surfaceLabel, useSessionActions } from './actions';
+import { useSessionActions } from './actions';
 import { NoteContent } from './NoteContent';
 import type { DrawerFocus } from './types';
 
@@ -84,7 +82,6 @@ export interface SessionDrawerProps {
   /** Dashboard revision: a newer one refetches the panel. */
   revision: Revision | undefined;
   now: number;
-  surfaceOf: (session: SessionView) => Surface | undefined;
   onClose: () => void;
   /** A notification changed: the dashboard refreshes its notes. */
   onChanged: () => void;
@@ -200,93 +197,6 @@ function NoteSlip({
   );
 }
 
-function TechDetails({
-  session,
-  now,
-  surface,
-  defaultOpen,
-  buttonRef,
-}: {
-  session: SessionView;
-  now: number;
-  surface: Surface | undefined;
-  defaultOpen: boolean;
-  buttonRef: React.RefObject<HTMLButtonElement | null>;
-}) {
-  const i18n = useI18n();
-  const { t } = i18n;
-  const { triggerProps, panelProps } = useDisclosure(defaultOpen);
-  const actions = useSessionActions();
-  return (
-    <>
-      <button ref={buttonRef} type="button" className="tech" {...triggerProps}>
-        <Icon icon={Code} size={16} />
-        {t('tech.title')}
-        <span className="tech-hint">{t('tech.hint')}</span>
-        <Icon icon={ChevronRight} size={16} className="others-chevron" />
-      </button>
-      <div {...panelProps}>
-        <h3 className="sr-only">{t('tech.title')}</h3>
-        <dl className="tech-list">
-          <div>
-            <dt>{t('tech.sessionId')}</dt>
-            <dd className="tech-id">
-              <span className="mono-text">{session.sessionId}</span>
-              <IconButton
-                icon={Copy}
-                size="sm"
-                label={t('menu.copyId')}
-                onClick={() => void actions.copyId(session.sessionId)}
-              />
-            </dd>
-          </div>
-          <div>
-            <dt>{t('tech.workspace')}</dt>
-            <dd className={cn(session.workspace !== null && 'mono-text')}>
-              {session.workspace ?? t('common.unknown')}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('tech.configurationId')}</dt>
-            <dd className={cn(session.configurationId !== null && 'mono-text')}>
-              {session.configurationId ?? t('common.unknown')}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('tech.providerSource')}</dt>
-            <dd>
-              {PROVIDER_NAME[session.provider]} ·{' '}
-              {surface
-                ? t('tech.surfaceDeclared', { surface: surfaceLabel(i18n, surface) })
-                : t('common.unknown')}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('tech.domainState')}</dt>
-            <dd className="mono-text">{domainState(session)}</dd>
-          </div>
-          <div>
-            <dt>{t('tech.times')}</dt>
-            <dd className="tnum">
-              {t('tech.lastEvent', { when: absolute(i18n, session.lastSeenAt) })}
-              {session.stateChangedAt !== null &&
-                ` · ${t('tech.stateChanged', { when: absolute(i18n, session.stateChangedAt) })}`}
-              {session.lastActivity &&
-                ` · ${t('tech.lastActivity', { when: whenLabel(i18n, session.lastActivity.at, now) })}`}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('tech.reliability')}</dt>
-            <dd>
-              <FreshnessText freshness={session.freshness} />
-            </dd>
-          </div>
-        </dl>
-      </div>
-    </>
-  );
-}
-
 /**
  * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks nothing read. Mark as read and Dismiss
  * touch only the notification, never the agent. "Go to session" stays off until it is verified.
@@ -298,7 +208,6 @@ export function SessionDrawer({
   fallback,
   revision,
   now,
-  surfaceOf,
   onClose,
   onChanged,
 }: SessionDrawerProps) {
@@ -310,7 +219,6 @@ export function SessionDrawer({
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(false);
   const notesRef = useRef<HTMLHeadingElement>(null);
-  const techRef = useRef<HTMLButtonElement>(null);
   const notesInfo = useDisclosure();
   const dlineId = useId();
   const { provider, sessionId } = target;
@@ -352,13 +260,9 @@ export function SessionDrawer({
     };
   }, [settle, provider, sessionId, revision]);
 
-  // Menu shortcuts (§6.5): focus the notifications heading or the tech button.
+  // Menu shortcut (§6.5): focus the notifications heading.
   useEffect(() => {
     if (focus === 'notifications') notesRef.current?.focus();
-    if (focus === 'tech') {
-      techRef.current?.scrollIntoView({ block: 'nearest' });
-      techRef.current?.focus();
-    }
   }, [focus, openCount]);
 
   const mutate = async (call: () => Promise<unknown>) => {
@@ -380,7 +284,6 @@ export function SessionDrawer({
 
   const session = data?.session ?? fallback;
   const title = projectTitle(i18n, session);
-  const surface = session ? surfaceOf(session) : undefined;
   const ref = { provider, sessionId };
 
   const footer = (
@@ -413,7 +316,14 @@ export function SessionDrawer({
       leading={<ProviderMark provider={provider} size={40} />}
       footer={footer}
     >
-      <p className="dr-sub">{PROVIDER_NAME[provider]}</p>
+      <p className="dr-sub">
+        {session
+          ? t('card.meta', {
+              provider: PROVIDER_NAME[provider],
+              session: sessionName(i18n, session),
+            })
+          : PROVIDER_NAME[provider]}
+      </p>
       {loadError && (
         <div className="dr-warn" role="alert">
           <span>{errorMessage(i18n, loadError)}</span>
@@ -505,17 +415,6 @@ export function SessionDrawer({
             </Button>
           )}
         </Disclosure>
-      )}
-
-      {session && (
-        <TechDetails
-          key={openCount}
-          session={session}
-          now={now}
-          surface={surface}
-          defaultOpen={focus === 'tech'}
-          buttonRef={techRef}
-        />
       )}
     </Drawer>
   );

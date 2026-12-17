@@ -27,6 +27,7 @@ export const en = {
   // ---- shell
   'nav.main': 'Main navigation',
   'nav.sessions': 'Sessions',
+  'nav.history': 'Session history',
   'nav.notifications': 'Notifications',
   'nav.integrations': 'Integrations',
   'nav.unread': {
@@ -148,30 +149,13 @@ export const en = {
   // ---- running agents (subagents and other background agents of a session)
   'agents.count': { one: '{count} subagent running', other: '{count} subagents running' },
   'agents.listLabel': 'Running subagents',
+  'agents.toggle': { one: '{count} subagent', other: '{count} subagents' },
   'agents.kind.subagent': 'Subagent',
   'agents.kind.workflow': 'Workflow',
   'agents.kind.teammate': 'Teammate',
   'agents.kind.cloudSession': 'Cloud session',
 
   // ---- sections
-  'section.all.label': 'All',
-  'section.waiting.heading': 'Waiting for you',
-  'section.waiting.label': 'Waiting for you',
-  'section.waiting.short': 'Waiting',
-  'section.review.heading': 'Ready to review',
-  'section.review.label': 'Ready to review',
-  'section.review.short': 'Review',
-  'section.activity.heading': 'Activity seen',
-  'section.activity.label': 'Activity',
-  'section.activity.short': 'Activity',
-  'section.lastKnown.heading': 'From the previous run · last known',
-  'section.lastKnown.label': 'Last known',
-  'section.lastKnown.short': 'Last known',
-  'section.lastKnown.description':
-    'Klauvie restarted. No new events have arrived from these sessions yet, so their states may have changed.',
-  'section.other.heading': 'Other',
-  'section.other.label': 'Other',
-  'section.other.short': 'Other',
 
   // ---- time
   'time.agoSeconds': '{n}s ago',
@@ -193,10 +177,39 @@ export const en = {
     'Sessions will show up here once the first event arrives from Claude Code or Codex.',
   'dash.empty.action': 'Check integrations',
   'dash.filtered.title': 'No sessions match this filter.',
-  'dash.waitingEmpty': 'Nothing is waiting for you.',
-  'dash.waitingEmptyStale':
-    'No new events yet in this run. Below are the states from before the restart.',
+  'dash.current.heading': 'Open sessions',
+  'dash.groupsLabel': 'Sessions by project',
+  'dash.idle.title': 'No open sessions right now.',
+  'dash.idle.body':
+    'A Claude Code or Codex session shows up here as soon as it sends its first event. Finished sessions move to Session history.',
+  'dash.idle.action': 'Open session history',
+  'dash.lastKnown.heading': 'Last seen',
+  'dash.lastKnown.description':
+    'Klauvie restarted. No new events have arrived from these sessions yet, so their states may have changed.',
+  'project.namesake': '{name} ({number})',
   'project.unknown': 'Unknown workspace',
+
+  // ---- session history
+  'history.description':
+    'Finished sessions and earlier sessions whose state was never known. Deleting here is permanent; open sessions are never deleted.',
+  'history.search.label': 'Search session history',
+  'history.search.placeholder': 'Search projects and sessions',
+  'history.search.clear': 'Clear search',
+  'history.noMatch': 'No sessions match your search.',
+  'history.empty.title': 'No sessions in history.',
+  'history.empty.body':
+    'Finished sessions are kept here until they are deleted or reach the retention limit.',
+  'history.clearAll': 'Clear history',
+  'history.confirmAll.title': 'Clear the whole history?',
+  'history.confirmAll.body':
+    'Every finished session and its notifications will be deleted from this computer. Open sessions stay.',
+  'history.confirmOne.title': 'Delete {name}?',
+  'history.confirmOne.body':
+    'This session and its notifications will be deleted from this computer.',
+  'history.confirmOne.action': 'Delete',
+  'history.toast.deleted': { one: 'Deleted {count} session.', other: 'Deleted {count} sessions.' },
+  'history.toast.kept': 'Nothing was deleted: this session is still being watched.',
+  'history.toast.partial': 'Some sessions are still there. Try again in a moment.',
 
   // ---- Vie's desk
   'desk.empty': 'The desk is clear. No unread notes.',
@@ -255,15 +268,15 @@ export const en = {
   'menu.details': 'Details',
   'menu.notifications': "This session's notifications",
   'menu.rename': 'Rename',
+  'menu.hide': 'Clear from list',
+  'menu.forget': 'Delete from history',
   'rename.title': 'Rename session',
   'rename.label': 'Name',
   'rename.hint': 'Leave it empty to show “{fallback}” again. Only you see this name.',
   'rename.save': 'Save',
-  'menu.copyId': 'Copy session ID',
-  'toast.idCopied': 'Session ID copied',
-  'toast.copyFailed': "Couldn't copy. Try again.",
   'toast.approved': 'Connection approved',
   'toast.revoked': 'Connection removed',
+  'toast.hidden': 'Cleared from the list. It comes back if the session shows new activity.',
   'surface.vsCodePanel': 'VS Code panel',
   'surface.cli': 'CLI',
 
@@ -303,21 +316,6 @@ export const en = {
   'drawer.goToSession': 'Go to session',
   'drawer.goDisabled': 'Go to session stays off until it is verified.',
   'drawer.openFolder': 'Open folder',
-
-  'tech.title': 'Technical details',
-  'tech.hint': 'ID, path, evidence',
-  'tech.sessionId': 'Session ID',
-  'tech.workspace': 'Workspace',
-  'tech.configurationId': 'Configuration ID',
-  'tech.providerSource': 'Provider · source',
-  'tech.surfaceDeclared':
-    '{surface} (declared) · derived from the configuration; not a domain field',
-  'tech.domainState': 'Domain state',
-  'tech.times': 'Times',
-  'tech.lastEvent': 'Last event {when}',
-  'tech.stateChanged': 'state changed {when}',
-  'tech.lastActivity': 'last activity {when}',
-  'tech.reliability': 'Data reliability',
 
   // ---- integrations
   'integrations.loadFailed': "Integrations couldn't be read.",

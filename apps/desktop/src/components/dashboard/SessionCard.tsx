@@ -1,11 +1,20 @@
-import { useId } from 'react';
-import { Bell, FolderOpen, PanelRight, PencilLine } from 'lucide-react';
+import { useId, useState } from 'react';
+import {
+  Bell,
+  ChevronRight,
+  EyeOff,
+  FolderOpen,
+  PanelRight,
+  PencilLine,
+  Trash2,
+} from 'lucide-react';
 
 import type { SessionView } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import type { PaperTone } from '../../lib/paper';
 import {
+  agentName,
   cardTime,
   projectTitle,
   refOf,
@@ -14,7 +23,15 @@ import {
   sessionStatus,
 } from '../../lib/sessions';
 import { STATUS, TONE_CLASS } from '../../lib/status';
-import { IconButton, Menu, PROVIDER_NAME, ProviderMark, StatusIcon } from '../ui';
+import {
+  Icon,
+  IconButton,
+  Menu,
+  PROVIDER_NAME,
+  ProviderMark,
+  StatusIcon,
+  type MenuItem,
+} from '../ui';
 import type { SessionActions } from './actions';
 import type { OpenSession } from './types';
 
@@ -28,7 +45,38 @@ export interface SessionCardProps {
   noteTone: PaperTone | undefined;
   onOpen: OpenSession;
   onRename: (session: SessionView) => void;
+  /** Takes the session off the dashboard; nothing is deleted. */
+  onHide?: (session: SessionView) => void;
+  /** Deletes the finished session for good, after a confirmation. */
+  onForget?: (session: SessionView) => void;
   actions: SessionActions;
+}
+
+/** The provider's running subagents, folded under their session by default. */
+function AgentList({ session }: { session: SessionView }) {
+  const i18n = useI18n();
+  const panelId = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="card-agents">
+      <button
+        type="button"
+        className="card-agents-toggle"
+        aria-expanded={open}
+        aria-controls={panelId}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon icon={ChevronRight} size={14} className="others-chevron" />
+        {i18n.t('agents.toggle', { count: session.agents.length })}
+      </button>
+      <ul id={panelId} hidden={!open} aria-label={i18n.t('agents.listLabel')}>
+        {session.agents.map((agent, index) => (
+          // Agent ids stay in Rust; the list order is the provider's and stable per view.
+          <li key={index}>{agentName(i18n, agent)}</li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /** Session row (§6). The title button covers the card; no Okundu/Kapat here (§6.5). */
@@ -40,6 +88,8 @@ export function SessionCard({
   noteTone,
   onOpen,
   onRename,
+  onHide,
+  onForget,
   actions,
 }: SessionCardProps) {
   const i18n = useI18n();
@@ -54,6 +104,27 @@ export function SessionCard({
   const title = projectTitle(i18n, session);
   const ref = refOf(session);
   const unread = session.unreadNotifications;
+  const menu: MenuItem[] = [
+    { id: 'details', label: t('menu.details'), icon: PanelRight, onSelect: () => onOpen(ref) },
+    {
+      id: 'notifications',
+      label: t('menu.notifications'),
+      icon: Bell,
+      onSelect: () => onOpen(ref, 'notifications'),
+    },
+    { id: 'rename', label: t('menu.rename'), icon: PencilLine, onSelect: () => onRename(session) },
+  ];
+  if (onHide) {
+    menu.push({ id: 'hide', label: t('menu.hide'), icon: EyeOff, onSelect: () => onHide(session) });
+  }
+  if (onForget) {
+    menu.push({
+      id: 'forget',
+      label: t('menu.forget'),
+      icon: Trash2,
+      onSelect: () => onForget(session),
+    });
+  }
 
   return (
     <article
@@ -92,6 +163,7 @@ export function SessionCard({
             · {time.text}
           </span>
         </div>
+        {session.agents.length > 0 && !lastKnown && <AgentList session={session} />}
       </div>
       <div className="card-acts">
         {unread > 0 && noteTone && (
@@ -108,29 +180,7 @@ export function SessionCard({
             onClick={() => void actions.openFolder(ref)}
           />
         )}
-        <Menu
-          label={t('card.options', { title })}
-          items={[
-            {
-              id: 'details',
-              label: t('menu.details'),
-              icon: PanelRight,
-              onSelect: () => onOpen(ref),
-            },
-            {
-              id: 'notifications',
-              label: t('menu.notifications'),
-              icon: Bell,
-              onSelect: () => onOpen(ref, 'notifications'),
-            },
-            {
-              id: 'rename',
-              label: t('menu.rename'),
-              icon: PencilLine,
-              onSelect: () => onRename(session),
-            },
-          ]}
-        />
+        <Menu label={t('card.options', { title })} items={menu} />
       </div>
     </article>
   );

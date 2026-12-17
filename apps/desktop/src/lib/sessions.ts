@@ -1,14 +1,4 @@
-// Domain → UI mapping for sessions, sections and Vie's notes (DASHBOARD §4–§6, §21).
-import {
-  Activity,
-  CircleDashed,
-  Eye,
-  History,
-  Hourglass,
-  Layers,
-  type LucideIcon,
-} from 'lucide-react';
-
+// Domain → UI mapping for sessions, project groups and Vie's notes (DASHBOARD §4–§6, §21).
 import type { I18n } from '../i18n';
 import type {
   AgentKind,
@@ -21,7 +11,6 @@ import type {
   SessionRef,
   SessionView,
 } from '../api/types';
-import type { SegmentAccent } from '../components/ui/SegmentedNav';
 import { statusLabel, type StatusKind } from './status';
 import { absolute, clock, duration, relative } from './time';
 
@@ -32,33 +21,6 @@ export const SECTION_ORDER: readonly SectionKind[] = [
   'lastKnown',
   'other',
 ];
-
-/** Icon and accent of a section; its words are catalog keys (`section.<kind>.heading|label|short`). */
-export interface SectionMeta {
-  icon: LucideIcon;
-  accent: SegmentAccent;
-}
-
-export const SECTION_META: Record<SectionKind, SectionMeta> = {
-  waiting: { icon: Hourglass, accent: 'warning' },
-  review: { icon: Eye, accent: 'review' },
-  activity: { icon: Activity, accent: 'active' },
-  lastKnown: { icon: History, accent: 'secondary' },
-  other: { icon: CircleDashed, accent: 'secondary' },
-};
-
-export const ALL_ICON = Layers;
-
-/** Words of a section: its list heading, its segment label and the short label below 790 px. */
-export function sectionText(i18n: I18n, kind: SectionKind) {
-  const { t } = i18n;
-  return {
-    heading: t(`section.${kind}.heading`),
-    label: t(`section.${kind}.label`),
-    shortLabel: t(`section.${kind}.short`),
-    description: kind === 'lastKnown' ? t('section.lastKnown.description') : undefined,
-  };
-}
 
 /** Status shown for a session. An ended session is "Session ended", whatever its state. */
 export function sessionStatus(session: SessionView): StatusKind {
@@ -186,19 +148,6 @@ export function drawerTime(i18n: I18n, session: SessionView, now: number): strin
   return i18n.t('drawer.time.since', { start });
 }
 
-/** Raw domain state for the technical details: "NeedsAttention(Permission) · Observed · LiveVerified". */
-export function domainState(session: SessionView): string {
-  const state =
-    session.state.kind === 'needsAttention'
-      ? `NeedsAttention(${capitalize(session.state.attention)})`
-      : capitalize(session.state.kind);
-  return `${state} · ${capitalize(session.lifecycle)} · ${capitalize(session.freshness)}`;
-}
-
-function capitalize(text: string): string {
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
 export function sessionKey(session: SessionRef): string {
   return `${session.provider}:${session.sessionId}`;
 }
@@ -216,6 +165,109 @@ export function sessionName(i18n: I18n, session: Pick<SessionView, 'name' | 'num
   return session.number === null
     ? i18n.t('session.unnumbered')
     : i18n.t('session.number', { number: session.number });
+}
+
+// Current sessions, the last known ones and the history (KL-014G.2 §9)
+
+/**
+ * Open as far as Klauvie can verify: seen in this run and not ended. A state the provider never
+ * reported still counts ("Status unknown"); nothing is closed because of time alone.
+ */
+export function isCurrent(session: SessionView): boolean {
+  return session.lifecycle === 'observed' && session.freshness === 'liveVerified';
+}
+
+/** The sessions of the Sessions screen: every live section plus live sessions of unknown state. */
+export function currentSessions(view: DashboardView): SessionView[] {
+  return [
+    ...view.sections.waiting.sessions,
+    ...view.sections.review.sessions,
+    ...view.sections.activity.sessions,
+    ...view.sections.other.sessions.filter(isCurrent),
+  ];
+}
+
+/** Finished sessions, and sessions of an earlier run whose state was never known. */
+export function historySessions(view: DashboardView): SessionView[] {
+  return view.sections.other.sessions.filter((session) => !isCurrent(session));
+}
+
+const STATUS_RANK: Record<StatusKind, number> = {
+  permission: 0,
+  question: 0,
+  attention: 0,
+  review: 1,
+  agents: 2,
+  activity: 3,
+  unknown: 4,
+  ended: 5,
+};
+
+/** What needs the user first, then the most recent. */
+export function byUrgency(a: SessionView, b: SessionView): number {
+  return (
+    STATUS_RANK[sessionStatus(a)] - STATUS_RANK[sessionStatus(b)] || b.lastSeenAt - a.lastSeenAt
+  );
+}
+
+export interface ProjectGroup {
+  /** Stable while the project exists: its key, never shown. */
+  key: string;
+  title: string;
+  /** The project's name is not known. */
+  unnamed: boolean;
+  sessions: SessionView[];
+}
+
+/**
+ * Sessions grouped by project folder. Namesake folders stay apart and get a number after their
+ * name, since paths are never shown. Groups keep the order of `sessions`: the group of the first
+ * session comes first.
+ */
+export function projectGroups(i18n: I18n, sessions: readonly SessionView[]): ProjectGroup[] {
+  const groups = new Map<string, ProjectGroup>();
+  for (const session of sessions) {
+    const key = session.projectKey ?? `unknown:${session.projectName ?? ''}`;
+    let group = groups.get(key);
+    if (!group) {
+      group = {
+        key,
+        title: projectTitle(i18n, session),
+        unnamed: session.projectName === null,
+        sessions: [],
+      };
+      groups.set(key, group);
+    }
+    group.sessions.push(session);
+  }
+  const list = [...groups.values()];
+  // Namesake folders are numbered by their key, so a number stays with its folder while the
+  // urgency order changes.
+  const byTitle = new Map<string, ProjectGroup[]>();
+  for (const group of list) byTitle.set(group.title, [...(byTitle.get(group.title) ?? []), group]);
+  for (const [name, namesakes] of byTitle) {
+    if (namesakes.length < 2) continue;
+    [...namesakes]
+      .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+      .forEach((group, index) => {
+        group.title = i18n.t('project.namesake', { name, number: index + 1 });
+      });
+  }
+  return list;
+}
+
+/** Search over the words the user sees: project, session name and provider. */
+export function matchesSearch(
+  i18n: I18n,
+  session: SessionView,
+  providerName: string,
+  query: string,
+): boolean {
+  const needle = query.trim().toLocaleLowerCase(i18n.locale);
+  if (needle === '') return true;
+  return [projectTitle(i18n, session), sessionName(i18n, session), providerName].some((text) =>
+    text.toLocaleLowerCase(i18n.locale).includes(needle),
+  );
 }
 
 // Counts

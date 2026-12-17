@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, errorMessage, onPopupOpen, toAppError } from './api/client';
-import type { DashboardView, Receipt, SessionRef } from './api/types';
+import type { DashboardView, Receipt, SectionKind, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
 import { VieSettingsButton } from './components/shell/VieSettingsButton';
-import type { DrawerFocus, OpenSession, Segment } from './components/dashboard/types';
+import type { DrawerFocus, OpenSession } from './components/dashboard/types';
+import { History } from './components/history/History';
 import { Integrations } from './components/integrations/Integrations';
 import { Notifications, type FocusRequest } from './components/notifications/Notifications';
-import { declaredSurface, useTrust } from './components/integrations/useTrust';
+import { useTrust } from './components/integrations/useTrust';
 import { Header } from './components/shell/Header';
 import { NotificationBell } from './components/shell/NotificationBell';
 import { chipFor, isStartupFailure, stripItems, type StripItem } from './components/shell/health';
@@ -35,6 +36,7 @@ interface Selection {
 
 const NAV_TITLE = {
   sessions: 'nav.sessions',
+  history: 'nav.history',
   integrations: 'nav.integrations',
 } as const satisfies Record<ShellView, MessageKey>;
 
@@ -120,7 +122,6 @@ function Shell() {
   const now = useNow();
   const compact = useMediaQuery(NARROW_QUERY);
   const [screen, setScreen] = useState<ShellView>('sessions');
-  const [segment, setSegment] = useState<Segment>('all');
   const [selection, setSelection] = useState<Selection | null>(null);
   // The pending count the user acknowledged; a different count asks again.
   const [acknowledgedCount, setAcknowledgedCount] = useState<number | null>(null);
@@ -143,7 +144,6 @@ function Shell() {
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;
   const unread = view && !starting ? unreadTotal(view.notificationCounts) : null;
   const announced = useWaitingAnnouncement(waiting);
-  const surfaceOf = useMemo(() => declaredSurface(trust.trust), [trust.trust]);
   const sessions = useMemo(() => (view ? sessionIndex(view) : null), [view]);
   // One colour per note wherever it shows: desk, session card and detail panel.
   const tones = useMemo(
@@ -196,6 +196,12 @@ function Shell() {
     setVieOpen(true);
   };
   const onChanged = useCallback(() => void refresh(), [refresh]);
+  const showMoreOf = useCallback(
+    async (sections: readonly SectionKind[]) => {
+      for (const section of sections) await showMore(section);
+    },
+    [showMore],
+  );
 
   const retry = async () => {
     setRetrying(true);
@@ -246,26 +252,34 @@ function Shell() {
       );
     }
     if (starting) return error ? null : <SkeletonList count={4} label={t('app.loading')} />;
+    const selectedKey = selection ? sessionKey(selection.ref) : null;
+    if (screen === 'history') {
+      return (
+        <History
+          view={view}
+          now={now}
+          selectedKey={selectedKey}
+          onOpen={open}
+          onShowMore={(sections) => void showMoreOf(sections)}
+        />
+      );
+    }
     return (
       <Dashboard
         view={view}
         now={now}
-        segment={segment}
-        onSegment={setSegment}
-        selectedKey={selection ? sessionKey(selection.ref) : null}
+        selectedKey={selectedKey}
         onOpen={open}
-        onShowMore={(section) => void showMore(section)}
-        onClearFilter={() => {
-          setSegment('all');
-          void selectProvider('all');
-        }}
+        onShowMore={(sections) => void showMoreOf(sections)}
+        onClearFilter={() => void selectProvider('all')}
         onIntegrations={() => navigate('integrations')}
+        onHistory={() => navigate('history')}
       />
     );
   };
 
   const historyDrawer =
-    screen === 'sessions' && historyOpen && view && !starting ? (
+    screen !== 'integrations' && historyOpen && view && !starting ? (
       <Drawer
         open
         onClose={closeHistory}
@@ -285,7 +299,7 @@ function Shell() {
     ) : null;
 
   const vieDrawer =
-    screen === 'sessions' && vieOpen ? (
+    screen !== 'integrations' && vieOpen ? (
       <Drawer
         open
         onClose={() => setVieOpen(false)}
@@ -308,13 +322,12 @@ function Shell() {
         fallback={sessions?.get(sessionKey(selection.ref))}
         revision={view.revision}
         now={now}
-        surfaceOf={surfaceOf}
         onClose={close}
         onChanged={onChanged}
       />
     ) : null);
 
-  const showPicker = screen === 'sessions' && view !== null && !starting;
+  const showPicker = screen !== 'integrations' && view !== null && !starting;
 
   return (
     <PaperTonesContext value={tones}>

@@ -53,7 +53,6 @@ function renderDrawer(props: Partial<ComponentProps<typeof SessionDrawer>> = {})
     fallback: current,
     revision: '1',
     now: NOW,
-    surfaceOf: () => undefined,
     ...handlers,
     ...props,
   };
@@ -148,25 +147,21 @@ describe('SessionDrawer', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('focuses the notes heading or the technical details on request', async () => {
+  it('focuses the notes heading on request', async () => {
     invoke.mockResolvedValue(panel());
-    const { rerender } = renderDrawer({ focus: 'notifications' });
+    renderDrawer({ focus: 'notifications' });
     expect(screen.getByRole('heading', { name: /Vie'nin notu/ })).toHaveFocus();
-
-    rerender({ focus: 'tech', openCount: 2 });
-    const tech = screen.getByRole('button', { name: /Teknik ayrıntılar/ });
-    expect(tech).toHaveFocus();
-    expect(tech).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('shows the surface only as a declaration in the technical details', async () => {
+  it('names the provider and the session, never ids, paths or domain states', async () => {
     invoke.mockResolvedValue(panel());
-    renderDrawer({ focus: 'tech', surfaceOf: () => 'vsCodePanel' });
-    const details = screen.getByRole('heading', { level: 3, name: 'Teknik ayrıntılar' })
-      .parentElement as HTMLElement;
-    expect(within(details).getByText(/VS Code paneli \(beyan\)/)).toBeVisible();
-    expect(screen.getByText('Claude Code', { selector: '.dr-sub' })).toBeVisible();
-    expect(screen.queryByText(/VS Code paneli/, { selector: '.dr-sub' })).toBeNull();
+    const { container } = renderDrawer();
+    expect(
+      await screen.findByText('Claude Code · Oturum 1', { selector: '.dr-sub' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Teknik ayrıntılar/)).toBeNull();
+    expect(container.ownerDocument.body.textContent).not.toMatch(/NeedsAttention|LiveVerified/);
+    expect(container.ownerDocument.body.textContent).not.toContain(target.sessionId);
   });
 
   it('drops a response for a session that is no longer shown', async () => {

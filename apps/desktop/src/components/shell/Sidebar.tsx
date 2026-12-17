@@ -1,20 +1,21 @@
-import { LayoutList, Plug, type LucideIcon } from 'lucide-react';
+import { History, LayoutList, Plug, type LucideIcon } from 'lucide-react';
 
 import { useI18n } from '../../i18n';
 import { BrandMark, Icon } from '../ui';
 
 /** The notification history is not a screen: it opens from the bell on the Sessions screen. */
-export type ShellView = 'sessions' | 'integrations';
+export type ShellView = 'sessions' | 'history' | 'integrations';
 
 interface NavItem {
   value: ShellView;
-  labelKey: 'nav.sessions' | 'nav.integrations';
+  labelKey: 'nav.sessions' | 'nav.history' | 'nav.integrations';
   icon: LucideIcon;
 }
 
 // Settings joins when its screen is approved.
 const NAV: readonly NavItem[] = [
   { value: 'sessions', labelKey: 'nav.sessions', icon: LayoutList },
+  { value: 'history', labelKey: 'nav.history', icon: History },
   { value: 'integrations', labelKey: 'nav.integrations', icon: Plug },
 ];
 
@@ -27,7 +28,7 @@ export interface SidebarProps {
   compact: boolean;
 }
 
-/** Sidebar (D.4 §21): background colour, divider, lavender brand, two screens. */
+/** Sidebar (D.4 §21, KL-014G.2 §14): background colour, divider, lavender brand, the screens. */
 export function Sidebar({ view, onNavigate, waiting, compact }: SidebarProps) {
   const { t } = useI18n();
   return (

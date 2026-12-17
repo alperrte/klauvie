@@ -26,6 +26,7 @@ export const tr: Record<MessageKey, Message> = {
   // ---- shell
   'nav.main': 'Ana gezinme',
   'nav.sessions': 'Oturumlar',
+  'nav.history': 'Geçmiş oturumlar',
   'nav.notifications': 'Bildirimler',
   'nav.integrations': 'Entegrasyonlar',
   'nav.unread': {
@@ -147,30 +148,13 @@ export const tr: Record<MessageKey, Message> = {
   // ---- running agents (subagents and other background agents of a session)
   'agents.count': { one: '{count} alt ajan çalışıyor', other: '{count} alt ajan çalışıyor' },
   'agents.listLabel': 'Çalışan alt ajanlar',
+  'agents.toggle': { one: '{count} alt ajan', other: '{count} alt ajan' },
   'agents.kind.subagent': 'Alt ajan',
   'agents.kind.workflow': 'İş akışı',
   'agents.kind.teammate': 'Takım arkadaşı',
   'agents.kind.cloudSession': 'Bulut oturumu',
 
   // ---- sections
-  'section.all.label': 'Tümü',
-  'section.waiting.heading': 'Seni bekleyenler',
-  'section.waiting.label': 'Seni bekleyenler',
-  'section.waiting.short': 'Bekleyen',
-  'section.review.heading': 'İncelemeye hazır',
-  'section.review.label': 'İncelemeye hazır',
-  'section.review.short': 'İnceleme',
-  'section.activity.heading': 'Etkinlik görülen',
-  'section.activity.label': 'Etkinlik',
-  'section.activity.short': 'Etkinlik',
-  'section.lastKnown.heading': 'Önceki çalıştırmadan · son bilinen',
-  'section.lastKnown.label': 'Son bilinen',
-  'section.lastKnown.short': 'Son bilinen',
-  'section.lastKnown.description':
-    'Klauvie yeniden başlatıldı. Bu oturumlardan henüz yeni olay gelmedi; durumları değişmiş olabilir.',
-  'section.other.heading': 'Diğer',
-  'section.other.label': 'Diğer',
-  'section.other.short': 'Diğer',
 
   // ---- time
   'time.agoSeconds': '{n} sn önce',
@@ -191,10 +175,37 @@ export const tr: Record<MessageKey, Message> = {
   'dash.empty.body': "Claude Code veya Codex'te ilk olay geldiğinde oturum burada görünecek.",
   'dash.empty.action': 'Entegrasyonları kontrol et',
   'dash.filtered.title': 'Bu filtreyle eşleşen oturum yok.',
-  'dash.waitingEmpty': 'Seni bekleyen bir şey yok.',
-  'dash.waitingEmptyStale':
-    'Bu çalıştırmada henüz yeni olay gelmedi. Aşağıda yeniden başlatmadan önceki durumlar var.',
+  'dash.current.heading': 'Açık oturumlar',
+  'dash.groupsLabel': 'Projelere göre oturumlar',
+  'dash.idle.title': 'Şu an açık oturum yok.',
+  'dash.idle.body':
+    'Bir Claude Code veya Codex oturumu ilk olayını gönderdiğinde burada görünür. Biten oturumlar Geçmiş oturumlar’a taşınır.',
+  'dash.idle.action': 'Geçmiş oturumları aç',
+  'dash.lastKnown.heading': 'Son görülen',
+  'dash.lastKnown.description':
+    'Klauvie yeniden başlatıldı. Bu oturumlardan henüz yeni olay gelmedi; durumları değişmiş olabilir.',
+  'project.namesake': '{name} ({number})',
   'project.unknown': 'Bilinmeyen çalışma alanı',
+
+  // ---- session history
+  'history.description':
+    'Biten oturumlar ve durumu hiç bilinmeyen eski oturumlar. Buradan silmek kalıcıdır; açık oturumlar asla silinmez.',
+  'history.search.label': 'Geçmiş oturumlarda ara',
+  'history.search.placeholder': 'Proje ve oturum ara',
+  'history.search.clear': 'Aramayı temizle',
+  'history.noMatch': 'Aramayla eşleşen oturum yok.',
+  'history.empty.title': 'Geçmişte oturum yok.',
+  'history.empty.body': 'Biten oturumlar silinene ya da saklama süresi dolana kadar burada kalır.',
+  'history.clearAll': 'Geçmişi temizle',
+  'history.confirmAll.title': 'Tüm geçmiş temizlensin mi?',
+  'history.confirmAll.body':
+    'Biten tüm oturumlar ve bildirimleri bu bilgisayardan silinir. Açık oturumlar kalır.',
+  'history.confirmOne.title': '{name} silinsin mi?',
+  'history.confirmOne.body': 'Bu oturum ve bildirimleri bu bilgisayardan silinir.',
+  'history.confirmOne.action': 'Sil',
+  'history.toast.deleted': { one: '{count} oturum silindi.', other: '{count} oturum silindi.' },
+  'history.toast.kept': 'Hiçbir şey silinmedi: bu oturum hâlâ izleniyor.',
+  'history.toast.partial': 'Bazı oturumlar hâlâ duruyor. Birazdan yeniden dene.',
 
   // ---- Vie's desk
   'desk.empty': 'Masa boş, okunmamış not yok.',
@@ -253,15 +264,15 @@ export const tr: Record<MessageKey, Message> = {
   'menu.details': 'Ayrıntılar',
   'menu.notifications': 'Bu oturumun bildirimleri',
   'menu.rename': 'Yeniden adlandır',
+  'menu.hide': 'Oturumu temizle',
+  'menu.forget': 'Geçmişten sil',
   'rename.title': 'Oturumu yeniden adlandır',
   'rename.label': 'Ad',
   'rename.hint': 'Boş bırakırsan yine “{fallback}” görünür. Bu adı yalnızca sen görürsün.',
   'rename.save': 'Kaydet',
-  'menu.copyId': 'Oturum kimliğini kopyala',
-  'toast.idCopied': 'Oturum kimliği kopyalandı',
-  'toast.copyFailed': 'Kopyalanamadı. Yeniden dene.',
   'toast.approved': 'Bağlantı onaylandı.',
   'toast.revoked': 'Bağlantı kaldırıldı.',
+  'toast.hidden': 'Oturum listeden kaldırıldı. Yeni bir hareket olursa geri gelir.',
   'surface.vsCodePanel': 'VS Code paneli',
   'surface.cli': 'CLI',
 
@@ -301,20 +312,6 @@ export const tr: Record<MessageKey, Message> = {
   'drawer.goToSession': 'Oturuma git',
   'drawer.goDisabled': 'Oturuma git, doğrulanana kadar kapalı.',
   'drawer.openFolder': 'Klasörü aç',
-
-  'tech.title': 'Teknik ayrıntılar',
-  'tech.hint': 'kimlik, yol, kanıt',
-  'tech.sessionId': 'Oturum kimliği',
-  'tech.workspace': 'Çalışma alanı',
-  'tech.configurationId': 'Yapılandırma kimliği',
-  'tech.providerSource': 'Sağlayıcı · kaynak',
-  'tech.surfaceDeclared': '{surface} (beyan) · yapılandırmadan türetildi; domain alanı değil',
-  'tech.domainState': 'Domain durumu',
-  'tech.times': 'Zamanlar',
-  'tech.lastEvent': 'Son olay {when}',
-  'tech.stateChanged': 'durum değişimi {when}',
-  'tech.lastActivity': 'son etkinlik {when}',
-  'tech.reliability': 'Veri güvenilirliği',
 
   // ---- integrations
   'integrations.loadFailed': 'Entegrasyonlar okunamadı.',
