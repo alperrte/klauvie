@@ -96,6 +96,7 @@ impl Fixture {
             trusted_occurred_at: None,
             trusted_sequence: None,
             turn: None,
+            agents: Default::default(),
         };
         let session = Session {
             key: key.clone(),
@@ -105,6 +106,7 @@ impl Fixture {
             last_seen_at: at,
             state_changed_at: Some(at),
             last_activity: None,
+            agents: Vec::new(),
         };
         let key = key.clone();
         self.storage

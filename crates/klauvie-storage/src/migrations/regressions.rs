@@ -219,14 +219,16 @@ fn v2_to_v3_rolls_back_after_full_and_read_only_errors() {
 
 #[test]
 fn unsupported_or_damaged_latest_schema_is_left_intact() {
+    let future = format!("PRAGMA user_version = {};", SCHEMA_VERSION + 1);
     for sql in [
-        "PRAGMA user_version = 7;",
+        future.as_str(),
         "DELETE FROM schema_migrations WHERE version = 2;",
         "PRAGMA application_id = 1;",
         "DROP INDEX events_history_provider;",
         "DROP TABLE panel_trust;",
         "DROP TABLE session_attention_turns;",
         "DROP TABLE notification_question_options;",
+        "DROP TABLE session_agents;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -234,7 +236,9 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         let before = fs::read(&path).unwrap();
         let result = Storage::open(path.parent().unwrap());
         if sql.contains("user_version") {
-            assert!(matches!(result, Err(StorageError::UnsupportedSchema(7))));
+            assert!(
+                matches!(result, Err(StorageError::UnsupportedSchema(v)) if v == SCHEMA_VERSION + 1)
+            );
         } else {
             assert!(matches!(result, Err(StorageError::InvalidSchema)));
         }
@@ -352,7 +356,10 @@ fn v5_to_v6_upgrade_keeps_data_and_adds_empty_content_tables() {
     old.execute_batch(PENDING).unwrap();
     drop(old);
     let store = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 6);
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     for table in [
         "notification_content",
         "notification_questions",
@@ -526,4 +533,58 @@ fn abrupt_exit_rolls_back_before_commit_and_recovers_all_artifacts_after_commit(
         }
         zero_foreign_key_errors(&store.connection);
     }
+}
+
+#[test]
+fn v6_to_v7_upgrade_keeps_data_and_adds_an_empty_agent_table() {
+    let (_root, path, old) = fixture(6);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 7);
+    assert_eq!(count(&store.connection, "session_agents"), 0);
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&store.connection, table), expected);
+    }
+    // Sessions saved before the upgrade have no running agents.
+    let saved = store
+        .last_known_session(&key(Provider::Claude, "shared-fixture"))
+        .unwrap()
+        .unwrap();
+    assert!(saved.session.agents.is_empty());
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 6);
+    assert!(backup.prepare("SELECT 1 FROM session_agents").is_err());
+}
+
+#[test]
+fn session_agents_are_bounded_and_deleted_with_their_session() {
+    let (_root, _path, connection) = fixture(7);
+    connection.execute_batch(BASE).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO session_agents VALUES (1, 'shared-fixture', 0, 'a1', 1, 'Explore');",
+        )
+        .unwrap();
+    for invalid in [
+        "INSERT INTO session_agents VALUES (1, 'shared-fixture', 8, 'a2', 1, NULL)".to_owned(),
+        "INSERT INTO session_agents VALUES (1, 'shared-fixture', 1, 'a1', 1, NULL)".to_owned(),
+        "INSERT INTO session_agents VALUES (1, 'shared-fixture', 1, 'a3', 5, NULL)".to_owned(),
+        format!(
+            "INSERT INTO session_agents VALUES (1, 'shared-fixture', 1, '{}', 1, NULL)",
+            "x".repeat(129)
+        ),
+        "INSERT INTO session_agents VALUES (1, 'missing', 0, 'a1', 1, NULL)".to_owned(),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute(
+            "DELETE FROM sessions WHERE provider = 1 AND provider_session_id = 'shared-fixture'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_agents"), 0);
 }

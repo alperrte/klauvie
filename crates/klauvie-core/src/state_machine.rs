@@ -1,8 +1,8 @@
 use std::{fmt, time::SystemTime};
 
 use klauvie_domain::{
-    ActivityObservation, AgentState, EventKind, NormalizedEvent, Session, SessionKey,
-    SessionLifecycle, SessionMetadata, TurnId,
+    ActivityObservation, AgentState, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent, Session,
+    SessionKey, SessionLifecycle, SessionMetadata, TurnId,
 };
 
 use crate::NotificationKind;
@@ -56,6 +56,7 @@ impl SessionStateMachine {
                 last_activity: None,
                 last_seen_at: received_at,
                 state_changed_at: None,
+                agents: Vec::new(),
             },
             latest_sequence: None,
             attention_turn: None,
@@ -157,21 +158,52 @@ impl SessionStateMachine {
             return Ok((order, None));
         }
         let mut next = self.session.state;
+        let agents_before = self.session.agents.clone();
         let notice = match event.kind {
+            // A hook that fired inside a subagent ends or advances that subagent only. Its stop
+            // is never the end of the main turn, and the last subagent stopping is not a finish.
+            EventKind::Stop if event.agents.within.is_some() => {
+                if let Some(within) = &event.agents.within {
+                    self.session.agents.retain(|agent| agent.id != within.id);
+                }
+                None
+            }
             EventKind::Stop => {
                 // A turn can end only after its blocking dialog was resolved, so a `Stop` that names
                 // the attention's own turn resolves it. A `Stop` without a turn, or of another turn,
                 // proves nothing about an unsequenced attention.
                 let resolves_attention = event.turn.is_some() && event.turn == self.attention_turn;
-                if !matches!(next, AgentState::NeedsAttention(_))
+                let may_replace = !matches!(next, AgentState::NeedsAttention(_))
                     || order == EventOrder::InOrder
-                    || resolves_attention
-                {
-                    next = AgentState::ReadyToReview;
+                    || resolves_attention;
+                // The provider's in-flight list replaces the old one. Without a list the old one
+                // is dropped too: keeping it would show agents nobody vouches for any more.
+                self.session.agents = event.agents.background.clone().unwrap_or_default();
+                if self.session.agents.is_empty() {
+                    if may_replace {
+                        next = AgentState::ReadyToReview;
+                    }
+                    Some(NotificationKind::ReadyToReview)
+                } else {
+                    // The main turn paused while agent work runs; the agents wake it again. This
+                    // is neither a finish nor a notification.
+                    if may_replace {
+                        next = AgentState::ActivityObserved;
+                    }
+                    None
                 }
-                Some(NotificationKind::ReadyToReview)
             }
             EventKind::Activity(activity) => {
+                if let Some(within) = &event.agents.within
+                    && !self
+                        .session
+                        .agents
+                        .iter()
+                        .any(|agent| agent.id == within.id)
+                    && self.session.agents.len() < MAX_RUNNING_AGENTS
+                {
+                    self.session.agents.push(within.clone());
+                }
                 if self
                     .session
                     .last_activity
@@ -198,6 +230,7 @@ impl SessionStateMachine {
             }
             EventKind::SessionEnd if order == EventOrder::InOrder => {
                 self.session.lifecycle = SessionLifecycle::Ended;
+                self.session.agents.clear();
                 next = AgentState::Unknown;
                 None
             }
@@ -206,7 +239,7 @@ impl SessionStateMachine {
         if !matches!(next, AgentState::NeedsAttention(_)) {
             self.attention_turn = None;
         }
-        if next != self.session.state {
+        if next != self.session.state || agents_before != self.session.agents {
             self.session.state = next;
             self.session.state_changed_at = Some(event.received_at);
         }

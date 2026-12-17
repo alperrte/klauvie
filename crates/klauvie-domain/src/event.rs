@@ -1,6 +1,8 @@
 use std::time::SystemTime;
 
-use crate::{Provider, ProviderEventId, SessionId, SessionKey, SessionMetadata, TurnId};
+use crate::{
+    AgentReport, Provider, ProviderEventId, SessionId, SessionKey, SessionMetadata, TurnId,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
@@ -63,6 +65,8 @@ pub struct NormalizedEvent {
     pub trusted_sequence: Option<u64>,
     /// The provider turn the event belongs to. It groups events and never orders them.
     pub turn: Option<TurnId>,
+    /// Subagent and background-work facts the adapter could verify from the payload.
+    pub agents: AgentReport,
 }
 
 impl NormalizedEvent {

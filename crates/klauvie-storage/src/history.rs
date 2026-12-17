@@ -238,12 +238,15 @@ impl Storage {
                 [cursor.before_utc.into(), cursor.before_id.into()],
             );
         }
-        let (records, more) = query.read(
+        let (mut records, more) = query.read(
             &self.connection,
             "last_seen_utc DESC, id DESC",
             limit,
             sessions::decode,
         )?;
+        for saved in &mut records {
+            saved.session.agents = sessions::agents(&self.connection, &saved.session.key)?;
+        }
         let next = if let Some(last) = records.last().filter(|_| more) {
             Some(SessionCursor {
                 through,

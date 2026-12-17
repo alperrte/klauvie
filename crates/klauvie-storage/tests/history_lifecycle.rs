@@ -66,6 +66,7 @@ fn write(
         trusted_occurred_at: Some(day(100)),
         trusted_sequence: None,
         turn: None,
+        agents: Default::default(),
     };
     tx.save_session(&Session {
         key: key.clone(),
@@ -75,6 +76,7 @@ fn write(
         last_activity: None,
         last_seen_at: received,
         state_changed_at: Some(received),
+        agents: Vec::new(),
     })?;
     let EventInsert::Inserted(receipt) = tx.insert_event(&event, SignalEvidence::LiveVerified)?
     else {

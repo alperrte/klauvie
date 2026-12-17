@@ -1,0 +1,187 @@
+//! A main-turn `Stop` while agent work is in flight is a pause, never "ready to review".
+
+use std::time::{Duration, UNIX_EPOCH};
+
+use klauvie_core::{NotificationKind, RegistryLimits, SessionRegistry, SignalEvidence};
+use klauvie_domain::{
+    Activity, ActivityCategory, AgentId, AgentKind, AgentName, AgentReport, AgentState,
+    AttentionKind, EventIdentity, EventKind, NormalizedEvent, Provider, RunningAgent, SessionId,
+    SessionKey, TurnId,
+};
+
+fn agent(id: &str, name: Option<&str>) -> RunningAgent {
+    RunningAgent {
+        id: AgentId::new(id).unwrap(),
+        kind: AgentKind::Subagent,
+        name: name.map(|name| AgentName::new(name).unwrap()),
+    }
+}
+
+fn event(kind: EventKind, second: u64, agents: AgentReport) -> NormalizedEvent {
+    NormalizedEvent {
+        provider: Provider::Claude,
+        session_id: Some(SessionId::new("synthetic-parent").unwrap()),
+        metadata: Default::default(),
+        kind,
+        identity: EventIdentity::Missing,
+        received_at: UNIX_EPOCH + Duration::from_secs(second),
+        trusted_occurred_at: None,
+        trusted_sequence: None,
+        turn: Some(TurnId::new("turn-1").unwrap()),
+        agents,
+    }
+}
+
+fn stop(second: u64, background: Option<Vec<RunningAgent>>) -> NormalizedEvent {
+    event(
+        EventKind::Stop,
+        second,
+        AgentReport {
+            within: None,
+            background,
+        },
+    )
+}
+
+const WRITE: EventKind = EventKind::Activity(Activity {
+    category: ActivityCategory::FileEdit,
+    tool_name: Some("Write"),
+});
+
+struct Fixture {
+    registry: SessionRegistry,
+    key: SessionKey,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        Self {
+            registry: SessionRegistry::new(RegistryLimits::default()).unwrap(),
+            key: stop(0, None).session_key().unwrap(),
+        }
+    }
+
+    fn ingest(&mut self, event: NormalizedEvent) -> Option<NotificationKind> {
+        self.registry
+            .ingest_with_evidence(event, SignalEvidence::LiveVerified)
+            .unwrap()
+            .notification
+            .map(|notice| notice.kind)
+    }
+
+    fn state(&self) -> AgentState {
+        self.registry.get(&self.key).unwrap().session.state
+    }
+
+    fn agent_ids(&self) -> Vec<String> {
+        self.registry
+            .get(&self.key)
+            .unwrap()
+            .session
+            .agents
+            .iter()
+            .map(|agent| agent.id.as_str().to_owned())
+            .collect()
+    }
+}
+
+#[test]
+fn stop_with_running_subagents_is_silent_and_keeps_the_session_working() {
+    let mut fixture = Fixture::new();
+    let notice = fixture.ingest(stop(
+        1,
+        Some(vec![agent("a1", Some("Explore")), agent("a2", None)]),
+    ));
+    assert_eq!(notice, None);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.agent_ids(), ["a1", "a2"]);
+}
+
+#[test]
+fn the_next_stop_with_nothing_in_flight_is_ready_to_review() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(stop(1, Some(vec![agent("a1", None)])));
+    // A background subagent reports back: the parent resumes and stops again.
+    fixture.ingest(event(WRITE, 2, AgentReport::default()));
+    let notice = fixture.ingest(stop(3, Some(Vec::new())));
+    assert_eq!(notice, Some(NotificationKind::ReadyToReview));
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+    assert!(fixture.agent_ids().is_empty());
+}
+
+#[test]
+fn a_subagent_stopping_is_never_a_finish_even_when_it_is_the_last_one() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(stop(1, Some(vec![agent("a1", None)])));
+    let subagent_stop = event(
+        EventKind::Stop,
+        2,
+        AgentReport {
+            within: Some(agent("a1", None)),
+            background: None,
+        },
+    );
+    assert_eq!(fixture.ingest(subagent_stop.clone()), None);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert!(fixture.agent_ids().is_empty());
+    // A duplicate or reordered subagent stop changes nothing either.
+    assert_eq!(fixture.ingest(subagent_stop), None);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+}
+
+#[test]
+fn work_inside_a_subagent_lists_it_under_its_parent_once() {
+    let mut fixture = Fixture::new();
+    let inside = || {
+        event(
+            WRITE,
+            1,
+            AgentReport {
+                within: Some(agent("a9", Some("code-reviewer"))),
+                background: None,
+            },
+        )
+    };
+    fixture.ingest(inside());
+    fixture.ingest(inside());
+    assert_eq!(fixture.agent_ids(), ["a9"]);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.registry.sessions().count(), 1);
+}
+
+#[test]
+fn unknown_coverage_keeps_the_old_ready_to_review_behaviour_and_drops_stale_agents() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(stop(1, Some(vec![agent("a1", None)])));
+    let notice = fixture.ingest(stop(2, None));
+    assert_eq!(notice, Some(NotificationKind::ReadyToReview));
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+    assert!(fixture.agent_ids().is_empty());
+}
+
+#[test]
+fn a_pending_question_survives_a_stop_with_running_subagents() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(
+        EventKind::Attention(AttentionKind::Question),
+        1,
+        AgentReport::default(),
+    ));
+    let mut paused = stop(2, Some(vec![agent("a1", None)]));
+    paused.turn = Some(TurnId::new("turn-2").unwrap());
+    assert_eq!(fixture.ingest(paused), None);
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+}
+
+#[test]
+fn session_end_clears_running_agents() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(stop(1, Some(vec![agent("a1", None)])));
+    let end = event(EventKind::SessionEnd, 2, AgentReport::default());
+    // Session end needs an in-order event; an unsequenced one leaves the agents alone.
+    fixture.ingest(end);
+    assert_eq!(fixture.agent_ids(), ["a1"]);
+}

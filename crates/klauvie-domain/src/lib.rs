@@ -1,11 +1,16 @@
 #![forbid(unsafe_code)]
 
+mod agent;
 pub mod content;
 mod event;
 mod identity;
 mod session;
 mod state;
 
+pub use agent::{
+    AgentId, AgentKind, AgentName, AgentReport, MAX_AGENT_ID_BYTES, MAX_AGENT_NAME_BYTES,
+    MAX_RUNNING_AGENTS, RunningAgent,
+};
 pub use content::AttentionContent;
 pub use event::{
     Activity, ActivityCategory, AttentionKind, EventIdentity, EventKind, NormalizedEvent,

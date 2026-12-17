@@ -60,6 +60,7 @@ fn event(id: &str, workspace: &str, kind: EventKind, sequence: u64) -> Normalize
         trusted_occurred_at: None,
         trusted_sequence: Some(sequence),
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -127,6 +128,7 @@ fn bulk_at(
                     last_activity: None,
                     last_seen_at: at,
                     state_changed_at: Some(at),
+                    agents: Vec::new(),
                 })?;
             }
             Ok(())

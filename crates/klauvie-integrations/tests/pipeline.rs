@@ -32,6 +32,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         trusted_occurred_at: None,
         trusted_sequence: sequence,
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -776,4 +777,65 @@ fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
     );
     pipeline.shutdown().unwrap();
     assert!(stored_turns(&path).is_empty());
+}
+
+fn subagent(id: &str) -> klauvie_domain::RunningAgent {
+    klauvie_domain::RunningAgent {
+        id: klauvie_domain::AgentId::new(id).unwrap(),
+        kind: klauvie_domain::AgentKind::Subagent,
+        name: klauvie_domain::AgentName::new("Explore"),
+    }
+}
+
+#[test]
+fn a_stop_with_subagents_in_flight_is_silent_until_the_real_finish() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(EventKind::Stop, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(WORKING, 1, None)).unwrap();
+
+    // The main turn parks while a subagent still runs: no notice, so no popup, sound or R01.
+    let mut parked = turned(EventKind::Stop, 2, None);
+    parked.agents.background = Some(vec![subagent("agent-1")]);
+    assert_eq!(submit(&pipeline, parked), Ok(Ack::Durable));
+    let busy = pipeline.session(&key).unwrap();
+    assert_eq!(busy.state, AgentState::ActivityObserved);
+    assert_eq!(busy.agents, [subagent("agent-1")]);
+    assert!(pipeline.next_notification().is_none());
+
+    // The subagent's own stop is never a finish either.
+    let mut inner = turned(EventKind::Stop, 3, None);
+    inner.agents.within = Some(subagent("agent-1"));
+    submit(&pipeline, inner).unwrap();
+    assert!(pipeline.next_notification().is_none());
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ActivityObserved
+    );
+
+    // The agents survive a restart.
+    pipeline.shutdown().unwrap();
+    let pipeline = start(&path);
+    let mut parked_again = turned(EventKind::Stop, 4, None);
+    parked_again.agents.background = Some(vec![subagent("agent-2")]);
+    submit(&pipeline, parked_again).unwrap();
+    pipeline.shutdown().unwrap();
+    let storage = Storage::open(&path).unwrap();
+    let saved = storage.last_known_session(&key).unwrap().unwrap().session;
+    assert_eq!(saved.agents, [subagent("agent-2")]);
+    assert!(
+        storage
+            .notifications_after(NotificationView::Active, None, 20)
+            .unwrap()
+            .is_empty()
+    );
+    drop(storage);
+
+    // The main Stop that reports nothing in flight is the one verified finish.
+    let pipeline = start(&path);
+    let mut finished = turned(EventKind::Stop, 5, None);
+    finished.agents.background = Some(Vec::new());
+    submit(&pipeline, finished).unwrap();
+    let notice = pipeline.next_notification().unwrap();
+    assert_eq!(notice.kind, NotificationKind::ReadyToReview);
+    assert!(pipeline.session(&key).unwrap().agents.is_empty());
 }

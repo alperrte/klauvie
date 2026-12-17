@@ -21,6 +21,7 @@ fn event(kind: EventKind, received: u64, sequence: Option<u64>) -> NormalizedEve
         trusted_occurred_at: None,
         trusted_sequence: sequence,
         turn: None,
+        agents: Default::default(),
     }
 }
 

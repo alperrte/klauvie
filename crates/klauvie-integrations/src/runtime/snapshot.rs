@@ -2,7 +2,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    Activity, AgentState, AttentionContent, Provider, SessionKey, SessionLifecycle,
+    Activity, AgentState, AttentionContent, Provider, RunningAgent, SessionKey, SessionLifecycle,
     SessionMetadata, WorkspaceId,
 };
 use klauvie_storage::{
@@ -45,6 +45,8 @@ pub struct SessionSummary {
     pub state_changed_at: Option<UnixMillis>,
     pub last_activity: Option<(Activity, UnixMillis)>,
     pub freshness: SessionFreshness,
+    /// Subagents and other background agents the provider still reports in flight.
+    pub agents: Vec<RunningAgent>,
 }
 
 /// A durable history entry. Only the separate live queue is eligible for popup or audio.
@@ -260,6 +262,7 @@ fn summary(saved: LastKnownSession, live: bool) -> klauvie_storage::Result<Sessi
             .map(|last| Ok::<_, StorageError>((last.activity, last.received_at.try_into()?)))
             .transpose()?,
         freshness: freshness(live),
+        agents: session.agents,
     })
 }
 

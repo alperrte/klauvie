@@ -87,6 +87,7 @@ impl Fixture {
             trusted_occurred_at: None,
             trusted_sequence: None,
             turn: None,
+            agents: Default::default(),
         };
         let session = Session {
             key: self.key.clone(),
@@ -96,6 +97,7 @@ impl Fixture {
             last_seen_at: event.received_at,
             state_changed_at: Some(event.received_at),
             last_activity: None,
+            agents: Vec::new(),
         };
         let key = self.key.clone();
         self.storage.transaction(|tx| {

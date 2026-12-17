@@ -6,9 +6,10 @@ use std::{
 
 use klauvie_core::{NotificationKind, NotificationPriority, SignalEvidence};
 use klauvie_domain::{
-    Activity, ActivityCategory, ActivityObservation, AgentState, AttentionKind, ConfigurationId,
-    EventIdentity, EventKind, NormalizedEvent, Provider, ProviderEventId, Session, SessionId,
-    SessionKey, SessionLifecycle, SessionMetadata, WorkspaceId,
+    Activity, ActivityCategory, ActivityObservation, AgentId, AgentKind, AgentName, AgentState,
+    AttentionKind, ConfigurationId, EventIdentity, EventKind, NormalizedEvent, Provider,
+    ProviderEventId, RunningAgent, Session, SessionId, SessionKey, SessionLifecycle,
+    SessionMetadata, WorkspaceId,
 };
 use klauvie_storage::{
     EventInsert, NotificationView, RetentionDays, SCHEMA_VERSION, Storage, StorageError,
@@ -47,6 +48,7 @@ fn event(key: &SessionKey, kind: EventKind, offset: u64) -> NormalizedEvent {
         trusted_occurred_at: None,
         trusted_sequence: None,
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -59,6 +61,7 @@ fn session(event: &NormalizedEvent, state: AgentState) -> Session {
         last_seen_at: event.received_at,
         state_changed_at: Some(event.received_at),
         last_activity: None,
+        agents: Vec::new(),
     }
 }
 
@@ -411,4 +414,76 @@ fn invalid_input_and_free_form_tool_text_do_not_enter_storage() {
             .windows(b"SYNTHETIC_PRIVATE_TOOL_TEXT".len())
             .any(|w| w == b"SYNTHETIC_PRIVATE_TOOL_TEXT")
     );
+}
+
+#[test]
+fn running_agents_survive_a_restart_and_follow_the_newest_snapshot() {
+    let (_root, path, mut storage) = fixture();
+    let session_key = key(Provider::Claude, "busy-parent");
+    let agent = |id: &str, kind, name: Option<&str>| RunningAgent {
+        id: AgentId::new(id).unwrap(),
+        kind,
+        name: name.map(|name| AgentName::new(name).unwrap()),
+    };
+    let busy = event(&session_key, EventKind::Stop, 100);
+    let mut snapshot = session(&busy, AgentState::ActivityObserved);
+    snapshot.agents = vec![
+        agent("agent-b", AgentKind::Subagent, Some("Explore")),
+        agent("agent-a", AgentKind::Workflow, None),
+    ];
+    storage
+        .transaction(|tx| tx.save_session(&snapshot))
+        .unwrap();
+    drop(storage);
+
+    let mut reopened = Storage::open(&path).unwrap();
+    let saved = reopened.last_known_session(&session_key).unwrap().unwrap();
+    assert_eq!(saved.session.agents, snapshot.agents);
+    assert_eq!(
+        reopened.last_known_sessions(None, 10).unwrap()[0].session,
+        snapshot
+    );
+
+    // An older snapshot cannot replace the newer agent list.
+    let stale = session(
+        &event(&session_key, EventKind::Stop, 50),
+        AgentState::ReadyToReview,
+    );
+    reopened.transaction(|tx| tx.save_session(&stale)).unwrap();
+    assert_eq!(
+        reopened
+            .last_known_session(&session_key)
+            .unwrap()
+            .unwrap()
+            .session
+            .agents,
+        snapshot.agents
+    );
+
+    // A newer finished snapshot clears them.
+    let finished = session(
+        &event(&session_key, EventKind::Stop, 200),
+        AgentState::ReadyToReview,
+    );
+    reopened
+        .transaction(|tx| tx.save_session(&finished))
+        .unwrap();
+    assert!(
+        reopened
+            .last_known_session(&session_key)
+            .unwrap()
+            .unwrap()
+            .session
+            .agents
+            .is_empty()
+    );
+
+    let mut crowded = finished.clone();
+    crowded.agents = (0..9)
+        .map(|index| agent(&format!("agent-{index}"), AgentKind::Subagent, None))
+        .collect();
+    assert!(matches!(
+        reopened.transaction(|tx| tx.save_session(&crowded)),
+        Err(StorageError::InvalidInput(_))
+    ));
 }

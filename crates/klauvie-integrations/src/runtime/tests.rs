@@ -68,6 +68,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         trusted_occurred_at: None,
         trusted_sequence: sequence,
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -808,6 +809,7 @@ fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
                     last_activity: None,
                     last_seen_at: at,
                     state_changed_at: Some(at),
+                    agents: Vec::new(),
                 })?;
             }
             Ok(())

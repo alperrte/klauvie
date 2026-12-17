@@ -52,6 +52,7 @@ pub fn normalize_observation(
         trusted_occurred_at: None,
         trusted_sequence: None,
         turn: hook.turn,
+        agents: hook.agents,
     }
 }
 

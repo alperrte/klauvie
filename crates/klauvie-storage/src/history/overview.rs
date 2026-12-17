@@ -360,8 +360,10 @@ fn section_page(
     while let Some(row) = rows.next()? {
         // Columns: the session, then live, unread, active.
         let width = sessions::COLUMN_COUNT;
+        let mut record = sessions::decode(row)?;
+        record.session.agents = sessions::agents(connection, &record.session.key)?;
         records.push(OverviewSession {
-            record: sessions::decode(row)?,
+            record,
             live: row.get(width)?,
             unread: row.get(width + 1)?,
             active: row.get(width + 2)?,
