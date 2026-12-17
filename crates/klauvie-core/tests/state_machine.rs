@@ -93,6 +93,126 @@ fn stale_and_unsequenced_events_do_not_override_verified_order() {
     assert_eq!(state.snapshot().state_changed_at, Some(at(7)));
 }
 
+fn in_workspace(
+    kind: EventKind,
+    received: u64,
+    sequence: Option<u64>,
+    workspace: Option<&str>,
+) -> NormalizedEvent {
+    let mut event = event(kind, received, sequence);
+    event.metadata.workspace = workspace.map(|path| WorkspaceId::new(path).unwrap());
+    event
+}
+
+fn workspace_of(state: &SessionStateMachine) -> Option<&str> {
+    state
+        .snapshot()
+        .metadata
+        .workspace
+        .as_ref()
+        .map(|workspace| workspace.as_str())
+}
+
+#[test]
+fn first_working_directory_stays_the_workspace_after_a_cd() {
+    let root = r"C:\Users\ada\klauvie";
+    let first = in_workspace(EventKind::SessionStart, 1, None, Some(root));
+    let mut state = SessionStateMachine::new(first.session_key().unwrap(), first.received_at);
+    state.observe(&first).unwrap();
+    for (received, cwd) in [
+        (2, r"C:\Users\ada\klauvie\apps\desktop"),
+        (3, r"C:\Users\ada\klauvie\crates\klauvie-app"),
+        (4, r"C:\Users\ada\elsewhere"),
+    ] {
+        state
+            .observe(&in_workspace(EventKind::Stop, received, None, Some(cwd)))
+            .unwrap();
+        assert_eq!(workspace_of(&state), Some(root));
+    }
+}
+
+#[test]
+fn a_session_launched_in_a_subfolder_keeps_that_folder() {
+    // Nothing verified says the launch folder is not the project root, so it is not guessed away.
+    let launch = r"C:\Users\ada\colverano\frontend";
+    let first = in_workspace(EventKind::SessionStart, 1, None, Some(launch));
+    let mut state = SessionStateMachine::new(first.session_key().unwrap(), first.received_at);
+    state.observe(&first).unwrap();
+    state
+        .observe(&in_workspace(
+            EventKind::Stop,
+            2,
+            None,
+            Some(r"C:\Users\ada\colverano\backend\src"),
+        ))
+        .unwrap();
+    assert_eq!(workspace_of(&state), Some(launch));
+}
+
+#[test]
+fn an_event_without_a_working_directory_neither_sets_nor_clears_it() {
+    let first = in_workspace(EventKind::Unknown, 1, None, None);
+    let mut state = SessionStateMachine::new(first.session_key().unwrap(), first.received_at);
+    state.observe(&first).unwrap();
+    assert_eq!(workspace_of(&state), None);
+
+    state
+        .observe(&in_workspace(
+            EventKind::Stop,
+            2,
+            None,
+            Some("/home/ada/app"),
+        ))
+        .unwrap();
+    assert_eq!(workspace_of(&state), Some("/home/ada/app"));
+
+    state
+        .observe(&in_workspace(EventKind::Stop, 3, None, None))
+        .unwrap();
+    assert_eq!(workspace_of(&state), Some("/home/ada/app"));
+}
+
+#[test]
+fn the_first_working_directory_survives_a_restore() {
+    let first = in_workspace(
+        EventKind::SessionStart,
+        1,
+        Some(1),
+        Some(r"C:\Çalışma\Proje"),
+    );
+    let mut state = SessionStateMachine::new(first.session_key().unwrap(), first.received_at);
+    state.observe(&first).unwrap();
+
+    let mut restored = SessionStateMachine::restore(
+        state.snapshot().clone(),
+        state.latest_trusted_sequence(),
+        None,
+    );
+    restored
+        .observe(&in_workspace(
+            EventKind::Stop,
+            2,
+            Some(2),
+            Some(r"C:\Çalışma\Proje\alt"),
+        ))
+        .unwrap();
+    assert_eq!(workspace_of(&restored), Some(r"C:\Çalışma\Proje"));
+}
+
+#[test]
+fn sessions_of_two_projects_with_the_same_folder_name_keep_their_own_paths() {
+    let mut machines = Vec::new();
+    for (session, path) in [("a", r"C:\work\one\app"), ("b", r"D:\work\two\app")] {
+        let mut start = in_workspace(EventKind::SessionStart, 1, None, Some(path));
+        start.session_id = Some(SessionId::new(session).unwrap());
+        let mut state = SessionStateMachine::new(start.session_key().unwrap(), start.received_at);
+        state.observe(&start).unwrap();
+        machines.push(state);
+    }
+    assert_eq!(workspace_of(&machines[0]), Some(r"C:\work\one\app"));
+    assert_eq!(workspace_of(&machines[1]), Some(r"D:\work\two\app"));
+}
+
 #[test]
 fn receipt_clock_regression_does_not_move_last_seen_backwards() {
     let stop = event(EventKind::Stop, 10, Some(1));

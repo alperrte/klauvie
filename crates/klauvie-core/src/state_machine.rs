@@ -138,8 +138,13 @@ impl SessionStateMachine {
         if let Some(configuration) = &event.metadata.configuration {
             self.session.metadata.configuration = Some(configuration.clone());
         }
-        if let Some(workspace) = &event.metadata.workspace {
-            self.session.metadata.workspace = Some(workspace.clone());
+        // The workspace is the first working directory the session reported. Hook `cwd` follows
+        // the agent (`cd`), so a later value is a subfolder move, not a different project, and
+        // letting it win made the project name flap. This is the single place where a more
+        // reliable, provider-verified project root could later be ranked above the first `cwd`;
+        // none is verified today (`CLAUDE_PROJECT_DIR` is the launch directory, Codex has none).
+        if self.session.metadata.workspace.is_none() {
+            self.session.metadata.workspace = event.metadata.workspace.clone();
         }
 
         if evidence != SignalEvidence::LiveVerified {
