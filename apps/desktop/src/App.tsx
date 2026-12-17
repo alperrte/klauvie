@@ -295,6 +295,7 @@ function Shell() {
         sessionKey="history"
         closeLabel={t('common.closePanel')}
         resize={{ storageKey: CENTER_WIDTH_KEY, label: t('center.resize') }}
+        enter="down"
       >
         <Notifications
           revision={view.revision}

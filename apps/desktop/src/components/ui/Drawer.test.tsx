@@ -111,6 +111,29 @@ describe('Drawer', () => {
   });
 });
 
+describe('Drawer entrance', () => {
+  it('comes from the side by default and drops down when asked (the centre, under the bell)', () => {
+    const { rerender } = render(
+      <Drawer open onClose={() => {}} title="Panel">
+        içerik
+      </Drawer>,
+    );
+    expect(screen.getByRole('complementary', { name: 'Panel' })).toHaveAttribute(
+      'data-enter',
+      'side',
+    );
+    rerender(
+      <Drawer open onClose={() => {}} title="Panel" enter="down">
+        içerik
+      </Drawer>,
+    );
+    expect(screen.getByRole('complementary', { name: 'Panel' })).toHaveAttribute(
+      'data-enter',
+      'down',
+    );
+  });
+});
+
 describe('Drawer resize', () => {
   const KEY = 'test.drawerWidth';
   const resizable = () =>

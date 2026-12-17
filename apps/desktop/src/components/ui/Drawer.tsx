@@ -42,6 +42,11 @@ export interface DrawerProps {
   closeLabel?: string;
   /** Lets the user drag the left edge, or use the arrow keys on it, to change the width. */
   resize?: DrawerResize;
+  /**
+   * Where the panel comes from: the side (default), or down from the header's bell for the
+   * notification centre (KL-014G.2 §28). Motion only; reduced motion shows it at once.
+   */
+  enter?: 'side' | 'down';
   children: ReactNode;
 }
 
@@ -125,6 +130,7 @@ export function Drawer({
   footer,
   closeLabel,
   resize,
+  enter = 'side',
   children,
 }: DrawerProps) {
   const { t } = useI18n();
@@ -181,6 +187,7 @@ export function Drawer({
       ref={panelRef}
       aria-labelledby={titleId}
       className="drawer"
+      data-enter={enter}
       style={resize ? { width } : undefined}
     >
       {resize && (

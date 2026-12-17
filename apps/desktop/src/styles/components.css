@@ -530,7 +530,7 @@ button.paper-note:hover {
   font-size: var(--font-size-sm);
   font-weight: 600;
   cursor: pointer;
-  transition: transform 160ms var(--ease-out);
+  transition: transform var(--duration-chevron) var(--ease-out);
 }
 .paper-btn:hover {
   background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
@@ -785,6 +785,24 @@ button.paper-note:hover {
   height: 100%;
   background: var(--background);
   border-left: 1px solid var(--divider);
+  animation: drawer-in-side var(--duration-drawer-in) var(--ease-out) backwards;
+}
+/* The notification centre drops down from the bell, at the header's right end. */
+.drawer[data-enter='down'] {
+  transform-origin: top right;
+  animation-name: drawer-in-down;
+}
+@keyframes drawer-in-side {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes drawer-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scaleY(0.97);
+  }
 }
 /* Left-edge handle of a resizable drawer: 8px to grab, a 2px line when hovered, held or focused. */
 .drawer-resize {
@@ -877,7 +895,8 @@ button.paper-note:hover {
     transition: none;
   }
   .skeleton-mark,
-  .skeleton-bar {
+  .skeleton-bar,
+  .drawer {
     animation: none;
   }
 }

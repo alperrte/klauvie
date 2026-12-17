@@ -77,9 +77,12 @@
 
   /* Motion (§2.4) */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --duration-popover-in: 140ms;
+  --duration-popover-in: 180ms;
+  /* Exits stay shorter than entrances so a dismissal feels immediate. */
   --duration-popover-out: 100ms;
-  --duration-chevron: 160ms;
+  --duration-chevron: 180ms;
+  /* Side panels and the notification centre opening (KL-014G.2 §29: 180 to 280 ms). */
+  --duration-drawer-in: 220ms;
 
   --shadow-popover: 0 14px 36px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.18);
   --shadow-paper: 0 1px 1px rgba(0, 0, 0, 0.18), 0 8px 18px -6px rgba(0, 0, 0, 0.45);

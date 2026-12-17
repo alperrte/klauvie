@@ -1,7 +1,9 @@
 /*
  * Desktop popup window (KL-012). Warm Dark, compact, frameless. The window is created when a
  * popup shows and destroyed when none is left, so nothing here runs while no popup is visible.
- * Motion is one short slide-in; with reduced motion it is a plain fade.
+ * Motion is one short slide-in from the right (KL-014G.2 §27); with reduced motion it is a plain
+ * fade. The slide moves only right of the panel's resting box, so the native window shape
+ * (popup.rs settled_shape, which is that box) never clips it.
  *
  * KL-014G: the window is a transparent stage. The panel keeps its size in the bottom-right corner;
  * Vie stands in the strip to its left and above it (sizes match popup.rs VIE_LEFT / VIE_TOP).
@@ -47,7 +49,7 @@
   left: var(--pop-vie-left);
   right: 0;
   bottom: 0;
-  transition: opacity 160ms var(--ease-out);
+  transition: opacity 180ms var(--ease-out);
 }
 
 /* The panel waits (at most PANEL_WAIT_MS) for Vie, who then pulls it in: no slide of its own. */
@@ -81,7 +83,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   overflow: hidden;
-  animation: pop-in 180ms var(--ease-out) both;
+  animation: pop-in 240ms var(--ease-out) both;
 }
 
 /* A question or permission waits for the user: the same warm frame as P1 cards (UI_DESIGN §2.4). */
@@ -158,7 +160,7 @@
 @keyframes pop-in {
   from {
     opacity: 0;
-    transform: translate(24px, 12px);
+    transform: translateX(32px);
   }
   to {
     opacity: 1;

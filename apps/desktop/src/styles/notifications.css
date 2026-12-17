@@ -146,7 +146,7 @@
   display: grid;
   gap: 16px;
   container-type: inline-size;
-  transition: opacity 120ms ease;
+  transition: opacity var(--duration-chevron) var(--ease-out);
 }
 .cgroups-busy {
   opacity: 0.6;

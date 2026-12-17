@@ -175,7 +175,7 @@
   background: var(--background);
   appearance: none;
   cursor: pointer;
-  transition: background-color 160ms var(--ease-out);
+  transition: background-color var(--duration-chevron) var(--ease-out);
 }
 .vset-switch input::after {
   content: '';
@@ -186,7 +186,7 @@
   height: 14px;
   border-radius: 50%;
   background: var(--text-secondary);
-  transition: transform 160ms var(--ease-out);
+  transition: transform var(--duration-chevron) var(--ease-out);
 }
 .vset-switch input:checked {
   border-color: var(--status-review);
