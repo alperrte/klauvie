@@ -16,12 +16,19 @@ import {
 const setup = (): MockSetup => ({ dashboard: populated(), trust: trustView() });
 
 test.describe('Dashboard', () => {
-  test('lists sessions by section and keeps last-known apart', async ({ page }) => {
+  test('groups open sessions by project and keeps last-known apart', async ({ page }) => {
     await open(page, setup());
     await expect(page.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
-    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    await expect(page.getByRole('article', { name: 'notlar-api' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: /Seni bekleyenler/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: /^Açık oturumlar/ })).toBeVisible();
+    const groups = page.getByRole('group', { name: 'Projelere göre oturumlar' });
+    await expect(groups.getByRole('region', { name: 'klauvie' })).toBeVisible();
+    await expect(groups.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    await expect(groups.getByRole('article', { name: 'notlar-api' })).toBeVisible();
+    // The previous run's sessions wait behind their own heading, folded.
+    await expect(page.getByRole('article', { name: 'eski-proje' })).toBeHidden();
+    const lastKnown = page.getByRole('button', { name: /^Son görülen/ });
+    await expect(lastKnown).toHaveAttribute('aria-expanded', 'false');
+    await lastKnown.click();
     await expect(page.getByRole('article', { name: 'eski-proje' })).toBeVisible();
     await expect(page.getByText('İzleniyor')).toBeVisible();
   });
@@ -64,10 +71,12 @@ test.describe('Dashboard', () => {
 });
 
 test.describe('Vie desk (post-it selection)', () => {
-  test('one note per session, unread only, most urgent first', async ({ page }) => {
+  test('one note per session, unread or still waiting, most urgent first', async ({ page }) => {
     const a = session({ sessionId: 'a', projectName: 'alfa' });
     const b = session({ sessionId: 'b', projectName: 'beta', state: { kind: 'readyToReview' } });
-    const c = session({ sessionId: 'c', projectName: 'gama' });
+    // Its read note leaves the desk because the session has moved on (a read P1 stays only while
+    // its session still waits).
+    const c = session({ sessionId: 'c', projectName: 'gama', state: { kind: 'activityObserved' } });
     const view = dashboard({
       sections: { waiting: [a, c], review: [b] },
       sessionCounts: counts([a, b, c]),
@@ -254,8 +263,8 @@ test.describe('Responsive and accessibility', () => {
   }) => {
     await open(page, setup());
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    // Navigation (2), Vie settings (KL-014G.1 §8), bell, provider filter, language, then the
-    // first desk note.
+    // Navigation (4, settings included), the bell and the provider filter, then the first desk
+    // note.
     for (let i = 0; i < 7; i += 1) await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;

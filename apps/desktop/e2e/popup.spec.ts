@@ -170,7 +170,7 @@ test.describe('Desktop popup window', () => {
         count: css.animationIterationCount,
       };
     });
-    expect(style).toEqual({ name: 'pop-in', duration: '0.18s', count: '1' });
+    expect(style).toEqual({ name: 'pop-in', duration: '0.24s', count: '1' });
   });
 
   test('normal motion with 3D: Vie pulls a question in, so the panel has no slide of its own', async ({
@@ -212,19 +212,23 @@ test.describe('Opening a popup in the main window', () => {
     expect(all).not.toContain('change_notifications');
   });
 
-  test('clears filters that would hide the notification', async ({ page }) => {
+  test('switches to the tab that holds the notification and clears the search', async ({
+    page,
+  }) => {
     await open(page, setup(null));
     await page
       .locator('header.top')
       .getByRole('button', { name: /^Bildirimler/ })
       .click();
     await drawer(page)
-      .getByRole('radio', { name: /^Kapatılmış/ })
+      .getByRole('radio', { name: /^Geçmiş/ })
       .click();
+    await page.getByRole('searchbox', { name: 'Bildirimlerde ara' }).fill('yokboyle');
     await expect(rowOf(page, '11')).toHaveCount(0);
     await emitEvent(page, 'popup://open', '11');
     await expect(rowOf(page, '11')).toBeVisible();
-    await expect(drawer(page).getByRole('radio', { name: /^Tümü/ })).toBeChecked();
+    await expect(drawer(page).getByRole('radio', { name: /^Yeni/ })).toBeChecked();
+    await expect(page.getByRole('searchbox', { name: 'Bildirimlerde ara' })).toHaveValue('');
   });
 
   test('takes the panel from an open session and from the Integrations screen', async ({

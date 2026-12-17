@@ -15,9 +15,15 @@ async function html(page: Page) {
   return page.evaluate(() => document.documentElement.lang);
 }
 
-async function choose(page: Page, current: string, name: string) {
-  await page.getByRole('button', { name: new RegExp(`^${current} `) }).click();
+/** The language picker lives on the Settings screen (KL-014G.2 §26); Back returns to Sessions. */
+async function choose(page: Page, name: string) {
+  await page
+    .getByRole('navigation')
+    .getByRole('button', { name: /^(Ayarlar|Settings)$/ })
+    .click();
+  await page.getByRole('button', { name: /^(Dil|Language) / }).click();
   await page.getByRole('option', { name }).click();
+  await page.getByRole('button', { name: /^(Geri|Back)$/ }).click();
 }
 
 test.describe('Language: system default and fallback', () => {
@@ -48,9 +54,9 @@ test.describe('Language: system default and fallback', () => {
 test.describe('Language: switching and persistence', () => {
   test('switches at once, keeps the choice after a reload and tells the tray', async ({ page }) => {
     await open(page, setup());
-    await choose(page, 'Dil', 'English');
+    await choose(page, 'English');
     await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: /Waiting for you/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: /^Open sessions/ })).toBeVisible();
     expect(await html(page)).toBe('en');
     expect((await callsOf(page)).filter((c) => c.cmd === 'set_tray_language').at(-1)?.args).toEqual(
       { language: 'en' },
@@ -60,15 +66,15 @@ test.describe('Language: switching and persistence', () => {
     await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
     expect(await html(page)).toBe('en');
 
-    await choose(page, 'Language', 'Türkçe');
+    await choose(page, 'Türkçe');
     await expect(page.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
     expect(await html(page)).toBe('tr');
   });
 
   test('the "System" choice follows the system again', async ({ page }) => {
     await open(page, setup());
-    await choose(page, 'Dil', 'English');
-    await choose(page, 'Language', 'System');
+    await choose(page, 'English');
+    await choose(page, 'System');
     await expect(page.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
   });
 });

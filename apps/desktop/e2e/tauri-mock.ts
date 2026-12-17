@@ -49,7 +49,10 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       const n = item.notification;
       const needle = f.search?.toLowerCase();
       return (
-        (ignoreStatus || f.status === 'all' || stateOf(n) === f.status) &&
+        (ignoreStatus ||
+          f.status === 'all' ||
+          stateOf(n) === f.status ||
+          (f.status === 'earlier' && stateOf(n) !== 'unread')) &&
         (f.provider === 'all' || n.provider === f.provider) &&
         (f.project === null || item.projectName === f.project) &&
         (f.kind === null || kindOf(n) === f.kind) &&
@@ -242,6 +245,37 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         }
         return { affected, complete: true };
       },
+      show_more_sessions: () => state.dashboard,
+      show_more_notifications: ({ session }) => handlers.session_notifications!({ session }),
+      // Session care (KL-014G.2): renaming, hiding and forgetting change the dashboard like the
+      // real service does, and bump the revision.
+      rename_session: ({ session, name }) => {
+        const found = all.find((s: Json) => s.sessionId === session.sessionId);
+        if (!found) return { changed: false };
+        found.name = typeof name === 'string' && name.trim() ? name.trim() : null;
+        bump();
+        return { changed: true };
+      },
+      hide_session: ({ session }) => {
+        let changed = false;
+        for (const section of Object.values(state.dashboard.sections) as Json[]) {
+          const before = section.sessions.length;
+          section.sessions = section.sessions.filter(
+            (s: Json) => s.sessionId !== session.sessionId,
+          );
+          section.total = section.sessions.length;
+          changed ||= before !== section.sessions.length;
+        }
+        if (changed) bump();
+        return { changed };
+      },
+      forget_sessions: () => ({ affected: 0, complete: true }),
+      retention: () => state.retention ?? 'seven',
+      set_retention: ({ retention }) => {
+        state.retention = retention;
+        return null;
+      },
+      retry_runtime: () => null,
       set_tray_language: () => null,
       popup_current: () => state.popup ?? null,
       popup_open: () => null,

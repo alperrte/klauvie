@@ -16,6 +16,9 @@ const tab = (page: Page) =>
   page.locator('header.top').getByRole('button', { name: /^Bildirimler/ });
 const drawer = (page: Page) => page.getByRole('complementary', { name: 'Bildirimler' });
 const rows = (page: Page) => page.getByRole('checkbox', { name: /^Seç: / });
+// Two tabs (KL-014G.2 §21): New holds the unread notes, Earlier the read and dismissed ones.
+const newTab = (page: Page) => drawer(page).getByRole('radio', { name: /^Yeni/ });
+const earlierTab = (page: Page) => drawer(page).getByRole('radio', { name: /^Geçmiş/ });
 
 async function openCenter(
   page: Page,
@@ -33,7 +36,8 @@ test.describe('Notification history drawer', () => {
     page,
   }) => {
     await open(page, setup());
-    await expect(nav(page).getByRole('button')).toHaveCount(2);
+    // Sessions, history and integrations, with settings apart at the bottom.
+    await expect(nav(page).getByRole('button')).toHaveCount(4);
     await expect(nav(page).getByRole('button', { name: /^Bildirimler/ })).toHaveCount(0);
     await expect(tab(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
@@ -50,13 +54,16 @@ test.describe('Notification history drawer', () => {
     await open(page, setup());
     await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 3 okunmamış bildirim$/);
     await tab(page).click();
+    // The centre opens on New: today's three unread notes.
+    await expect(page.getByRole('radio', { name: 'Yeni, 3 bildirim' })).toBeChecked();
+    await expect(page.getByRole('radio', { name: 'Geçmiş, 3 bildirim' })).toBeVisible();
     await expect(page.getByRole('list', { name: 'Bugün' })).toBeVisible();
-    await expect(page.getByRole('list', { name: 'Dün' })).toBeVisible();
-    await expect(rows(page)).toHaveCount(6);
+    await expect(rows(page)).toHaveCount(3);
     // The saved question and permission text are shown as received.
     await expect(page.getByText('Which storage should the cache use?').first()).toBeVisible();
-    await expect(page.getByRole('radio', { name: 'Tümü, 6 bildirim' })).toBeChecked();
-    await expect(page.getByRole('radio', { name: 'Okunmamış, 3 bildirim' })).toBeVisible();
+    await earlierTab(page).click();
+    await expect(page.getByRole('list', { name: 'Dün' })).toBeVisible();
+    await expect(rows(page)).toHaveCount(3);
   });
 
   test('has no accessibility violations', async ({ page }) => {
@@ -64,45 +71,29 @@ test.describe('Notification history drawer', () => {
     await expectNoAxeViolations(page);
   });
 
-  test('state tabs and filters narrow the list through the backend', async ({ page }) => {
+  test('the two tabs narrow the list through the backend', async ({ page }) => {
     await openCenter(page);
-    await drawer(page)
-      .getByRole('radio', { name: /^Okunmamış/ })
-      .click();
+    await expect(newTab(page)).toBeChecked();
     await expect(rows(page)).toHaveCount(3);
-    await drawer(page)
-      .getByRole('radio', { name: /^Kapatılmış/ })
-      .click();
-    await expect(rows(page)).toHaveCount(1);
-    await drawer(page).getByRole('radio', { name: /^Tümü/ }).click();
-    await expect(rows(page)).toHaveCount(6);
-
-    await drawer(page)
-      .getByRole('button', { name: /^Sağlayıcı/ })
-      .click();
-    await page.getByRole('option', { name: 'Codex' }).click();
-    await expect(rows(page)).toHaveCount(2);
-    await page.getByRole('button', { name: 'Filtreleri temizle' }).click();
-    await expect(rows(page)).toHaveCount(6);
-
-    await drawer(page)
-      .getByRole('button', { name: /^Proje/ })
-      .click();
-    await page.getByRole('option', { name: /eski-proje/ }).click();
-    await expect(rows(page)).toHaveCount(1);
-    await page.getByRole('button', { name: 'Filtreleri temizle' }).click();
-
-    await drawer(page)
-      .getByRole('button', { name: /^Tarih/ })
-      .click();
-    await page.getByRole('option', { name: 'Dün' }).click();
-    await expect(rows(page)).toHaveCount(2);
+    await earlierTab(page).click();
+    await expect(earlierTab(page)).toBeChecked();
+    // Read and dismissed notes together.
+    await expect(rows(page)).toHaveCount(3);
+    await newTab(page).click();
+    await expect(rows(page)).toHaveCount(3);
+    const statuses = (await callsOf(page))
+      .filter((c) => c.cmd === 'notification_center')
+      .map((c) => (c.args as { query: { filter: { status: string } } }).query.filter.status);
+    expect(statuses).toContain('unread');
+    expect(statuses).toContain('earlier');
+    // The old filters are gone: only search and the tabs remain.
+    await expect(drawer(page).getByRole('button', { name: /^Sağlayıcı/ })).toHaveCount(0);
   });
 
   test('searches project names', async ({ page }) => {
     await openCenter(page);
     await page.getByRole('searchbox', { name: 'Bildirimlerde ara' }).fill('notlar');
-    await expect(rows(page)).toHaveCount(2);
+    await expect(rows(page)).toHaveCount(1);
     await page.getByRole('searchbox', { name: 'Bildirimlerde ara' }).fill('yokboyle');
     await expect(page.getByText('Buna uyan bir şey yok.')).toBeVisible();
   });
@@ -121,7 +112,7 @@ test.describe('Notification history drawer', () => {
     await expect(drawer(page)).toHaveCount(0);
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
     await expect(page.getByRole('article', { name: 'notlar-api' })).toBeVisible();
-    await expect(page.getByRole('article', { name: 'eski-proje' })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Son görülen/ })).toBeVisible();
     const commands = await commandsOf(page);
     for (const forbidden of ['approve_panel_trust', 'revoke_panel_trust', 'retry_runtime']) {
       expect(commands).not.toContain(forbidden);
@@ -144,12 +135,12 @@ test.describe('Notification history drawer', () => {
     await expect(dialog.getByRole('button', { name: 'Vazgeç' })).toBeFocused();
     await dialog.getByRole('button', { name: 'Vazgeç' }).click();
     await expect(dialog).toHaveCount(0);
-    await expect(rows(page)).toHaveCount(6);
+    await expect(rows(page)).toHaveCount(3);
     expect(await commandsOf(page)).not.toContain('change_notifications');
 
     await bar.getByRole('button', { name: 'Sil' }).click();
     await page.getByRole('button', { name: 'Kalıcı olarak sil' }).click();
-    await expect(rows(page)).toHaveCount(4);
+    await expect(rows(page)).toHaveCount(1);
     await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 1 okunmamış bildirim$/);
     const change = (await callsOf(page)).find((c) => c.cmd === 'change_notifications');
     expect(change?.args).toMatchObject({
@@ -157,25 +148,31 @@ test.describe('Notification history drawer', () => {
     });
   });
 
-  test('clearing the read ones names the whole history and keeps the rest', async ({ page }) => {
+  test('clearing the history asks first, names the count and keeps the new notes', async ({
+    page,
+  }) => {
     await openCenter(page);
-    await page.getByRole('button', { name: 'Tüm geçmiş işlemleri' }).click();
-    await page.getByRole('menuitem', { name: /Okunmuş bildirimleri temizle/ }).click();
-    const dialog = page.getByRole('alertdialog');
-    await expect(dialog).toContainText('tüm geçmişe uygulanır');
-    await expect(dialog).toContainText('2 okunmuş bildirimin');
-    await dialog.getByRole('button', { name: 'Okunmuşları temizle' }).click();
-    await expect(rows(page)).toHaveCount(4);
-    // Unread and dismissed ones stay.
+    await drawer(page).getByRole('button', { name: 'Geçmişi temizle' }).click();
+    const dialog = page.getByRole('alertdialog', {
+      name: '3 geçmiş bildirimin hepsi temizlensin mi?',
+    });
+    await expect(dialog).toContainText('geri alınamaz');
+    await dialog.getByRole('button', { name: 'Geçmişi temizle' }).click();
+    await expect(dialog).toHaveCount(0);
+    // The unread ones stay.
+    await expect(rows(page)).toHaveCount(3);
     await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 3 okunmamış bildirim$/);
-    await drawer(page)
-      .getByRole('radio', { name: /^Kapatılmış/ })
-      .click();
-    await expect(rows(page)).toHaveCount(1);
+    await earlierTab(page).click();
+    await expect(page.getByText('Geçmişte henüz bir şey yok.')).toBeVisible();
+    const change = (await callsOf(page)).find((c) => c.cmd === 'change_notifications');
+    expect(change?.args).toMatchObject({
+      change: { action: 'delete', target: { kind: 'matching', filter: { status: 'earlier' } } },
+    });
   });
 
   test('reads a long history in controlled steps', async ({ page }) => {
-    await openCenter(page, longHistory(120));
+    // Half of them unread: 120 on the New tab.
+    await openCenter(page, longHistory(240));
     await expect(rows(page)).toHaveCount(50);
     await page.getByRole('button', { name: 'Daha fazla göster' }).click();
     await expect(rows(page)).toHaveCount(100);
