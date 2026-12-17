@@ -776,6 +776,7 @@ button.paper-note:hover {
 
 /* ---------- Drawer (DASHBOARD §11.1) ---------- */
 .drawer {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 400px;
@@ -784,6 +785,35 @@ button.paper-note:hover {
   height: 100%;
   background: var(--background);
   border-left: 1px solid var(--divider);
+}
+/* Left-edge handle of a resizable drawer: 8px to grab, a 2px line when hovered, held or focused. */
+.drawer-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.drawer-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--duration-chevron) var(--ease-out);
+}
+.drawer-resize:hover::after,
+.drawer-resize:focus-visible::after,
+.drawer-resize[data-dragging]::after {
+  background: var(--status-review);
+}
+.drawer-resize:focus-visible {
+  outline: none;
 }
 .drawer-head {
   display: grid;
