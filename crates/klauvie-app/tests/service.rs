@@ -15,7 +15,7 @@ use klauvie_app::{
     dto::{
         AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
-        ConnectionHealthView, DashboardView, FreshnessView, NotificationChange,
+        ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
         NotificationKindView, NotificationList, PopupEvent, PriorityView, ProviderFilter,
         ProviderView, Receipt, Revision, ScopeView, SectionKind, SectionView, SessionRef,
         SessionView, SurfaceView, TrustApproval,
@@ -957,6 +957,57 @@ fn sessions_carry_a_stable_number_and_only_sessions_in_view_can_be_renamed() {
         (Some(1), None, true)
     );
     assert!(rename("session-local", None).unwrap().changed);
+}
+
+#[test]
+fn hiding_and_forgetting_reach_only_sessions_in_view_and_never_open_work() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    std::fs::create_dir(&workspace).unwrap();
+    seed_workspaces(&path, &workspace);
+    bulk(&path, "session-gone", 2, AgentState::Unknown);
+    let (service, _) = service(&path);
+    let hide = |id: &str| block_on(service.hide_session(claude(id)));
+    let forget = |target: ForgetTarget| block_on(service.forget_sessions(target));
+    let one = |id: &str| ForgetTarget::Session {
+        session: claude(id),
+    };
+
+    // Before any view no session is known.
+    assert_eq!(hide("session-local"), Err(AppError::NotFound));
+    assert_eq!(forget(one("session-gone-0")), Err(AppError::NotFound));
+
+    let view = dashboard(&service);
+    assert_eq!(view.sections.other.total, 2);
+    assert!(hide("session-local").unwrap().changed);
+    let view = dashboard(&service);
+    assert!(!ids(&view.sections.last_known.sessions).contains(&"session-local"));
+
+    // A session that may still be open is not history: nothing is deleted.
+    assert_eq!(
+        forget(one("session-foreign")),
+        Ok(ChangeOutcome {
+            affected: 0,
+            complete: true
+        })
+    );
+    assert_eq!(
+        forget(one("session-gone-0")),
+        Ok(ChangeOutcome {
+            affected: 1,
+            complete: true
+        })
+    );
+    assert_eq!(
+        forget(ForgetTarget::History {}),
+        Ok(ChangeOutcome {
+            affected: 1,
+            complete: true
+        })
+    );
+    let view = dashboard(&service);
+    assert_eq!(view.sections.other.total, 0);
+    assert!(ids(&view.sections.last_known.sessions).contains(&"session-foreign"));
 }
 
 fn reference(provider: ProviderView, configuration_id: &str) -> ConfigurationRef {

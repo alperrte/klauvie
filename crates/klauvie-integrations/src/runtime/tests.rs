@@ -364,6 +364,79 @@ fn renaming_a_session_refreshes_views_and_survives_new_events() {
 }
 
 #[test]
+fn hiding_keeps_data_and_forgetting_history_spares_live_sessions() {
+    let (_temp, path) = fixture();
+    let mut host = host(&path);
+    executor().block_on(async {
+        submit(
+            &host,
+            event("live", EventKind::Stop, Some(1)),
+            SignalEvidence::LiveVerified,
+        )
+        .result()
+        .await
+        .unwrap();
+        // Not verified: its state stays unknown, so it belongs to the history list.
+        submit(
+            &host,
+            event("past", EventKind::Stop, Some(1)),
+            SignalEvidence::ObservedOnly,
+        )
+        .result()
+        .await
+        .unwrap();
+        let before = committed(&host, &["live", "past"]).await;
+        let live = session(&before, "live").key.clone();
+        let past = session(&before, "past").key.clone();
+
+        assert_eq!(
+            host.maintenance(MaintenanceAction::HideSession {
+                session: live.clone()
+            })
+            .await
+            .unwrap(),
+            MaintenanceResult::SessionHidden(true)
+        );
+        let hidden = host.snapshot(None, None, None).await.unwrap();
+        assert!(hidden.revision > before.revision, "views must refresh");
+
+        // A live session is never forgotten, even when named directly.
+        let MaintenanceResult::Forgotten { step, .. } = host
+            .maintenance(MaintenanceAction::Forget(Some(
+                klauvie_storage::ForgetScope::Session(live.clone()),
+            )))
+            .await
+            .unwrap()
+        else {
+            panic!("forget result");
+        };
+        assert!(step.removed_sessions.is_empty());
+
+        let mut scope = None;
+        let mut removed = Vec::new();
+        loop {
+            let MaintenanceResult::Forgotten { scope: next, step } = host
+                .maintenance(MaintenanceAction::Forget(scope.take()))
+                .await
+                .unwrap()
+            else {
+                panic!("forget result");
+            };
+            removed.extend(step.removed_sessions);
+            if !step.more {
+                break;
+            }
+            scope = Some(next);
+        }
+        assert_eq!(removed, std::slice::from_ref(&past));
+        let after = host.snapshot(None, None, None).await.unwrap();
+        assert!(after.sessions.records.iter().any(|item| item.key == live));
+        assert!(!after.sessions.records.iter().any(|item| item.key == past));
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
 fn recovery_preserves_state_watermarks_and_pending_without_replaying_live_alerts() {
     let (_temp, path) = fixture();
     let mut first = host(&path);

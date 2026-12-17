@@ -12,6 +12,8 @@ const COMMANDS: &[&str] = &[
     "mark_read",
     "dismiss",
     "rename_session",
+    "hide_session",
+    "forget_sessions",
     "notification_center",
     "change_notifications",
     "acknowledge_pending_summary",

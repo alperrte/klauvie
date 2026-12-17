@@ -21,8 +21,8 @@ use klauvie_integrations::{
     RuntimeError, RuntimeHost, ShutdownOutcome, SilentPendingSummary,
 };
 use klauvie_storage::{
-    BulkAction, BulkTarget, DashboardSection, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS,
-    Sections,
+    BulkAction, BulkTarget, DashboardSection, ForgetScope, MAX_OVERVIEW_WINDOW,
+    MAX_SESSION_NOTIFICATIONS, Sections,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -33,7 +33,7 @@ use crate::{
     center::{self, Projects},
     dto::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, DashboardView, HealthView, MAX_SELECTION, MutationOutcome,
+        ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
         NotificationChange, NotificationList, PopupEvent, PopupView, ProviderFilter, Receipt,
         Revision, SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
     },
@@ -197,6 +197,18 @@ pub trait DashboardBackend: Send + Sync + 'static {
         session: SessionRef,
         name: Option<String>,
     ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
+    /// Hides a session in the most recent dashboard view from the dashboard until the
+    /// provider reports it again. Nothing is deleted.
+    fn hide_session(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
+    /// Permanently deletes finished history: its events, notifications, number and name. A
+    /// session open in this run is never deleted. `affected` counts deleted sessions.
+    fn forget_sessions(
+        &self,
+        target: ForgetTarget,
+    ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -243,6 +255,8 @@ enum Request {
     MarkRead(Receipt, Reply<MutationOutcome>),
     Dismiss(Receipt, Reply<MutationOutcome>),
     Rename(SessionRef, Option<String>, Reply<MutationOutcome>),
+    Hide(SessionRef, Reply<MutationOutcome>),
+    Forget(ForgetTarget, Reply<ChangeOutcome>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
@@ -277,7 +291,8 @@ impl Envelope {
             Request::Center(_, reply) => answer(reply, error),
             Request::Change(_, reply) => answer(reply, error),
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
-            Request::Rename(_, _, reply) => answer(reply, error),
+            Request::Rename(_, _, reply) | Request::Hide(_, reply) => answer(reply, error),
+            Request::Forget(_, reply) => answer(reply, error),
             Request::AcknowledgePendingSummary(reply)
             | Request::Retry(reply)
             | Request::PopupOpen(_, reply)
@@ -576,6 +591,24 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn hide_session(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Hide(session, reply)
+        })
+    }
+
+    fn forget_sessions(
+        &self,
+        target: ForgetTarget,
+    ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Forget(target, reply)
+        })
+    }
+
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
@@ -837,6 +870,12 @@ impl Actor {
             Request::Rename(session, name, reply) => {
                 let _ = reply.send(self.rename(&session, name.as_deref(), deadline).await);
             }
+            Request::Hide(session, reply) => {
+                let _ = reply.send(self.hide(&session, deadline).await);
+            }
+            Request::Forget(target, reply) => {
+                let _ = reply.send(self.forget(&target, deadline).await);
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -1084,6 +1123,80 @@ impl Actor {
             MaintenanceResult::SessionRenamed(changed) => Ok(MutationOutcome { changed }),
             _ => Err(AppError::Internal),
         }
+    }
+
+    /// Only a session the UI was shown can be hidden.
+    async fn hide(
+        &mut self,
+        session: &SessionRef,
+        deadline: Instant,
+    ) -> Result<MutationOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let session = mapping::session_key(session)?;
+        if !self.workspaces.contains_key(&session) {
+            return Err(AppError::NotFound);
+        }
+        let result = until_deadline(deadline, || {
+            host.maintenance(MaintenanceAction::HideSession {
+                session: session.clone(),
+            })
+        })
+        .await?;
+        match result {
+            MaintenanceResult::SessionHidden(changed) => Ok(MutationOutcome { changed }),
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    /// Runs in bounded chunks. When the time budget ends after some chunks the outcome says
+    /// it is incomplete; what was deleted stays deleted.
+    async fn forget(
+        &mut self,
+        target: &ForgetTarget,
+        deadline: Instant,
+    ) -> Result<ChangeOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let mut scope = match target {
+            ForgetTarget::Session { session } => {
+                let session = mapping::session_key(session)?;
+                if !self.workspaces.contains_key(&session) {
+                    return Err(AppError::NotFound);
+                }
+                Some(ForgetScope::Session(session))
+            }
+            ForgetTarget::History {} => None,
+        };
+        let mut affected: u64 = 0;
+        let mut progressed = false;
+        loop {
+            let step = until_deadline(deadline, || {
+                host.maintenance(MaintenanceAction::Forget(scope.clone()))
+            })
+            .await;
+            match step {
+                Ok(MaintenanceResult::Forgotten { scope: next, step }) => {
+                    affected += step.removed_sessions.len() as u64;
+                    progressed = true;
+                    if !step.more {
+                        break;
+                    }
+                    scope = Some(next);
+                }
+                Ok(_) => return Err(AppError::Internal),
+                // Chunks already committed stay committed; say so instead of failing.
+                Err(AppError::Timeout) if progressed => {
+                    return Ok(ChangeOutcome {
+                        affected: mapping::count(affected),
+                        complete: false,
+                    });
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(ChangeOutcome {
+            affected: mapping::count(affected),
+            complete: true,
+        })
     }
 
     /// One read of the centre: the project list first (to resolve names to workspaces), then

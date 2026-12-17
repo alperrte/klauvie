@@ -160,6 +160,21 @@ pub struct SessionRef {
     pub session_id: String,
 }
 
+/// What a forget removes from the session history.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ForgetTarget {
+    /// One finished session the UI was shown.
+    Session { session: SessionRef },
+    /// Every finished session that is not open now.
+    History {},
+}
+
 /// The two notification lists of the session drawer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

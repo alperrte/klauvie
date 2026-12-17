@@ -221,6 +221,19 @@ impl WriteTransaction<'_> {
         )?;
         Ok(changed == 1)
     }
+
+    /// Hides a session from the dashboard as it was last seen. It is not deleted: any later
+    /// event shows it again. False when the session is not stored.
+    pub fn hide_session(&self, key: &SessionKey) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE session_labels SET hidden_utc = (
+                 SELECT last_seen_utc FROM sessions
+                 WHERE provider = ?1 AND provider_session_id = ?2)
+             WHERE provider = ?1 AND provider_session_id = ?2",
+            params![provider(key.provider), key.session_id.as_str()],
+        )?;
+        Ok(changed == 1)
+    }
 }
 
 pub(crate) fn decode_state(state: i64, attention: Option<i64>) -> Result<AgentState> {

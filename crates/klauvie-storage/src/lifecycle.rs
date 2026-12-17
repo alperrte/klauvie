@@ -3,9 +3,11 @@ use std::time::{Duration, SystemTime};
 use klauvie_domain::{SessionId, SessionKey};
 use rusqlite::{Connection, params};
 
+use rusqlite::{params_from_iter, types::Value};
+
 use crate::{
-    Result, Storage, StorageError, backups, settings,
-    values::{decode_provider, required_id, to_utc},
+    Result, Storage, StorageError, backups, history, settings,
+    values::{decode_provider, provider, required_id, to_utc},
 };
 
 pub const CLEANUP_CHUNK: u32 = 64;
@@ -24,6 +26,19 @@ const EXPIRABLE_SESSION: &str = "s.last_seen_utc <= ?1
 pub struct ActivityClear {
     through: i64,
 }
+
+/// The sessions a forget removes. Only finished history is ever removed: an ended session, or
+/// one whose state is unknown, and never a session verified during this run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ForgetScope {
+    /// One session from the history list.
+    Session(SessionKey),
+    /// The whole history list as it was when the run began; sessions seen later stay.
+    History { through: i64 },
+}
+
+/// History sessions: ended, or with an unknown state.
+const HISTORY_SESSION: &str = "(s.lifecycle = 1 OR s.state = 0)";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CleanupStep {
@@ -105,6 +120,90 @@ impl Storage {
             Ok(CleanupStep {
                 removed_events,
                 removed_sessions: Vec::new(),
+                more,
+            })
+        })
+    }
+}
+
+impl Storage {
+    /// Captures the history list for `ForgetScope::History`.
+    pub fn begin_forget_history(&self) -> Result<ForgetScope> {
+        let through = self.connection.query_row(
+            "SELECT coalesce(max(last_seen_utc), 0) FROM sessions",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(ForgetScope::History { through })
+    }
+
+    /// Deletes one bounded chunk of forgotten history: first the sessions' events (their
+    /// notifications and content go with them), then the sessions themselves (with their
+    /// numbers, names and agents). Routine backups are purged so the data does not outlive
+    /// the request. `live` are the sessions verified during this run; they are never touched.
+    pub fn forget_step(
+        &mut self,
+        scope: &ForgetScope,
+        live: &[SessionKey],
+        limit: u32,
+    ) -> Result<CleanupStep> {
+        validate_chunk(limit)?;
+        self.transaction(|tx| {
+            let live = history::live_ids(tx.connection, live)?;
+            let (target, mut values): (&str, Vec<Value>) = match scope {
+                ForgetScope::Session(key) => (
+                    "s.provider = ? AND s.provider_session_id = ?",
+                    vec![
+                        provider(key.provider).into(),
+                        key.session_id.as_str().to_owned().into(),
+                    ],
+                ),
+                ForgetScope::History { through } => ("s.last_seen_utc <= ?", vec![(*through).into()]),
+            };
+            values.insert(0, live);
+            let sessions = format!(
+                "WITH live_ids(id) AS (SELECT value FROM json_each(?))
+                 SELECT s.id FROM sessions s WHERE {HISTORY_SESSION} AND {target}
+                   AND s.id NOT IN (SELECT id FROM live_ids)"
+            );
+            let mut bound = values.clone();
+            bound.push(i64::from(limit).into());
+            let events: Vec<i64> = tx
+                .connection
+                .prepare(&format!(
+                    "DELETE FROM session_events WHERE receipt_order IN (
+                        SELECT e.receipt_order FROM session_events e JOIN sessions s
+                          ON e.provider = s.provider AND e.provider_session_id = s.provider_session_id
+                        WHERE s.id IN ({sessions}) ORDER BY e.receipt_order LIMIT ?
+                     ) RETURNING receipt_order"
+                ))?
+                .query_map(params_from_iter(bound), |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            let available = limit - events.len() as u32;
+            let mut removed = Vec::new();
+            if available > 0 {
+                values.push(i64::from(available).into());
+                let mut statement = tx.connection.prepare(&format!(
+                    "DELETE FROM sessions WHERE id IN (
+                        SELECT id FROM ({sessions}) ORDER BY id LIMIT ?
+                     ) RETURNING provider, provider_session_id"
+                ))?;
+                let mut rows = statement.query(params_from_iter(values))?;
+                while let Some(row) = rows.next()? {
+                    removed.push(SessionKey {
+                        provider: decode_provider(row.get(0)?)?,
+                        session_id: required_id(row, 1, SessionId::new)?,
+                    });
+                }
+            }
+            if !events.is_empty() || !removed.is_empty() {
+                tx.lock_lifecycle()?;
+                backups::purge_routine(tx.directory)?;
+            }
+            let more = events.len() + removed.len() == limit as usize;
+            Ok(CleanupStep {
+                removed_events: events,
+                removed_sessions: removed,
                 more,
             })
         })

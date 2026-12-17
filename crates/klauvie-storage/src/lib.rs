@@ -33,7 +33,7 @@ pub use history::{
     OverviewSession, ProjectCount, ReadFilter, Sections, SessionCount, SessionCursor,
     SessionNotifications, StatusCounts,
 };
-pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep};
+pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep, ForgetScope};
 pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};
 pub use migrations::SCHEMA_VERSION;
 pub use notifications::{

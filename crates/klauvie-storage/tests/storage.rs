@@ -12,7 +12,9 @@ use klauvie_domain::{
     SessionMetadata, SessionName, WorkspaceId,
 };
 use klauvie_storage::{
-    EventInsert, NotificationView, RetentionDays, SCHEMA_VERSION, Storage, StorageError,
+    CLEANUP_CHUNK, DashboardOverview, EventInsert, ForgetScope, NotificationHistoryFilter,
+    NotificationView, OverviewRequest, RetentionDays, SCHEMA_VERSION, Sections, Storage,
+    StorageError,
 };
 use rusqlite::{Connection, ErrorCode};
 
@@ -558,4 +560,165 @@ fn sessions_are_numbered_per_project_and_a_rename_outlives_provider_snapshots() 
             .unwrap()
     );
     assert_eq!(ordinal(&reopened, "second"), (Some(2), None));
+}
+
+fn overview(storage: &Storage, live: &[SessionKey]) -> DashboardOverview {
+    storage
+        .dashboard_overview(&OverviewRequest {
+            live,
+            provider: None,
+            windows: Sections {
+                waiting: 50,
+                review: 50,
+                activity: 50,
+                last_known: 50,
+                other: 50,
+            },
+            notifications: &NotificationHistoryFilter::default(),
+        })
+        .unwrap()
+}
+
+fn listed(overview: &DashboardOverview) -> Vec<String> {
+    let sections = &overview.sections;
+    let mut ids: Vec<String> = [
+        &sections.waiting,
+        &sections.review,
+        &sections.activity,
+        &sections.last_known,
+        &sections.other,
+    ]
+    .into_iter()
+    .flat_map(|section| &section.sessions)
+    .map(|item| item.record.session.key.session_id.as_str().to_owned())
+    .collect();
+    ids.sort();
+    ids
+}
+
+#[test]
+fn a_hidden_session_leaves_the_dashboard_until_it_is_seen_again() {
+    let (_root, _, mut storage) = fixture();
+    let save = |storage: &mut Storage, id: &str, at: u64| {
+        let snapshot = session(
+            &event(&key(Provider::Claude, id), EventKind::Stop, at),
+            AgentState::ReadyToReview,
+        );
+        storage
+            .transaction(|tx| tx.save_session(&snapshot))
+            .unwrap();
+    };
+    save(&mut storage, "kept", 100);
+    save(&mut storage, "hidden", 110);
+    let hidden = key(Provider::Claude, "hidden");
+    assert!(storage.transaction(|tx| tx.hide_session(&hidden)).unwrap());
+    assert!(
+        !storage
+            .transaction(|tx| tx.hide_session(&key(Provider::Claude, "missing")))
+            .unwrap()
+    );
+    let view = overview(&storage, &[]);
+    assert_eq!(listed(&view), ["kept"]);
+    assert_eq!(
+        view.sessions.iter().map(|count| count.count).sum::<u64>(),
+        1
+    );
+    // Hiding deletes nothing.
+    assert!(storage.last_known_session(&hidden).unwrap().is_some());
+    // A stale snapshot is not news; a later one shows the session again.
+    save(&mut storage, "hidden", 105);
+    assert_eq!(listed(&overview(&storage, &[])), ["kept"]);
+    save(&mut storage, "hidden", 120);
+    assert_eq!(listed(&overview(&storage, &[])), ["hidden", "kept"]);
+}
+
+#[test]
+fn forgetting_history_deletes_only_finished_sessions_that_are_not_live() {
+    let (_root, _, mut storage) = fixture();
+    let ended = |id: &str, at: u64| {
+        let input = event(&key(Provider::Codex, id), EventKind::Stop, at);
+        let mut snapshot = session(&input, AgentState::ReadyToReview);
+        snapshot.lifecycle = SessionLifecycle::Ended;
+        (input, snapshot)
+    };
+    let (old_event, old) = ended("old", 100);
+    let (live_event, live) = ended("live", 110);
+    let open_event = event(&key(Provider::Codex, "open"), EventKind::Stop, 120);
+    let open = session(&open_event, AgentState::ReadyToReview);
+    let receipt = storage
+        .transaction(|tx| {
+            let mut receipt = 0;
+            for (input, snapshot) in [
+                (&old_event, &old),
+                (&live_event, &live),
+                (&open_event, &open),
+            ] {
+                tx.save_session(snapshot)?;
+                receipt = inserted(tx.insert_event(input, SignalEvidence::LiveVerified)?);
+                tx.insert_notification(
+                    receipt,
+                    &snapshot.key,
+                    NotificationKind::ReadyToReview,
+                    input.received_at,
+                )?;
+            }
+            // Several events for the old session, so the run needs more than one chunk.
+            for _ in 0..CLEANUP_CHUNK {
+                tx.insert_event(&old_event, SignalEvidence::ObservedOnly)?;
+            }
+            Ok(receipt)
+        })
+        .unwrap();
+    let scope = storage.begin_forget_history().unwrap();
+    // Seen after the run began: stays, even though it has ended too.
+    let (_, late) = ended("late", 200);
+    storage.transaction(|tx| tx.save_session(&late)).unwrap();
+    let keep = [live.key.clone()];
+    let mut removed = Vec::new();
+    let mut steps = 0;
+    loop {
+        let step = storage.forget_step(&scope, &keep, CLEANUP_CHUNK).unwrap();
+        removed.extend(step.removed_sessions);
+        steps += 1;
+        if !step.more {
+            break;
+        }
+    }
+    assert!(steps > 1);
+    assert_eq!(removed, std::slice::from_ref(&old.key));
+    assert!(storage.last_known_session(&old.key).unwrap().is_none());
+    for kept in [&live.key, &open.key, &late.key] {
+        assert!(storage.last_known_session(kept).unwrap().is_some());
+    }
+    // The open session's notification is untouched.
+    let notifications = storage
+        .notifications_after(NotificationView::Active, None, 20)
+        .unwrap();
+    assert!(
+        notifications
+            .iter()
+            .any(|item| item.receipt_order == receipt)
+    );
+    assert_eq!(notifications.len(), 2);
+
+    // One session: only a finished one that is not live.
+    for target in [&open.key, &live.key] {
+        let step = storage
+            .forget_step(&ForgetScope::Session(target.clone()), &keep, CLEANUP_CHUNK)
+            .unwrap();
+        assert!(step.removed_sessions.is_empty() && step.removed_events.is_empty());
+    }
+    let step = storage
+        .forget_step(
+            &ForgetScope::Session(late.key.clone()),
+            &keep,
+            CLEANUP_CHUNK,
+        )
+        .unwrap();
+    assert_eq!(step.removed_sessions, std::slice::from_ref(&late.key));
+    assert!(
+        storage
+            .forget_step(&ForgetScope::Session(old.key.clone()), &[], 0)
+            .is_err()
+    );
 }

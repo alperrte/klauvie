@@ -299,7 +299,7 @@ impl Storage {
 
 /// Resolves the live keys to session row IDs, bound as one JSON array of integers. The SQL
 /// text then stays the same for every live set, so its prepared statements are reused.
-fn live_ids(connection: &Connection, keys: &[SessionKey]) -> Result<Value> {
+pub(crate) fn live_ids(connection: &Connection, keys: &[SessionKey]) -> Result<Value> {
     let mut lookup = connection.prepare_cached(
         "SELECT id FROM sessions WHERE provider = ?1 AND provider_session_id = ?2",
     )?;
@@ -322,6 +322,11 @@ fn live_ids(connection: &Connection, keys: &[SessionKey]) -> Result<Value> {
 /// `live_ids` holds the row IDs of the live sessions. Its one parameter comes first.
 const WITH_LIVE: &str = "WITH live_ids(id) AS (SELECT value FROM json_each(?))";
 
+/// A session the user hid stays out of the dashboard until it is seen again after the hide.
+pub(crate) const VISIBLE: &str = "NOT EXISTS (SELECT 1 FROM session_labels AS l
+    WHERE l.provider = sessions.provider AND l.provider_session_id = sessions.provider_session_id
+      AND l.hidden_utc IS NOT NULL AND sessions.last_seen_utc <= l.hidden_utc)";
+
 /// The window of one section. Notification counts run only for the rows of the window.
 pub(super) fn section_sql(section: DashboardSection, provider: bool) -> String {
     let columns = sessions::COLUMNS;
@@ -338,7 +343,7 @@ pub(super) fn section_sql(section: DashboardSection, provider: bool) -> String {
                AND n.dismissed_at_utc IS NULL)
          FROM (
             SELECT {columns}, id IN (SELECT id FROM live_ids) AS live FROM sessions
-            WHERE {filter}{provider} ORDER BY {order} LIMIT ?
+            WHERE ({filter}) AND {VISIBLE}{provider} ORDER BY {order} LIMIT ?
          ) AS page ORDER BY {order}"
     )
 }
@@ -376,7 +381,7 @@ pub(super) fn session_counts_sql() -> String {
     format!(
         "{WITH_LIVE} SELECT provider, state, attention, lifecycle,
             id IN (SELECT id FROM live_ids) AS live, count(*)
-         FROM sessions GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"
+         FROM sessions WHERE {VISIBLE} GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"
     )
 }
 

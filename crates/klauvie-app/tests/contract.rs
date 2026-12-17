@@ -11,14 +11,14 @@ use klauvie_app::{
         CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput, CenterItem,
         CenterKind, CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction,
         ChangeOutcome, ChangeTarget, ConfigurationRef, ConnectionHealthView, DashboardView,
-        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome,
-        NotificationChange, NotificationContentView, NotificationCountView, NotificationItem,
-        NotificationKindView, NotificationList, PendingSummaryView, PermissionOperationView,
-        PhaseView, PopupView, PriorityView, ProviderFilter, ProviderHealthView, ProviderView,
-        QuestionOptionView, QuestionView, Receipt, Revision, RunningAgentView, ScopeView,
-        SectionKind, SectionView, SectionsView, SessionCountView, SessionNotificationsView,
-        SessionRef, SessionView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
-        TrustRecordView, TrustValidityView, TrustView,
+        ForgetTarget, FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis,
+        MutationOutcome, NotificationChange, NotificationContentView, NotificationCountView,
+        NotificationItem, NotificationKindView, NotificationList, PendingSummaryView,
+        PermissionOperationView, PhaseView, PopupView, PriorityView, ProviderFilter,
+        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Revision,
+        RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
+        SessionNotificationsView, SessionRef, SessionView, StorageHealthView, SurfaceView,
+        TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
     },
 };
 
@@ -678,6 +678,26 @@ fn inputs_deserialize_from_their_wire_names() {
         from_str::<SessionRef>(r#"{ "provider": "codex", "sessionId": "x", "path": "C:\\" }"#)
             .is_err()
     );
+
+    // A forget names one session or the whole finished history, nothing else.
+    assert_eq!(
+        from_str::<ForgetTarget>(
+            r#"{ "kind": "session", "session": { "provider": "claude", "sessionId": "x" } }"#
+        )
+        .unwrap(),
+        ForgetTarget::Session {
+            session: SessionRef {
+                provider: ProviderView::Claude,
+                session_id: "x".into(),
+            }
+        }
+    );
+    assert_eq!(
+        from_str::<ForgetTarget>(r#"{ "kind": "history" }"#).unwrap(),
+        ForgetTarget::History {}
+    );
+    assert!(from_str::<ForgetTarget>(r#"{ "kind": "history", "all": true }"#).is_err());
+    assert!(from_str::<ForgetTarget>(r#"{ "kind": "everything" }"#).is_err());
 }
 
 fn wire<T: serde::Serialize>(value: T) -> serde_json::Value {

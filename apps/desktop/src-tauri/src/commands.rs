@@ -4,9 +4,10 @@
 use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService,
     dto::{
-        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, HealthView,
-        MutationOutcome, NotificationChange, NotificationList, PopupView, ProviderFilter, Receipt,
-        SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
+        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
+        HealthView, MutationOutcome, NotificationChange, NotificationList, PopupView,
+        ProviderFilter, Receipt, SectionKind, SessionNotificationsView, SessionRef, TrustApproval,
+        TrustView,
     },
 };
 use tauri::{AppHandle, Emitter, State, Wry};
@@ -84,6 +85,25 @@ pub async fn rename_session(
     name: Option<String>,
 ) -> Result<MutationOutcome, AppError> {
     service.rename_session(session, name).await
+}
+
+/// Hides a session from the dashboard without deleting anything; its next event shows it again.
+#[tauri::command]
+pub async fn hide_session(
+    service: Service<'_>,
+    session: SessionRef,
+) -> Result<MutationOutcome, AppError> {
+    service.hide_session(session).await
+}
+
+/// Permanently deletes one finished session or the whole finished history. Open sessions are
+/// never touched.
+#[tauri::command]
+pub async fn forget_sessions(
+    service: Service<'_>,
+    target: ForgetTarget,
+) -> Result<ChangeOutcome, AppError> {
+    service.forget_sessions(target).await
 }
 
 /// A window of the notification history with filters. The UI sends a project name, never a path.

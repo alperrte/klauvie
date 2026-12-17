@@ -3,9 +3,10 @@ use std::time::{Duration, Instant, SystemTime};
 use klauvie_domain::{ConfigurationId, Provider, SessionKey, SessionName};
 use klauvie_storage::{
     ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
-    Checkpoint, CleanupStep, DAILY_INTERVAL, NotificationCursor, NotificationHistoryFilter,
-    OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays, Sections, SessionCursor,
-    Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep, WaitingNotification,
+    Checkpoint, CleanupStep, DAILY_INTERVAL, ForgetScope, NotificationCursor,
+    NotificationHistoryFilter, OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays,
+    Sections, SessionCursor, Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep,
+    WaitingNotification,
 };
 use tokio::sync::oneshot;
 
@@ -75,6 +76,14 @@ pub enum MaintenanceAction {
         session: SessionKey,
         name: Option<SessionName>,
     },
+    /// Hide a stored session from the dashboard until it is seen again. Nothing is deleted.
+    HideSession {
+        session: SessionKey,
+    },
+    /// Delete finished history: one session, or (`None` starts it) the whole history list in
+    /// bounded chunks. Reuse the returned scope while the returned step has more work. A
+    /// session verified during this run is never deleted.
+    Forget(Option<ForgetScope>),
     /// Persist or remove one approval. Only `RuntimeHost::approve_panel_trust` and
     /// `RuntimeHost::revoke_panel_trust` can build the change; they also check consent,
     /// health and the capability contract and update the live trust list.
@@ -122,6 +131,12 @@ pub enum MaintenanceResult {
     NotificationsChanged(BulkOutcome),
     /// False when the session is not stored.
     SessionRenamed(bool),
+    /// False when the session is not stored.
+    SessionHidden(bool),
+    Forgotten {
+        scope: ForgetScope,
+        step: CleanupStep,
+    },
     /// False when a revoked approval was not stored.
     PanelTrustChanged(bool),
 }
@@ -253,6 +268,8 @@ fn execute(
             | MaintenanceAction::Dismiss { .. }
             | MaintenanceAction::ChangeNotifications { .. }
             | MaintenanceAction::RenameSession { .. }
+            | MaintenanceAction::HideSession { .. }
+            | MaintenanceAction::Forget(_)
             | MaintenanceAction::PanelTrust(_)
     );
     let kind = action.kind();
@@ -276,7 +293,9 @@ fn execute(
     }
     let deleted = match &result {
         Ok(
-            MaintenanceResult::Retention(step) | MaintenanceResult::ActivityCleared { step, .. },
+            MaintenanceResult::Retention(step)
+            | MaintenanceResult::ActivityCleared { step, .. }
+            | MaintenanceResult::Forgotten { step, .. },
         ) => Some(step),
         Err(error) => {
             state.status.last_maintenance_error = Some(error.clone());
@@ -432,6 +451,24 @@ fn perform(
         MaintenanceAction::RenameSession { session, name } => MaintenanceResult::SessionRenamed(
             storage.transaction(|tx| tx.rename_session(&session, name.as_ref()))?,
         ),
+        MaintenanceAction::HideSession { session } => {
+            MaintenanceResult::SessionHidden(storage.transaction(|tx| tx.hide_session(&session))?)
+        }
+        MaintenanceAction::Forget(scope) => {
+            let scope = match scope {
+                Some(scope) => scope,
+                None => storage.begin_forget_history()?,
+            };
+            // Only this writer thread changes the registry, so the live set stays valid.
+            let live: Vec<_> = shared
+                .lock()
+                .registry
+                .verified_sessions()
+                .cloned()
+                .collect();
+            let step = storage.forget_step(&scope, &live, CLEANUP_CHUNK)?;
+            MaintenanceResult::Forgotten { scope, step }
+        }
         MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Approve(record))) => {
             storage.transaction(|tx| tx.upsert_panel_trust(&record))?;
             MaintenanceResult::PanelTrustChanged(true)
