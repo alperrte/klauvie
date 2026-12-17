@@ -6,6 +6,8 @@ publish = false
 
 [features]
 panel-validation = []
+# Debug test builds only: a separate IPC namespace so tests never meet the running app.
+isolated-tests = []
 
 [target.'cfg(windows)'.dependencies]
 blake3 = { version = "1", features = ["pure"] }

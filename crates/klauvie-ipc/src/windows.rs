@@ -29,6 +29,18 @@ impl Drop for Connection {
         }
     }
 }
+/// The IPC namespace: the lease pipe and credential names end with it. Automated tests get their
+/// own, so a test never takes the running app's place, never receives the owner's real hook
+/// events and never deletes the app's credential. It is fixed at compile time: there is no
+/// runtime switch, and a release build cannot carry the test namespace.
+#[cfg(any(test, feature = "isolated-tests"))]
+const SCOPE: &str = ".test";
+#[cfg(not(any(test, feature = "isolated-tests")))]
+const SCOPE: &str = "";
+
+#[cfg(all(feature = "isolated-tests", not(debug_assertions)))]
+compile_error!("the `isolated-tests` IPC namespace is for debug test builds only");
+
 const KEY_BYTES: usize = 32;
 const ADDRESS_BYTES: usize = 16;
 const CREDENTIAL_BYTES: usize = ADDRESS_BYTES + KEY_BYTES;
@@ -67,7 +79,7 @@ impl PanelScope {
 impl Endpoint {
     /// Called inside a Tokio I/O runtime.
     pub fn bind() -> io::Result<Self> {
-        Self::bind_scoped("")
+        Self::bind_scoped(SCOPE)
     }
 
     #[cfg(feature = "panel-validation")]
@@ -202,7 +214,7 @@ fn pipe_name(address: &[u8; ADDRESS_BYTES]) -> String {
 /// Intended for the short-lived hook process. One worker covers synchronous OS calls;
 /// the process exits on deadline even if Windows has not returned from such a call.
 pub fn forward(message: &[u8]) -> Delivery {
-    forward_scoped(message, String::new())
+    forward_scoped(message, SCOPE.to_owned())
 }
 
 fn forward_scoped(message: &[u8], scope: String) -> Delivery {
@@ -357,7 +369,7 @@ mod tests {
                 Endpoint::bind().is_err(),
                 "first instance must reject a collision"
             );
-            let entry = credential(&logon_sid().unwrap(), "").unwrap();
+            let entry = credential(&logon_sid().unwrap(), SCOPE).unwrap();
             let stored = Zeroizing::new(entry.get_secret().unwrap());
             assert_eq!(stored.len(), CREDENTIAL_BYTES);
             assert!(stored[..ADDRESS_BYTES] == endpoint.address);
