@@ -65,3 +65,7 @@ playwright-report/
 # KL-014G: ElevenLabs Vie voice. Local development and testing only;
 # not tracked, not public, not distributed until licence is verified.
 /apps/desktop/src/assets/vie/voice-local/
+
+# Python bytecode
+__pycache__/
+*.pyc
