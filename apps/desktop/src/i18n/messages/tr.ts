@@ -92,6 +92,7 @@ export const tr: Record<MessageKey, Message> = {
   'status.question': 'Yanıtını bekliyor',
   'status.attention': 'İlgini bekliyor',
   'status.review': 'İncelemeye hazır',
+  'status.agents': 'Alt ajanlar çalışıyor',
   'status.activity': 'Son etkinlik',
   'status.unknown': 'Durum bilinmiyor',
   'status.ended': 'Oturum sona erdi',
@@ -117,6 +118,8 @@ export const tr: Record<MessageKey, Message> = {
   'sentence.attention': 'Ajan senin ilgini bekliyor.',
   'sentence.review':
     'Ajan durdu; sonucu gözden geçirebilirsin. Bu, görevin başarıyla bittiği anlamına gelmez.',
+  'sentence.agents':
+    'Ana yanıt durdu ama alt ajanları hâlâ çalışıyor. Henüz incelemeye hazır değil.',
   'sentence.activity':
     'Bu oturumda en son bir etkinlik görüldü. Ajanın şu an çalıştığını göstermez.',
   'sentence.activityKnown':
@@ -130,14 +133,24 @@ export const tr: Record<MessageKey, Message> = {
   'lastKnown.attention': 'Yeniden başlatmadan önce: ilgini bekliyordu',
   'lastKnown.review': 'Yeniden başlatmadan önce: incelemeye hazırdı',
   'lastKnown.activity': 'Yeniden başlatmadan önce: etkinlik görülmüştü',
+  'lastKnown.agents': 'Yeniden başlatmadan önce: alt ajanlar çalışıyordu',
 
   'kind.permission': 'İzin isteği',
   'kind.question': 'Soru',
   'kind.attention': 'İlgi isteği',
   'kind.review': 'İncelemeye hazır',
   'kind.activity': 'Etkinlik',
+  'kind.agents': 'Alt ajanlar',
   'kind.unknown': 'Bildirim',
   'kind.ended': 'Bildirim',
+
+  // ---- running agents (subagents and other background agents of a session)
+  'agents.count': { one: '{count} alt ajan çalışıyor', other: '{count} alt ajan çalışıyor' },
+  'agents.listLabel': 'Çalışan alt ajanlar',
+  'agents.kind.subagent': 'Alt ajan',
+  'agents.kind.workflow': 'İş akışı',
+  'agents.kind.teammate': 'Takım arkadaşı',
+  'agents.kind.cloudSession': 'Bulut oturumu',
 
   // ---- sections
   'section.all.label': 'Tümü',

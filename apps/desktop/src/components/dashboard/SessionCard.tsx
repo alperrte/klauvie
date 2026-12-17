@@ -6,15 +6,14 @@ import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import type { PaperTone } from '../../lib/paper';
 import {
-  activityLabel,
   cardTime,
-  lastKnownLabel,
   projectTitle,
   refOf,
+  sessionLabel,
   sessionStatus,
   shortId,
 } from '../../lib/sessions';
-import { STATUS, TONE_CLASS, statusLabel } from '../../lib/status';
+import { STATUS, TONE_CLASS } from '../../lib/status';
 import { IconButton, Menu, PROVIDER_NAME, ProviderMark, StatusIcon } from '../ui';
 import type { SessionActions } from './actions';
 import type { OpenSession } from './types';
@@ -51,8 +50,7 @@ export function SessionCard({
   const statusId = `${id}-status`;
   const kind = sessionStatus(session);
   const lastKnown = session.freshness === 'lastKnown';
-  const label =
-    lastKnownLabel(i18n, session) ?? statusLabel(i18n, kind, activityLabel(i18n, session));
+  const label = sessionLabel(i18n, session);
   const time = cardTime(i18n, session, now);
   const title = projectTitle(i18n, session);
   const ref = refOf(session);

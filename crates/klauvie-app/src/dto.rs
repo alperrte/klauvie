@@ -219,6 +219,25 @@ pub struct ActivityView {
     pub at: Millis,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentKindView {
+    Subagent,
+    Workflow,
+    Teammate,
+    CloudSession,
+}
+
+/// A subagent or other background agent still running under its parent session.
+/// The provider's agent id stays in Rust; the UI gets only what it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningAgentView {
+    pub kind: AgentKindView,
+    /// The provider's agent type or workflow name, when it sent a valid one.
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
@@ -239,6 +258,8 @@ pub struct SessionView {
     pub unread_notifications: u32,
     /// This session's notifications that are not dismissed.
     pub active_notifications: u32,
+    /// Agents the provider still reports in flight under this session.
+    pub agents: Vec<RunningAgentView>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

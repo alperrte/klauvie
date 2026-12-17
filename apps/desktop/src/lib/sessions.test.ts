@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { i18nFor } from '../i18n';
 import { MINUTE, NOW, notification, session } from '../test/factories';
 import {
+  agentName,
   cardTime,
   deskNotes,
   drawerTime,
@@ -12,6 +13,7 @@ import {
   notificationStatus,
   providerTotals,
   sessionKey,
+  sessionLabel,
   sessionStatus,
   statusSentence,
   waitingTotal,
@@ -35,6 +37,40 @@ describe('sessionStatus', () => {
 
   it('shows an ended session as ended whatever its last state', () => {
     expect(sessionStatus(session({ lifecycle: 'ended' }))).toBe('ended');
+  });
+});
+
+describe('running subagents', () => {
+  const en = i18nFor('en');
+  const busy = session({
+    state: { kind: 'activityObserved' },
+    agents: [
+      { kind: 'subagent', name: 'Explore' },
+      { kind: 'workflow', name: null },
+    ],
+  });
+
+  it('keeps a paused main turn with agents in flight out of review', () => {
+    expect(sessionStatus(busy)).toBe('agents');
+    expect(sessionLabel(tr, busy)).toBe('2 alt ajan çalışıyor');
+    expect(sessionLabel(en, busy)).toBe('2 subagents running');
+    expect(statusSentence(en, busy)).toMatch(/isn't ready to review yet/);
+  });
+
+  it('lets a pending question win over running agents', () => {
+    const waiting = { ...busy, state: { kind: 'needsAttention', attention: 'question' } } as const;
+    expect(sessionStatus(waiting)).toBe('question');
+  });
+
+  it('names agents as received and falls back to their kind', () => {
+    expect(busy.agents.map((agent) => agentName(en, agent))).toEqual(['Explore', 'Workflow']);
+    expect(agentName(tr, { kind: 'cloudSession', name: null })).toBe('Bulut oturumu');
+  });
+
+  it('speaks in the past tense after a restart', () => {
+    expect(sessionLabel(tr, { ...busy, freshness: 'lastKnown' })).toBe(
+      'Yeniden başlatmadan önce: alt ajanlar çalışıyordu',
+    );
   });
 });
 

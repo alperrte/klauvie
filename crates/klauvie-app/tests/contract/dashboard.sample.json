@@ -39,7 +39,13 @@
           },
           "freshness": "liveVerified",
           "unreadNotifications": 1,
-          "activeNotifications": 1
+          "activeNotifications": 1,
+          "agents": [
+            {
+              "kind": "subagent",
+              "name": "Explore"
+            }
+          ]
         }
       ],
       "total": 201,
@@ -67,7 +73,8 @@
           "lastActivity": null,
           "freshness": "liveVerified",
           "unreadNotifications": 0,
-          "activeNotifications": 0
+          "activeNotifications": 0,
+          "agents": []
         }
       ],
       "total": 1,
@@ -95,7 +102,8 @@
           "lastActivity": null,
           "freshness": "lastKnown",
           "unreadNotifications": 0,
-          "activeNotifications": 1
+          "activeNotifications": 1,
+          "agents": []
         }
       ],
       "total": 260,

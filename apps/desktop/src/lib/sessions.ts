@@ -11,6 +11,7 @@ import {
 
 import type { I18n } from '../i18n';
 import type {
+  AgentKind,
   DashboardView,
   NotificationItem,
   NotificationKind,
@@ -68,7 +69,8 @@ export function sessionStatus(session: SessionView): StatusKind {
     case 'readyToReview':
       return 'review';
     case 'activityObserved':
-      return 'activity';
+      // The main turn paused while the provider still reports subagents in flight: not finished.
+      return session.agents.length > 0 ? 'agents' : 'activity';
     case 'unknown':
       return 'unknown';
   }
@@ -83,11 +85,26 @@ export function lastKnownLabel(i18n: I18n, session: SessionView): string | undef
     case 'question':
     case 'attention':
     case 'review':
+    case 'agents':
     case 'activity':
       return i18n.t(`lastKnown.${kind}`);
     default:
       return undefined;
   }
+}
+
+/** The status line of a card or the drawer: past tense for a previous run, a count for agents. */
+export function sessionLabel(i18n: I18n, session: SessionView): string {
+  const kind = sessionStatus(session);
+  const past = lastKnownLabel(i18n, session);
+  if (past) return past;
+  if (kind === 'agents') return i18n.t('agents.count', { count: session.agents.length });
+  return statusLabel(i18n, kind, activityLabel(i18n, session));
+}
+
+/** What to call a running agent: the provider's name as received, else its kind. */
+export function agentName(i18n: I18n, agent: { kind: AgentKind; name: string | null }): string {
+  return agent.name ?? i18n.t(`agents.kind.${agent.kind}`);
 }
 
 export function activityLabel(i18n: I18n, session: SessionView): string | undefined {
@@ -133,6 +150,7 @@ export function cardTime(i18n: I18n, session: SessionView, now: number): TimeLab
       const since = session.stateChangedAt ?? session.lastSeenAt;
       return at(since, relative(i18n, since, now));
     }
+    case 'agents':
     case 'activity': {
       const seen = session.lastActivity?.at ?? session.lastSeenAt;
       return at(seen, relative(i18n, seen, now));

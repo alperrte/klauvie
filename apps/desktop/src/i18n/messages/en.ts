@@ -93,6 +93,7 @@ export const en = {
   'status.question': 'Waiting for your answer',
   'status.attention': 'Waiting for your attention',
   'status.review': 'Ready to review',
+  'status.agents': 'Subagents running',
   'status.activity': 'Recent activity',
   'status.unknown': 'Status unknown',
   'status.ended': 'Session ended',
@@ -118,6 +119,8 @@ export const en = {
   'sentence.attention': 'The agent is waiting for your attention.',
   'sentence.review':
     "The agent stopped; you can review the result. This doesn't mean the task finished successfully.",
+  'sentence.agents':
+    "The main reply paused, but its subagents are still running. It isn't ready to review yet.",
   'sentence.activity':
     "Some activity was seen in this session most recently. It doesn't show that the agent is working right now.",
   'sentence.activityKnown':
@@ -131,14 +134,24 @@ export const en = {
   'lastKnown.attention': 'Before the restart: was waiting for your attention',
   'lastKnown.review': 'Before the restart: was ready to review',
   'lastKnown.activity': 'Before the restart: activity had been seen',
+  'lastKnown.agents': 'Before the restart: subagents were running',
 
   'kind.permission': 'Permission request',
   'kind.question': 'Question',
   'kind.attention': 'Attention request',
   'kind.review': 'Ready to review',
   'kind.activity': 'Activity',
+  'kind.agents': 'Subagents',
   'kind.unknown': 'Notification',
   'kind.ended': 'Notification',
+
+  // ---- running agents (subagents and other background agents of a session)
+  'agents.count': { one: '{count} subagent running', other: '{count} subagents running' },
+  'agents.listLabel': 'Running subagents',
+  'agents.kind.subagent': 'Subagent',
+  'agents.kind.workflow': 'Workflow',
+  'agents.kind.teammate': 'Teammate',
+  'agents.kind.cloudSession': 'Cloud session',
 
   // ---- sections
   'section.all.label': 'All',

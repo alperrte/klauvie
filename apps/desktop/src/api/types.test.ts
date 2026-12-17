@@ -25,6 +25,7 @@ import type {
   SectionView,
   SessionCountView,
   SessionNotificationsView,
+  RunningAgentView,
   SessionView,
   TrustCandidateView,
   TrustRecordView,
@@ -73,7 +74,9 @@ const SESSION = keys<SessionView>({
   freshness: true,
   unreadNotifications: true,
   activeNotifications: true,
+  agents: true,
 });
+const AGENT = keys<RunningAgentView>({ kind: true, name: true });
 const ACTIVITY = keys<ActivityView>({ category: true, toolName: true, at: true });
 const NOTIFICATION = keys<NotificationItem>({
   receipt: true,
@@ -219,6 +222,7 @@ describe('contract samples match the TypeScript types', () => {
     for (const session of sessions) {
       expect(fieldsOf(session)).toEqual(SESSION);
       if (session.lastActivity) expect(fieldsOf(session.lastActivity)).toEqual(ACTIVITY);
+      for (const agent of session.agents) expect(fieldsOf(agent)).toEqual(AGENT);
     }
     for (const row of view.sessionCounts) expect(fieldsOf(row)).toEqual(SESSION_COUNT);
     for (const row of view.notificationCounts) expect(fieldsOf(row)).toEqual(NOTIFICATION_COUNT);

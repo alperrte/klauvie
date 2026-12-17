@@ -18,22 +18,22 @@ import { cn } from '../../lib/cn';
 import { contentTense } from '../../lib/content';
 import { usePaperTone } from '../../lib/paperTones';
 import {
-  activityLabel,
+  agentName,
   domainState,
   drawerTime,
   isStillWaiting,
   isUnread,
   kindLabel,
-  lastKnownLabel,
   noteSays,
   notificationStatus,
   projectTitle,
+  sessionLabel,
   sessionStatus,
   statusSentence,
   whenLabel,
 } from '../../lib/sessions';
 import { absolute } from '../../lib/time';
-import { STATUS, TONE_CLASS, statusLabel } from '../../lib/status';
+import { STATUS, TONE_CLASS } from '../../lib/status';
 import {
   Button,
   Disclosure,
@@ -96,8 +96,7 @@ function StatusCard({ session, now }: { session: SessionView; now: number }) {
   const { triggerProps, panelProps } = useDisclosure();
   const kind = sessionStatus(session);
   const lastKnown = session.freshness === 'lastKnown';
-  const label =
-    lastKnownLabel(i18n, session) ?? statusLabel(i18n, kind, activityLabel(i18n, session));
+  const label = sessionLabel(i18n, session);
   return (
     <section aria-label={t('drawer.status')} className="stcard">
       <div className="stcard-row">
@@ -114,6 +113,14 @@ function StatusCard({ session, now }: { session: SessionView; now: number }) {
         {drawerTime(i18n, session, now)} · {t(`drawer.fresh.${session.freshness}.short`)}
       </p>
       <p>{statusSentence(i18n, session)}</p>
+      {kind === 'agents' && (
+        <ul aria-label={t('agents.listLabel')} className="stcard-agents">
+          {session.agents.map((agent, index) => (
+            // Agent ids stay in Rust; the list order is the provider's and stable per view.
+            <li key={index}>{agentName(i18n, agent)}</li>
+          ))}
+        </ul>
+      )}
     </section>
   );
 }

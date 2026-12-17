@@ -487,6 +487,25 @@
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
+.stcard-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.stcard-agents li {
+  max-width: 100%;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sidebar);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ph {
   display: flex;
   align-items: center;

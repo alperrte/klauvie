@@ -29,6 +29,7 @@ export function session(overrides: Partial<SessionView> = {}): SessionView {
     freshness: 'liveVerified',
     unreadNotifications: 0,
     activeNotifications: 0,
+    agents: [],
     ...overrides,
   };
 }

@@ -7,18 +7,18 @@ use std::path::PathBuf;
 use klauvie_app::{
     AppError, FolderProblem, InputField, TrustProblem,
     dto::{
-        ActivityCategoryView, ActivityView, AgentStateView, AttentionView, CapabilityOptionView,
-        CapabilityView, CenterCounts, CenterFilterInput, CenterItem, CenterKind, CenterProject,
-        CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView, HealthView,
-        IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationChange,
-        NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
-        NotificationList, PendingSummaryView, PermissionOperationView, PhaseView, PopupView,
-        PriorityView, ProviderFilter, ProviderHealthView, ProviderView, QuestionOptionView,
-        QuestionView, Receipt, Revision, ScopeView, SectionKind, SectionView, SectionsView,
-        SessionCountView, SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
-        SurfaceView, TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView,
-        TrustView,
+        ActivityCategoryView, ActivityView, AgentKindView, AgentStateView, AttentionView,
+        CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput, CenterItem,
+        CenterKind, CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction,
+        ChangeOutcome, ChangeTarget, ConfigurationRef, ConnectionHealthView, DashboardView,
+        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, MutationOutcome,
+        NotificationChange, NotificationContentView, NotificationCountView, NotificationItem,
+        NotificationKindView, NotificationList, PendingSummaryView, PermissionOperationView,
+        PhaseView, PopupView, PriorityView, ProviderFilter, ProviderHealthView, ProviderView,
+        QuestionOptionView, QuestionView, Receipt, Revision, RunningAgentView, ScopeView,
+        SectionKind, SectionView, SectionsView, SessionCountView, SessionNotificationsView,
+        SessionRef, SessionView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
+        TrustRecordView, TrustValidityView, TrustView,
     },
 };
 
@@ -46,6 +46,10 @@ fn question_session() -> SessionView {
         freshness: FreshnessView::LiveVerified,
         unread_notifications: 1,
         active_notifications: 1,
+        agents: vec![RunningAgentView {
+            kind: AgentKindView::Subagent,
+            name: Some("Explore".into()),
+        }],
     }
 }
 
@@ -130,6 +134,7 @@ fn sample() -> DashboardView {
                     freshness: FreshnessView::LiveVerified,
                     unread_notifications: 0,
                     active_notifications: 0,
+                    agents: Vec::new(),
                 }],
                 total: 1,
                 more: false,
@@ -150,6 +155,7 @@ fn sample() -> DashboardView {
                     freshness: FreshnessView::LastKnown,
                     unread_notifications: 0,
                     active_notifications: 1,
+                    agents: Vec::new(),
                 }],
                 total: 260,
                 more: true,

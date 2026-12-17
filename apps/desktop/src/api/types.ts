@@ -36,6 +36,15 @@ export interface ActivityView {
   at: Millis;
 }
 
+export type AgentKind = 'subagent' | 'workflow' | 'teammate' | 'cloudSession';
+
+/** A subagent or other background agent still running under its parent session. */
+export interface RunningAgentView {
+  kind: AgentKind;
+  /** The provider's agent type or workflow name; shown as received. */
+  name: string | null;
+}
+
 export interface SessionView {
   provider: ProviderId;
   sessionId: string;
@@ -50,6 +59,8 @@ export interface SessionView {
   freshness: Freshness;
   unreadNotifications: number;
   activeNotifications: number;
+  /** Agents the provider still reports in flight under this session. */
+  agents: RunningAgentView[];
 }
 
 export type NotificationKind =
