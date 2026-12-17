@@ -35,11 +35,11 @@ export function mayInteractOver(layer: Layer | null): boolean {
 export type Mood = 'pending' | 'sleep' | 'idle';
 
 /** No event from a live session for this long puts Vie to sleep. */
-export const SLEEP_AFTER_MS = 30 * 60_000;
+export const SLEEP_AFTER_MS = 5 * 60_000;
 
 /**
  * - a live (LiveVerified, not ended) session waits for the user (P1): pending;
- * - no live session, or none has sent anything for 30 minutes: sleep;
+ * - no live session, or none has sent anything for 5 minutes: sleep;
  * - otherwise idle.
  * A last-known session from an earlier run never wakes Vie: Vie never claims a current wait.
  */
@@ -80,11 +80,11 @@ export function idleDelayMs(activity: VieActivity, rng: Rng): number {
 
 /**
  * Pause before the next automatic Easter egg (ms), or null when eggs never start on their own
- * (quiet). Random, never a strict period: balanced about every 5–10 minutes, playful 2–5.
+ * (quiet). Random, never a strict period: balanced about every 2–5 minutes, playful 30–60 seconds.
  */
 export function eggDelayMs(activity: VieActivity, rng: Rng): number | null {
   if (activity === 'quiet') return null;
-  const [min, max] = activity === 'playful' ? [2 * 60_000, 5 * 60_000] : [5 * 60_000, 10 * 60_000];
+  const [min, max] = activity === 'playful' ? [30_000, 60_000] : [2 * 60_000, 5 * 60_000];
   return Math.round(min + (max - min) * rng());
 }
 

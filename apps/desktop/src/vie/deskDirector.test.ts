@@ -375,14 +375,14 @@ describe('DeskDirector Easter eggs', () => {
   it('playful mode plays an egg on its own timer and plans the next one', async () => {
     const { vie, desk } = director({ activity: 'playful' });
     vie.finish();
-    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(eggPlays.map((p) => p.name)).toEqual(['E01_Heart']);
     expect(desk.state.layer).toBe('egg');
     eggPlays[0]?.resolve(true);
     // No end arrives (the fake stage never reports one): the egg's watchdog hands Vie back.
     await vi.advanceTimersByTimeAsync(3_000);
     expect(desk.state.layer).toBeNull();
-    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(eggPlays).toHaveLength(2);
     // The egg that played last is not picked again right away.
     expect(eggPlays[1]?.name).not.toBe('E01_Heart');
@@ -391,7 +391,7 @@ describe('DeskDirector Easter eggs', () => {
   it('an egg whose end never arrives is cut by its watchdog', async () => {
     const { vie, desk } = director({ activity: 'playful' });
     vie.finish();
-    await vi.advanceTimersByTimeAsync(2 * 60_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     eggPlays[0]?.resolve(true);
     await vi.advanceTimersByTimeAsync(3_000);
     expect(desk.state.layer).toBeNull();
@@ -401,7 +401,7 @@ describe('DeskDirector Easter eggs', () => {
   it('a busy moment retries in 30–60 s instead of giving up', async () => {
     const { vie, desk } = director({ activity: 'playful' });
     vie.finish();
-    await vi.advanceTimersByTimeAsync(2 * 60_000 - 100);
+    await vi.advanceTimersByTimeAsync(30_000 - 100);
     desk.notice('readyToReview', null);
     await vi.advanceTimersByTimeAsync(100);
     expect(eggPlays).toHaveLength(0);

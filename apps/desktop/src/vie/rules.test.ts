@@ -147,12 +147,12 @@ describe('Vie director', () => {
     });
   });
 
-  it('plays automatic eggs every 5–10 min (balanced) or 2–5 min (playful), none when quiet', () => {
+  it('plays automatic eggs every 2–5 min (balanced) or 30–60 s (playful), none when quiet', () => {
     expect(eggDelayMs('quiet', () => 0.5)).toBeNull();
-    expect(eggDelayMs('balanced', () => 0)).toBe(300_000);
-    expect(eggDelayMs('balanced', () => 1)).toBe(600_000);
-    expect(eggDelayMs('playful', () => 0)).toBe(120_000);
-    expect(eggDelayMs('playful', () => 1)).toBe(300_000);
+    expect(eggDelayMs('balanced', () => 0)).toBe(120_000);
+    expect(eggDelayMs('balanced', () => 1)).toBe(300_000);
+    expect(eggDelayMs('playful', () => 0)).toBe(30_000);
+    expect(eggDelayMs('playful', () => 1)).toBe(60_000);
     expect(eggRetryMs(() => 0)).toBe(30_000);
     expect(eggRetryMs(() => 1)).toBe(60_000);
   });
