@@ -231,9 +231,11 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 **CSP (production):**
 
 ```text
-default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
-connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self';
+connect-src 'self' blob: ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
 ```
+
+- KL-014G eklemeleri, deneyle bulunmuş en dar hâlidir. `connect-src 'self'`: Vie'nin paketli GLB modeli `fetch` ile okunur. `blob:`: GLTFLoader modelin gömülü dokularını `blob:` URL'leriyle açar; `'self'` tek başına 4 ihlal üretti, `'self' blob:` ile 11 doku ihlalsiz yüklendi (`img-src` değişmedi). `media-src 'self'`: yerel ses satırları. Harici origin, joker, `unsafe-eval` veya `unsafe-inline` eklenmedi; `csp.test.ts` bunu sabitler.
 
 - Uzak URL ve CDN yoktur. Vite HMR gevşekliği yalnızca `devCsp` içindedir. Production CSP'de `localhost`, `unsafe-eval` ve script için `unsafe-inline` bulunmadığı test edilir. CSP, `tauri build` ile üretilen WebView2 derlemesinde ayrıca doğrulanır.
 - `withGlobalTauri: false`, `freezePrototype: true`.
@@ -287,7 +289,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Pencere.** Frameless, her zaman üstte, görev çubuğunda görünmez, odak almaz (`focused(false)`, `focusable(false)`: Windows'ta `SW_SHOWNOACTIVATE` ve `WS_EX_NOACTIVATE`). Boyut 372×124 mantıksal piksel, kenar boşluğu 16. Konum imlecin bulunduğu monitörün (yoksa birincil) **çalışma alanının** sağ altıdır; görev çubuğu, ölçek (DPI) ve çoklu monitör bu yüzden hesaba girer. Giriş kısa bir kayma (180 ms); `prefers-reduced-motion` ile 120 ms solma.
 
-**Pencereyi yeniden kullanmak yerine oluştur ve yok et.** Boşta ikinci bir WebView tutmak istenmedi. WebView2 süreci ana pencereyle paylaşıldığı için yeni pencere açmanın maliyeti küçüktür; popup yokken sıfır ek kaynak, sıfır animasyon, sıfır zamanlayıcı vardır ve tray modu performansı etkilenmez. Bedel: çıkış animasyonu yoktur, pencere hemen yok olur.
+**Pencereyi yeniden kullanmak yerine oluştur ve yok et.** Boşta ikinci bir WebView tutmak istenmedi. WebView2 süreci ana pencereyle paylaşıldığı için yeni pencere açmanın maliyeti küçüktür; popup yokken sıfır ek kaynak, sıfır animasyon, sıfır zamanlayıcı vardır ve tray modu performansı etkilenmez. KL-014G ile pencere, çıkış animasyonu için yok edilmeden önce 800 ms bekler (aşağıdaki Vie bölümü).
 
 **Ana pencere görünürken popup yok.** Ana pencere ekrandaysa (görünür ve küçültülmemiş) masaüstü popup'ı oluşturulmaz; uygulama içi bildirimler normal çalışır. Kabuk `CloseRequested`, `Resized`, `Focused`, `show_main` ve başlangıçta durumu `RuntimeService::popup_suppress` ile servise bildirir. Bastırma başlayınca açık popup ve bekleyen kuyruk kapanır; ana pencere yeniden gizlenince eski popup'lar **tekrar gösterilmez** (bastırılırken gelen bildirimler yalnızca görülmüş sayılır). Hiçbir bildirim kaydı silinmez. Tepsi ya da küçültülmüş durumda popup'lar çalışır. Küçültme algısı Tauri `Resized` olayına dayanır ve gerçek Windows'ta doğrulanmalıdır.
 
@@ -297,6 +299,38 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Bilinen sınırlar.**
 - Popup odak almadığı için klavyeyle (Tab, Esc) ulaşılamaz; fare ile kapatılır ya da açılır. Süre dolunca (P1 10 sn, P2 8 sn) kendiliğinden kapanır.
-- Çıkış animasyonu yok.
+- Çıkış animasyonu KL-014G ile eklendi (aşağıdaki Vie bölümüne bakın).
 - Tam ekran uygulama / Odak Yardımı algılaması ve ses yoktur.
 - Pencere davranışı (odak çalmama, çalışma alanı, çoklu monitör, karışık DPI) otomatik testlerle değil, gerçek Windows'ta doğrulanmalıdır; bkz. test durumu raporu.
+
+## Vie entegrasyonu (KL-014G, geliştirmede)
+
+**Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 ve A05 hiçbir zaman kendiliğinden oynamaz. Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
+
+**Kapanış.** Popup kapanırken kabuk önce `popup://closing` olayını yollar ve pencerenin fare girdisini kapatır, 800 ms sonra pencereyi yok eder. Bu sürede Vie çıkış klibini oynar ve panel solar. Yeni bir popup gelirse sayaç (`GENERATION`) eski kapatmayı iptal eder. Pencere görünmüyorsa veya olay gönderilemiyorsa hemen kapatılır.
+
+**Ses.** Yalnızca soru, izin ve incelemeye hazır bildirimleri seslendirilir; ana ses %35. Bir makbuz bir kez seslendirilir (pencereler arası `localStorage` kaydı); aynı anda iki satır çalmaz. Takma ad hiçbir zaman seslendirilmez. Ses kayıtları (`src/assets/vie/voice-local/`) git'e girmez ve yalnızca yerel geliştirme içindir; lisans doğrulanmadan dağıtılamaz. `check:dist`, `dist` içinde ses dosyası veya ses yolu bulursa hata verir. Yerel kayıtlar varken üretilen bir derleme bu yüzden bilerek başarısız sayılır.
+
+**Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta sesin otomatik başlaması gerçek uygulamada doğrulanmalıdır.
+
+## KL-014G.1 kararlılık ve arayüz düzeltmeleri (geliştirmede)
+
+**Popup'ın saydam alanı tıklamayı geçirir.** CSS `pointer-events` yalnızca pencerenin zaten aldığı tıklamaya ne olacağını seçer; Windows saydam pencerenin her pikselini pencereye sayar. Çözüm yereldir: Vie yerine oturunca sayfa `popup_settled` komutunu çağırır ve kabuk pencereye bir *pencere bölgesi* (`SetWindowRgn`) verir: yuvarlak köşeli panel (`.pop` ile aynı 8 px) ile Vie'nin durduğu köşe. Bölgenin dışındaki tıklamalar alttaki uygulamaya gider. Vie gelirken ve giderken pencere tüm alanını korur ki yolu kırpılmasın. Şekil `popup.rs::settled_shape` içinde, ölçek (DPI) çarpanıyla fiziksel piksele çevrilerek hesaplanır ve birim testlidir. `popup_settled` yalnızca `popup` yeteneğindedir; ana pencereye verilmez.
+
+**`unsafe` istisnası (sahip onayı, 2026-12-15).** Bölge Win32 GDI/User32 çağrısı gerektirir. `klauvie-desktop` crate'i `#![deny(unsafe_code)]` ile kalır; tek istisna `src-tauri/src/region.rs` içindeki Windows'a özel `native` modülüdür (`#[allow(unsafe_code)]`). Her `unsafe` bloğu bir `SAFETY:` notu taşır. Bölge tutamağı bir `Drop` sahibinde tutulur, `SetWindowRgn` başarılı olunca sahiplik sisteme geçer. Bütün hatalar `RegionError` olarak döner ve pencere eski şeklini korur. Yeni bağımlılık eklenmedi. Diğer sistemlerde modül hiçbir şey yapmaz.
+
+**Vie poz düzeltmeleri (çalışma anında).** GLB dosyaları değişmez. `src/vie/poseCorrection.ts`, mikser her güncellendikten sonra pati kemiklerinin kendi ekseni etrafındaki dönüşünü 100°'de sınırlar. A02'de patinin "çubuk ve top" gibi incelmesi bu yüzden görünmez; nötr V5 anatomisi aynıdır. E10 gıdıklamada yarı kapalı Happy göz biçimi parıltısız, donuk bir göz veriyordu. Bu klipte Happy ağırlığı yumuşak bir eşikle (0,35–0,65) ya açık ya mutlu göze yuvarlanır (`snapHappy`). Bilerek kısmi Happy kullanan diğer klipler etkilenmez.
+
+**Masa notları.** Görünen notlar aynı genişlikte, üstleri aynı hizada ve aynı yükseklikte. Metin üç satırla kesilir, tamamı ayrıntı panelindedir. Renk tür veya sağlayıcı bildirmez: her not makbuzundan kendi tonunu alır. Masada aynı tonu taşıyan daha önceki bir not varsa sıradaki boş tonu alır (`lib/paper.ts::deskTones`). Masa, oturum kartı ve ayrıntı paneli bu eşlemeyi `PaperTonesContext` ile paylaşır. Bir not, yalnızca çakıştığı not masadan ayrılınca renk değiştirebilir.
+
+**Bekleyen bildirim şeridi ve zil aynı sayıyı söyler.** `SilentPendingSummary` açılışta bir kez alınır ve kapatılmamış bütün bildirimleri sayar; okunmuşlar da dahildir. Zil ise canlı olarak okunmamış ve kapatılmamış olanları sayar. Böylece şerit 20, zil 19 diyebiliyordu. Şerit artık çalıştırma başına bir kez görünme kararını özetten alır; sayısını ise zil ile aynı görünümdeki `unreadTotal` verir. Okunmamış kalmayınca şerit gizlenir. Okundu, kapatıldı ve çözüm anlamları değişmedi.
+
+**Bağlantı denetimi yeniden başlatmadan sonra.** Onaylar kalıcıdır, bağlantı denetimleri değildir. Çalışma zamanı açılınca ve Entegrasyonlar okununca servis, geçerli onayı olup yakın zamanda denetlenmemiş yapılandırmaları sessizce ve salt okunur biçimde yeniden denetler (`TrustChecks::verify_approved`). Onaylı proje klasörleri, o projenin oturumu görünmeden de keşfedilir. Hiçbir onay genişletilmez. Codex `PermissionRequest` ve CLI kapalı kalır.
+
+**Her geçici klipten sonra gerçek REST pozu.** Düşünme, gıdıklama, imleç takibi ve egg ifadeleri kalıcı değildir. Her geçici klip (`A01`–`A07`, `R01`, `E01`–`E11`, `I01`–`I03`) çıkış parçasını oynar ve `toBase` ile V5 `REST` klibine döner. Son kare hiçbir zaman boşta poz olarak kullanılmaz. Masa yönetmeni (`src/vie/deskDirector.ts`) bekleyen bir müdahalede Vie'yi artık sürekli `thinkHold` pozunda tutmaz. Bunun yerine aralıklı bir A04 jesti oynatır (`thinkIn` → 2,5 sn `thinkHold` → `thinkOut` → `REST`). Jest bekleme sürdükçe en fazla 90 sn'de bir tekrarlanır (`PENDING_THINK_EVERY_MS`); boşta bakış aralıklarının her birinde düşünmez. Azaltılmış harekette yalnız `REST` ya da uykuda `sleepHold` gösterilir. Gerçek arayüzde 22 önizlemenin her birinden sonra kemik ve morph farkı başlangıç REST'ine göre sıfır çıktı. Ekran görüntüleri piksel olarak aynıdır.
+
+**Ekran dışındaki pencere çizim yapmaz.** WebView2, ana pencere küçültülünce ya da tray'e gizlenince sayfaya `document.hidden` bildirmez. Bu yüzden Vie küçültülmüş pencerede uyku nefesini çizmeye devam ediyordu (yaklaşık 25 sn'de 237 kare) ve GPU bağlamı bırakılmıyordu. Ayrıca ana sayfa, popup'ın seslendirdiği bir bildirimi kendisi de seslendirebilirdi. Kabuk artık ana pencere ekrandan çıkınca WebView denetleyicisini gizler, geri gelince gösterir (`window.rs::sync_on_screen`; Tauri `Webview::hide/show`). Sayfa böylece gizli olduğunu görür; mevcut görünürlük yolu çizimi durdurur, bir süre sonra GPU bağlamını bırakır ve sesi popup'a bırakır. Gerçek uygulamada küçültülmüş ve tray'deki pencerede 0 kare çizildi.
+
+**Çelişki notu.** `design/screens/DASHBOARD.md` P1 bekleyen için kalıcı "A04 düşünceli" duruşu tarif eder. Sahibin KL-014G.1 talimatı bunu geçersiz kılar: düşünme ifadesi kalıcı olmaz, jest REST'te biter.
+
+**Egg alanı.** Otomatik egg'ler katı sığma kuralını (`fits`) kullanır: Vie'nin yolu ve varsa hayvan ya da kuş, sahnenin içinde kalmalı ve not ya da baloncuğun üstüne binmemelidir. Ayarlar çekmecesi açıkken masa daralır. "Animasyonları dene" önizlemesi bu yüzden daha gevşek bir kural kullanır (`previewSide`): Vie'nin yolunun en az %80'i ve eşlikçinin en az %30'u görünür olmalıdır, eşlikçi ise dikey olarak sahnede kalmalıdır. Sahne notların altına boyanır ve tıklama almaz, bu yüzden önizlemede notlar engel sayılmaz. E06 kuşu Vie'nin kökünden 2,1 m yukarı uçar. 760 px'ten yüksek pencerelerde masa yüksekliği `--desk-vie-h × 2,15 + 30px` olur (`dashboard.css`). Daha kısa pencerelerde kuş otomatik oynamaz ve bir sonraki egg aralığını bekler.

@@ -270,6 +270,8 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 4. Remaining live verification: CLI surfaces and any panel capability that T2b.1 could not verify.
 5. Build and release an honest, usable Windows v0.1.0; ship improvements as tagged GitHub releases.
 
+**APPROVED (2026-12-15, KL-014G.1):** one narrowly scoped `unsafe` exception in `klauvie-desktop`. The crate stays `#![deny(unsafe_code)]`; only the Windows-only `native` module in `src-tauri/src/region.rs` may use it, to give the transparent popup window a native region (`SetWindowRgn`) so clicks outside the panel and Vie reach the application below. Every block carries a `SAFETY:` note, region handles are owned and freed by a `Drop` guard, errors are typed (`RegionError`) and no dependency was added. Any further `unsafe` needs its own approval. Details: [DESKTOP.md](DESKTOP.md).
+
 ## 12. Open decisions (do not silently decide)
 
 - Final Vie artwork, precise animation and greeting sound (name, character concept and colour system are approved).
