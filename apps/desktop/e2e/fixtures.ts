@@ -59,6 +59,7 @@ export function trustView(): TrustView {
         directory: 'C:\\Users\\dev\\.claude',
         health: 'notChecked',
         providerReviewMayBeRequired: false,
+        receiverAuthenticated: false,
         trusted: false,
         capabilities: [
           { capability: 'stop', vsCodePanel: true, cli: false },

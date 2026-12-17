@@ -5,8 +5,10 @@ import { centerHistory, populated, trustView } from './fixtures';
 import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
 import { callsOf, commandsOf, emitEvent, installBackend, type MockSetup } from './tauri-mock';
 
-// The popup window is 372x124 logical pixels (src-tauri/src/popup.rs).
-const WINDOW = { width: 372, height: 124 };
+// KL-014G: the popup window is 556x152 logical pixels (src-tauri/src/popup.rs WIDTH/HEIGHT): the
+// panel keeps its 372x124 in the bottom-right corner and Vie stands in the strip left of and above it.
+const WINDOW = { width: 556, height: 152 };
+const PANEL = { width: 372, height: 124 };
 
 const question: PopupView = {
   receipt: '11',
@@ -24,8 +26,13 @@ const setup = (popup: PopupView | null): MockSetup => ({
   popup,
 });
 
-async function openPopup(page: Page, popup: PopupView | null) {
+async function openPopup(page: Page, popup: PopupView | null, vie?: { threeD: boolean }) {
   await page.setViewportSize(WINDOW);
+  if (vie) {
+    await page.addInitScript((value) => {
+      window.localStorage.setItem('klauvie.vie.settings', value);
+    }, JSON.stringify(vie));
+  }
   await installBackend(page, setup(popup));
   await page.goto('/popup.html');
 }
@@ -44,8 +51,8 @@ async function expectFits(page: Page) {
   }));
   expect(fit.clippedX).toBeLessThanOrEqual(0);
   expect(fit.clippedY).toBeLessThanOrEqual(0);
-  expect(fit.width).toBeLessThanOrEqual(WINDOW.width);
-  expect(fit.height).toBeLessThanOrEqual(WINDOW.height);
+  expect(fit.width).toBeLessThanOrEqual(PANEL.width);
+  expect(fit.height).toBeLessThanOrEqual(PANEL.height);
 }
 
 test.describe('Desktop popup window', () => {
@@ -67,7 +74,14 @@ test.describe('Desktop popup window', () => {
     // Those texts exist in the stored history behind the main window; the popup never loads them.
     expect(text).not.toContain('which storage');
     expect(text).not.toContain('npm');
-    expect(await commandsOf(page)).toEqual(['popup_current']);
+    // KL-014G.1 §7: besides reading the popup, the window only reports whether Vie has settled, so
+    // the backend can let clicks through its empty corner. That call carries one flag and no text.
+    await expect.poll(() => commandsOf(page)).toContain('popup_settled');
+    expect(new Set(await commandsOf(page))).toEqual(new Set(['popup_current', 'popup_settled']));
+    for (const call of (await callsOf(page)).filter((c) => c.cmd === 'popup_settled')) {
+      expect(Object.keys(call.args ?? {})).toEqual(['settled']);
+      expect(typeof (call.args as { settled: unknown }).settled).toBe('boolean');
+    }
   });
 
   test('a review is a status and never says done', async ({ page }) => {
@@ -144,9 +158,9 @@ test.describe('Desktop popup window', () => {
     expect(name).toBe('pop-fade');
   });
 
-  test('normal motion: one short slide-in', async ({ page }) => {
+  test('normal motion without 3D: one short slide-in', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await openPopup(page, question);
+    await openPopup(page, question, { threeD: false });
     await expect(card(page)).toBeVisible();
     const style = await card(page).evaluate((el) => {
       const css = getComputedStyle(el);
@@ -157,6 +171,21 @@ test.describe('Desktop popup window', () => {
       };
     });
     expect(style).toEqual({ name: 'pop-in', duration: '0.18s', count: '1' });
+  });
+
+  test('normal motion with 3D: Vie pulls a question in, so the panel has no slide of its own', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openPopup(page, question, { threeD: true });
+    await expect(card(page)).toBeVisible();
+    const usesWebgl = await page.evaluate(
+      () => !!document.createElement('canvas').getContext('webgl2'),
+    );
+    test.skip(!usesWebgl, 'this browser has no WebGL2; the 3D path cannot run here');
+    await expect(page.locator('.pop-stage[data-pull]')).toHaveCount(1);
+    const name = await card(page).evaluate((el) => getComputedStyle(el).animationName);
+    expect(name).toBe('none');
   });
 });
 

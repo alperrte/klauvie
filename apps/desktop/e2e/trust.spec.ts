@@ -11,10 +11,13 @@ test.describe('PanelTrust', () => {
   test('approval needs a verified check and a deliberate choice', async ({ page }) => {
     await open(page, setup());
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
-    await expect(page.getByText('Kontrol edilmedi.')).toBeVisible();
+    const claude = page.getByRole('article', { name: 'Claude Code' });
+    await expect(claude.getByText('Bağlı değil')).toBeVisible();
+    await expect(page.getByRole('article', { name: 'Codex' })).toBeVisible();
     await expect(page.getByRole('form')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
+    await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
     await expect(form).toBeVisible();
     await expect(form.getByRole('button', { name: 'Onayla' })).toHaveAttribute(
@@ -35,6 +38,7 @@ test.describe('PanelTrust', () => {
     await open(page, setup());
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
+    await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
     await form.getByRole('radio', { name: 'VS Code paneli' }).click();
     await form.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' }).click();
@@ -53,22 +57,27 @@ test.describe('PanelTrust', () => {
     expect(JSON.stringify(calls)).not.toContain('.claude');
   });
 
-  test('revoking asks first and states that hook files are untouched', async ({ page }) => {
+  test('removing a connection asks first and states that hook files are untouched', async ({
+    page,
+  }) => {
     await open(page, setup());
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
+    await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
     await form.getByRole('radio', { name: 'VS Code paneli' }).click();
     await form.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' }).click();
     await form.getByRole('button', { name: 'Onayla' }).click();
 
-    await page.getByRole('button', { name: 'Güveni geri al…' }).click();
-    const confirm = page.getByRole('group', { name: 'Güveni geri al' });
+    await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: 'Bağlantıyı kaldır…' }).click();
+    const confirm = page.getByRole('group', { name: 'Bağlantıyı kaldır' });
     await expect(confirm).toContainText('Hook dosyalarına dokunulmaz.');
     expect((await callsOf(page)).map((c) => c.cmd)).not.toContain('revoke_panel_trust');
 
-    await confirm.getByRole('button', { name: 'Güveni geri al' }).click();
-    await expect(page.getByText('Henüz onaylı bağlantı yok.')).toBeVisible();
+    await confirm.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
+    await expect(page.getByText('Bağlantı kaldırıldı.')).toBeVisible();
+    await expect(page.getByText('Onay gerekiyor')).toBeVisible();
     const calls = await callsOf(page);
     expect(calls.find((c) => c.cmd === 'revoke_panel_trust')?.args).toEqual({
       configuration: { provider: 'claude', configurationId: 'cfg-user' },
@@ -81,6 +90,7 @@ test.describe('PanelTrust', () => {
     await open(page, base);
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
+    await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
     await form.getByRole('radio', { name: 'VS Code paneli' }).click();
     await form.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' }).click();

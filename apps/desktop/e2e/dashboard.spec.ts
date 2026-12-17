@@ -182,6 +182,17 @@ test.describe('Regressions', () => {
   }) => {
     const base = setup();
     base.dashboard.pendingSummary = { count: 2 };
+    // KL-014G.1 §11: the line counts what the bell counts (unread, not dismissed).
+    base.dashboard.notificationCounts = [
+      {
+        provider: 'claude',
+        kind: { kind: 'readyToReview' },
+        priority: 'p2',
+        read: false,
+        dismissed: false,
+        count: 2,
+      },
+    ];
     base.failures = { acknowledge_pending_summary: { kind: 'busy' } };
     await open(page, base);
     await expect(page.getByText('2 bekleyen bildirimin var.')).toBeVisible();
@@ -243,8 +254,9 @@ test.describe('Responsive and accessibility', () => {
   }) => {
     await open(page, setup());
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    // Navigation (2), bell, provider filter, language, then the first desk note.
-    for (let i = 0; i < 6; i += 1) await page.keyboard.press('Tab');
+    // Navigation (2), Vie settings (KL-014G.1 §8), bell, provider filter, language, then the
+    // first desk note.
+    for (let i = 0; i < 7; i += 1) await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       const s = getComputedStyle(el);
@@ -283,6 +295,9 @@ test.describe('Desk notes beside the detail panel and their hover preview', () =
       const box = await tip.boundingBox();
       expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(size.width);
+      // The open panel paints above the desk, so the preview ends before it, never under it.
+      const panel = await page.getByRole('complementary', { name: 'klauvie' }).boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
       await noHorizontalOverflow(page);
       // The pointer can travel onto the preview and rest there; Esc then closes it.
       await tip.hover();

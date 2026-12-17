@@ -247,6 +247,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       popup_open: () => null,
       popup_close: () => null,
       popup_hold: () => null,
+      popup_settled: () => null,
       // Events: `listen` registers the callback `transformCallback` returned an id for;
       // `window.__emit(event, payload)` plays the backend sending one.
       'plugin:event|listen': ({ event, handler }) => {
