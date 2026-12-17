@@ -176,6 +176,7 @@ const TRUST_CANDIDATE = keys<TrustCandidateView>({
   directory: true,
   health: true,
   providerReviewMayBeRequired: true,
+  receiverAuthenticated: true,
   capabilities: true,
   trusted: true,
 });

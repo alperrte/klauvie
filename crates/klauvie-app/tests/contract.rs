@@ -276,6 +276,7 @@ fn trust_sample() -> TrustView {
             directory: "C:\\work\\repo\\.codex".into(),
             health: ConnectionHealthView::NotChecked,
             provider_review_may_be_required: true,
+            receiver_authenticated: false,
             capabilities: vec![option(CapabilityView::Stop, true)],
             trusted: false,
         }],

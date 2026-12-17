@@ -23,6 +23,7 @@ function candidate(overrides: Partial<TrustCandidateView> = {}): TrustCandidateV
     directory: DIRECTORY,
     health: 'verified',
     providerReviewMayBeRequired: false,
+    receiverAuthenticated: false,
     capabilities: [
       { capability: 'stop', vsCodePanel: true, cli: false },
       { capability: 'claudeWrite', vsCodePanel: true, cli: false },
@@ -74,6 +75,11 @@ function renderScreen(initial: TrustView) {
   );
 }
 
+async function openForm(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(await screen.findByRole('button', { name: 'Bağlan…' }));
+  return screen.getByRole('form', { name: 'Bağlantıyı onayla' });
+}
+
 beforeEach(() => {
   invoke.mockReset();
 });
@@ -82,7 +88,8 @@ describe('Integrations', () => {
   it('offers approval only after a verified check, with nothing preselected', async () => {
     const user = userEvent.setup();
     const { container } = renderScreen(trust());
-    const form = await screen.findByRole('form', { name: 'Bağlantıyı onayla' });
+    expect(await screen.findByText('Onay gerekiyor')).toBeVisible();
+    const form = await openForm(user);
     const approve = within(form).getByRole('button', { name: 'Onayla' });
     expect(approve).toHaveAttribute('aria-disabled', 'true');
     expect(within(form).queryAllByRole('checkbox')).toHaveLength(0);
@@ -98,7 +105,8 @@ describe('Integrations', () => {
   it('lists capabilities the surface does not allow as not yet verified', async () => {
     const user = userEvent.setup();
     renderScreen(trust());
-    await user.click(await screen.findByRole('radio', { name: 'CLI' }));
+    await openForm(user);
+    await user.click(screen.getByRole('radio', { name: 'CLI' }));
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
     expect(
       screen.getByText('Bu yüzeyde henüz doğrulanmış bir olay yok; onay verilemez.'),
@@ -117,7 +125,8 @@ describe('Integrations', () => {
         ],
       }),
     );
-    await user.click(await screen.findByRole('radio', { name: 'VS Code paneli' }));
+    await openForm(user);
+    await user.click(screen.getByRole('radio', { name: 'VS Code paneli' }));
     await user.click(screen.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' }));
     await user.click(screen.getByRole('radio', { name: 'CLI' }));
     expect(screen.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' })).not.toBeChecked();
@@ -126,7 +135,8 @@ describe('Integrations', () => {
   it('approves with ids, the declared surface and the chosen events only', async () => {
     const user = userEvent.setup();
     renderScreen(trust());
-    await user.click(await screen.findByRole('radio', { name: 'VS Code paneli' }));
+    await openForm(user);
+    await user.click(screen.getByRole('radio', { name: 'VS Code paneli' }));
     await user.click(screen.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' }));
     await user.click(screen.getByRole('checkbox', { name: 'İzin istekleri' }));
     invoke.mockResolvedValueOnce(
@@ -148,12 +158,18 @@ describe('Integrations', () => {
     expect(JSON.stringify(invoke.mock.calls)).not.toContain('.claude');
     expect(await screen.findByText('Bağlantı onaylandı.')).toBeVisible();
     expect(screen.getByText('VS Code paneli (beyan)')).toBeVisible();
+    expect(screen.getByText('Bağlı')).toBeVisible();
+    // KL-014G.1: a successful approval closes the form, so the approved connection can be removed.
+    expect(screen.queryByRole('form', { name: 'Bağlantıyı onayla' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Bağlantıyı kaldır…' })).toBeVisible();
   });
 
   it('does not offer approval before the check is verified', async () => {
     const user = userEvent.setup();
     renderScreen(trust({ candidates: [candidate({ health: 'notChecked' })] }));
-    expect(await screen.findByText('Kontrol edilmedi.')).toBeVisible();
+    const [claudeCard] = await screen.findAllByRole('article');
+    expect(within(claudeCard!).getByText('Bağlı değil')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Bağlan…' })).toBeNull();
     expect(screen.queryByRole('form')).toBeNull();
     invoke.mockResolvedValueOnce(trust({ candidates: [candidate({ health: 'disconnected' })] }));
     await user.click(screen.getByRole('button', { name: 'Bağlantıyı kontrol et' }));
@@ -164,26 +180,34 @@ describe('Integrations', () => {
     expect(screen.queryByRole('form')).toBeNull();
   });
 
-  it('asks before revoking and explains what changes', async () => {
+  it('asks before removing a connection and explains what changes', async () => {
     const user = userEvent.setup();
     renderScreen(trust({ records: [record()], candidates: [] }));
-    await user.click(await screen.findByRole('button', { name: 'Güveni geri al…' }));
-    const confirm = screen.getByRole('group', { name: 'Güveni geri al' });
+    await user.click(await screen.findByRole('button', { name: 'Bağlantıyı kaldır…' }));
+    const confirm = screen.getByRole('group', { name: 'Bağlantıyı kaldır' });
+    expect(confirm).toHaveTextContent(
+      'yalnızca Klauvie’nin bu yapılandırmayı izleme onayını kaldırır',
+    );
+    expect(confirm).toHaveTextContent('geçmiş kayıtlar ve açık bildirimler kalır');
     expect(confirm).toHaveTextContent('Hook dosyalarına dokunulmaz.');
     expect(invoke).toHaveBeenCalledTimes(1);
 
     invoke.mockResolvedValueOnce(trust({ candidates: [] }));
-    await user.click(within(confirm).getByRole('button', { name: 'Güveni geri al' }));
+    await user.click(within(confirm).getByRole('button', { name: 'Bağlantıyı kaldır' }));
     expect(invoke).toHaveBeenLastCalledWith('revoke_panel_trust', {
       configuration: { provider: 'claude', configurationId: 'cfg-user' },
     });
-    expect(await screen.findByText('Henüz onaylı bağlantı yok.')).toBeVisible();
+    expect(await screen.findByText('Bağlantı kaldırıldı.')).toBeVisible();
+    expect(
+      screen.getByText('Bu bilgisayarda Claude Code yapılandırması bulunamadı.'),
+    ).toBeVisible();
   });
 
   it('shows a typed trust error and keeps the screen', async () => {
     const user = userEvent.setup();
     renderScreen(trust());
-    await user.click(await screen.findByRole('radio', { name: 'VS Code paneli' }));
+    await openForm(user);
+    await user.click(screen.getByRole('radio', { name: 'VS Code paneli' }));
     await user.click(screen.getByRole('checkbox', { name: 'Sorular' }));
     invoke.mockRejectedValueOnce({ kind: 'trust', reason: 'healthNotVerified' });
     await user.click(screen.getByRole('button', { name: 'Onayla' }));
@@ -193,6 +217,88 @@ describe('Integrations', () => {
       ),
     ).toBeVisible();
     expect(screen.getByRole('form', { name: 'Bağlantıyı onayla' })).toBeVisible();
+  });
+
+  it('never reads stored trust with a failing check as connected', async () => {
+    renderScreen(
+      trust({
+        records: [record()],
+        candidates: [candidate({ health: 'disconnected', trusted: true })],
+      }),
+    );
+    expect(await screen.findByText('Bağlantı sorunu')).toBeVisible();
+    expect(screen.queryByText('Bağlı')).toBeNull();
+    expect(screen.getByText('Klauvie hook’u yok.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Yeniden kontrol et' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Bağlantıyı kaldır…' })).toBeVisible();
+  });
+
+  it('reads an installed hook as connected only while the receiver answers', async () => {
+    const view = (receiverAuthenticated: boolean) =>
+      trust({
+        records: [record()],
+        candidates: [candidate({ health: 'configured', trusted: true, receiverAuthenticated })],
+      });
+    const first = renderScreen(view(true));
+    expect(await screen.findByText('Bağlı')).toBeVisible();
+    first.unmount();
+    renderScreen(view(false));
+    expect(await screen.findByText('Bağlantı sorunu')).toBeVisible();
+  });
+
+  it('shows a re-approval need for an invalid approval, never connected', async () => {
+    renderScreen(
+      trust({
+        records: [record({ validity: 'needsReapproval' })],
+        candidates: [candidate({ trusted: true })],
+      }),
+    );
+    expect(await screen.findByText('Yeniden onay gerekiyor')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Yeniden onayla…' })).toBeVisible();
+    expect(screen.queryByText('Bağlı')).toBeNull();
+  });
+
+  it('shows the silent startup check as checking', async () => {
+    invoke.mockResolvedValue(
+      trust({
+        records: [record()],
+        candidates: [candidate({ health: 'checking', trusted: true })],
+      }),
+    );
+    render(
+      <ToastProvider>
+        <Screen />
+      </ToastProvider>,
+    );
+    expect(await screen.findByText('Kontrol ediliyor', { selector: '.intg-pill' })).toBeVisible();
+  });
+
+  it('always shows one card per provider and keeps project configurations collapsed', async () => {
+    renderScreen(
+      trust({
+        candidates: [
+          candidate({
+            configurationId: 'cfg-project',
+            scope: 'project',
+            directory: 'D:\\app\\.claude',
+          }),
+          candidate(),
+        ],
+      }),
+    );
+    const cards = await screen.findAllByRole('article');
+    expect(cards.map((card) => within(card).getByRole('heading').textContent)).toEqual([
+      'Claude Code',
+      'Codex',
+    ]);
+    expect(
+      within(cards[1]!).getByText('Bu bilgisayarda Codex yapılandırması bulunamadı.'),
+    ).toBeVisible();
+    const others = within(cards[0]!).getByText('Projeye özel yapılandırmalar').closest('details')!;
+    expect(others).not.toHaveAttribute('open');
+    for (const path of within(others).getAllByText('D:\\app\\.claude'))
+      expect(path).not.toBeVisible();
+    expect(within(cards[0]!).getByText('Kullanıcı ayarı', { selector: '.intg-sub' })).toBeVisible();
   });
 
   it('offers a retry when nothing could be read', async () => {
@@ -205,7 +311,7 @@ describe('Integrations', () => {
     expect(await screen.findByText('Entegrasyonlar okunamadı.')).toBeVisible();
     invoke.mockResolvedValueOnce(trust());
     await userEvent.click(screen.getByRole('button', { name: 'Yeniden dene' }));
-    expect(await screen.findByRole('heading', { name: /Bulunan yapılandırmalar/ })).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
   });
 });
 

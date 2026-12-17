@@ -13,7 +13,7 @@ use klauvie_domain::{ConfigurationId, Provider};
 use klauvie_integrations::{
     CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth,
     DiscoveryInput, HealthCheck, HealthReport, PanelCapability, PanelSurface, PanelTrustStatus,
-    PanelTrustValidity, RuntimeHost, Scope, UnixMillis, discover, probe_receiver,
+    PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, UnixMillis, discover, probe_receiver,
     production_allowed,
 };
 
@@ -112,9 +112,56 @@ impl TrustChecks {
         .then_some(report)
     }
 
+    /// Starts a silent check of every discovered configuration that has a valid stored
+    /// approval and no recent check, so a restart shows the connection again without the user
+    /// asking. Read-only like `start`; it approves nothing and never widens an approval.
+    /// A refused start (too many checks) leaves that configuration unchecked: the user can
+    /// still check it by hand.
+    pub fn verify_approved(&mut self, host: &RuntimeHost, discovered: &[Configuration]) -> usize {
+        let approved: Vec<Configuration> = discovered
+            .iter()
+            .filter(|config| {
+                self.checks
+                    .get(&(config.provider, config.wire_id()))
+                    .is_none_or(|check| check.started.elapsed() >= CHECK_VALIDITY)
+                    && approved(host.panel_trust_status(), config)
+            })
+            .cloned()
+            .collect();
+        approved
+            .into_iter()
+            .filter(|config| self.start(host, config.clone(), discovered).is_ok())
+            .count()
+    }
+
     pub fn forget(&mut self, provider: Provider, configuration_id: &str) {
         self.checks.remove(&(provider, configuration_id.to_owned()));
     }
+}
+
+/// A valid stored approval of exactly this configuration.
+fn approved(statuses: &[PanelTrustStatus], config: &Configuration) -> bool {
+    statuses.iter().any(|status| {
+        status.provider == config.provider
+            && status.configuration.as_str() == config.wire_id()
+            && status.validity == PanelTrustValidity::Valid
+    })
+}
+
+/// Project folders of stored project approvals, so a restart finds them again before a
+/// session of that project is in view. The stored directory is the provider folder inside
+/// the project; its parent is the project.
+pub fn approved_projects(statuses: &[PanelTrustStatus]) -> Vec<String> {
+    statuses
+        .iter()
+        .filter(|status| status.scope == Some(Scope::Project))
+        .filter_map(|status| {
+            std::path::Path::new(&status.directory)
+                .parent()
+                .and_then(|root| root.to_str())
+                .map(str::to_owned)
+        })
+        .collect()
 }
 
 fn forwarder() -> PathBuf {
@@ -218,6 +265,8 @@ pub fn view(
                 }),
                 provider_review_may_be_required: report
                     .is_some_and(|report| report.provider_review_may_be_required),
+                receiver_authenticated: report
+                    .is_some_and(|report| report.receiver == ReceiverHealth::Authenticated),
                 capabilities: options(config.provider),
             }
         })
@@ -369,6 +418,64 @@ mod tests {
                 .iter()
                 .all(|option| option.capability != CapabilityView::CodexRequestUserInput)
         );
+    }
+
+    fn status(
+        scope: Option<Scope>,
+        directory: &str,
+        validity: PanelTrustValidity,
+    ) -> PanelTrustStatus {
+        PanelTrustStatus {
+            provider: Provider::Claude,
+            configuration: ConfigurationId::new(&"a".repeat(64)).unwrap(),
+            scope,
+            surface: Some(PanelSurface::VsCodePanel),
+            directory: directory.into(),
+            approved_at: std::time::SystemTime::UNIX_EPOCH,
+            contract_version: CAPABILITY_CONTRACT_VERSION,
+            validity,
+            selected: vec![PanelCapability::Stop],
+            active: vec![PanelCapability::Stop],
+            withdrawn_by_contract: Vec::new(),
+        }
+    }
+
+    /// A restart rediscovers approved project folders; user-scope approvals need no folder.
+    #[test]
+    fn approved_projects_are_the_parents_of_project_approvals_only() {
+        let statuses = [
+            status(
+                Some(Scope::Project),
+                r"C:\work\app\.claude",
+                PanelTrustValidity::Valid,
+            ),
+            status(
+                Some(Scope::User),
+                r"C:\Users\me\.claude",
+                PanelTrustValidity::Valid,
+            ),
+            status(None, r"C:\odd\.claude", PanelTrustValidity::Unreadable),
+        ];
+        assert_eq!(approved_projects(&statuses), [r"C:\work\app"]);
+    }
+
+    /// Only a valid approval of this exact configuration starts a silent re-check.
+    #[test]
+    fn silent_recheck_needs_a_valid_approval_of_the_same_configuration() {
+        let dir = std::env::temp_dir().join("klauvie-trust-approved");
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Configuration::from_directory(Provider::Claude, Scope::User, &dir).unwrap();
+        let mut valid = status(Some(Scope::User), "x", PanelTrustValidity::Valid);
+        valid.configuration = ConfigurationId::new(&config.wire_id()).unwrap();
+        assert!(approved(std::slice::from_ref(&valid), &config));
+        let mut stale = valid.clone();
+        stale.validity = PanelTrustValidity::NeedsReapproval;
+        assert!(!approved(&[stale], &config));
+        let other = status(Some(Scope::User), "x", PanelTrustValidity::Valid);
+        assert!(!approved(&[other], &config));
+        let mut codex = valid;
+        codex.provider = Provider::Codex;
+        assert!(!approved(&[codex], &config));
     }
 
     fn reference(id: &str) -> ConfigurationRef {

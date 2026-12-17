@@ -88,6 +88,8 @@ describe('popup api', () => {
     expect(invoke).toHaveBeenLastCalledWith('popup_close', { receipt: '7' });
     await api.popupHold('7', true);
     expect(invoke).toHaveBeenLastCalledWith('popup_hold', { receipt: '7', held: true });
+    await api.popupSettled(true);
+    expect(invoke).toHaveBeenLastCalledWith('popup_settled', { settled: true });
   });
 
   it('accepts only a complete, well-formed popup', () => {

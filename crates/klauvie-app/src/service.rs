@@ -827,6 +827,7 @@ impl Actor {
             }
             Request::Trust(reply) => {
                 let discovered = self.discovered();
+                self.verify_approved(&discovered);
                 let _ = reply.send(self.trust_view(&discovered));
             }
             Request::CheckTrust(configuration, reply) => {
@@ -868,6 +869,10 @@ impl Actor {
                 }
                 self.revisions = Some(host.subscribe());
                 self.host = Some(host);
+                // Approvals survive a restart; their connection checks do not. Check the
+                // approved configurations again now, silently and read-only.
+                let discovered = self.discovered();
+                self.verify_approved(&discovered);
             }
             Ok(Launch::FocusExistingInstance) => self.unavailable = AppError::AlreadyRunning,
             Err(_) => self.unavailable = AppError::RuntimeUnavailable,
@@ -1165,12 +1170,31 @@ impl Actor {
 
     /// Configurations of the user and of the workspaces in view, in a stable order.
     fn discovered(&self) -> Vec<Configuration> {
-        let workspaces: BTreeSet<&str> = self
-            .workspaces
-            .values()
-            .filter_map(|workspace| workspace.as_deref())
+        let approved = self
+            .host
+            .as_deref()
+            .map(|host| trust::approved_projects(host.panel_trust_status()))
+            .unwrap_or_default();
+        // Approved projects first, so the discovery limit never drops one.
+        let mut seen = BTreeSet::new();
+        let workspaces: Vec<&str> = approved
+            .iter()
+            .map(String::as_str)
+            .chain(
+                self.workspaces
+                    .values()
+                    .filter_map(|workspace| workspace.as_deref()),
+            )
+            .filter(|workspace| seen.insert(*workspace))
             .collect();
         trust::discover_configurations(workspaces.into_iter())
+    }
+
+    /// Starts the silent re-check of approved configurations that have none yet.
+    fn verify_approved(&mut self, discovered: &[Configuration]) {
+        if let Some(host) = self.host.as_deref() {
+            self.checks.verify_approved(host, discovered);
+        }
     }
 
     fn trust_view(&mut self, discovered: &[Configuration]) -> Result<TrustView, AppError> {

@@ -30,6 +30,7 @@
       "directory": "C:\\work\\repo\\.codex",
       "health": "notChecked",
       "providerReviewMayBeRequired": true,
+      "receiverAuthenticated": false,
       "capabilities": [
         {
           "capability": "stop",

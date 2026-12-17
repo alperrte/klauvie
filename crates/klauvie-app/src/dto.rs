@@ -574,6 +574,8 @@ pub struct TrustCandidateView {
     pub directory: String,
     pub health: ConnectionHealthView,
     pub provider_review_may_be_required: bool,
+    /// The check reached Klauvie's local receiver and it answered authenticated.
+    pub receiver_authenticated: bool,
     pub capabilities: Vec<CapabilityOptionView>,
     /// A stored approval exists for this configuration.
     pub trusted: bool,

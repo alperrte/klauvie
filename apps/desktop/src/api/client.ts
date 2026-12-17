@@ -31,6 +31,11 @@ export const CHANGED_EVENT = 'dashboard://changed';
 export const POPUP_UPDATE_EVENT = 'popup://update';
 /** Sent to the main window when the user opens a popup; the payload is the receipt. */
 export const POPUP_OPEN_EVENT = 'popup://open';
+/**
+ * Sent to the popup window just before it closes, so Vie can leave; the window closes on its own
+ * shortly after (KL-014G). It carries no payload.
+ */
+export const POPUP_CLOSING_EVENT = 'popup://closing';
 
 const ERROR_KINDS = new Set<AppError['kind']>([
   'busy',
@@ -121,6 +126,11 @@ export const api = {
   popupClose: (receipt: Receipt) => call<null>('popup_close', { receipt }),
   /** The pointer is over the popup (held) or has left it: its timer pauses or restarts. */
   popupHold: (receipt: Receipt, held: boolean) => call<null>('popup_hold', { receipt, held }),
+  /**
+   * Vie has arrived next to the popup (or is flying in): only the window's shape follows, so its
+   * empty transparent area lets clicks through. Changes no popup state.
+   */
+  popupSettled: (settled: boolean) => call<null>('popup_settled', { settled }),
 };
 
 const RECEIPT_PATTERN = /^[1-9]\d{0,18}$/;
@@ -163,6 +173,11 @@ export function onPopupOpen(handler: (receipt: Receipt) => void): Promise<Unlist
       handler(event.payload);
     }
   });
+}
+
+/** Subscribes to "this popup window is about to close". */
+export function onPopupClosing(handler: () => void): Promise<UnlistenFn> {
+  return listen<unknown>(POPUP_CLOSING_EVENT, () => handler());
 }
 
 /** Subscribes to stored changes. The payload is validated: anything else is ignored. */

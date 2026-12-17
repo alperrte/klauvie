@@ -304,6 +304,8 @@ export interface TrustCandidateView {
   directory: string;
   health: ConnectionHealth;
   providerReviewMayBeRequired: boolean;
+  /** The check reached Klauvie's local receiver and it answered authenticated. */
+  receiverAuthenticated: boolean;
   capabilities: CapabilityOption[];
   trusted: boolean;
 }
