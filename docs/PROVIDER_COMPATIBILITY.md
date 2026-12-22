@@ -10,9 +10,9 @@ Kaynak: VS Code eklentisi `openai.chatgpt-26.1209.32027` ile gelen `codex.exe` 0
 | `PermissionRequest` (P1 izin) | `Attention(Permission)`, `turn_id` ile | Kapalı. Sözleşme `CodexPermissionRequest`i hiçbir yüzeyde izinli saymaz | Canlı doğrulama bekliyor |
 | `request_user_input` (P1 soru) | `PreToolUse` ile `Attention(Question)`. Aynı aracın `PermissionRequest`'i ikinci bildirim üretmez | VS Code paneli için açık. `CodexRequestUserInput` kullanıcının açık onayıyla etkinleşir, eski onaylar genişlemez | Canlı doğrulandı (VS Code eklentisi aracı `request_user_input_async` adıyla çağırır; eski ad da eşlenir) |
 | `UserPromptSubmit`, `PreToolUse`, `PostToolUse` | Etkinlik olarak işlenir | Sözleşme dışı, etkinlik yalnız gözlemdir | Kurulu hook'larda var, canlı etkisi doğrulanmadı |
-| `SessionStart`, `SessionEnd` | Ayrıştırılır. `SessionEnd` yalnız sıralı olayda yaşam döngüsünü bitirir, hook olayları sıralı değildir | Kapalı | Hook planında YOK, kurulum onayı ve Codex yeniden güveni gerekir. Beklemede |
-| `Interrupt` | Ayrıştırılır, `Unknown` | Kapalı | Etkisi (bekleyen dikkati kapatma) doğrulanmadan eşlenmedi. Beklemede |
-| `SubagentStart`, `SubagentStop` | `Unknown`. Ana oturumun bitişi sayılmaz | Kapalı | Hook planında YOK. Beklemede |
+| `SessionStart`, `SessionEnd` | Ayrıştırılır. Sırasız `SessionEnd` açık alt ajanları kapatır, oturumu kalıcı bitirmez | Kapalı (`Subagents` ile birlikte açılır) | `SessionEnd` hook planında var. Codex'in kendi hook güvenini bekler |
+| `Interrupt` | `Interrupted`: tur bitti, tamamlanmadı | Kapalı | Hook planında var. Canlı doğrulama bekliyor |
+| `SubagentStart`, `SubagentStop` | Alt ajan açılır ve kapanır. Ana oturumun bitişi sayılmaz | Kapalı | Hook planında var. Canlı doğrulama bekliyor |
 
 `turn_id` artık Codex için opak `TurnId` olarak taşınır. Böylece kalıcı dikkat turu ve aynı tur `Stop` kuralı Codex'e de uygulanır. Ham komut, araç girdisi ve son asistan mesajı taşınmaz.
 
@@ -41,8 +41,8 @@ Bu matris kaynakları belge okumasına ve fixture testlerine dayanır. "Canlı" 
 | --- | --- | --- | --- |
 | `Stop` → incelemeye hazır | Var | Var | Doğrulandı (iki sağlayıcı) |
 | Arka plan görevleri (`background_tasks`) | `Stop`/`SubagentStop` yükünde. Yalnızca görev kaydına ulaşılabildiğinde gelir; yoksa kapsam bilinmez | Yok | Doğrulanmadı |
-| Alt ajan kimliği (`agent_id`, `agent_type`) | Alt ajan içinde tetiklenen hook'larda | Alt ajan hook'ları ana oturum kimliğini kullanır | Doğrulanmadı |
-| SubagentStart/Stop, SessionEnd, Interrupt hook'ları | Ayrıştırılır, kurulu değil | Ayrıştırılır, kurulu değil | Kurulum onayı bekliyor |
+| Alt ajan kimliği (`agent_id`, `agent_type`) | Alt ajan içinde tetiklenen hook'larda | Alt ajan hook'ları ana oturum kimliğini kullanır | Claude: doğrulandı (17 Aralık 2026). Codex: doğrulanmadı |
+| SubagentStart/Stop, SessionEnd, Interrupt hook'ları | Kurulu | Kurulu, Codex'in kendi hook güvenini bekler | Claude SubagentStart/Stop ve SessionEnd canlı geldi (28 SessionEnd, 17-23 Aralık 2026). Interrupt ve Codex: doğrulanmadı |
 | `StopFailure` (rate_limit, billing_error ...) | Var, yalnızca gözlenir (PanelCapability değil) | Yok | Yalnızca fixture. Gerçek limit token harcamamak için tetiklenmedi |
 | Kullanım limiti | Yalnızca statusLine ile gelir. Kurmak genel yapılandırma değişikliğidir | App Server bağlantısı gerekir | Kaynak yok; hiçbir değer gösterilmez |
 | Oturum başlığı | Hook yükünde yok | Hook yükünde yok | Kullanıcı adı ve sıra numarası kullanılır |

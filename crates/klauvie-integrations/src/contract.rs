@@ -35,7 +35,8 @@ pub(crate) const ALL_CAPABILITIES: [PanelCapability; 8] = [
 /// (its `_async` tool) from a VS Code panel is live-verified too. Codex `PermissionRequest`
 /// is not verified: it stays closed until it is, and CLI surfaces allow nothing. Version 3
 /// opens Claude `Subagents` from a VS Code panel: `SubagentStart` and `SubagentStop` were
-/// live-verified to carry the parent session id and an agent id (KL-014G.3). Stored
+/// live-verified to carry the parent session id and an agent id (KL-014G.3). `SessionEnd`
+/// arrives live as well and only closes the agents a session leaves open. Stored
 /// approvals are filtered through this function, so opening a capability never widens one.
 pub fn production_allowed(
     provider: Provider,

@@ -181,9 +181,72 @@ fn session_end_clears_running_agents() {
     let mut fixture = Fixture::new();
     fixture.ingest(stop(1, Some(vec![agent("a1", None)])));
     let end = event(EventKind::SessionEnd, 2, AgentReport::default());
-    // Session end needs an in-order event; an unsequenced one leaves the agents alone.
-    fixture.ingest(end);
-    assert_eq!(fixture.agent_ids(), ["a1"]);
+    assert_eq!(fixture.ingest(end), None);
+    assert!(fixture.agent_ids().is_empty());
+    // Nothing finished, so it is neither working nor ready to review.
+    assert_eq!(fixture.state(), AgentState::Unknown);
+    // The same session can be resumed: hook events have no order that would forbid it.
+    fixture.ingest(subagent_start(3, "a2"));
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.agent_ids(), ["a2"]);
+}
+
+#[test]
+fn session_end_keeps_a_finished_turn_and_an_open_question() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(stop(1, Some(Vec::new())));
+    fixture.ingest(event(EventKind::SessionEnd, 2, AgentReport::default()));
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(
+        EventKind::Attention(AttentionKind::Question),
+        1,
+        AgentReport::default(),
+    ));
+    fixture.ingest(event(EventKind::SessionEnd, 2, AgentReport::default()));
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+}
+
+#[test]
+fn a_lost_subagent_stop_is_recovered_by_the_next_report_or_the_session_end() {
+    // Claude: the next main Stop reports what is really in flight.
+    let mut fixture = Fixture::new();
+    fixture.ingest(subagent_start(1, "a1"));
+    assert_eq!(
+        fixture.ingest(stop(2, Some(Vec::new()))),
+        Some(NotificationKind::ReadyToReview)
+    );
+    assert!(fixture.agent_ids().is_empty());
+
+    // Codex never reports a list: the session's own end closes what was left open.
+    let mut fixture = Fixture::new();
+    fixture.key = codex(stop(0, None)).session_key().unwrap();
+    fixture.ingest(codex(subagent_start(1, "c1")));
+    assert_eq!(fixture.ingest(codex(stop(2, None))), None);
+    fixture.ingest(codex(event(
+        EventKind::SessionEnd,
+        3,
+        AgentReport::default(),
+    )));
+    assert!(fixture.agent_ids().is_empty());
+    assert_eq!(fixture.state(), AgentState::Unknown);
+}
+
+#[test]
+fn an_interrupt_before_the_subagent_stops_waits_for_it_without_a_finish() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(subagent_start(1, "a1"));
+    assert_eq!(
+        fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default())),
+        None
+    );
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.ingest(subagent_stop(3, "a1")), None);
+    assert!(fixture.agent_ids().is_empty());
 }
 
 /// What `SubagentStart` normalizes to: an activity from within the named agent.

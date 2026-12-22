@@ -258,6 +258,17 @@ impl SessionStateMachine {
                 next = AgentState::Unknown;
                 None
             }
+            // Hook events carry no provider order, and a closed session can be resumed under the
+            // same id, so an unsequenced end never closes the session for good. It does prove that
+            // no agent of it is still running and that nothing is being worked on: this is also
+            // what recovers a lost `SubagentStop`. A finished turn or an open question stays.
+            EventKind::SessionEnd => {
+                self.session.agents.clear();
+                if next == AgentState::ActivityObserved {
+                    next = AgentState::Unknown;
+                }
+                None
+            }
             _ => None,
         };
         if !matches!(next, AgentState::NeedsAttention(_)) {

@@ -33,7 +33,8 @@ pub enum PanelCapability {
     CodexPermissionRequest,
     /// Codex `request_user_input`. Not allowed by the production contract until live-verified.
     CodexRequestUserInput,
-    /// `SubagentStart` and `SubagentStop`: a named subagent opening and closing.
+    /// `SubagentStart` and `SubagentStop`: a named subagent opening and closing. `SessionEnd`
+    /// belongs to it: it closes the agents a session leaves behind.
     Subagents,
     /// `Interrupt`: the main turn ended without finishing.
     Interrupt,
@@ -97,6 +98,7 @@ impl PanelTrust {
                 PanelCapability::Subagents
             }
             (_, HookKind::Stop) => PanelCapability::Stop,
+            (_, HookKind::SessionEnd) => PanelCapability::Subagents,
             (_, HookKind::Interrupt) if event.agents.within.is_none() => PanelCapability::Interrupt,
             (
                 Provider::Claude,
@@ -136,6 +138,7 @@ pub(crate) fn event_capability(event: &NormalizedEvent) -> Option<PanelCapabilit
                 tool_name: None, ..
             }),
         ) if event.agents.within.is_some() => Some(PanelCapability::Subagents),
+        (_, EventKind::SessionEnd) => Some(PanelCapability::Subagents),
         (_, EventKind::Interrupted) => Some(PanelCapability::Interrupt),
         (
             Provider::Claude,

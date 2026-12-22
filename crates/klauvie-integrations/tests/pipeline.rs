@@ -787,6 +787,38 @@ fn subagent(id: &str) -> klauvie_domain::RunningAgent {
     }
 }
 
+/// Hook events carry no provider order. A session that ends with an agent open must not show it
+/// as running after the next start either.
+#[test]
+fn an_unsequenced_session_end_closes_open_agents_for_the_next_start_too() {
+    let (_temp, path, pipeline) = fixture();
+    let mut parked = event("synthetic-ending", EventKind::Stop, None);
+    let key = parked.session_key().unwrap();
+    parked.agents.background = Some(vec![subagent("agent-1")]);
+    submit(&pipeline, parked).unwrap();
+    submit(
+        &pipeline,
+        event("synthetic-ending", EventKind::SessionEnd, None),
+    )
+    .unwrap();
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(&path).unwrap();
+    let saved = storage.last_known_session(&key).unwrap().unwrap().session;
+    assert!(saved.agents.is_empty());
+    assert_eq!(saved.state, AgentState::Unknown);
+    drop(storage);
+
+    // The same session goes on after a resume.
+    let pipeline = start(&path);
+    let mut resumed = event("synthetic-ending", EventKind::Stop, None);
+    resumed.agents.background = Some(vec![subagent("agent-2")]);
+    submit(&pipeline, resumed).unwrap();
+    let busy = pipeline.session(&key).unwrap();
+    assert_eq!(busy.state, AgentState::ActivityObserved);
+    assert_eq!(busy.agents, [subagent("agent-2")]);
+}
+
 #[test]
 fn a_stop_with_subagents_in_flight_is_silent_until_the_real_finish() {
     let (_temp, path, pipeline) = fixture();

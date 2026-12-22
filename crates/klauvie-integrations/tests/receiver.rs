@@ -350,6 +350,19 @@ fn subagent_and_interrupt_hooks_are_live_only_under_their_own_approval() {
     assert!(session.agents.is_empty());
     assert_eq!(session.state, AgentState::ActivityObserved);
 
+    // A session that ends with an agent still open closes it, under the same approval only.
+    let ended = [steps[0], ("SessionEnd", r#","reason":"other""#)];
+    let (notices, session) = run(both.clone(), &ended);
+    assert_eq!(notices, [None, None], "a session end is never a finish");
+    assert!(session.agents.is_empty());
+    assert_eq!(session.state, AgentState::Unknown);
+    let finished = [
+        ("Stop", r#","background_tasks":[]"#),
+        ("SessionEnd", r#","reason":"other""#),
+    ];
+    let (_, session) = run(vec![PanelCapability::Stop], &finished);
+    assert_eq!(session.state, AgentState::ReadyToReview);
+
     let interrupt = [("Interrupt", r#","source":"user","reason":"stop""#)];
     let (notices, session) = run(both, &interrupt);
     assert_eq!(notices, [None]);
