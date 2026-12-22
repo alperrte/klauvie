@@ -1,10 +1,10 @@
-//! What the user calls a session. Providers give no reliable session title through hooks, so a
-//! session is "Session 3" of its project until the user renames it. Both values belong to the
-//! user's data, never to a provider snapshot: no provider event can set or change them.
+//! What a session is called: the user's own name first, then the title its provider shows for
+//! it, then "Session 3" of its project. The name and the number belong to the user's data: no
+//! provider event can set or change them. A provider title is kept beside them, never in them.
 
 use std::fmt;
 
-use crate::WorkspaceId;
+use crate::{WorkspaceId, content::ContentText};
 
 /// The longest session name, in characters.
 pub const MAX_SESSION_NAME_CHARS: usize = 64;
@@ -36,6 +36,41 @@ impl fmt::Display for SessionName {
     }
 }
 
+/// The title a provider shows for a session: one line of cleaned text with secret-looking values
+/// hidden, at most [`MAX_SESSION_NAME_CHARS`] characters. Never taken from a prompt or a reply.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SessionTitle(Box<str>);
+
+impl SessionTitle {
+    /// Cleans and shortens `raw`. None when nothing readable is left.
+    pub fn new(raw: &str) -> Option<Self> {
+        let (text, _) = ContentText::bounded(raw, MAX_SESSION_NAME_CHARS * 4)?;
+        let line = text
+            .as_str()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
+        let kept: String = line.chars().filter(|c| !is_bidi_control(*c)).collect();
+        if kept.chars().count() <= MAX_SESSION_NAME_CHARS {
+            return (!kept.is_empty()).then(|| Self(kept.into()));
+        }
+        let mut short: String = kept.chars().take(MAX_SESSION_NAME_CHARS - 1).collect();
+        short.truncate(short.trim_end().len());
+        short.push('…');
+        Some(Self(short.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for SessionTitle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 fn is_bidi_control(c: char) -> bool {
     matches!(c, '\u{200E}' | '\u{200F}' | '\u{061C}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
 }
@@ -46,8 +81,10 @@ pub struct SessionLabel {
     /// "Session N" within its project, assigned once in first-seen order. None only before
     /// storage has saved the session.
     pub ordinal: Option<u32>,
-    /// The user's own name, which wins over the number.
+    /// The user's own name, which wins over everything else.
     pub name: Option<SessionName>,
+    /// The provider's title, shown when the user gave no name.
+    pub title: Option<SessionTitle>,
 }
 
 /// The key that groups sessions into one project: the same folder gives the same key. Separators
@@ -86,6 +123,25 @@ mod tests {
         let longest = "ş".repeat(MAX_SESSION_NAME_CHARS);
         assert!(SessionName::new(&longest).is_some());
         assert!(SessionName::new(&format!("{longest}x")).is_none());
+    }
+
+    #[test]
+    fn titles_are_one_clean_bounded_line() {
+        let title = |raw: &str| SessionTitle::new(raw).map(|title| title.to_string());
+        assert_eq!(
+            title("  Fix\n the\u{202E}  login ").as_deref(),
+            Some("Fix the login")
+        );
+        assert_eq!(title(" \u{0007}\n"), None);
+        assert_eq!(
+            title("rotate sk-ant-abcdefghijklmnop").as_deref(),
+            Some("rotate •••")
+        );
+        let long = title(&"ş".repeat(200)).unwrap();
+        assert_eq!(long.chars().count(), MAX_SESSION_NAME_CHARS);
+        assert!(long.ends_with('…'));
+        // Cleaning a stored title again changes nothing.
+        assert_eq!(title(&long).as_deref(), Some(long.as_str()));
     }
 
     #[test]

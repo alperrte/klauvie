@@ -19,6 +19,7 @@ const V5: &str = include_str!("../migrations/005_session_attention_turns.sql");
 const V6: &str = include_str!("../migrations/006_notification_content.sql");
 const V7: &str = include_str!("../migrations/007_session_agents.sql");
 const V8: &str = include_str!("../migrations/008_session_labels.sql");
+const V9: &str = include_str!("../migrations/009_usage_limits.sql");
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -51,6 +52,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V8,
         verify: verify_v8,
+    },
+    Migration {
+        sql: V9,
+        verify: verify_v9,
     },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -198,6 +203,13 @@ fn verify_v8(connection: &Connection) -> Result<()> {
     verify_schema(
         connection,
         &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}"),
+    )
+}
+
+fn verify_v9(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}"),
     )
 }
 

@@ -15,6 +15,7 @@ mod privacy;
 mod sessions;
 mod settings;
 mod trust;
+mod usage;
 mod values;
 
 pub use backups::{
@@ -42,3 +43,4 @@ pub use notifications::{
 pub use sessions::LastKnownSession;
 pub use settings::RetentionDays;
 pub use trust::{MAX_PANEL_TRUST, PanelTrustRecord};
+pub use usage::{MAX_USAGE_ACCOUNTS, RaisedUsageNotice, StoredUsageWindow, UsageRecord};

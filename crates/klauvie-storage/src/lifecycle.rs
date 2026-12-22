@@ -54,6 +54,7 @@ impl Storage {
         validate_chunk(limit)?;
         self.transaction(|tx| {
             let cutoff = cutoff(tx.connection, now)?;
+            crate::usage::expire(tx.connection, cutoff)?;
             let events = delete_events(
                 tx.connection,
                 EXPIRABLE_EVENT,

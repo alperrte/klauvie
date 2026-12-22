@@ -230,6 +230,8 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         "DROP TABLE notification_question_options;",
         "DROP TABLE session_agents;",
         "DROP TABLE session_labels;",
+        "DROP TABLE usage_notices;",
+        "DROP TABLE session_titles;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -671,4 +673,81 @@ fn session_labels_are_bounded_and_deleted_with_their_session() {
         )
         .unwrap();
     assert_eq!(count(&connection, "session_labels"), 0);
+}
+
+#[test]
+fn v8_to_v9_upgrade_adds_limits_and_titles_without_touching_sessions() {
+    let (_root, path, old) = fixture(8);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(
+        "INSERT INTO session_labels VALUES (1, 'shared-fixture', 'k', 1, 'Refactor', NULL);",
+    )
+    .unwrap();
+    drop(old);
+    let mut store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    assert!(store.usage().unwrap().is_empty(), "no invented values");
+    assert!(store.usage_notices_enabled().unwrap());
+    let session = key(Provider::Claude, "shared-fixture");
+    let title = klauvie_domain::SessionTitle::new("Fix the login").unwrap();
+    let set = |store: &mut Storage, key: &klauvie_domain::SessionKey, title| {
+        store
+            .transaction(|tx| tx.set_session_title(key, title))
+            .unwrap()
+    };
+    assert!(set(&mut store, &session, Some(&title)));
+    assert!(!set(&mut store, &session, Some(&title)), "nothing changed");
+    assert!(!set(
+        &mut store,
+        &key(Provider::Claude, "missing"),
+        Some(&title)
+    ));
+    let label = store.last_known_session(&session).unwrap().unwrap().label;
+    assert_eq!(label.name.unwrap().as_str(), "Refactor");
+    assert_eq!(label.title.as_ref(), Some(&title));
+    assert!(set(&mut store, &session, None));
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 8);
+    assert!(backup.prepare("SELECT 1 FROM usage_windows").is_err());
+}
+
+#[test]
+fn limits_and_titles_are_bounded_by_the_schema() {
+    let (_root, _path, connection) = fixture(9);
+    connection.execute_batch(BASE).unwrap();
+    let account = "a".repeat(64);
+    connection
+        .execute_batch(&format!(
+            "INSERT INTO usage_accounts VALUES (1, '{account}', 1, 0);
+             INSERT INTO usage_windows VALUES (1, '{account}', 300, 10000, NULL, 0);
+             INSERT INTO usage_notices VALUES (1, 1, '{account}', 300, 90, NULL, 0);
+             INSERT INTO session_titles VALUES (1, 'shared-fixture', 'Fix');"
+        ))
+        .unwrap();
+    for invalid in [
+        "INSERT INTO usage_accounts VALUES (1, 'someone@example.com', 2, 0)".to_owned(),
+        format!("INSERT INTO usage_accounts VALUES (3, '{account}', 2, 0)"),
+        format!("INSERT INTO usage_windows VALUES (1, '{account}', 0, 1, NULL, 0)"),
+        format!("INSERT INTO usage_windows VALUES (1, '{account}', 60, 10001, NULL, 0)"),
+        format!("INSERT INTO usage_windows VALUES (2, '{account}', 60, 1, NULL, 0)"),
+        format!("INSERT INTO usage_notices VALUES (2, 1, '{account}', 300, 80, NULL, 0)"),
+        "INSERT INTO usage_settings VALUES (2, 1)".to_owned(),
+        "INSERT INTO session_titles VALUES (1, 'missing', 'x')".to_owned(),
+        format!(
+            "INSERT INTO session_titles VALUES (2, 'shared-fixture', '{}')",
+            "x".repeat(65)
+        ),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute_batch("DELETE FROM usage_accounts; DELETE FROM sessions WHERE provider = 1;")
+        .unwrap();
+    for table in ["usage_windows", "usage_notices", "session_titles"] {
+        assert_eq!(count(&connection, table), 0, "{table}");
+    }
 }

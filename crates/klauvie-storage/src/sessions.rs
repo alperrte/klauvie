@@ -1,7 +1,7 @@
 use klauvie_domain::{
     Activity, ActivityObservation, AgentId, AgentName, AgentState, ConfigurationId,
     MAX_RUNNING_AGENTS, RunningAgent, Session, SessionId, SessionKey, SessionLabel,
-    SessionLifecycle, SessionMetadata, SessionName, WorkspaceId, project_key,
+    SessionLifecycle, SessionMetadata, SessionName, SessionTitle, WorkspaceId, project_key,
 };
 use rusqlite::{Connection, Row, params};
 
@@ -71,8 +71,9 @@ pub(crate) fn attach(connection: &Connection, saved: &mut LastKnownSession) -> R
 
 fn label(connection: &Connection, key: &SessionKey) -> Result<SessionLabel> {
     let mut query = connection.prepare_cached(
-        "SELECT ordinal, name FROM session_labels
-         WHERE provider = ?1 AND provider_session_id = ?2",
+        "SELECT l.ordinal, l.name, t.title FROM session_labels l
+         LEFT JOIN session_titles t USING (provider, provider_session_id)
+         WHERE l.provider = ?1 AND l.provider_session_id = ?2",
     )?;
     let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
     let Some(row) = rows.next()? else {
@@ -86,6 +87,10 @@ fn label(connection: &Connection, key: &SessionKey) -> Result<SessionLabel> {
             .get::<_, Option<String>>(1)?
             .map(|name| SessionName::new(&name).ok_or(StorageError::InvalidSchema))
             .transpose()?,
+        // Cleaned again on every read, so a rule added later also covers stored titles.
+        title: row
+            .get::<_, Option<String>>(2)?
+            .and_then(|title| SessionTitle::new(&title)),
     })
 }
 
@@ -219,6 +224,31 @@ impl WriteTransaction<'_> {
                 name.map(SessionName::as_str),
             ],
         )?;
+        Ok(changed == 1)
+    }
+
+    /// Stores the title the provider shows for a session, or removes it. The user's own name
+    /// and the number stay. False when nothing changed or the session is not stored.
+    pub fn set_session_title(
+        &self,
+        key: &SessionKey,
+        title: Option<&SessionTitle>,
+    ) -> Result<bool> {
+        let (owner, id) = (provider(key.provider), key.session_id.as_str());
+        let changed = match title {
+            Some(title) => self.connection.execute(
+                "INSERT INTO session_titles
+                 SELECT provider, provider_session_id, ?3 FROM sessions
+                 WHERE provider = ?1 AND provider_session_id = ?2
+                 ON CONFLICT (provider, provider_session_id) DO UPDATE SET title = excluded.title
+                 WHERE session_titles.title <> excluded.title",
+                params![owner, id, title.as_str()],
+            )?,
+            None => self.connection.execute(
+                "DELETE FROM session_titles WHERE provider = ?1 AND provider_session_id = ?2",
+                params![owner, id],
+            )?,
+        };
         Ok(changed == 1)
     }
 
