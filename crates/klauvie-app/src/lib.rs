@@ -10,9 +10,10 @@ mod mapping;
 mod popup;
 mod project_name;
 mod service;
+mod setup;
 mod trust;
 
-pub use error::{AppError, InputField, TrustProblem};
+pub use error::{AppError, InputField, SetupProblem, TrustProblem};
 #[cfg(windows)]
 pub use folder::WindowsExplorer;
 pub use folder::{FolderOpener, FolderProblem, LocalDirectory, NoFolderOpener, local_directory};
@@ -34,6 +35,7 @@ const _: fn() = || {
     assert_thread_safe::<dto::NotificationChange>();
     assert_thread_safe::<dto::HealthView>();
     assert_thread_safe::<dto::TrustView>();
+    assert_thread_safe::<dto::SetupPlanView>();
     assert_thread_safe::<LocalDirectory>();
     assert_thread_safe::<AppError>();
 };

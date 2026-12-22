@@ -652,6 +652,31 @@ pub struct TrustApproval {
     pub capabilities: Vec<CapabilityView>,
 }
 
+/// A change to a provider's settings file that the user can ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SetupKind {
+    /// Adds missing Klauvie hooks and replaces outdated ones.
+    RepairHooks,
+}
+
+/// What a prepared change would do, shown before the user confirms it. Nothing has changed yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupPlanView {
+    /// Confirms exactly this plan, once.
+    pub plan_id: u32,
+    pub kind: SetupKind,
+    pub provider: ProviderView,
+    pub file: String,
+    /// Provider event names, as the provider writes them.
+    pub added: Vec<String>,
+    pub updated: Vec<String>,
+    pub keeps_backup: bool,
+    /// The provider asks the user to trust changed hooks again.
+    pub provider_review_required: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

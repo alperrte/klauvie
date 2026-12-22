@@ -273,6 +273,7 @@ export const tr: Record<MessageKey, Message> = {
   'rename.save': 'Kaydet',
   'toast.approved': 'Bağlantı onaylandı.',
   'toast.revoked': 'Bağlantı kaldırıldı.',
+  'toast.repaired': 'Hook ayarları güncellendi.',
   'toast.hidden': 'Oturum listeden kaldırıldı. Yeni bir hareket olursa geri gelir.',
   'surface.vsCodePanel': 'VS Code paneli',
   'surface.cli': 'CLI',
@@ -319,7 +320,7 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.trustLoadFailed.title': 'Bağlantı onayları okunamadı.',
   'integrations.trustLoadFailed.body': 'Bu çalıştırmada onaylı bağlantı yokmuş gibi davranılıyor.',
   'integrations.lead':
-    'Klauvie bir yapılandırmanın olaylarından ancak sen onaylarsan durum ve bildirim üretir. Bu ekran hook kurmaz, onarmaz ve hook dosyalarını değiştirmez.',
+    'Klauvie bir yapılandırmanın olaylarından ancak sen onaylarsan durum ve bildirim üretir. Hook dosyaları yalnızca sen ayrıca onaylarsan değişir.',
   'integrations.check': 'Bağlantıyı kontrol et',
   'integrations.recheck': 'Yeniden kontrol et',
   'integrations.cancel': 'Vazgeç',
@@ -346,6 +347,19 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.declared': '{surface} (beyan)',
   'integrations.action.connect': 'Bağlan…',
   'integrations.action.reapprove': 'Yeniden onayla…',
+  'integrations.action.repair': 'Onar…',
+  'integrations.action.addHook': 'Hook’u ekle…',
+  'integrations.setup.title': 'Hook ayarlarını güncelle',
+  'integrations.setup.body': 'Klauvie, {provider} için bu dosyayı değiştirecek:',
+  'integrations.setup.added': 'Eklenecek hook’lar: {events}',
+  'integrations.setup.updated': 'Yenilenecek hook’lar: {events}',
+  'integrations.setup.backup':
+    'Dosyanın yedeği aynı klasörde saklanır. Diğer ayarlara ve hook’lara dokunulmaz.',
+  'integrations.setup.newFile': 'Dosya henüz yok, oluşturulacak.',
+  'integrations.setup.codexReview':
+    'Codex, değişen hook’lar için güven onayını yeniden ister. O onayı Codex’te sen verirsin.',
+  'integrations.setup.approvals': 'Klauvie’de verdiğin onaylar değişmez.',
+  'integrations.setup.confirm': 'Dosyayı güncelle',
   'integrations.remove.ask': 'Bağlantıyı kaldır…',
   'integrations.remove.group': 'Bağlantıyı kaldır',
   'integrations.remove.confirm': 'Bağlantıyı kaldır',
@@ -389,7 +403,7 @@ export const tr: Record<MessageKey, Message> = {
     "Hook bu yapılandırmada Klauvie'ye ulaşıyor. Bu, güven vermez; onayı sen verirsin.",
   'integrations.health.needsRepair.label': 'Onarılmalı.',
   'integrations.health.needsRepair.hint':
-    'Hook ayarı beklenen biçimde değil. Bu ekran hook dosyalarını değiştirmez.',
+    'Klauvie hook’u eksik ya da eski. Onar, dosyada nelerin değişeceğini önce sana gösterir.',
   'integrations.health.unknown.label': 'Kontrol tamamlanamadı.',
   'integrations.health.unknown.hint': 'Yeniden kontrol et.',
   'integrations.health.disconnected.label': 'Klauvie hook’u yok.',
@@ -559,6 +573,19 @@ export const tr: Record<MessageKey, Message> = {
   'error.trust.capabilityNotAllowed': 'Seçilen yetenek bu yüzeyde izinli değil.',
   'error.trust.unsupportedDirectory': 'Bu yapılandırma klasörü desteklenmiyor.',
   'error.trust.configurationNotFound': 'Bu yapılandırma artık bu bilgisayarda bulunmuyor.',
+  'error.setup.expired': 'Bu onayın süresi doldu. Yeniden dene.',
+  'error.setup.nothingToChange': 'Hook ayarları zaten güncel. Bağlantıyı yeniden kontrol et.',
+  'error.setup.changed': 'Dosya bu sırada değişti, bu yüzden üzerine yazılmadı. Yeniden dene.',
+  'error.setup.conflict':
+    'Dosyada elle değiştirilmiş ya da yinelenen bir Klauvie hook’u var. Onu kaldırıp yeniden dene.',
+  'error.setup.invalidSettings':
+    'Ayar dosyası okunamadı. Dosyayı sağlayıcının biçimine göre düzeltip yeniden dene.',
+  'error.setup.forwarderMissing':
+    'Klauvie’nin hook programı bulunamadı. Klauvie’yi yeniden kurup tekrar dene.',
+  'error.setup.unsafeLocation':
+    'Ayar dosyası bir bağlantı ya da desteklenmeyen bir konumda; değiştirilmedi.',
+  'error.setup.fileAccess':
+    'Ayar dosyasına yazılamadı. Dosyanın başka bir programda açık olmadığını kontrol et.',
   // ---- masaüstü popup (KL-012). Yalnızca tür ve yer; soru ya da komut uygulamada kalır.
   'popup.region': 'Klauvie bildirimi',
   'popup.title.question': '{provider} bir soru soruyor',

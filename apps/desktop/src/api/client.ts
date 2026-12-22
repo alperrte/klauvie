@@ -23,6 +23,8 @@ import type {
   SectionKind,
   SessionNotificationsView,
   SessionRef,
+  SetupKind,
+  SetupPlanView,
   TrustApproval,
   TrustView,
 } from './types';
@@ -50,6 +52,7 @@ const ERROR_KINDS = new Set<AppError['kind']>([
   'rateLimited',
   'folder',
   'trust',
+  'setup',
   'storage',
   'internal',
 ]);
@@ -132,6 +135,11 @@ export const api = {
     call<TrustView>('approve_panel_trust', { approval }),
   revokePanelTrust: (configuration: ConfigurationRef) =>
     call<TrustView>('revoke_panel_trust', { configuration }),
+  /** What a change to a provider's settings file would do. Writes nothing. */
+  planProviderSetup: (configuration: ConfigurationRef, kind: SetupKind) =>
+    call<SetupPlanView>('plan_provider_setup', { configuration, kind }),
+  /** Applies exactly the plan the user confirmed, then checks the connection again. */
+  applyProviderSetup: (planId: number) => call<TrustView>('apply_provider_setup', { planId }),
   /** Tells the tray which language its menu uses. Only the two supported tags are accepted. */
   setTrayLanguage: (language: Locale) => call<null>('set_tray_language', { language }),
   /** The popup showing now, or null. Only the popup window may call the popup commands. */
@@ -211,6 +219,8 @@ export function errorMessage(i18n: I18n, error: AppError): string {
       return i18n.t(`error.folder.${error.reason}`);
     case 'trust':
       return i18n.t(`error.trust.${error.reason}`);
+    case 'setup':
+      return i18n.t(`error.setup.${error.reason}`);
     case 'invalidInput':
       return i18n.t(error.field === 'name' ? 'error.invalidName' : 'error.invalidInput');
     default:

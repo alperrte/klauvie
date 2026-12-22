@@ -383,7 +383,9 @@ fn repair_adds_the_lifecycle_events_next_to_existing_and_foreign_hooks() {
     fs::write(&path, &legacy_bytes).unwrap();
 
     let repair = HookPlan::prepare(&config, Action::Repair, &exe, &[]).unwrap();
-    assert!(repair.changes_file());
+    assert!(repair.changes_file() && repair.keeps_backup());
+    assert_eq!(repair.changes().added, new_events);
+    assert!(repair.changes().updated.is_empty() && repair.changes().removed.is_empty());
     let Change::Updated {
         backup: Some(backup),
     } = repair.apply(true).unwrap()

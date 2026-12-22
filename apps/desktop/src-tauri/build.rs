@@ -25,6 +25,8 @@ const COMMANDS: &[&str] = &[
     "check_panel_trust",
     "approve_panel_trust",
     "revoke_panel_trust",
+    "plan_provider_setup",
+    "apply_provider_setup",
     "set_tray_language",
     "popup_current",
     "popup_open",

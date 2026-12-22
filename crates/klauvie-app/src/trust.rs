@@ -1,7 +1,7 @@
 //! PanelTrust for the desktop: discovering configurations, live connection checks and the
 //! conversions to the UI contract. Approval and revocation go through `RuntimeHost` only;
 //! this crate never writes the trust table itself. Nothing here installs, repairs or changes
-//! a hook.
+//! a hook: that is `setup`, after its own question to the user.
 
 use std::{
     collections::HashMap,
@@ -166,7 +166,7 @@ pub fn approved_projects(statuses: &[PanelTrustStatus]) -> Vec<String> {
         .collect()
 }
 
-fn forwarder() -> PathBuf {
+pub fn forwarder() -> PathBuf {
     std::env::current_exe()
         .map(|exe| exe.with_file_name(FORWARDER))
         .unwrap_or_else(|_| PathBuf::from(FORWARDER))
@@ -339,7 +339,7 @@ fn record_view(status: &PanelTrustStatus) -> Result<TrustRecordView, AppError> {
 /// The directory as the user knows it. Discovery stores canonical Windows paths, which carry
 /// the `\\?\` verbatim prefix; it is display noise, so a local path loses it and a share
 /// goes back to `\\server\share`. Text only: identity is the configuration id.
-fn shown_directory(directory: &str) -> String {
+pub fn shown_directory(directory: &str) -> String {
     if let Some(share) = directory.strip_prefix("\\\\?\\UNC\\") {
         return format!("\\\\{share}");
     }

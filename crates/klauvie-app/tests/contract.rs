@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use klauvie_app::{
-    AppError, FolderProblem, InputField, TrustProblem,
+    AppError, FolderProblem, InputField, SetupProblem, TrustProblem,
     dto::{
         ActivityCategoryView, ActivityView, AgentKindView, AgentStateView, AttentionView,
         CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput, CenterItem,
@@ -17,9 +17,9 @@ use klauvie_app::{
         PermissionOperationView, PhaseView, PopupView, PriorityView, ProviderFilter,
         ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Retention,
         Revision, RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView,
-        SessionCountView, SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
-        SurfaceView, TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView,
-        TrustView,
+        SessionCountView, SessionNotificationsView, SessionRef, SessionView, SetupKind,
+        SetupPlanView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
+        TrustRecordView, TrustValidityView, TrustView,
     },
 };
 
@@ -339,6 +339,33 @@ fn trust_inputs_name_a_configuration_never_a_path() {
 }
 
 #[test]
+fn setup_plans_use_the_shape_the_ui_expects() {
+    let plan = SetupPlanView {
+        plan_id: 7,
+        kind: SetupKind::RepairHooks,
+        provider: ProviderView::Claude,
+        file: r"C:\Users\dev\.claude\settings.json".into(),
+        added: vec!["SessionEnd".into()],
+        updated: Vec::new(),
+        keeps_backup: true,
+        provider_review_required: false,
+    };
+    assert_eq!(
+        serde_json::to_value(plan).unwrap(),
+        serde_json::json!({
+            "planId": 7,
+            "kind": "repairHooks",
+            "provider": "claude",
+            "file": r"C:\Users\dev\.claude\settings.json",
+            "added": ["SessionEnd"],
+            "updated": [],
+            "keepsBackup": true,
+            "providerReviewRequired": false
+        })
+    );
+}
+
+#[test]
 fn folder_and_trust_errors_carry_only_a_reason() {
     assert_eq!(
         serde_json::to_value(AppError::Folder {
@@ -353,6 +380,13 @@ fn folder_and_trust_errors_carry_only_a_reason() {
         })
         .unwrap(),
         serde_json::json!({ "kind": "trust", "reason": "healthNotVerified" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::Setup {
+            reason: SetupProblem::NothingToChange
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "setup", "reason": "nothingToChange" })
     );
     assert_eq!(
         serde_json::to_value(AppError::RateLimited).unwrap(),

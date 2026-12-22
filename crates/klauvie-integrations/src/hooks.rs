@@ -79,6 +79,18 @@ impl fmt::Display for HookError {
 
 impl std::error::Error for HookError {}
 
+/// The events a plan touches, so the consent question can name them. Other hooks never appear
+/// here because a plan never changes them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HookChanges {
+    /// Events that get a Klauvie hook they did not have.
+    pub added: Vec<&'static str>,
+    /// Events whose outdated Klauvie hook is replaced.
+    pub updated: Vec<&'static str>,
+    /// Events whose Klauvie hook is removed.
+    pub removed: Vec<&'static str>,
+}
+
 struct Inspection {
     path: PathBuf,
     contents: Option<Vec<u8>>,
@@ -90,6 +102,7 @@ pub struct HookPlan {
     target: Inspection,
     inspected: Vec<Inspection>,
     replacement: Option<Vec<u8>>,
+    changes: HookChanges,
 }
 
 impl HookPlan {
@@ -111,6 +124,10 @@ impl HookPlan {
             .map_err(|_| HookError::InvalidSettings)?;
         replacement.push(b'\n');
         plan.replacement = Some(replacement);
+        plan.changes = HookChanges {
+            added: vec!["Stop"],
+            ..HookChanges::default()
+        };
         Ok(plan)
     }
 
@@ -135,7 +152,7 @@ impl HookPlan {
             Some(hook_group(configuration, forwarder)?)
         };
         let original = current.clone();
-        edit(&mut current, configuration, action, command.as_ref())?;
+        let changes = edit(&mut current, configuration, action, command.as_ref())?;
         let replacement = if original == current {
             None
         } else {
@@ -149,6 +166,7 @@ impl HookPlan {
             target: Inspection { path, contents },
             inspected,
             replacement,
+            changes,
         })
     }
 
@@ -160,6 +178,13 @@ impl HookPlan {
     }
     pub fn changes_file(&self) -> bool {
         self.replacement.is_some()
+    }
+    pub fn changes(&self) -> &HookChanges {
+        &self.changes
+    }
+    /// The file exists, so applying the plan keeps a backup of it.
+    pub fn keeps_backup(&self) -> bool {
+        self.target.contents.is_some()
     }
 
     pub fn apply(self, user_approved: bool) -> Result<Change, HookError> {
@@ -378,10 +403,11 @@ fn edit(
     config: &Configuration,
     action: Action,
     desired: Option<&Value>,
-) -> Result<(), HookError> {
+) -> Result<HookChanges, HookError> {
+    let mut changes = HookChanges::default();
     let root = doc.as_object_mut().ok_or(HookError::InvalidSettings)?;
     if desired.is_none() && !root.contains_key("hooks") {
-        return Ok(());
+        return Ok(changes);
     }
     let hooks = root
         .entry("hooks")
@@ -412,6 +438,7 @@ fn edit(
             [] => {
                 if let Some(desired) = desired {
                     groups.push(desired.clone());
+                    changes.added.push(event);
                 }
             }
             [(index, current)] if owned_group(current, config) => {
@@ -419,10 +446,14 @@ fn edit(
                 match (action, desired) {
                     (Action::Uninstall, _) => {
                         groups.remove(index);
+                        changes.removed.push(event);
                         removed = true;
                     }
                     (_, Some(desired)) if *current == desired => {}
-                    (Action::Repair, Some(desired)) => groups[index] = desired.clone(),
+                    (Action::Repair, Some(desired)) => {
+                        groups[index] = desired.clone();
+                        changes.updated.push(event);
+                    }
                     _ => return Err(HookError::ConflictingHook),
                 }
             }
@@ -432,5 +463,5 @@ fn edit(
             hooks.shift_remove(*event);
         }
     }
-    Ok(())
+    Ok(changes)
 }

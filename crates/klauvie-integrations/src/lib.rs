@@ -19,7 +19,7 @@ pub use coordinator::{
 };
 pub use discovery::{Configuration, DiscoveryInput, Scope, discover};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
-pub use hooks::{Action, Change, HookError, HookPlan};
+pub use hooks::{Action, Change, HookChanges, HookError, HookPlan};
 pub use receiver::{
     EventReceiver, PanelCapability, PanelDelivery, PanelTrust, PersistentEventReceiver,
     ProviderHealth, ReceiverResult, probe_receiver,

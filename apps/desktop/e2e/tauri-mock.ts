@@ -179,6 +179,22 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         });
         return state.trust;
       },
+      plan_provider_setup: ({ configuration, kind }) => ({
+        planId: 1,
+        kind,
+        provider: configuration.provider,
+        file: 'C:\\Users\\dev\\settings.json',
+        added: ['SubagentStart', 'SubagentStop'],
+        updated: [],
+        keepsBackup: true,
+        providerReviewRequired: configuration.provider === 'codex',
+      }),
+      apply_provider_setup: () => {
+        for (const c of state.trust.candidates) {
+          if (c.health === 'needsRepair') c.health = 'configured';
+        }
+        return state.trust;
+      },
       revoke_panel_trust: ({ configuration }) => {
         state.trust.records = state.trust.records.filter(
           (r: Json) => r.configurationId !== configuration.configurationId,

@@ -179,7 +179,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 - Onay ekranı izinli olmayan yetenekleri seçilebilir göstermez. Bunlar "henüz doğrulanmadı" bilgisiyle listelenir.
 - `HealthCheck=Verified` onay için ön koşuldur, tek başına güven vermez.
 - Yüzey (VS Code paneli / CLI) kullanıcının beyanıdır. Sözleşme satırı bu beyana göre seçilir. UI bunu yalnızca teknik ayrıntılarda "(beyan)" etiketiyle gösterir.
-- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği [HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md) kurallarıyla ve ayrı onayla yapılır.
+- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği ayrı bir eylemdir: `plan_provider_setup` değişikliği gösterir, `apply_provider_setup` kullanıcı onayından sonra uygular ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). İki komut da yalnızca ana pencereye açıktır.
 
 **Yaşam döngüsü:**
 

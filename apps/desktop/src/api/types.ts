@@ -352,6 +352,23 @@ export interface TrustApproval {
   capabilities: Capability[];
 }
 
+/** A change to a provider's settings file the user can ask for. */
+export type SetupKind = 'repairHooks';
+
+/** What a prepared change would do. Nothing has changed until its `planId` is confirmed. */
+export interface SetupPlanView {
+  planId: number;
+  kind: SetupKind;
+  provider: ProviderId;
+  file: string;
+  /** Provider event names, shown as the provider writes them. */
+  added: string[];
+  updated: string[];
+  keepsBackup: boolean;
+  /** The provider asks the user to trust changed hooks again. */
+  providerReviewRequired: boolean;
+}
+
 // Errors (crates/klauvie-app/src/error.rs). They never carry paths or payloads.
 
 export type InputField =
@@ -365,6 +382,16 @@ export type TrustProblem =
   | 'unsupportedDirectory'
   | 'configurationNotFound';
 
+export type SetupProblem =
+  | 'expired'
+  | 'nothingToChange'
+  | 'changed'
+  | 'conflict'
+  | 'invalidSettings'
+  | 'forwarderMissing'
+  | 'unsafeLocation'
+  | 'fileAccess';
+
 export type AppError =
   | { kind: 'busy' }
   | { kind: 'timeout' }
@@ -376,6 +403,7 @@ export type AppError =
   | { kind: 'rateLimited' }
   | { kind: 'folder'; reason: FolderProblem }
   | { kind: 'trust'; reason: TrustProblem }
+  | { kind: 'setup'; reason: SetupProblem }
   | { kind: 'storage' }
   | { kind: 'internal' };
 

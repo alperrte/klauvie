@@ -277,6 +277,7 @@ export const en = {
   'rename.save': 'Save',
   'toast.approved': 'Connection approved',
   'toast.revoked': 'Connection removed',
+  'toast.repaired': 'Hook settings updated',
   'toast.hidden': 'Cleared from the list. It comes back if the session shows new activity.',
   'surface.vsCodePanel': 'VS Code panel',
   'surface.cli': 'CLI',
@@ -323,7 +324,7 @@ export const en = {
   'integrations.trustLoadFailed.title': "Connection approvals couldn't be read.",
   'integrations.trustLoadFailed.body': 'In this run, Klauvie acts as if no connection is approved.',
   'integrations.lead':
-    "Klauvie turns a configuration's events into status and notifications only if you approve it. This screen doesn't install, repair or change hook files.",
+    "Klauvie turns a configuration's events into status and notifications only if you approve it. Hook files change only when you confirm it separately.",
   'integrations.check': 'Check connection',
   'integrations.recheck': 'Check again',
   'integrations.cancel': 'Cancel',
@@ -351,6 +352,19 @@ export const en = {
   'integrations.declared': '{surface} (declared)',
   'integrations.action.connect': 'Connect…',
   'integrations.action.reapprove': 'Approve again…',
+  'integrations.action.repair': 'Repair…',
+  'integrations.action.addHook': 'Add hook…',
+  'integrations.setup.title': 'Update hook settings',
+  'integrations.setup.body': 'Klauvie will change this file for {provider}:',
+  'integrations.setup.added': 'Hooks to add: {events}',
+  'integrations.setup.updated': 'Hooks to renew: {events}',
+  'integrations.setup.backup':
+    'A backup of the file stays in the same folder. Other settings and hooks are not touched.',
+  'integrations.setup.newFile': "The file doesn't exist yet and will be created.",
+  'integrations.setup.codexReview':
+    'Codex asks you to trust changed hooks again. You give that approval in Codex.',
+  'integrations.setup.approvals': 'The approvals you gave in Klauvie stay as they are.',
+  'integrations.setup.confirm': 'Update file',
   'integrations.remove.ask': 'Remove connection…',
   'integrations.remove.group': 'Remove connection',
   'integrations.remove.confirm': 'Remove connection',
@@ -394,7 +408,7 @@ export const en = {
     "The hook reaches Klauvie in this configuration. This doesn't grant trust; you give the approval.",
   'integrations.health.needsRepair.label': 'Needs repair.',
   'integrations.health.needsRepair.hint':
-    "The hook settings aren't in the expected shape. This screen doesn't change hook files.",
+    'The Klauvie hook is missing or outdated. Repair shows you what would change in the file first.',
   'integrations.health.unknown.label': "The check couldn't finish.",
   'integrations.health.unknown.hint': 'Check again.',
   'integrations.health.disconnected.label': 'No Klauvie hook.',
@@ -565,6 +579,20 @@ export const en = {
   'error.trust.capabilityNotAllowed': "The selected event isn't allowed on this surface.",
   'error.trust.unsupportedDirectory': "This configuration folder isn't supported.",
   'error.trust.configurationNotFound': 'This configuration is no longer on this computer.',
+  'error.setup.expired': 'This confirmation has expired. Try again.',
+  'error.setup.nothingToChange':
+    'The hook settings are already up to date. Check the connection again.',
+  'error.setup.changed': "The file changed in the meantime, so it wasn't overwritten. Try again.",
+  'error.setup.conflict':
+    'The file has a hand-edited or duplicate Klauvie hook. Remove it, then try again.',
+  'error.setup.invalidSettings':
+    "The settings file couldn't be read. Fix it to match the provider's format, then try again.",
+  'error.setup.forwarderMissing':
+    "Klauvie's hook program is missing. Reinstall Klauvie, then try again.",
+  'error.setup.unsafeLocation':
+    "The settings file is a link or in an unsupported location, so it wasn't changed.",
+  'error.setup.fileAccess':
+    "The settings file couldn't be written. Check that no other program has it open.",
   // ---- desktop popup (KL-012). Kind and place only; the question or command stays in the app.
   'popup.region': 'Klauvie notification',
   'popup.title.question': '{provider} has a question',

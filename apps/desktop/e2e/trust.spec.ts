@@ -84,6 +84,23 @@ test.describe('PanelTrust', () => {
     });
   });
 
+  test('repairing a hook shows the exact change first', async ({ page }) => {
+    const base = setup();
+    base.trust.candidates[0]!.health = 'needsRepair';
+    await open(page, base);
+    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await page.getByRole('button', { name: 'Onar…' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Hook ayarlarını güncelle' });
+    await expect(dialog).toContainText('Eklenecek hook’lar: SubagentStart, SubagentStop');
+    await expectNoAxeViolations(page);
+    expect((await callsOf(page)).map((c) => c.cmd)).not.toContain('apply_provider_setup');
+    await dialog.getByRole('button', { name: 'Dosyayı güncelle' }).click();
+    await expect(page.getByText('Hook ayarları güncellendi.')).toBeVisible();
+    await expect(dialog).toHaveCount(0);
+    const calls = await callsOf(page);
+    expect(calls.find((c) => c.cmd === 'apply_provider_setup')?.args).toEqual({ planId: 1 });
+  });
+
   test('a typed trust error keeps the form', async ({ page }) => {
     const base = setup();
     base.failures = { approve_panel_trust: { kind: 'trust', reason: 'healthNotVerified' } };

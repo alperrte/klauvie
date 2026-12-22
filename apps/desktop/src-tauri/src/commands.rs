@@ -7,7 +7,7 @@ use klauvie_app::{
         CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
         HealthView, MutationOutcome, NotificationChange, NotificationList, PopupView,
         ProviderFilter, Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef,
-        TrustApproval, TrustView,
+        SetupKind, SetupPlanView, TrustApproval, TrustView,
     },
 };
 use tauri::{AppHandle, Emitter, State, Wry};
@@ -188,6 +188,25 @@ pub async fn revoke_panel_trust(
     configuration: ConfigurationRef,
 ) -> Result<TrustView, AppError> {
     service.revoke_trust(configuration).await
+}
+
+/// Says what a change to a provider's settings file would do. Writes nothing.
+#[tauri::command]
+pub async fn plan_provider_setup(
+    service: Service<'_>,
+    configuration: ConfigurationRef,
+    kind: SetupKind,
+) -> Result<SetupPlanView, AppError> {
+    service.plan_setup(configuration, kind).await
+}
+
+/// Applies the plan the user confirmed. The UI names the plan, never a file or its contents.
+#[tauri::command]
+pub async fn apply_provider_setup(
+    service: Service<'_>,
+    plan_id: u32,
+) -> Result<TrustView, AppError> {
+    service.apply_setup(plan_id).await
 }
 
 /// The popup that is showing now, or null. The popup page asks once when it starts.

@@ -2,7 +2,12 @@ import { render, renderHook, screen, waitFor, within } from '@testing-library/re
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { TrustCandidateView, TrustRecordView, TrustView } from '../../api/types';
+import type {
+  SetupPlanView,
+  TrustCandidateView,
+  TrustRecordView,
+  TrustView,
+} from '../../api/types';
 import { expectNoAxeViolations } from '../../test/axe';
 import { NOW } from '../../test/factories';
 import { ToastProvider } from '../ui';
@@ -217,6 +222,69 @@ describe('Integrations', () => {
       ),
     ).toBeVisible();
     expect(screen.getByRole('form', { name: 'Bağlantıyı onayla' })).toBeVisible();
+  });
+
+  const PLAN: SetupPlanView = {
+    planId: 7,
+    kind: 'repairHooks',
+    provider: 'claude',
+    file: `${DIRECTORY}\\settings.json`,
+    added: ['SubagentStart', 'SessionEnd'],
+    updated: ['Stop'],
+    keepsBackup: true,
+    providerReviewRequired: false,
+  };
+
+  it('repairs a hook only after the dialog that names the change is confirmed', async () => {
+    const user = userEvent.setup();
+    const { baseElement } = renderScreen(
+      trust({ candidates: [candidate({ health: 'needsRepair' })] }),
+    );
+    invoke.mockResolvedValueOnce(PLAN);
+    await user.click(await screen.findByRole('button', { name: 'Onar…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Hook ayarlarını güncelle' });
+    expect(invoke).toHaveBeenLastCalledWith('plan_provider_setup', {
+      configuration: { provider: 'claude', configurationId: 'cfg-user' },
+      kind: 'repairHooks',
+    });
+    expect(dialog).toHaveTextContent('settings.json');
+    expect(dialog).toHaveTextContent('Eklenecek hook’lar: SubagentStart, SessionEnd');
+    expect(dialog).toHaveTextContent('Yenilenecek hook’lar: Stop');
+    expect(dialog).toHaveTextContent('Dosyanın yedeği aynı klasörde saklanır.');
+    expect(dialog).not.toHaveTextContent('Codex');
+    await expectNoAxeViolations(baseElement as HTMLElement);
+
+    await user.click(within(dialog).getByRole('button', { name: 'Vazgeç' }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(invoke).toHaveBeenCalledTimes(2);
+
+    invoke.mockResolvedValueOnce({ ...PLAN, planId: 8 });
+    await user.click(screen.getByRole('button', { name: 'Onar…' }));
+    invoke.mockResolvedValueOnce(trust());
+    await user.click(await screen.findByRole('button', { name: 'Dosyayı güncelle' }));
+    expect(invoke).toHaveBeenLastCalledWith('apply_provider_setup', { planId: 8 });
+    expect(await screen.findByText('Hook ayarları güncellendi.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Onar…' })).toBeNull();
+  });
+
+  it('explains a refused repair and asks again with a new plan', async () => {
+    const user = userEvent.setup();
+    renderScreen(trust({ candidates: [candidate({ provider: 'codex', health: 'disconnected' })] }));
+    invoke.mockResolvedValueOnce({
+      ...PLAN,
+      provider: 'codex',
+      keepsBackup: false,
+      providerReviewRequired: true,
+    });
+    await user.click(await screen.findByRole('button', { name: 'Hook’u ekle…' }));
+    const dialog = await screen.findByRole('alertdialog');
+    expect(dialog).toHaveTextContent('Dosya henüz yok, oluşturulacak.');
+    expect(dialog).toHaveTextContent('O onayı Codex’te sen verirsin.');
+    invoke.mockRejectedValueOnce({ kind: 'setup', reason: 'changed' });
+    await user.click(within(dialog).getByRole('button', { name: 'Dosyayı güncelle' }));
+    expect(await screen.findByText(/üzerine yazılmadı/)).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Hook’u ekle…' })).toBeEnabled();
   });
 
   it('never reads stored trust with a failing check as connected', async () => {

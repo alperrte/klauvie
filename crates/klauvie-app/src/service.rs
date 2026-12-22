@@ -35,11 +35,12 @@ use crate::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
         ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
         NotificationChange, NotificationList, PopupEvent, PopupView, ProviderFilter, Receipt,
-        Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, TrustApproval,
-        TrustView,
+        Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
+        SetupPlanView, TrustApproval, TrustView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
+    setup::Setup,
     trust::{self, TrustChecks},
 };
 
@@ -245,6 +246,19 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         configuration: ConfigurationRef,
     ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// Prepares a change to a provider's settings file and says what it would do. Writes
+    /// nothing; a newer plan replaces an unconfirmed one.
+    fn plan_setup(
+        &self,
+        configuration: ConfigurationRef,
+        kind: SetupKind,
+    ) -> impl Future<Output = Result<SetupPlanView, AppError>> + Send + 'static;
+    /// Applies exactly the plan the user confirmed, then checks the connection again. Stored
+    /// approvals do not change.
+    fn apply_setup(
+        &self,
+        plan_id: u32,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
 }
 
 type Reply<T> = oneshot::Sender<Result<T, AppError>>;
@@ -275,6 +289,8 @@ enum Request {
     CheckTrust(ConfigurationRef, Reply<TrustView>),
     ApproveTrust(TrustApproval, Reply<TrustView>),
     RevokeTrust(ConfigurationRef, Reply<TrustView>),
+    PlanSetup(ConfigurationRef, SetupKind, Reply<SetupPlanView>),
+    ApplySetup(u32, Reply<TrustView>),
     PopupCurrent(Reply<Option<PopupView>>),
     PopupOpen(Receipt, Reply<()>),
     PopupClose(Receipt, Reply<()>),
@@ -317,7 +333,9 @@ impl Envelope {
             Request::Trust(reply)
             | Request::CheckTrust(_, reply)
             | Request::ApproveTrust(_, reply)
-            | Request::RevokeTrust(_, reply) => answer(reply, error),
+            | Request::RevokeTrust(_, reply)
+            | Request::ApplySetup(_, reply) => answer(reply, error),
+            Request::PlanSetup(_, _, reply) => answer(reply, error),
         }
     }
 }
@@ -684,6 +702,25 @@ impl DashboardBackend for RuntimeService {
             Request::RevokeTrust(configuration, reply)
         })
     }
+
+    fn plan_setup(
+        &self,
+        configuration: ConfigurationRef,
+        kind: SetupKind,
+    ) -> impl Future<Output = Result<SetupPlanView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PlanSetup(configuration, kind, reply)
+        })
+    }
+
+    fn apply_setup(
+        &self,
+        plan_id: u32,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::ApplySetup(plan_id, reply)
+        })
+    }
 }
 
 impl Drop for RuntimeService {
@@ -741,6 +778,7 @@ struct Actor {
     /// When each session's folder was last requested, for `FOLDER_INTERVAL`.
     folder_requests: HashMap<SessionKey, Instant>,
     checks: TrustChecks,
+    setup: Setup,
 }
 
 /// The session whose drawer was read last and the size of its two lists.
@@ -779,6 +817,7 @@ impl Actor {
             workspaces: HashMap::new(),
             folder_requests: HashMap::new(),
             checks: TrustChecks::default(),
+            setup: Setup::default(),
         }
     }
 
@@ -932,6 +971,12 @@ impl Actor {
             }
             Request::RevokeTrust(configuration, reply) => {
                 let _ = reply.send(self.revoke_trust(&configuration, deadline).await);
+            }
+            Request::PlanSetup(configuration, kind, reply) => {
+                let _ = reply.send(self.plan_setup(&configuration, kind));
+            }
+            Request::ApplySetup(plan_id, reply) => {
+                let _ = reply.send(self.apply_setup(plan_id));
             }
             Request::PopupCurrent(reply) => {
                 let _ = reply.send(Ok(self.popup_current()));
@@ -1503,6 +1548,33 @@ impl Actor {
             return Err(AppError::NotFound);
         }
         let discovered = self.discovered();
+        self.trust_view(&discovered)
+    }
+
+    fn plan_setup(
+        &mut self,
+        reference: &ConfigurationRef,
+        kind: SetupKind,
+    ) -> Result<SetupPlanView, AppError> {
+        let (provider, id) = trust::configuration_id(reference)?;
+        let discovered = self.discovered();
+        let configuration = trust::find(&discovered, provider, &id)?;
+        self.setup.plan(configuration, kind, &discovered)
+    }
+
+    /// The file is changed when this returns, whatever happens to the check that follows: a
+    /// check that cannot start leaves the configuration unchecked for the user to check.
+    fn apply_setup(&mut self, plan_id: u32) -> Result<TrustView, AppError> {
+        if self.host.is_none() {
+            return Err(self.unavailable);
+        }
+        let configuration = self.setup.apply(plan_id)?;
+        let discovered = self.discovered();
+        self.checks
+            .forget(configuration.provider, &configuration.wire_id());
+        if let Some(host) = self.host.as_deref() {
+            let _ = self.checks.start(host, configuration, &discovered);
+        }
         self.trust_view(&discovered)
     }
 

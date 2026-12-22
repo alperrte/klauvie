@@ -9,13 +9,14 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import { api, errorMessage } from '../../api/client';
+import { api, errorMessage, toAppError } from '../../api/client';
 import type {
   Capability,
   ConnectionHealth,
   ConfigurationRef,
   ProviderId,
   Scope,
+  SetupPlanView,
   Surface,
   TrustCandidateView,
   TrustView,
@@ -23,7 +24,15 @@ import type {
 import { useI18n, type I18n, type MessageKey, type Translate } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { absolute } from '../../lib/time';
-import { Button, EmptyState, Icon, PROVIDER_NAME, ProviderMark, useToast } from '../ui';
+import {
+  Button,
+  ConfirmDialog,
+  EmptyState,
+  Icon,
+  PROVIDER_NAME,
+  ProviderMark,
+  useToast,
+} from '../ui';
 import { surfaceLabel } from '../dashboard/actions';
 import { providerGroups, type ConnectionState, type Entry } from './connection';
 import type { TrustState } from './useTrust';
@@ -75,7 +84,7 @@ const HEALTH_KEY = {
 /** Runs one trust request. On success it shows `done` and calls `onSuccess` (a form closes). */
 type Run = (
   request: () => Promise<TrustView>,
-  done?: 'toast.approved' | 'toast.revoked',
+  done?: 'toast.approved' | 'toast.revoked' | 'toast.repaired',
   onSuccess?: () => void,
 ) => void;
 
@@ -221,6 +230,42 @@ function eventsLine(
   };
 }
 
+/** Names the file and the hooks of one prepared change. Confirming applies exactly this plan. */
+function SetupDialog({
+  plan,
+  busy,
+  onConfirm,
+  onCancel,
+}: {
+  plan: SetupPlanView;
+  busy: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <ConfirmDialog
+      title={t('integrations.setup.title')}
+      confirmLabel={t('integrations.setup.confirm')}
+      busy={busy}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    >
+      <p>{t('integrations.setup.body', { provider: PROVIDER_NAME[plan.provider] })}</p>
+      <p className="mono-text intg-dir">{plan.file}</p>
+      {plan.added.length > 0 && (
+        <p>{t('integrations.setup.added', { events: plan.added.join(', ') })}</p>
+      )}
+      {plan.updated.length > 0 && (
+        <p>{t('integrations.setup.updated', { events: plan.updated.join(', ') })}</p>
+      )}
+      <p>{t(plan.keepsBackup ? 'integrations.setup.backup' : 'integrations.setup.newFile')}</p>
+      {plan.providerReviewRequired && <p>{t('integrations.setup.codexReview')}</p>}
+      <p>{t('integrations.setup.approvals')}</p>
+    </ConfirmDialog>
+  );
+}
+
 /** Status line, actions, approval form and removal confirmation of one configuration. */
 function EntryBody({
   entry,
@@ -235,7 +280,10 @@ function EntryBody({
 }) {
   const i18n = useI18n();
   const { t } = i18n;
+  const { show } = useToast();
   const [mode, setMode] = useState<'idle' | 'approve' | 'remove'>('idle');
+  const [plan, setPlan] = useState<SetupPlanView | null>(null);
+  const [planning, setPlanning] = useState(false);
   const ref: ConfigurationRef = {
     provider: entry.provider,
     configurationId: entry.configurationId,
@@ -243,8 +291,21 @@ function EntryBody({
   const { candidate, record, state } = entry;
   const canApprove = candidate?.health === 'verified';
   const canCheck = candidate !== null && candidate.health !== 'checking';
+  const canSetUp = candidate?.health === 'needsRepair' || candidate?.health === 'disconnected';
   const events = eventsLine(t, entry);
 
+  const prepareSetup = () => {
+    setPlanning(true);
+    api
+      .planProviderSetup(ref, 'repairHooks')
+      .then(setPlan, (thrown: unknown) => show(errorMessage(i18n, toAppError(thrown))))
+      .finally(() => setPlanning(false));
+  };
+  // A plan works once, so the dialog closes whether or not it could be applied.
+  const confirmSetup = (planId: number) => {
+    setPlan(null);
+    run(() => api.applyProviderSetup(planId), 'toast.repaired');
+  };
   const check = () => run(() => api.checkPanelTrust(ref));
   const approve = (surface: Surface, capabilities: Capability[]) =>
     run(
@@ -310,6 +371,15 @@ function EntryBody({
                 : t('integrations.action.connect')}
             </Button>
           )}
+          {canSetUp && (
+            <Button size="sm" variant="primary" disabled={busy || planning} onClick={prepareSetup}>
+              {t(
+                candidate.health === 'needsRepair'
+                  ? 'integrations.action.repair'
+                  : 'integrations.action.addHook',
+              )}
+            </Button>
+          )}
           {canCheck && state !== 'approvalNeeded' && (
             <Button size="sm" disabled={busy} onClick={check}>
               {candidate.health === 'notChecked'
@@ -331,6 +401,14 @@ function EntryBody({
       )}
       {!compact && entry.provider === 'codex' && state !== 'connected' && (
         <p className="intg-note">{codexStepNote(t, entry)}</p>
+      )}
+      {plan && (
+        <SetupDialog
+          plan={plan}
+          busy={busy}
+          onConfirm={() => confirmSetup(plan.planId)}
+          onCancel={() => setPlan(null)}
+        />
       )}
     </>
   );
@@ -494,8 +572,9 @@ function ProviderCard({
 
 /**
  * Integrations (DECISIONS §11, DESKTOP.md "PanelTrust"): one card per provider. The user checks
- * a configuration, declares its surface and picks contract-allowed events. It never installs,
- * repairs or edits hooks; only configuration ids leave the UI, never paths.
+ * a configuration, declares its surface and picks contract-allowed events. A missing or outdated
+ * hook is repaired only after the dialog that names the file and the hooks was confirmed. Only
+ * configuration ids and plan ids leave the UI, never paths.
  */
 export function Integrations({ state }: { state: TrustState }) {
   const { trust, error, reload, apply } = state;

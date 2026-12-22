@@ -78,6 +78,8 @@ pub fn run() -> tauri::Result<()> {
             commands::check_panel_trust,
             commands::approve_panel_trust,
             commands::revoke_panel_trust,
+            commands::plan_provider_setup,
+            commands::apply_provider_setup,
             commands::set_tray_language,
             commands::popup_current,
             commands::popup_open,

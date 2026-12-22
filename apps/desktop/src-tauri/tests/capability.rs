@@ -42,6 +42,8 @@ fn main_capability_matches_snapshot() {
             "allow-check-panel-trust",
             "allow-approve-panel-trust",
             "allow-revoke-panel-trust",
+            "allow-plan-provider-setup",
+            "allow-apply-provider-setup",
             "allow-set-tray-language"
         ])
     );

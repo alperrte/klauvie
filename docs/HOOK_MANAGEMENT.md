@@ -9,6 +9,17 @@ Installer herhangi bir sağlayıcı hook’u kurmaz. İlk açılışta **Connect
 - Proje güveni ve hook incelemesi sağlayıcının kendi arayüzünde kalır. Test fixture’ları gerçek sağlayıcı ayarları üzerinde çalışmaz.
 - Codex komutu Windows’ta sistem dizinindeki Windows PowerShell’i mutlak yoldan çağırır. Aynı komut PowerShell oturum kabuğunda ve `cmd.exe` yedeğinde çalıştığı için ayrı `commandWindows` alanı gerekmez. Kabukta güvenle temsil edilemeyen yol reddedilir. Eski komut biçimi yalnızca tanınan Klauvie grubunda ve açık onaylı onarım sırasında taşınır. Codex, değişen hook tanımının yeniden incelenmesini ister. [Codex hook şeması ve Trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 
+## Uygulama içinden onarım (KL-014G.3)
+
+Entegrasyonlar ekranı iki adımlı çalışır. Onaysız hiçbir dosya değişmez.
+
+1. **Onar…** veya **Hook'u ekle…** bir plan hazırlar (`plan_provider_setup`). Pencere hedef dosyayı, eklenecek ve yenilenecek hook'ları, yedek alınıp alınmayacağını ve Codex'in yeniden inceleme isteyeceğini gösterir.
+2. Kullanıcı onaylayınca plan uygulanır (`apply_provider_setup`). Arayüz yalnızca plan kimliğini gönderir, dosya yolu veya içerik gönderemez.
+
+- Plan 10 dakika geçerlidir ve bir kez kullanılır. Dosya plandan sonra değiştiyse işlem durur.
+- Uygulamadan sonra bağlantı kontrolü yeniden çalışır. Kayıtlı güven onayı genişlemez.
+- Klauvie, Codex hook incelemesini kullanıcı adına onaylamaz.
+
 ## Bağlantı sağlığı
 
 `HealthCheck::start` sınırlı bir işçi başlatır ve çağıran `poll` veya `cancel` kullanabilir. Sağlık sorgusu onarım yapmaz. Alıcı erişimi, yapılandırma sonucu ve sağlayıcı inceleme ihtimali ayrı alanlardır. Uygulama kimlik doğrulamalı alıcı kontrolünü sağlar. Bir OS çağrısı gecikirse işçi sonucu terk eder ve eşzamanlı kontrol sayısı sekizle sınırlıdır.
