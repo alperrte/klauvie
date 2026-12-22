@@ -12,6 +12,7 @@ function candidate(overrides: Partial<TrustCandidateView> = {}): TrustCandidateV
     health: 'verified',
     providerReviewMayBeRequired: false,
     receiverAuthenticated: true,
+    statusLine: null,
     capabilities: [{ capability: 'stop', vsCodePanel: true, cli: false }],
     trusted: false,
     ...overrides,

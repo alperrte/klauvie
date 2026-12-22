@@ -60,6 +60,7 @@ export function trustView(): TrustView {
         health: 'notChecked',
         providerReviewMayBeRequired: false,
         receiverAuthenticated: false,
+        statusLine: 'notInstalled',
         trusted: false,
         capabilities: [
           { capability: 'stop', vsCodePanel: true, cli: false },

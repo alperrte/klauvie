@@ -188,6 +188,16 @@
   font-size: var(--font-size-sm);
   line-height: 1.5;
 }
+.intg-limits {
+  display: grid;
+  gap: 8px;
+  border-top: 1px solid var(--divider);
+  padding-top: 10px;
+}
+.intg-limits b {
+  color: var(--text-primary);
+  font-weight: 600;
+}
 .intg-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

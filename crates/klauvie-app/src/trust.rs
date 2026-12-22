@@ -13,15 +13,15 @@ use klauvie_domain::{ConfigurationId, Provider};
 use klauvie_integrations::{
     CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth,
     DiscoveryInput, HealthCheck, HealthReport, PanelCapability, PanelSurface, PanelTrustStatus,
-    PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, UnixMillis, discover, probe_receiver,
-    production_allowed,
+    PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, StatusLineState, UnixMillis, discover,
+    probe_receiver, production_allowed,
 };
 
 use crate::{
     AppError, InputField, TrustProblem,
     dto::{
         CapabilityOptionView, CapabilityView, ConfigurationRef, ConnectionHealthView, Millis,
-        ProviderView, ScopeView, SurfaceView, TrustCandidateView, TrustRecordView,
+        ProviderView, ScopeView, StatusLineView, SurfaceView, TrustCandidateView, TrustRecordView,
         TrustValidityView, TrustView,
     },
     folder::local_directory,
@@ -249,6 +249,7 @@ pub fn view(
         .iter()
         .map(record_view)
         .collect::<Result<Vec<_>, _>>()?;
+    let forwarder = forwarder();
     let candidates = discovered
         .iter()
         .map(|config| {
@@ -270,6 +271,7 @@ pub fn view(
                 receiver_authenticated: report
                     .is_some_and(|report| report.receiver == ReceiverHealth::Authenticated),
                 capabilities: options(config.provider),
+                status_line: StatusLineState::read(config, &forwarder).map(status_line_view),
             }
         })
         .collect();
@@ -357,6 +359,15 @@ fn health_view(health: ConnectionHealth) -> ConnectionHealthView {
         ConnectionHealth::NeedsRepair => ConnectionHealthView::NeedsRepair,
         ConnectionHealth::Unknown => ConnectionHealthView::Unknown,
         ConnectionHealth::Disconnected => ConnectionHealthView::Disconnected,
+    }
+}
+
+fn status_line_view(state: StatusLineState) -> StatusLineView {
+    match state {
+        StatusLineState::NotInstalled { .. } => StatusLineView::NotInstalled,
+        StatusLineState::Installed { .. } => StatusLineView::Installed,
+        StatusLineState::Outdated => StatusLineView::Outdated,
+        StatusLineState::Unreadable => StatusLineView::Unreadable,
     }
 }
 

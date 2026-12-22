@@ -10,6 +10,9 @@ use klauvie_adapters::{
 };
 use klauvie_domain::{ConfigurationId, Provider};
 
+#[cfg(not(all(windows, feature = "panel-validation")))]
+mod status_line;
+
 // The encoder shortens notification content until the observation fits this size, so every
 // observation it produces also fits one IPC message.
 const _: () = assert!(klauvie_adapters::MAX_OBSERVATION_BYTES <= klauvie_ipc::MAX_MESSAGE_BYTES);
@@ -19,6 +22,15 @@ fn main() {
     let provider = match args.next().as_deref().and_then(|arg| arg.to_str()) {
         Some("claude") => Provider::Claude,
         Some("codex") => Provider::Codex,
+        #[cfg(not(all(windows, feature = "panel-validation")))]
+        Some("claude-statusline") => {
+            let (outcome, code) = match status_arguments(args) {
+                Some((configuration, previous)) => status_line::run(configuration, previous),
+                None => (HookOutcome::InvalidArguments, 0),
+            };
+            outcome.diagnose();
+            std::process::exit(code);
+        }
         _ => return,
     };
     let outcome = match args.next() {
@@ -38,16 +50,36 @@ fn main() {
         }
         _ => HookOutcome::InvalidArguments,
     };
-    if env::var_os("KLAUVIE_HOOK_DIAGNOSTICS").as_deref() == Some(std::ffi::OsStr::new("1")) {
-        let _ = writeln!(io::stderr().lock(), "klauvie-hook: {}", outcome.label());
-    }
+    outcome.diagnose();
     // Codex accepts neutral JSON for Stop. Claude observes exit zero and empty stdout.
     if provider == Provider::Codex {
         let _ = writeln!(io::stdout().lock(), "{{}}");
     }
 }
 
+/// `--configuration <id>`, then optionally `--then <the user's own command>`.
+#[cfg(not(all(windows, feature = "panel-validation")))]
+fn status_arguments(
+    args: impl Iterator<Item = std::ffi::OsString>,
+) -> Option<(ConfigurationId, Option<String>)> {
+    let args: Vec<_> = args
+        .map(|arg| arg.into_string())
+        .collect::<Result<_, _>>()
+        .ok()?;
+    let (configuration, previous) = match args.as_slice() {
+        [flag, id] if flag == "--configuration" => (id, None),
+        [flag, id, then, command] if flag == "--configuration" && then == "--then" => (
+            id,
+            Some(klauvie_adapters::decode_previous_command(command)?),
+        ),
+        _ => return None,
+    };
+    Some((configuration_from_argument(configuration)?, previous))
+}
+
 enum HookOutcome {
+    #[cfg(not(all(windows, feature = "panel-validation")))]
+    NothingToReport,
     InvalidArguments,
     StdinError,
     InvalidInput,
@@ -56,9 +88,17 @@ enum HookOutcome {
 }
 
 impl HookOutcome {
+    fn diagnose(&self) {
+        if env::var_os("KLAUVIE_HOOK_DIAGNOSTICS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+            let _ = writeln!(io::stderr().lock(), "klauvie-hook: {}", self.label());
+        }
+    }
+
     fn label(&self) -> &'static str {
         use klauvie_ipc::{Ack, Delivery};
         match self {
+            #[cfg(not(all(windows, feature = "panel-validation")))]
+            Self::NothingToReport => "nothing_to_report",
             Self::InvalidArguments => "invalid_arguments",
             Self::StdinError => "stdin_error",
             Self::InvalidInput => "invalid_input",

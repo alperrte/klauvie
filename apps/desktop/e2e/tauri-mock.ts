@@ -184,10 +184,11 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         kind,
         provider: configuration.provider,
         file: 'C:\\Users\\dev\\settings.json',
-        added: ['SubagentStart', 'SubagentStop'],
+        added: kind === 'repairHooks' ? ['SubagentStart', 'SubagentStop'] : [],
         updated: [],
         keepsBackup: true,
         providerReviewRequired: configuration.provider === 'codex',
+        keepsOwnStatusLine: false,
       }),
       apply_provider_setup: () => {
         for (const c of state.trust.candidates) {

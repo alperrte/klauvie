@@ -7,6 +7,7 @@ mod health;
 mod hooks;
 mod receiver;
 mod runtime;
+mod status_line;
 mod storage;
 
 pub use contract::{
@@ -15,7 +16,7 @@ pub use contract::{
 pub use coordinator::{
     EventCoordinator, MaintenanceAction, MaintenanceResult, MaintenanceWait, NORMAL_BATCH_SIZE,
     NORMAL_FLUSH, NORMAL_QUEUE_CAPACITY, PanelTrustChange, PipelineError, PipelineStatus,
-    QUEUE_CAPACITY, SHUTDOWN_BUDGET, StorageHealth, Submission,
+    ProviderReport, QUEUE_CAPACITY, SHUTDOWN_BUDGET, StorageHealth, Submission, UsageOverview,
 };
 pub use discovery::{Configuration, DiscoveryInput, Scope, discover};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
@@ -31,3 +32,4 @@ pub use runtime::{
     SessionNotificationsSnapshot, SessionSummary, SessionTally, ShutdownOutcome,
     SilentPendingSummary, TrustRejection, UnixMillis,
 };
+pub use status_line::{StatusLineAction, StatusLinePlan, StatusLineState};

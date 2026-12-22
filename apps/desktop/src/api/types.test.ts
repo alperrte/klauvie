@@ -185,6 +185,7 @@ const TRUST_CANDIDATE = keys<TrustCandidateView>({
   receiverAuthenticated: true,
   capabilities: true,
   trusted: true,
+  statusLine: true,
 });
 const CAPABILITY = keys<CapabilityOption>({ capability: true, vsCodePanel: true, cli: true });
 

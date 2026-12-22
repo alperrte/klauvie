@@ -336,7 +336,12 @@ export interface TrustCandidateView {
   receiverAuthenticated: boolean;
   capabilities: CapabilityOption[];
   trusted: boolean;
+  /** null where the provider has no status line Klauvie could read plan limits from. */
+  statusLine: StatusLine | null;
 }
+
+/** Claude's status line, the source of plan limits for terminal sessions. */
+export type StatusLine = 'notInstalled' | 'installed' | 'outdated' | 'unreadable';
 
 export interface TrustView {
   contractVersion: number;
@@ -353,7 +358,7 @@ export interface TrustApproval {
 }
 
 /** A change to a provider's settings file the user can ask for. */
-export type SetupKind = 'repairHooks';
+export type SetupKind = 'repairHooks' | 'installStatusLine' | 'removeStatusLine';
 
 /** What a prepared change would do. Nothing has changed until its `planId` is confirmed. */
 export interface SetupPlanView {
@@ -367,6 +372,8 @@ export interface SetupPlanView {
   keepsBackup: boolean;
   /** The provider asks the user to trust changed hooks again. */
   providerReviewRequired: boolean;
+  /** The user's own status line is kept, or put back by a removal. */
+  keepsOwnStatusLine: boolean;
 }
 
 // Errors (crates/klauvie-app/src/error.rs). They never carry paths or payloads.

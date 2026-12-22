@@ -211,7 +211,7 @@ impl HookPlan {
     }
 }
 
-fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
+pub(crate) fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
     let value = match bytes {
         Some(bytes) => serde_json::from_slice(bytes).map_err(|_| HookError::InvalidSettings)?,
         None => json!({}),
@@ -296,15 +296,8 @@ fn managed_marker(group: &Value) -> bool {
 }
 
 fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookError> {
-    let raw = forwarder.to_str().ok_or(HookError::InvalidForwarder)?;
-    if !forwarder.is_absolute()
-        || !forwarder.is_file()
-        || !forwarder
-            .file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
-        || !safe_command_path(raw, config.provider)
-    {
+    let raw = forwarder_path(forwarder)?;
+    if !safe_command_path(raw, config.provider) {
         return Err(HookError::InvalidForwarder);
     }
     let id = config.wire_id();
@@ -320,7 +313,25 @@ fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookErr
     Ok(json!({"hooks":[handler]}))
 }
 
-fn safe_command_path(path: &str, provider: Provider) -> bool {
+/// The path of an existing Klauvie forwarder.
+pub(crate) fn forwarder_path(forwarder: &Path) -> Result<&str, HookError> {
+    let raw = forwarder.to_str().ok_or(HookError::InvalidForwarder)?;
+    if forwarder.is_file() && is_forwarder(forwarder) {
+        Ok(raw)
+    } else {
+        Err(HookError::InvalidForwarder)
+    }
+}
+
+pub(crate) fn is_forwarder(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("klauvie-hook.exe"))
+}
+
+pub(crate) fn safe_command_path(path: &str, provider: Provider) -> bool {
     !path.chars().any(|c| {
         c.is_control()
             || matches!(
@@ -333,7 +344,7 @@ fn safe_command_path(path: &str, provider: Provider) -> bool {
 
 // An absolute program token works in both Codex shell forms without allowing
 // cmd.exe to resolve a workspace-local powershell.exe.
-fn codex_launcher() -> Option<String> {
+pub(crate) fn codex_launcher() -> Option<String> {
     #[cfg(windows)]
     let system = {
         let path = PathBuf::from(std::env::var_os("SystemRoot")?).join(POWERSHELL_RELATIVE);
@@ -380,11 +391,7 @@ fn owned_group(group: &Value, config: &Configuration) -> bool {
     };
     map.len() == 1
         && path.is_some_and(|path| {
-            Path::new(path).is_absolute()
-                && Path::new(path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
+            is_forwarder(Path::new(path))
                 && handler["type"] == "command"
                 && handler["timeout"] == 2
                 && match config.provider {

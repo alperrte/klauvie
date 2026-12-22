@@ -5,8 +5,8 @@ use klauvie_storage::{
     ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
     Checkpoint, CleanupStep, DAILY_INTERVAL, ForgetScope, NotificationCursor,
     NotificationHistoryFilter, OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays,
-    Sections, SessionCursor, Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep,
-    WaitingNotification,
+    Sections, SessionCursor, Storage, StorageError, StorageSize, UsageRecord, VACUUM_PAGES,
+    VacuumStep, WaitingNotification,
 };
 use tokio::sync::oneshot;
 
@@ -57,6 +57,10 @@ pub enum MaintenanceAction {
     /// Read-only: which of these receipts (at most `MAX_WAITING_LOOKUP`) are still stored,
     /// unread and not dismissed, for the popup queue.
     WaitingNotifications(Vec<i64>),
+    /// Read-only: the last known limits of every account.
+    ReadUsage,
+    /// Whether new limit notices are raised. The limits themselves are kept either way.
+    SetUsageNotices(bool),
     /// One bounded, atomic step of a bulk change. Matching targets need `through` and are
     /// repeated until the outcome has no more work. Only notifications change: sessions,
     /// events, agent states, trust records and hook settings stay as they are.
@@ -131,6 +135,8 @@ pub enum MaintenanceResult {
     NotificationCenter(CenterSnapshot),
     NotificationProjects(Vec<ProjectCount>),
     WaitingNotifications(Vec<WaitingNotification>),
+    Usage(UsageOverview),
+    UsageNoticesSet,
     NotificationsChanged(BulkOutcome),
     /// False when the session is not stored.
     SessionRenamed(bool),
@@ -142,6 +148,15 @@ pub enum MaintenanceResult {
     },
     /// False when a revoked approval was not stored.
     PanelTrustChanged(bool),
+}
+
+/// Stored limits and whether the user wants notices about them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageOverview {
+    pub revision: u64,
+    /// The most recently read account of each provider comes first.
+    pub accounts: Vec<UsageRecord>,
+    pub notices: bool,
 }
 
 pub type MaintenanceWait = oneshot::Receiver<Result<MaintenanceResult, PipelineError>>;
@@ -266,6 +281,7 @@ fn execute(
         &action,
         MaintenanceAction::Retention(_)
             | MaintenanceAction::SetRetention(_)
+            | MaintenanceAction::SetUsageNotices(_)
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
@@ -442,6 +458,15 @@ fn perform(
         }
         MaintenanceAction::WaitingNotifications(receipts) => {
             MaintenanceResult::WaitingNotifications(storage.waiting_notifications(&receipts)?)
+        }
+        MaintenanceAction::ReadUsage => MaintenanceResult::Usage(UsageOverview {
+            accounts: storage.usage()?,
+            notices: storage.usage_notices_enabled()?,
+            revision: *shared.revision.borrow(),
+        }),
+        MaintenanceAction::SetUsageNotices(enabled) => {
+            storage.transaction(|tx| tx.set_usage_notices(enabled))?;
+            MaintenanceResult::UsageNoticesSet
         }
         MaintenanceAction::ChangeNotifications { action, target } => {
             MaintenanceResult::NotificationsChanged(storage.transaction(|tx| {

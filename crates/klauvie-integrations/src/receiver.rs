@@ -4,18 +4,21 @@ use std::{
     time::SystemTime,
 };
 
-use klauvie_adapters::{HookEvent, HookKind, Tool, decode_observation, normalize_observation};
+use klauvie_adapters::{
+    HookEvent, HookKind, StatusReport, Tool, decode_observation, decode_status,
+    normalize_observation,
+};
 use klauvie_core::{
     IngestOutcome, NotificationEvent, RegistryError, RegistryLimits, SessionRegistry,
     SignalEvidence,
 };
 use klauvie_domain::{
     Activity, AttentionContent, AttentionKind, ConfigurationId, EventKind, NormalizedEvent,
-    Provider,
+    Provider, SessionKey, UsageAccount, UsageReport, UsageSource,
 };
 use klauvie_ipc::{Ack, Delivery, HEALTH_PROBE};
 
-use crate::{EventCoordinator, PipelineError, ReceiverHealth};
+use crate::{EventCoordinator, PipelineError, ProviderReport, ReceiverHealth};
 
 pub struct EventReceiver {
     registry: SessionRegistry,
@@ -415,6 +418,9 @@ impl PersistentEventReceiver {
         if body == HEALTH_PROBE {
             return Ok((Ack::Healthy, None));
         }
+        if let Ok(status) = decode_status(body) {
+            return self.accept_status(status, now).map(|ack| (ack, None));
+        }
         let Some(Prepared {
             event,
             evidence,
@@ -441,6 +447,40 @@ impl PersistentEventReceiver {
             }
         }
         Ok((ack, receipt))
+    }
+
+    /// A status line report counts only for a Claude configuration the user approved. It names
+    /// a session and limits, so it can never change a session's state or verify a capability.
+    fn accept_status(&self, status: StatusReport, now: SystemTime) -> Result<Ack, PipelineError> {
+        let approved = status.configuration.as_ref().filter(|configuration| {
+            self.trust().iter().any(|trust| {
+                trust.provider == Provider::Claude && trust.configuration == **configuration
+            })
+        });
+        let Some(configuration) = approved else {
+            return Ok(Ack::Rejected);
+        };
+        // Claude Code keeps one sign-in per configuration and reports no account of its own.
+        let usage = UsageAccount::new(configuration.as_str()).and_then(|account| {
+            UsageReport::new(
+                Provider::Claude,
+                account,
+                UsageSource::Session,
+                now,
+                status.windows(now),
+            )
+        });
+        let session = SessionKey {
+            provider: Provider::Claude,
+            session_id: status.session,
+        };
+        let title = status.title.map(|title| (session, title));
+        if title.is_none() && usage.is_none() {
+            return Ok(Ack::Rejected);
+        }
+        self.coordinator
+            .submit_report(ProviderReport { title, usage })?;
+        Ok(Ack::Queued)
     }
 
     #[cfg(windows)]

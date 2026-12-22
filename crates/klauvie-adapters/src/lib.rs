@@ -8,8 +8,13 @@ use serde::{Deserialize, Serialize};
 mod agents;
 mod content;
 mod normalize;
+mod status;
 mod wire;
 pub use normalize::normalize_observation;
+pub use status::{
+    MAX_STATUS_BYTES, StatusLimit, StatusReport, decode_previous_command, decode_status,
+    encode_previous_command, encode_status, parse_status_line,
+};
 pub use wire::{decode_observation, encode_observation};
 
 pub const MAX_HOOK_BYTES: usize = 1024 * 1024;

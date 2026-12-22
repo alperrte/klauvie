@@ -16,6 +16,7 @@ import type {
   ConfigurationRef,
   ProviderId,
   Scope,
+  SetupKind,
   SetupPlanView,
   Surface,
   TrustCandidateView,
@@ -81,10 +82,16 @@ const HEALTH_KEY = {
   disconnected: 'integrations.health.disconnected',
 } as const satisfies Record<ConnectionHealth, string>;
 
+const SETUP_DONE = {
+  repairHooks: 'toast.repaired',
+  installStatusLine: 'toast.limitsOn',
+  removeStatusLine: 'toast.limitsOff',
+} as const satisfies Record<SetupKind, MessageKey>;
+
 /** Runs one trust request. On success it shows `done` and calls `onSuccess` (a form closes). */
 type Run = (
   request: () => Promise<TrustView>,
-  done?: 'toast.approved' | 'toast.revoked' | 'toast.repaired',
+  done?: 'toast.approved' | 'toast.revoked' | (typeof SETUP_DONE)[SetupKind],
   onSuccess?: () => void,
 ) => void;
 
@@ -230,7 +237,19 @@ function eventsLine(
   };
 }
 
-/** Names the file and the hooks of one prepared change. Confirming applies exactly this plan. */
+/** Names the file and the effect of one prepared change. Confirming applies exactly this plan. */
+const SETUP_TITLE = {
+  repairHooks: 'integrations.setup.title',
+  installStatusLine: 'integrations.limits.installTitle',
+  removeStatusLine: 'integrations.limits.removeTitle',
+} as const satisfies Record<SetupKind, MessageKey>;
+
+const OWN_STATUS_LINE = {
+  repairHooks: 'integrations.limits.ownKept',
+  installStatusLine: 'integrations.limits.ownKept',
+  removeStatusLine: 'integrations.limits.ownRestored',
+} as const satisfies Record<SetupKind, MessageKey>;
+
 function SetupDialog({
   plan,
   busy,
@@ -245,7 +264,7 @@ function SetupDialog({
   const { t } = useI18n();
   return (
     <ConfirmDialog
-      title={t('integrations.setup.title')}
+      title={t(SETUP_TITLE[plan.kind])}
       confirmLabel={t('integrations.setup.confirm')}
       busy={busy}
       onConfirm={onConfirm}
@@ -259,10 +278,58 @@ function SetupDialog({
       {plan.updated.length > 0 && (
         <p>{t('integrations.setup.updated', { events: plan.updated.join(', ') })}</p>
       )}
+      {plan.kind === 'installStatusLine' && <p>{t('integrations.limits.installBody')}</p>}
+      {plan.kind === 'removeStatusLine' && <p>{t('integrations.limits.removeBody')}</p>}
+      {plan.keepsOwnStatusLine && <p>{t(OWN_STATUS_LINE[plan.kind])}</p>}
       <p>{t(plan.keepsBackup ? 'integrations.setup.backup' : 'integrations.setup.newFile')}</p>
       {plan.providerReviewRequired && <p>{t('integrations.setup.codexReview')}</p>}
       <p>{t('integrations.setup.approvals')}</p>
     </ConfirmDialog>
+  );
+}
+
+/**
+ * Plan limits of Claude (KL-014G.3): Claude reports them only to its status line, and only in
+ * the terminal. Offered for an approved configuration; removal stays possible without approval.
+ */
+function PlanLimits({
+  candidate,
+  approved,
+  disabled,
+  onSetup,
+}: {
+  candidate: TrustCandidateView;
+  approved: boolean;
+  disabled: boolean;
+  onSetup: (kind: SetupKind) => void;
+}) {
+  const { t } = useI18n();
+  const state = candidate.statusLine;
+  const installed = state === 'installed' || state === 'outdated';
+  if (state === null || (!approved && !installed)) return null;
+  return (
+    <section className="intg-limits" aria-label={t('integrations.limits.title')}>
+      <p className="intg-note">
+        <b>{t('integrations.limits.title')}</b> {t(`integrations.limits.${state}`)}
+      </p>
+      <div className="intg-acts">
+        {approved && (state === 'notInstalled' || state === 'outdated') && (
+          <Button size="sm" disabled={disabled} onClick={() => onSetup('installStatusLine')}>
+            {t(state === 'outdated' ? 'integrations.limits.repair' : 'integrations.limits.install')}
+          </Button>
+        )}
+        {installed && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onSetup('removeStatusLine')}
+          >
+            {t('integrations.limits.remove')}
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }
 
@@ -294,17 +361,17 @@ function EntryBody({
   const canSetUp = candidate?.health === 'needsRepair' || candidate?.health === 'disconnected';
   const events = eventsLine(t, entry);
 
-  const prepareSetup = () => {
+  const prepareSetup = (kind: SetupKind) => {
     setPlanning(true);
     api
-      .planProviderSetup(ref, 'repairHooks')
+      .planProviderSetup(ref, kind)
       .then(setPlan, (thrown: unknown) => show(errorMessage(i18n, toAppError(thrown))))
       .finally(() => setPlanning(false));
   };
   // A plan works once, so the dialog closes whether or not it could be applied.
-  const confirmSetup = (planId: number) => {
+  const confirmSetup = ({ planId, kind }: SetupPlanView) => {
     setPlan(null);
-    run(() => api.applyProviderSetup(planId), 'toast.repaired');
+    run(() => api.applyProviderSetup(planId), SETUP_DONE[kind]);
   };
   const check = () => run(() => api.checkPanelTrust(ref));
   const approve = (surface: Surface, capabilities: Capability[]) =>
@@ -372,7 +439,12 @@ function EntryBody({
             </Button>
           )}
           {canSetUp && (
-            <Button size="sm" variant="primary" disabled={busy || planning} onClick={prepareSetup}>
+            <Button
+              size="sm"
+              variant="primary"
+              disabled={busy || planning}
+              onClick={() => prepareSetup('repairHooks')}
+            >
               {t(
                 candidate.health === 'needsRepair'
                   ? 'integrations.action.repair'
@@ -399,6 +471,14 @@ function EntryBody({
           )}
         </div>
       )}
+      {mode === 'idle' && candidate && (
+        <PlanLimits
+          candidate={candidate}
+          approved={record?.validity === 'valid'}
+          disabled={busy || planning}
+          onSetup={prepareSetup}
+        />
+      )}
       {!compact && entry.provider === 'codex' && state !== 'connected' && (
         <p className="intg-note">{codexStepNote(t, entry)}</p>
       )}
@@ -406,7 +486,7 @@ function EntryBody({
         <SetupDialog
           plan={plan}
           busy={busy}
-          onConfirm={() => confirmSetup(plan.planId)}
+          onConfirm={() => confirmSetup(plan)}
           onCancel={() => setPlan(null)}
         />
       )}

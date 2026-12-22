@@ -5,7 +5,9 @@
 use std::time::{Duration, Instant};
 
 use klauvie_domain::Provider;
-use klauvie_integrations::{Action, Configuration, HookPlan};
+use klauvie_integrations::{
+    Action, Change, Configuration, HookError, HookPlan, StatusLineAction, StatusLinePlan,
+};
 
 use crate::{
     AppError, SetupProblem,
@@ -17,10 +19,60 @@ use crate::{
 /// A plan left unconfirmed for longer describes a file nobody is looking at any more.
 pub const PLAN_VALIDITY: Duration = Duration::from_secs(10 * 60);
 
+/// Hooks and the status line live in the same file but are separate decisions of the user.
+enum Plan {
+    Hooks(HookPlan),
+    StatusLine(StatusLinePlan),
+}
+
+impl Plan {
+    fn changes_file(&self) -> bool {
+        match self {
+            Self::Hooks(plan) => plan.changes_file(),
+            Self::StatusLine(plan) => plan.changes_file(),
+        }
+    }
+
+    fn view(&self, plan_id: u32, kind: SetupKind, provider: Provider) -> SetupPlanView {
+        let names = |events: &[&str]| events.iter().map(|event| (*event).to_owned()).collect();
+        let (target, keeps_backup) = match self {
+            Self::Hooks(plan) => (plan.target(), plan.keeps_backup()),
+            Self::StatusLine(plan) => (plan.target(), plan.keeps_backup()),
+        };
+        let mut view = SetupPlanView {
+            plan_id,
+            kind,
+            provider: provider_view(provider),
+            file: trust::shown_directory(&target.display().to_string()),
+            added: Vec::new(),
+            updated: Vec::new(),
+            keeps_backup,
+            provider_review_required: false,
+            keeps_own_status_line: false,
+        };
+        match self {
+            Self::Hooks(plan) => {
+                view.added = names(&plan.changes().added);
+                view.updated = names(&plan.changes().updated);
+                view.provider_review_required = provider == Provider::Codex;
+            }
+            Self::StatusLine(plan) => view.keeps_own_status_line = plan.keeps_own_status_line(),
+        }
+        view
+    }
+
+    fn apply(self, user_approved: bool) -> Result<Change, HookError> {
+        match self {
+            Self::Hooks(plan) => plan.apply(user_approved),
+            Self::StatusLine(plan) => plan.apply(user_approved),
+        }
+    }
+}
+
 struct Pending {
     id: u32,
     configuration: Configuration,
-    plan: HookPlan,
+    plan: Plan,
     prepared: Instant,
 }
 
@@ -55,25 +107,28 @@ impl Setup {
             .cloned()
             .collect();
         let plan = match kind {
-            SetupKind::RepairHooks => {
-                HookPlan::prepare(&configuration, Action::Repair, forwarder, &overlapping)?
-            }
+            SetupKind::RepairHooks => Plan::Hooks(HookPlan::prepare(
+                &configuration,
+                Action::Repair,
+                forwarder,
+                &overlapping,
+            )?),
+            SetupKind::InstallStatusLine => Plan::StatusLine(StatusLinePlan::prepare(
+                &configuration,
+                StatusLineAction::Install,
+                forwarder,
+            )?),
+            SetupKind::RemoveStatusLine => Plan::StatusLine(StatusLinePlan::prepare(
+                &configuration,
+                StatusLineAction::Uninstall,
+                forwarder,
+            )?),
         };
         if !plan.changes_file() {
             return Err(problem(SetupProblem::NothingToChange));
         }
         self.last_id = self.last_id.wrapping_add(1);
-        let names = |events: &[&str]| events.iter().map(|event| (*event).to_owned()).collect();
-        let view = SetupPlanView {
-            plan_id: self.last_id,
-            kind,
-            provider: provider_view(configuration.provider),
-            file: trust::shown_directory(&plan.target().display().to_string()),
-            added: names(&plan.changes().added),
-            updated: names(&plan.changes().updated),
-            keeps_backup: plan.keeps_backup(),
-            provider_review_required: configuration.provider == Provider::Codex,
-        };
+        let view = plan.view(self.last_id, kind, configuration.provider);
         self.pending = Some(Pending {
             id: self.last_id,
             configuration,
@@ -131,9 +186,13 @@ mod tests {
     }
 
     fn plan(setup: &mut Setup, f: &Fixture) -> Result<SetupPlanView, AppError> {
+        plan_of(setup, f, SetupKind::RepairHooks)
+    }
+
+    fn plan_of(setup: &mut Setup, f: &Fixture, kind: SetupKind) -> Result<SetupPlanView, AppError> {
         setup.plan_with(
             f.configuration.clone(),
-            SetupKind::RepairHooks,
+            kind,
             std::slice::from_ref(&f.configuration),
             &f.forwarder,
         )
@@ -165,6 +224,42 @@ mod tests {
             plan(&mut setup, &f),
             Err(problem(SetupProblem::NothingToChange))
         );
+    }
+
+    #[test]
+    fn the_users_own_status_line_survives_installing_and_removing() {
+        let f = fixture(Provider::Claude, ".claude");
+        let path = f.configuration.hooks_path();
+        let original = serde_json::json!({
+            "model": "opus",
+            "statusLine": {"type": "command", "command": "mine.sh", "padding": 1}
+        });
+        fs::write(&path, original.to_string()).unwrap();
+        let mut setup = Setup::default();
+        assert_eq!(
+            plan_of(&mut setup, &f, SetupKind::RemoveStatusLine),
+            Err(problem(SetupProblem::NothingToChange))
+        );
+        let view = plan_of(&mut setup, &f, SetupKind::InstallStatusLine).unwrap();
+        assert!(view.keeps_own_status_line && view.keeps_backup);
+        assert!(view.added.is_empty() && view.updated.is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), original.to_string());
+        setup.apply(view.plan_id).unwrap();
+        let read =
+            || -> serde_json::Value { serde_json::from_slice(&fs::read(&path).unwrap()).unwrap() };
+        assert_ne!(read(), original);
+
+        let view = plan_of(&mut setup, &f, SetupKind::RemoveStatusLine).unwrap();
+        assert!(view.keeps_own_status_line);
+        setup.apply(view.plan_id).unwrap();
+        assert_eq!(read(), original);
+    }
+
+    #[test]
+    fn codex_has_no_status_line_to_change() {
+        let f = fixture(Provider::Codex, ".codex");
+        assert!(plan_of(&mut Setup::default(), &f, SetupKind::InstallStatusLine).is_err());
+        assert!(!f.configuration.hooks_path().exists());
     }
 
     #[test]

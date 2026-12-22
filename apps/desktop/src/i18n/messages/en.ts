@@ -278,6 +278,8 @@ export const en = {
   'toast.approved': 'Connection approved',
   'toast.revoked': 'Connection removed',
   'toast.repaired': 'Hook settings updated',
+  'toast.limitsOn': 'Klauvie now reads plan limits',
+  'toast.limitsOff': 'Klauvie no longer reads plan limits',
   'toast.hidden': 'Cleared from the list. It comes back if the session shows new activity.',
   'surface.vsCodePanel': 'VS Code panel',
   'surface.cli': 'CLI',
@@ -365,6 +367,25 @@ export const en = {
     'Codex asks you to trust changed hooks again. You give that approval in Codex.',
   'integrations.setup.approvals': 'The approvals you gave in Klauvie stay as they are.',
   'integrations.setup.confirm': 'Update file',
+  'integrations.limits.title': 'Plan limits.',
+  'integrations.limits.notInstalled':
+    'Klauvie can show how much of your Claude plan is left. Claude reports this only in terminal sessions, so chats in the VS Code panel do not update it. Reading it uses no tokens.',
+  'integrations.limits.installed':
+    'Klauvie reads them from your Claude terminal sessions. Chats in the VS Code panel do not update them.',
+  'integrations.limits.outdated':
+    'Klauvie has moved since this was set up, so limits no longer arrive. Repair it to read them again.',
+  'integrations.limits.unreadable':
+    "Claude's status line setting was edited by hand or can't be read, so Klauvie leaves it alone.",
+  'integrations.limits.install': 'Read limits…',
+  'integrations.limits.repair': 'Repair limits…',
+  'integrations.limits.remove': 'Stop reading limits…',
+  'integrations.limits.installTitle': 'Read plan limits',
+  'integrations.limits.installBody':
+    "Claude's status line will pass your remaining plan limits and the session name to Klauvie on this computer.",
+  'integrations.limits.removeTitle': 'Stop reading plan limits',
+  'integrations.limits.removeBody': "Klauvie's part of Claude's status line will be removed.",
+  'integrations.limits.ownKept': 'Your own status line keeps working and looks the same.',
+  'integrations.limits.ownRestored': 'Your own status line is put back exactly as it was.',
   'integrations.remove.ask': 'Remove connection…',
   'integrations.remove.group': 'Remove connection',
   'integrations.remove.confirm': 'Remove connection',
@@ -580,11 +601,10 @@ export const en = {
   'error.trust.unsupportedDirectory': "This configuration folder isn't supported.",
   'error.trust.configurationNotFound': 'This configuration is no longer on this computer.',
   'error.setup.expired': 'This confirmation has expired. Try again.',
-  'error.setup.nothingToChange':
-    'The hook settings are already up to date. Check the connection again.',
+  'error.setup.nothingToChange': 'The settings are already up to date. Check the connection again.',
   'error.setup.changed': "The file changed in the meantime, so it wasn't overwritten. Try again.",
   'error.setup.conflict':
-    'The file has a hand-edited or duplicate Klauvie hook. Remove it, then try again.',
+    'The file has a hand-edited or duplicate Klauvie entry. Remove it, then try again.',
   'error.setup.invalidSettings':
     "The settings file couldn't be read. Fix it to match the provider's format, then try again.",
   'error.setup.forwarderMissing':

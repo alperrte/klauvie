@@ -11,14 +11,15 @@ use klauvie_domain::{ConfigurationId, Provider, Session, SessionKey};
 use klauvie_storage::{
     BulkAction, BulkOutcome, BulkTarget, CenterFilter, DeleteConsent, DismissalFilter,
     HistoryFilter, NotificationCursor, NotificationHistoryFilter, PanelTrustRecord, ProjectCount,
-    RuntimeLease, Sections, SessionCursor, Storage, StorageError, WaitingNotification,
+    RaisedUsageNotice, RuntimeLease, Sections, SessionCursor, Storage, StorageError,
+    WaitingNotification,
 };
 use tokio::sync::watch;
 
 use crate::{
     Configuration, EventCoordinator, HealthReport, MaintenanceAction, MaintenanceResult,
     PanelCapability, PanelDelivery, PanelTrust, PanelTrustChange, PersistentEventReceiver,
-    PipelineError, PipelineStatus, ProviderHealth, StorageHealth,
+    PipelineError, PipelineStatus, ProviderHealth, ProviderReport, StorageHealth, UsageOverview,
     contract::{
         CAPABILITY_CONTRACT_VERSION, PanelSurface, encode_capabilities, encode_scope,
         encode_surface, production_allowed,
@@ -429,6 +430,28 @@ impl RuntimeHost {
             MaintenanceResult::WaitingNotifications(waiting) => Ok(waiting),
             _ => unreachable!("waiting lookup returned another result"),
         }
+    }
+
+    /// The last known limits of every account. They may be old; each says when it was read.
+    pub async fn usage(&self) -> Result<UsageOverview, RuntimeError> {
+        match self.maintenance(MaintenanceAction::ReadUsage).await? {
+            MaintenanceResult::Usage(usage) => Ok(usage),
+            _ => unreachable!("usage request returned another result"),
+        }
+    }
+
+    /// Queues what a provider reported outside its event stream.
+    pub fn submit_report(&self, report: ProviderReport) -> Result<(), RuntimeError> {
+        let running = self.running.as_ref().ok_or(RuntimeError::NotRunning)?;
+        Ok(running.receiver.coordinator().submit_report(report)?)
+    }
+
+    pub fn next_usage_notice(&self) -> Option<RaisedUsageNotice> {
+        self.running
+            .as_ref()?
+            .receiver
+            .coordinator()
+            .next_usage_notice()
     }
 
     /// The live session, as the registry knows it now. None when the runtime is not running or

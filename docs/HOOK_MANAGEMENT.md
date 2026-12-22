@@ -20,6 +20,17 @@ Entegrasyonlar ekranı iki adımlı çalışır. Onaysız hiçbir dosya değişm
 - Uygulamadan sonra bağlantı kontrolü yeniden çalışır. Kayıtlı güven onayı genişlemez.
 - Klauvie, Codex hook incelemesini kullanıcı adına onaylamaz.
 
+## Claude durum satırı (KL-014G.3)
+
+Claude Code, plan limitlerini yalnızca `statusLine` komutuna verir (https://code.claude.com/docs/en/statusline.md). Klauvie bu ayarı yalnızca onaylı bir Claude kullanıcı yapılandırmasında, aynı iki adımlı onayla değiştirir (`installStatusLine`, `removeStatusLine`).
+
+- Tek bir durum satırı olabilir. Kullanıcınınki varsa `klauvie-hook claude-statusline --then <hex>` onu aynı girdiyle ve Claude'un kullandığı kabukla çalıştırır; çıktısı ve çıkış kodu geçer. `padding` ve `refreshInterval` değişmez.
+- Özgün komut yeni komutun içindedir, bu yüzden kaldırma işlemi onu aynen geri koyar.
+- Elle değiştirilmiş bir Klauvie kaydı tanınmaz ve ona dokunulmaz.
+- İletilen alanlar: oturum kimliği, oturum adı, 5 saatlik ve 7 günlük kullanım yüzdesi ile sıfırlanma zamanı. Başka alan okunmaz.
+- Alıcı yalnızca onaylı Claude yapılandırmalarının raporunu kabul eder. Klauvie kapalıyken komut sessizce geçer.
+- Durum satırı VS Code panelinde çalışmaz (https://github.com/anthropics/claude-code/issues/118165). Panel sohbetleri limitleri güncellemez.
+
 ## Bağlantı sağlığı
 
 `HealthCheck::start` sınırlı bir işçi başlatır ve çağıran `poll` veya `cancel` kullanabilir. Sağlık sorgusu onarım yapmaz. Alıcı erişimi, yapılandırma sonucu ve sağlayıcı inceleme ihtimali ayrı alanlardır. Uygulama kimlik doğrulamalı alıcı kontrolünü sağlar. Bir OS çağrısı gecikirse işçi sonucu terk eder ve eşzamanlı kontrol sayısı sekizle sınırlıdır.

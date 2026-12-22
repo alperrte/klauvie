@@ -12,17 +12,22 @@ use klauvie_core::{
 };
 use klauvie_domain::{
     AttentionContent, ConfigurationId, EventKind, NormalizedEvent, Provider, Session, SessionKey,
+    SessionTitle, UsageReport,
 };
 use klauvie_ipc::Ack;
-use klauvie_storage::{EventInsert, Storage, StorageError};
+use klauvie_storage::{EventInsert, RaisedUsageNotice, Storage, StorageError};
 use tokio::sync::{oneshot, watch};
 
 use crate::{PanelCapability, receiver::event_capability};
 
 mod lifecycle;
+mod reports;
 pub(crate) use lifecycle::TrustChange;
 use lifecycle::{Daily, MaintenanceRequest};
-pub use lifecycle::{MaintenanceAction, MaintenanceResult, MaintenanceWait, PanelTrustChange};
+pub use lifecycle::{
+    MaintenanceAction, MaintenanceResult, MaintenanceWait, PanelTrustChange, UsageOverview,
+};
+use reports::Reports;
 
 pub const QUEUE_CAPACITY: usize = 128;
 pub const NORMAL_QUEUE_CAPACITY: usize = 96;
@@ -48,6 +53,15 @@ impl PipelineError {
             _ => Ack::Busy,
         }
     }
+}
+
+/// What a provider said about a session or an account outside its event stream. It changes no
+/// session state, and only the latest one matters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderReport {
+    /// The provider's own title of a session. Ignored while that session is not stored.
+    pub title: Option<(SessionKey, SessionTitle)>,
+    pub usage: Option<UsageReport>,
 }
 
 pub enum Submission {
@@ -257,6 +271,23 @@ impl EventCoordinator {
         self.shared.lock().notices.pop_front()
     }
 
+    /// Queues a report behind ready event work. A waiting report about the same session and
+    /// account is replaced, so frequent reports cannot pile up.
+    pub fn submit_report(&self, report: ProviderReport) -> Result<(), PipelineError> {
+        let mut state = self.shared.lock();
+        state.ensure_writable()?;
+        if !state.reports.push(report) {
+            return Err(PipelineError::Capacity);
+        }
+        self.shared.changed.notify_one();
+        Ok(())
+    }
+
+    /// The oldest stored limit notice nobody has shown yet.
+    pub fn next_usage_notice(&self) -> Option<RaisedUsageNotice> {
+        self.shared.lock().reports.next_notice()
+    }
+
     /// Close admission, drain priority work and flush normal work within the shutdown budget.
     pub fn shutdown(self) -> Result<PipelineStatus, PipelineError> {
         let deadline = self.begin_shutdown();
@@ -361,6 +392,7 @@ impl Shared {
                 registry,
                 trust_gate: None,
                 notices: VecDeque::new(),
+                reports: Reports::default(),
                 status: PipelineStatus::default(),
                 maintenance: None,
                 maintenance_failure: None,
@@ -394,6 +426,7 @@ impl Shared {
                     }
                 }
                 state.maintenance.take();
+                state.reports.clear();
                 return None;
             }
             if state.shutdown_at.is_some_and(|deadline| now >= deadline) {
@@ -423,6 +456,9 @@ impl Shared {
             }
             if let Some(request) = state.maintenance.take() {
                 return Some(Work::Requested(request));
+            }
+            if let Some(report) = state.reports.take() {
+                return Some(Work::Report(report));
             }
             if daily.is_some_and(|due| due <= now) {
                 return Some(Work::Daily);
@@ -460,6 +496,7 @@ struct State {
     /// Trusted capabilities; None when the caller decides evidence alone.
     trust_gate: Option<TrustGate>,
     notices: VecDeque<NotificationEvent>,
+    reports: Reports,
     status: PipelineStatus,
     maintenance: Option<MaintenanceRequest>,
     maintenance_failure: Option<lifecycle::MaintenanceKind>,
@@ -584,6 +621,7 @@ impl Schedule {
 enum Work {
     Events(Vec<Job>),
     Requested(MaintenanceRequest),
+    Report(ProviderReport),
     Daily,
 }
 
@@ -594,6 +632,7 @@ fn run(shared: &Shared, storage: &mut Storage, mut daily: Option<Daily>) {
             Work::Requested(request) => {
                 lifecycle::run_request(shared, storage, &mut daily, request)
             }
+            Work::Report(report) => reports::store(shared, storage, report),
             Work::Daily => {
                 if let Some(daily) = &mut daily {
                     daily.step(shared, storage);

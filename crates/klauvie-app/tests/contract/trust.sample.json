@@ -38,7 +38,8 @@
           "cli": false
         }
       ],
-      "trusted": false
+      "trusted": false,
+      "statusLine": "notInstalled"
     }
   ],
   "loadFailed": false

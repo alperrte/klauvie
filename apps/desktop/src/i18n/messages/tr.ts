@@ -274,6 +274,8 @@ export const tr: Record<MessageKey, Message> = {
   'toast.approved': 'Bağlantı onaylandı.',
   'toast.revoked': 'Bağlantı kaldırıldı.',
   'toast.repaired': 'Hook ayarları güncellendi.',
+  'toast.limitsOn': 'Klauvie artık plan limitlerini okuyor.',
+  'toast.limitsOff': 'Klauvie artık plan limitlerini okumuyor.',
   'toast.hidden': 'Oturum listeden kaldırıldı. Yeni bir hareket olursa geri gelir.',
   'surface.vsCodePanel': 'VS Code paneli',
   'surface.cli': 'CLI',
@@ -360,6 +362,26 @@ export const tr: Record<MessageKey, Message> = {
     'Codex, değişen hook’lar için güven onayını yeniden ister. O onayı Codex’te sen verirsin.',
   'integrations.setup.approvals': 'Klauvie’de verdiğin onaylar değişmez.',
   'integrations.setup.confirm': 'Dosyayı güncelle',
+  'integrations.limits.title': 'Plan limitleri.',
+  'integrations.limits.notInstalled':
+    'Klauvie, Claude planından ne kadar kaldığını gösterebilir. Claude bunu yalnızca terminal oturumlarında bildirir; VS Code panelindeki sohbetler bu değeri güncellemez. Okumak token harcamaz.',
+  'integrations.limits.installed':
+    'Klauvie bunları terminaldeki Claude oturumlarından okuyor. VS Code panelindeki sohbetler değerleri güncellemez.',
+  'integrations.limits.outdated':
+    'Kurulumdan sonra Klauvie’nin yeri değişmiş, bu yüzden limitler gelmiyor. Yeniden okumak için onar.',
+  'integrations.limits.unreadable':
+    'Claude’un durum satırı ayarı elle değiştirilmiş ya da okunamıyor. Klauvie ona dokunmaz.',
+  'integrations.limits.install': 'Limitleri oku…',
+  'integrations.limits.repair': 'Limit okumayı onar…',
+  'integrations.limits.remove': 'Limitleri okumayı bırak…',
+  'integrations.limits.installTitle': 'Plan limitlerini oku',
+  'integrations.limits.installBody':
+    'Claude’un durum satırı, kalan plan limitini ve oturum adını bu bilgisayardaki Klauvie’ye iletecek.',
+  'integrations.limits.removeTitle': 'Plan limitlerini okumayı bırak',
+  'integrations.limits.removeBody':
+    'Claude’un durum satırından Klauvie’nin eklediği bölüm kaldırılacak.',
+  'integrations.limits.ownKept': 'Kendi durum satırın çalışmaya devam eder ve aynı görünür.',
+  'integrations.limits.ownRestored': 'Kendi durum satırın eskiden olduğu gibi geri gelir.',
   'integrations.remove.ask': 'Bağlantıyı kaldır…',
   'integrations.remove.group': 'Bağlantıyı kaldır',
   'integrations.remove.confirm': 'Bağlantıyı kaldır',
@@ -574,10 +596,10 @@ export const tr: Record<MessageKey, Message> = {
   'error.trust.unsupportedDirectory': 'Bu yapılandırma klasörü desteklenmiyor.',
   'error.trust.configurationNotFound': 'Bu yapılandırma artık bu bilgisayarda bulunmuyor.',
   'error.setup.expired': 'Bu onayın süresi doldu. Yeniden dene.',
-  'error.setup.nothingToChange': 'Hook ayarları zaten güncel. Bağlantıyı yeniden kontrol et.',
+  'error.setup.nothingToChange': 'Ayarlar zaten güncel. Bağlantıyı yeniden kontrol et.',
   'error.setup.changed': 'Dosya bu sırada değişti, bu yüzden üzerine yazılmadı. Yeniden dene.',
   'error.setup.conflict':
-    'Dosyada elle değiştirilmiş ya da yinelenen bir Klauvie hook’u var. Onu kaldırıp yeniden dene.',
+    'Dosyada elle değiştirilmiş ya da yinelenen bir Klauvie kaydı var. Onu kaldırıp yeniden dene.',
   'error.setup.invalidSettings':
     'Ayar dosyası okunamadı. Dosyayı sağlayıcının biçimine göre düzeltip yeniden dene.',
   'error.setup.forwarderMissing':

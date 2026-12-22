@@ -871,3 +871,99 @@ fn a_stop_with_subagents_in_flight_is_silent_until_the_real_finish() {
     assert_eq!(notice.kind, NotificationKind::ReadyToReview);
     assert!(pipeline.session(&key).unwrap().agents.is_empty());
 }
+
+fn status(configuration: &str, session: &str, used: f64, resets: u64) -> Vec<u8> {
+    let mut report = klauvie_adapters::parse_status_line(
+        format!(
+            r#"{{"session_id":"{session}","session_name":"Fix the parser","rate_limits":{{
+                "five_hour":{{"used_percentage":{used},"resets_at":{resets}}}}}}}"#
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    report.configuration = configuration_from_argument(configuration);
+    klauvie_adapters::encode_status(&report).unwrap()
+}
+
+#[test]
+fn a_status_report_reaches_storage_only_for_an_approved_claude_configuration() {
+    use klauvie_domain::{UsageLevel, UsageNotice};
+
+    let (_temp, path, writer) = fixture();
+    submit(&writer, event("s", EventKind::Stop, Some(1))).unwrap();
+    let id = "a".repeat(64);
+    let approve = |provider, id: &str| {
+        let configuration = configuration_from_argument(id).unwrap();
+        PanelTrust::approve(provider, configuration, vec![PanelCapability::Stop], true).unwrap()
+    };
+    let other = "b".repeat(64);
+    let receiver = PersistentEventReceiver::new(
+        writer,
+        vec![
+            approve(Provider::Claude, &id),
+            approve(Provider::Codex, &other),
+        ],
+    );
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let send = |body: &[u8], at| {
+        runtime
+            .block_on(receiver.accept_authenticated(body, at))
+            .unwrap()
+            .0
+    };
+    let resets = 1_800_003_600;
+    // Unknown, belonging to another provider, or not naming a configuration at all.
+    for wrong in [&"c".repeat(64), &other, &String::new()] {
+        assert_eq!(send(&status(wrong, "s", 91.0, resets), now), Ack::Rejected);
+    }
+    let revision = |expected: u32| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let storage = Storage::open(&path).unwrap();
+            let usage = storage.usage().unwrap();
+            let share = usage.first().map_or(0, |account| {
+                u32::from(account.windows[0].window.used.hundredths())
+            });
+            if share == expected {
+                return usage;
+            }
+            assert!(Instant::now() < deadline, "{share} is not {expected}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    assert!(revision(0).is_empty());
+    assert_eq!(send(&status(&id, "s", 91.0, resets), now), Ack::Queued);
+    let usage = revision(9_100);
+    assert_eq!(usage[0].account.as_str(), id);
+    let coordinator = receiver.coordinator();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let notice = loop {
+        if let Some(notice) = coordinator.next_usage_notice() {
+            break notice;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(notice.notice, UsageNotice::Reached(UsageLevel::Ninety));
+    // An older copy from another session changes nothing; a later value does, without a new notice.
+    assert_eq!(send(&status(&id, "t", 80.0, resets), now), Ack::Queued);
+    assert_eq!(send(&status(&id, "s", 92.0, resets), now), Ack::Queued);
+    revision(9_200);
+    // Neither report touched a session, an event or a notification.
+    let mut coordinator = receiver.into_coordinator();
+    assert_eq!(coordinator.status().last_committed_receipt, Some(1));
+    assert!(coordinator.next_usage_notice().is_none());
+    coordinator.shutdown().unwrap();
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(storage.events_after(None, None, 10).unwrap().len(), 1);
+    drop(storage);
+
+    // After a restart the stored level is not announced again.
+    coordinator = start(&path);
+    let receiver = PersistentEventReceiver::new(coordinator, vec![approve(Provider::Claude, &id)]);
+    let ack = runtime.block_on(receiver.accept_authenticated(&status(&id, "s", 93.0, resets), now));
+    assert_eq!(ack.unwrap().0, Ack::Queued);
+    revision(9_300);
+    assert!(receiver.coordinator().next_usage_notice().is_none());
+}

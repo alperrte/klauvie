@@ -631,6 +631,20 @@ pub struct TrustCandidateView {
     pub capabilities: Vec<CapabilityOptionView>,
     /// A stored approval exists for this configuration.
     pub trusted: bool,
+    /// None where the provider has no status line Klauvie could read limits from.
+    pub status_line: Option<StatusLineView>,
+}
+
+/// Claude's status line, the source of plan limits for terminal sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusLineView {
+    NotInstalled,
+    Installed,
+    /// Klauvie's entry names an earlier program path. Installing again repairs it.
+    Outdated,
+    /// The setting could not be read or was edited by hand, so Klauvie leaves it alone.
+    Unreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -658,6 +672,10 @@ pub struct TrustApproval {
 pub enum SetupKind {
     /// Adds missing Klauvie hooks and replaces outdated ones.
     RepairHooks,
+    /// Lets Claude's status line report plan limits. The user's own status line keeps working.
+    InstallStatusLine,
+    /// Puts the status line back as it was before Klauvie.
+    RemoveStatusLine,
 }
 
 /// What a prepared change would do, shown before the user confirms it. Nothing has changed yet.
@@ -675,6 +693,8 @@ pub struct SetupPlanView {
     pub keeps_backup: bool,
     /// The provider asks the user to trust changed hooks again.
     pub provider_review_required: bool,
+    /// The user has their own status line, which this change keeps or puts back.
+    pub keeps_own_status_line: bool,
 }
 
 #[cfg(test)]

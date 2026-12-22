@@ -18,8 +18,8 @@ use klauvie_app::{
         ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Retention,
         Revision, RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView,
         SessionCountView, SessionNotificationsView, SessionRef, SessionView, SetupKind,
-        SetupPlanView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
-        TrustRecordView, TrustValidityView, TrustView,
+        SetupPlanView, StatusLineView, StorageHealthView, SurfaceView, TrustApproval,
+        TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
     },
 };
 
@@ -295,6 +295,7 @@ fn trust_sample() -> TrustView {
             receiver_authenticated: false,
             capabilities: vec![option(CapabilityView::Stop, true)],
             trusted: false,
+            status_line: Some(StatusLineView::NotInstalled),
         }],
         load_failed: false,
     }
@@ -349,6 +350,7 @@ fn setup_plans_use_the_shape_the_ui_expects() {
         updated: Vec::new(),
         keeps_backup: true,
         provider_review_required: false,
+        keeps_own_status_line: true,
     };
     assert_eq!(
         serde_json::to_value(plan).unwrap(),
@@ -360,7 +362,8 @@ fn setup_plans_use_the_shape_the_ui_expects() {
             "added": ["SessionEnd"],
             "updated": [],
             "keepsBackup": true,
-            "providerReviewRequired": false
+            "providerReviewRequired": false,
+            "keepsOwnStatusLine": true
         })
     );
 }
