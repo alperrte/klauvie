@@ -148,12 +148,14 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 
 Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kaydı vardır, yetenek sözleşmede production için izinlidir ve kayıtta seçilidir. Diğer olaylar `ObservedOnly` kalır.
 
-**Production için izinli yetenekler (sözleşme sürümü 2):**
+**Production için izinli yetenekler (sözleşme sürümü 3):**
 
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
 | `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex `PermissionRequest` doğrulanmadı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık |
+| `Subagents` (`SubagentStart`/`SubagentStop`) | Hayır | **Evet** (v3, 17 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex alt ajanları doğrulanmadı |
+| `Interrupt` | Hayır | Hayır. Kullanıcının durdurma tuşuyla canlı test bekliyor | Hayır | Hayır |
 
 Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
 
@@ -193,6 +195,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 ### T2c uygulaması (sözleşme sürümü 2)
 
 - Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 2`, `production_allowed(provider, surface, capability)`. Sürüm 2, VS Code paneli için Claude'da `Stop`, `Write`, `PermissionRequest` ve `AskUserQuestion`'a, Codex'te `Stop` ve `CodexRequestUserInput`'a izin verir (Codex `PermissionRequest` kapalıdır). CLI yüzeyleri hiçbir şeye izin vermez. Sürüm 1'de kayıtlı onaylar otomatik genişlemez, yeni yetenekler için yeniden onay gerekir.
+- **Sürüm 3 (KL-014G.3, 17 Aralık 2026).** Claude VS Code panelinde `Subagents` açıldı. Kanıt: hook onarımıyla eklenen `SubagentStart` ve `SubagentStop` grupları, bu oturumdan başlatılan gerçek bir alt ajan için ana oturumun kimliği ve ajan kimliğiyle geldi. `SubagentStop`, ana tur sürerken `ObservedOnly` bir `Stop` olarak saklandı, yani yanlış bitiş üretmedi. Sürüm 2 onayları kendiliğinden genişlemez. `Subagents` kullanıcı yeniden onaylayınca etkin olur. Codex `Subagents` ve iki sağlayıcıda `Interrupt` kapalı kalır.
 - `RuntimeHost::approve_panel_trust` açık kullanıcı onayı, aynı yapılandırmanın `HealthCheck` sonucunun `Verified` olması ve her yeteneğin sözleşmede izinli olması koşullarını arar. Bir koşul eksikse tipli `TrustRejection` döner ve hiçbir kayıt yazılmaz. Sessiz daraltma yapılmaz. Aynı anahtarın onayı yenilenirse eski kaydın yerini alır.
 - `revoke_panel_trust` önce canlı listeyi daraltır, sonra SQLite'tan siler. Depo hatası olursa güven bu çalışma için geri alınmış kalır ve hata yeniden denenmek üzere döner. Kuyruktaki işler yazıcıda yeniden değerlendirilir. Güven dışı kalan anahtarların oturumları `LastKnown` olur, durumları ve bildirimleri korunur.
 - Başlangıçta her kayıt için bir `PanelTrustStatus` üretilir: `Valid`, dizin artık aynı kimliği vermiyorsa `NeedsReapproval`, bilinmeyen yetenek veya kodlama varsa `Unreadable`. Sözleşmenin artık izin vermediği yetenek `withdrawn` listesinde görünür ve etkisizdir.

@@ -522,7 +522,8 @@ mod tests {
     #[test]
     fn options_follow_the_capability_contract() {
         let claude = options(Provider::Claude);
-        assert_eq!(claude.len(), 4);
+        assert_eq!(claude.len(), 5);
+        assert_eq!(claude[4].capability, CapabilityView::Subagents);
         assert!(
             claude
                 .iter()
