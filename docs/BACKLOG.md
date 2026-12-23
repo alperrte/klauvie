@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-015A).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 24 Aralık 2026 (KL-015B, 2. bölüm).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -78,7 +78,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 
 Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 
-- **IK-1. Ekranlar tamamlanmadı.** 1. ve 2. ekran hazır, yalnızca geliştirme sunucusunda açılır. 3–7. ekranlar ve ilk açılışta gösterme KL-015B'nin sonraki bölümlerindedir.
+- **IK-1. Ekranlar tamamlanmadı.** 1–5. ekranlar hazır, yalnızca geliştirme sunucusunda açılır. 6. ve 7. ekran ile ilk açılışta gösterme KL-015B'nin 3. bölümündedir.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
 - **IK-4. Alan kenarlığı soluk.** Ortak `--border` rengi zeminle 1,57:1 karşıtlık verir; metin alanları için hedef 3:1. İlk kurulumdaki takma ad alanı düzeltildi (3,87:1), Ayarlar'daki aynı alan ve diğer metin alanları düzeltilmedi.

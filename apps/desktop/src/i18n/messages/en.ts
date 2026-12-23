@@ -113,6 +113,20 @@ export const en = {
     'Klauvie Bridge is installed from this computer as a local VS Code extension. It finds the window a session belongs to and reads the chat titles there.',
   'onboarding.connections.readOnly': 'This step only checks. It changes no files.',
   'onboarding.connections.later': 'You can finish the hooks later in Integrations.',
+  'onboarding.approval.title': 'Permissions are up to you',
+  'onboarding.approval.body':
+    'Your tools are your space, so you decide what I can hear. This screen only shows the order. It approves nothing.',
+  'onboarding.approval.provider.title': "Provider's approval",
+  'onboarding.approval.provider.claude': 'Asks for no separate approval for the Klauvie hook.',
+  'onboarding.approval.provider.codex':
+    'Open the Hooks screen in Codex and trust only the “Klauvie managed local hook” entries. If the hook changes, Codex asks again.',
+  'onboarding.approval.provider.yours': "Only you can give this approval. Klauvie can't.",
+  'onboarding.approval.activity.title': 'First real activity',
+  'onboarding.approval.activity.body':
+    "Use your tool as usual. That's when Klauvie verifies the connection.",
+  'onboarding.approval.klauvie.title': "Klauvie's approval",
+  'onboarding.approval.klauvie.body':
+    'Once the connection is verified, you choose in Integrations which events Klauvie watches.',
 
   // ---- language selector (header)
   'language.label': 'Language',

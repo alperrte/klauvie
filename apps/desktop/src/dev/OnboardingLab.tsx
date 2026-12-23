@@ -1,16 +1,21 @@
 // Development-only page for the first setup (KL-015B). Reached with `#onboarding`; production
 // removes it. The commands are answered here, so no database, hook or running Klauvie is touched.
-// `?step=preferences` starts on a step; `?fail=read`, `change` or `environment` makes that command
-// fail. `?env=` picks what is installed (ENVIRONMENTS); its default is a new computer with both.
+// `?step=preferences` starts on a step; `?fail=read`, `change`, `environment` or `trust` makes that
+// command fail. `?env=` picks what is installed (ENVIRONMENTS); its default is a new computer with
+// both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useCallback, useState } from 'react';
 
 import type {
+  ConnectionStatus,
   EnvironmentView,
   HookPresence,
   OnboardingChange,
   OnboardingStep,
   OnboardingView,
+  ProviderId,
+  TrustCandidateView,
+  TrustView,
 } from '../api/types';
 import { Onboarding } from '../components/onboarding/Onboarding';
 import { ONBOARDING_STEPS } from '../components/onboarding/useOnboarding';
@@ -61,6 +66,32 @@ const ENVIRONMENTS: Record<string, Partial<EnvironmentView>> = {
   mixed: { ...withHooks('installed', 'broken'), bridge: 'outdated' },
 };
 
+function trustOf([claude, codex]: string[]): TrustView {
+  const candidate = (provider: ProviderId, status = 'notInstalled'): TrustCandidateView => ({
+    provider,
+    configurationId: provider,
+    scope: 'user',
+    directory: '',
+    status: status as ConnectionStatus,
+    liveVerified: false,
+    health: 'notChecked',
+    providerReviewMayBeRequired: provider === 'codex',
+    receiverAuthenticated: false,
+    timeLimitOutdated: false,
+    capabilities: [],
+    trusted: status === 'connected',
+    statusLine: null,
+  });
+  return {
+    contractVersion: 1,
+    records: [],
+    candidates: [candidate('claude', claude), candidate('codex', codex)],
+    unreadable: [],
+    loadFailed: false,
+    claudeLimits: false,
+  };
+}
+
 function fakeSetup(params: URLSearchParams) {
   const asked = params.get('step') as OnboardingStep | null;
   const fail = params.get('fail');
@@ -90,6 +121,9 @@ function fakeSetup(params: URLSearchParams) {
     if (command === 'environment') {
       if (fail === 'environment') throw { kind: 'timeout' };
       return environment;
+    }
+    if (command === 'panel_trust' && fail !== 'trust') {
+      return trustOf(params.get('trust')?.split(',') ?? []);
     }
     throw { kind: 'storage' };
   });

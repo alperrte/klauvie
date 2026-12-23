@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AppError, EnvironmentView, OnboardingStep } from '../../api/types';
+import type { AppError, ConnectionStatus, EnvironmentView, OnboardingStep } from '../../api/types';
 import { setLanguagePreference } from '../../i18n';
 import { expectNoAxeViolations } from '../../test/axe';
 import { DEFAULT_VIE_SETTINGS, getVieSettings, setVieSettings } from '../../vie/settings';
@@ -50,6 +50,19 @@ const NO_CODEX = { codex: 'notFound', codexExtension: 'notFound' } as const;
 
 /** What the next scans answer. */
 let environment: Partial<EnvironmentView> | AppError;
+/** What Rust says about Claude Code and Codex, or why it could not be read. */
+let trust: [ConnectionStatus, ConnectionStatus] | AppError;
+const trustView = (states: ConnectionStatus[]) => ({
+  records: [],
+  candidates: states.map((status, index) => ({
+    provider: index === 0 ? 'claude' : 'codex',
+    configurationId: 'c',
+    scope: 'user',
+    status,
+  })),
+  unreadable: [],
+  loadFailed: false,
+});
 const scans = () => invoke.mock.calls.filter(([command]) => command === 'environment').length;
 const choice = () => window.localStorage.getItem(PROVIDER_CHOICE_KEY);
 
@@ -67,6 +80,9 @@ async function open(step: OnboardingStep, after?: OnboardingStep) {
       return 'kind' in environment
         ? Promise.reject(environment)
         : Promise.resolve({ ...BOTH, ...environment });
+    }
+    if (command === 'panel_trust') {
+      return 'kind' in trust ? Promise.reject(trust) : Promise.resolve(trustView(trust));
     }
     return after ? Promise.resolve(view(after)) : Promise.reject({ kind: 'storage' });
   });
@@ -90,6 +106,7 @@ beforeEach(() => {
   director.demo.mockReset();
   stage.phase = 'ready';
   environment = {};
+  trust = ['notInstalled', 'notInstalled'];
   window.localStorage.removeItem(PROVIDER_CHOICE_KEY);
   setVieSettings(DEFAULT_VIE_SETTINGS);
 });
@@ -177,9 +194,9 @@ describe('Preferences', () => {
   });
 
   it('skips only this step, and closes when the next one has no screen yet', async () => {
-    const { onClose } = await open('connections', 'providerApproval');
+    const { onClose } = await open('providerApproval', 'verification');
     await press('Şimdilik geç');
-    expectSent('skipStep', 'connections');
+    expectSent('skipStep', 'providerApproval');
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
@@ -358,6 +375,72 @@ describe('Connections', () => {
   });
 });
 
+describe('Provider approval', () => {
+  const pick = (...providers: string[]) =>
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, JSON.stringify(providers));
+  const states = () => screen.getAllByRole('definition').map((state) => state.textContent);
+
+  it('orders the approvals around the first real activity, and gives none', async () => {
+    pick('claude', 'codex');
+    trust = ['approvalNeeded', 'waitingForActivity'];
+    await open('providerApproval', 'providerApproval');
+    const order = screen.getAllByRole('heading', { level: 2 }).map((item) => item.textContent);
+    expect(order).toEqual(['1 Sağlayıcının onayı', 'İlk gerçek etkinlik', '2 Klauvie onayı']);
+    expect(states()).toEqual(['Onay bekliyor', 'İlk etkinlik bekleniyor']);
+    expect(director.react.mock.calls).toEqual([
+      [['A04_Thinking_In', 'A04_Thinking_Hold', 'A04_Thinking_Out']],
+    ]);
+    expect(screen.queryByRole('button', { name: 'Devam et' })).not.toBeInTheDocument();
+    await press('Şimdilik geç');
+    expectSent('skipStep', 'providerApproval');
+    const commands = new Set(invoke.mock.calls.map(([command]) => command));
+    expect([...commands].sort()).toEqual(['change_onboarding', 'onboarding', 'panel_trust']);
+  });
+
+  it('keeps what Codex asks for apart from Claude Code', async () => {
+    pick('claude');
+    const { unmount } = await open('providerApproval');
+    expect(screen.getByText('Klauvie hook’u için ayrı bir onay istemez.')).toBeInTheDocument();
+    expect(screen.queryByText(/Codex|Bu onayı yalnız sen/)).not.toBeInTheDocument();
+    unmount();
+    pick('codex');
+    await open('providerApproval');
+    expect(screen.getByText(/Klauvie managed local hook/)).toBeInTheDocument();
+    expect(screen.getByText(/Bu onayı yalnız sen verirsin/)).toBeInTheDocument();
+    expect(screen.queryByText(/Claude Code|ayrı bir onay istemez/)).not.toBeInTheDocument();
+  });
+
+  it('counts as done only when every chosen tool is connected', async () => {
+    pick('claude');
+    trust = ['connected', 'notInstalled'];
+    await open('providerApproval', 'providerApproval');
+    expect(states()).toEqual(['Bağlı']);
+    await press('Devam et');
+    expectSent('advance', 'providerApproval');
+  });
+
+  it('says why the approvals could not be read, logs only the kind and can retry', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    pick('codex');
+    trust = { kind: 'timeout' };
+    await open('providerApproval');
+    expect(screen.getByText('Yanıt zamanında gelmedi. Yeniden dene.')).toBeInTheDocument();
+    expect(log.mock.calls).toEqual([['Klauvie could not read the approvals: timeout']]);
+    log.mockRestore();
+    trust = ['notInstalled', 'waitingForActivity'];
+    await press('Yeniden dene');
+    expect(states()).toEqual(['İlk etkinlik bekleniyor']);
+  });
+
+  it('leads back to the choice when no tool was picked', async () => {
+    pick();
+    await open('providerApproval');
+    expect(screen.queryByText('Klauvie onayı')).not.toBeInTheDocument();
+    await press('Araç seç');
+    expect(screen.getByRole('heading', { name: 'Çalışma ortamını keşfedelim' })).toHaveFocus();
+  });
+});
+
 describe('accessibility', () => {
   it.each([
     ['welcome', 'tr'],
@@ -368,7 +451,10 @@ describe('accessibility', () => {
     ['providers', 'en'],
     ['connections', 'tr'],
     ['connections', 'en'],
+    ['providerApproval', 'tr'],
+    ['providerApproval', 'en'],
   ] as const)('%s has no axe violations in %s', async (step, language) => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
     setLanguagePreference(language);
     const { container } = await open(step);
     await expectNoAxeViolations(container);

@@ -110,6 +110,20 @@ export const tr: Record<MessageKey, Message> = {
     'Klauvie Bridge, bu bilgisayardan kurulan yerel bir VS Code eklentisidir. Oturumun açık olduğu pencereyi bulur ve sohbet başlıklarını oradan okur.',
   'onboarding.connections.readOnly': 'Bu adım yalnızca kontrol eder, hiçbir dosyayı değiştirmez.',
   'onboarding.connections.later': 'Eksik hook’ları sonra Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.approval.title': 'İzinler senin elinde',
+  'onboarding.approval.body':
+    'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Bu ekran yalnızca sırayı gösterir, hiçbir şeyi onaylamaz.',
+  'onboarding.approval.provider.title': 'Sağlayıcının onayı',
+  'onboarding.approval.provider.claude': 'Klauvie hook’u için ayrı bir onay istemez.',
+  'onboarding.approval.provider.codex':
+    'Codex’in Hooks ekranını aç, yalnız “Klauvie managed local hook” kayıtlarına güven. Hook değişirse Codex yeniden sorar.',
+  'onboarding.approval.provider.yours': 'Bu onayı yalnız sen verirsin, Klauvie veremez.',
+  'onboarding.approval.activity.title': 'İlk gerçek etkinlik',
+  'onboarding.approval.activity.body':
+    'Aracınla her zamanki gibi çalış. Klauvie bağlantıyı o anda doğrular.',
+  'onboarding.approval.klauvie.title': 'Klauvie onayı',
+  'onboarding.approval.klauvie.body':
+    'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini Entegrasyonlar’da sen seçersin.',
 
   // ---- language selector (header)
   'language.label': 'Dil',

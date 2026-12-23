@@ -419,6 +419,12 @@
 .onb-tool:has(input:checked) {
   background: color-mix(in srgb, var(--status-review) 12%, var(--background));
 }
+.onb-tool:has(input:checked):hover {
+  background: color-mix(in srgb, var(--status-review) 16%, var(--background));
+}
+.onb-tool:active .onb-check {
+  transform: scale(0.94);
+}
 .onb-tool:has(input:focus-visible) {
   outline: 2px solid var(--sel-frame);
   outline-offset: -4px;
@@ -678,6 +684,155 @@ input:checked ~ .onb-tool-name .onb-check {
 }
 .onb-list-foot > :first-child {
   flex: 1 1 240px;
+}
+
+/* ---------- 5 · Provider approval ---------- */
+/* The order is the picture: one permit, Vie waiting for the first real activity, the other permit.
+   A dashed way under Vie's feet joins them. */
+.onb-scene[data-step='providerApproval'] {
+  --desk-vie-h: clamp(176px, min(44vh, 25vw), 500px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  --onb-side: clamp(240px, 28vw, 440px);
+  grid-template:
+    '. . .' minmax(12px, 1fr)
+    'intro intro intro' auto
+    'one vie two' minmax(min-content, 0)
+    'one activity two' auto
+    '. . .' minmax(12px, 1fr)
+    'floor floor floor' auto / var(--onb-side) calc(var(--desk-vie-h) * 1.1) var(--onb-side);
+  column-gap: clamp(16px, 2.5vw, 48px);
+  justify-content: center;
+  font-size: var(--font-size-base);
+}
+.onb-scene[data-step='providerApproval'] .onb-intro {
+  align-self: start;
+  justify-self: center;
+  max-width: 68ch;
+  text-align: center;
+}
+.onb-scene[data-step='providerApproval'] .onb-intro p {
+  text-wrap: balance;
+}
+.onb-scene[data-step='providerApproval'] .onb-title {
+  text-align: center;
+}
+.onb-stops {
+  display: contents;
+  list-style: none;
+}
+.onb-permit {
+  z-index: 1;
+  grid-row: one;
+  grid-column: one;
+  align-self: center;
+  min-width: 0;
+  transform: rotate(-1.2deg);
+}
+.onb-permit:last-child {
+  grid-column: two;
+  transform: rotate(1.2deg);
+}
+.onb-permit .paper-slip {
+  padding: clamp(14px, 2.4vh, 24px) clamp(14px, 1.6vw, 24px);
+}
+.onb-permit .paper-who {
+  font-size: inherit;
+}
+.onb-permit h2,
+.onb-activity-stop h2 {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  font-weight: 700;
+}
+.onb-permit h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+.onb-permit-tool + .onb-permit-tool {
+  margin-top: 12px;
+}
+.onb-permit-tool p {
+  margin-top: 4px;
+}
+.onb-stop-number {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+}
+.onb-permit p {
+  margin: 0;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.onb-permit .onb-permit-foot {
+  margin-top: 14px;
+  color: var(--paper-ink-soft);
+}
+dl.onb-permit-foot {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 0;
+}
+dl.onb-permit-foot > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 12px;
+  color: var(--paper-ink);
+}
+dl.onb-permit-foot dd {
+  margin: 0;
+  color: var(--paper-ink-soft);
+}
+.onb-activity-stop {
+  z-index: 1;
+  grid-area: activity;
+  padding-top: 8px;
+  text-align: center;
+}
+.onb-activity-stop p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  text-wrap: balance;
+}
+.onb-way {
+  grid-area: vie;
+  align-self: end;
+  width: calc(100% + var(--onb-side));
+  height: calc(var(--desk-vie-h) * 0.4);
+  margin-inline: calc(var(--onb-side) * -0.5);
+  overflow: visible;
+}
+.onb-way path {
+  fill: none;
+  stroke: var(--vie-body);
+  stroke-width: 2;
+  stroke-dasharray: 6 8;
+  vector-effect: non-scaling-stroke;
+}
+/* The paper button has no edge to align: its words do. */
+.onb-permit .paper-btn {
+  height: var(--control-height);
+  margin: 0 0 -8px -9px;
+}
+/* Nothing to order yet: Vie leaves room for the way back to the choice. */
+.onb-scene[data-step='providerApproval']:has(.onb-none) {
+  --desk-vie-h: clamp(140px, min(44vh, 25vw, 100vh - 456px), 500px);
+}
+.onb-none {
+  z-index: 1;
+  grid-area: activity / one / activity / two;
+  justify-self: center;
+  text-align: center;
+  text-wrap: balance;
 }
 
 /* A big window gets a bigger group, not the same one with more space in it. */
