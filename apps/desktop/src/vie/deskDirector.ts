@@ -25,6 +25,7 @@ import {
   CURSOR_TURN_MS,
   HOLD_LOOP_MS,
   HOLD_REPLAY_MS,
+  ENDS_AT_REST,
   IDLE_CLIPS,
   IDLE_KINDS,
   IDLE_KIND_CLIP,
@@ -728,10 +729,19 @@ export class DeskDirector {
           this.think();
           break;
         }
-        this.vie.showPose(CLIPS.rest, { fade: 0.25 });
+        this.vie.showPose(CLIPS.rest, { fade: this.endedAtRest(clip) ? 0 : 0.25 });
         this.scheduleIdle();
         this.follow();
     }
+  }
+
+  /**
+   * The clip has played to its end and that end is the REST pose: a fade to REST would only draw
+   * the same picture again for a quarter of a second, after every blink.
+   */
+  private endedAtRest(clip: string | null): boolean {
+    if (clip === null || !ENDS_AT_REST.has(clip) || this.vie.isPlaying) return false;
+    return this.vie.currentTime >= (this.vie.getClip(clip)?.duration ?? Infinity);
   }
 
   /**

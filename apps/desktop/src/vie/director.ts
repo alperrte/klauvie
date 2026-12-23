@@ -155,6 +155,9 @@ export const IDLE_CLIPS = [
   'A07_Idle_Look',
 ] as const;
 
+/** Gestures whose last frame is the REST pose (measured in the model: at most 0.002 rad away). */
+export const ENDS_AT_REST: ReadonlySet<string> = new Set([...IDLE_CLIPS, 'A04_Thinking_Out']);
+
 /**
  * Eggs that may play on their own while Vie is awake and idle. E09/E10 answer clicks only; E03
  * (the curious cursor) is a preview only: following the cursor is its own staged behaviour.

@@ -80,6 +80,7 @@ class FakeVie {
   plays: string[] = [];
   resumes: boolean[] = [];
   gaze: unknown = null;
+  restFades: (number | undefined)[] = [];
   private ends = new Map<string, () => void>();
   readonly hooks = new Set<(delta: number) => boolean | void>();
   readonly model = {
@@ -92,6 +93,7 @@ class FakeVie {
   play(clip: string, opts: { onEnd?: () => void } = {}) {
     this.plays.push(clip);
     this.currentClip = clip;
+    this.currentTime = 0;
     this.isPlaying = true;
     this.ends.clear();
     if (opts.onEnd) this.ends.set(clip, opts.onEnd);
@@ -99,12 +101,15 @@ class FakeVie {
   /** The clip reaches its end and reports it (as the mixer's "finished" event would). */
   finish(clip = this.currentClip ?? '') {
     this.isPlaying = false;
+    this.currentTime = this.getClip().duration;
     const end = this.ends.get(clip);
     this.ends.delete(clip);
     end?.();
   }
-  showPose(clip: string) {
+  showPose(clip: string, opts: { fade?: number } = {}) {
+    if (clip === 'REST') this.restFades.push(opts.fade);
     this.currentClip = clip;
+    this.currentTime = 0;
     this.isPlaying = false;
   }
   resume(loop: boolean) {
@@ -436,6 +441,24 @@ describe('DeskDirector idle gestures', () => {
     expect(seen.some(([, clip]) => clip === IDLE_KIND_CLIP.bob)).toBe(true);
     expect(seen.some(([, clip]) => clip === IDLE_KIND_CLIP.tilt)).toBe(true);
     expect(seen.some(([, clip]) => clip === 'A07_Idle_Look')).toBe(false);
+  });
+
+  it('a finished blink needs no fade back to REST; a gesture cut short still has one', () => {
+    const { vie, desk } = director({ rules: { idles: true } });
+    vie.finish();
+    vie.restFades = [];
+    vi.advanceTimersByTime(3_000);
+    expect(vie.currentClip).toBe(IDLE_KIND_CLIP.blink);
+    vie.finish();
+    expect(vie.currentClip).toBe(CLIPS.rest);
+    expect(vie.restFades).toEqual([0]);
+
+    vi.advanceTimersByTime(3_000);
+    expect(vie.currentClip).toBe(IDLE_KIND_CLIP.blink);
+    desk.setVisible(false);
+    vie.restFades = [];
+    desk.setVisible(true);
+    expect(vie.restFades).toEqual([0.25]);
   });
 
   it('quiet only blinks and breathes, also while a session waits', () => {

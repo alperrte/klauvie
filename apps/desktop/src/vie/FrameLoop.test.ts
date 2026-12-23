@@ -2,10 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { FrameLoop, type FrameLoopHooks } from './FrameLoop';
 
-/** A hand-driven requestAnimationFrame: frames only run when the test calls `run(time)`. */
+/** Hand-driven browser hooks: timers and frames only run when the test calls `run(time)`. */
 function fakeHooks() {
   let nextId = 1;
+  let now = 0;
+  let wakeUps = 0;
   const queue = new Map<number, (time: number) => void>();
+  const timers = new Map<number, { due: number; cb: () => void }>();
   const hooks: FrameLoopHooks = {
     raf: (cb) => {
       const id = nextId++;
@@ -15,13 +18,30 @@ function fakeHooks() {
     caf: (id) => {
       queue.delete(id);
     },
+    wait: (cb, ms) => {
+      const id = nextId++;
+      timers.set(id, { due: now + ms, cb });
+      return id;
+    },
+    cancelWait: (id) => {
+      timers.delete(id);
+    },
   };
   return {
     hooks,
-    pending: () => queue.size,
+    pending: () => queue.size + timers.size,
+    wakeUps: () => wakeUps,
+    /** The display refreshes at `time`: timers due by then have run before it. */
     run(time: number) {
+      now = time;
+      for (const [id, timer] of [...timers]) {
+        if (timer.due > time) continue;
+        timers.delete(id);
+        timer.cb();
+      }
       const callbacks = [...queue.values()];
       queue.clear();
+      wakeUps += callbacks.length;
       for (const cb of callbacks) cb(time);
     },
   };
@@ -85,6 +105,34 @@ describe('FrameLoop', () => {
     expect(step.mock.calls.length).toBeGreaterThanOrEqual(29);
     expect(step.mock.calls.length).toBeLessThanOrEqual(31);
     expect(loop.scheduled).toBe(true);
+  });
+
+  it('keeps the frame rate on a 240 Hz display without waking on every refresh', () => {
+    const raf = fakeHooks();
+    const step = vi.fn(() => true);
+    const loop = new FrameLoop(step, 30, raf.hooks);
+    loop.request();
+    for (let i = 0; i < 240; i += 1) raf.run(1000 + (i * 1000) / 240);
+    expect(step.mock.calls.length).toBeGreaterThanOrEqual(29);
+    expect(step.mock.calls.length).toBeLessThanOrEqual(31);
+    expect(raf.wakeUps()).toBeLessThan(140);
+  });
+
+  it('leaves no timer behind when it is paused or disposed between two frames', () => {
+    const raf = fakeHooks();
+    const step = vi.fn(() => true);
+    const loop = new FrameLoop(step, 30, raf.hooks);
+    loop.request();
+    raf.run(1000);
+    expect(raf.pending()).toBe(1);
+    loop.pause();
+    expect(raf.pending()).toBe(0);
+    loop.resume();
+    raf.run(2000);
+    loop.dispose();
+    expect(raf.pending()).toBe(0);
+    raf.run(3000);
+    expect(step).toHaveBeenCalledTimes(2);
   });
 
   it('gives the first frame after idle a zero step and caps long stalls', () => {
