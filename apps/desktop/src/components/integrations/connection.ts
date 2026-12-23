@@ -2,6 +2,7 @@
 // "PanelTrust"). Trust (the user's stored approval) and health (the live check) stay two
 // separate inputs: "connected" needs both, and stored trust alone never reads as connected.
 import type {
+  Capability,
   ProviderId,
   Scope,
   TrustCandidateView,
@@ -57,6 +58,18 @@ export function connectionState(
   if (!candidate) return 'notConnected';
   if (candidate.health === 'checking') return 'checking';
   return candidate.health === 'verified' ? 'approvalNeeded' : 'notConnected';
+}
+
+/**
+ * Events a connected approval could add: the contract allows them on the approved surface and
+ * the user has not selected them. They stay unused until the user approves them (AGENTS.md).
+ */
+export function unselectedEvents({ candidate, record, state }: Entry): Capability[] {
+  const surface = record?.surface;
+  if (state !== 'connected' || !candidate || !surface) return [];
+  return candidate.capabilities
+    .filter((option) => option[surface] && !record.selected.includes(option.capability))
+    .map((option) => option.capability);
 }
 
 const key = (provider: ProviderId, id: string) => `${provider}:${id}`;

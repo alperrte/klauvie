@@ -20,6 +20,7 @@ import type {
   SetupPlanView,
   Surface,
   TrustCandidateView,
+  TrustRecordView,
   TrustView,
 } from '../../api/types';
 import { useI18n, type I18n, type MessageKey, type Translate } from '../../i18n';
@@ -35,7 +36,7 @@ import {
   useToast,
 } from '../ui';
 import { surfaceLabel } from '../dashboard/actions';
-import { providerGroups, type ConnectionState, type Entry } from './connection';
+import { providerGroups, unselectedEvents, type ConnectionState, type Entry } from './connection';
 import type { TrustState } from './useTrust';
 
 const CAPABILITY_KEY = {
@@ -108,11 +109,14 @@ function StatePill({ state }: { state: ConnectionState }) {
 
 function ApprovalForm({
   candidate,
+  current,
   busy,
   onApprove,
   onCancel,
 }: {
   candidate: TrustCandidateView;
+  /** The valid approval being updated. Only what it already covers starts selected. */
+  current: TrustRecordView | null;
   busy: boolean;
   onApprove: (surface: Surface, capabilities: Capability[]) => void;
   onCancel: () => void;
@@ -120,8 +124,10 @@ function ApprovalForm({
   const i18n = useI18n();
   const { t } = i18n;
   const id = useId();
-  const [surface, setSurface] = useState<Surface | null>(null);
-  const [chosen, setChosen] = useState<ReadonlySet<Capability>>(new Set());
+  const approvedOn = (value: Surface | null): ReadonlySet<Capability> =>
+    new Set(current && value === current.surface ? current.selected : []);
+  const [surface, setSurface] = useState<Surface | null>(current?.surface ?? null);
+  const [chosen, setChosen] = useState(() => approvedOn(surface));
   const allowed = surface
     ? candidate.capabilities.filter((option) => option[surface]).map((o) => o.capability)
     : [];
@@ -133,7 +139,7 @@ function ApprovalForm({
 
   const choose = (next: Surface) => {
     setSurface(next);
-    setChosen(new Set()); // Nothing is preselected, also after a surface change.
+    setChosen(approvedOn(next)); // Nothing the user has not approved there is ever preselected.
   };
   const toggle = (capability: Capability) =>
     setChosen((current) => {
@@ -360,6 +366,7 @@ function EntryBody({
   const canCheck = candidate !== null && candidate.health !== 'checking';
   const canSetUp = candidate?.health === 'needsRepair' || candidate?.health === 'disconnected';
   const events = eventsLine(t, entry);
+  const addable = unselectedEvents(entry);
 
   const prepareSetup = (kind: SetupKind) => {
     setPlanning(true);
@@ -410,9 +417,18 @@ function EntryBody({
           </div>
         </dl>
       )}
+      {mode === 'idle' && addable.length > 0 && (
+        <p className="intg-note">
+          {t('integrations.addable', {
+            events: addable.map((c) => capabilityLabel(t, c)).join(', '),
+          })}
+          {!canApprove && ` ${t('integrations.addableCheck')}`}
+        </p>
+      )}
       {mode === 'approve' && candidate && canApprove ? (
         <ApprovalForm
           candidate={candidate}
+          current={state === 'connected' ? record : null}
           busy={busy}
           onApprove={approve}
           onCancel={() => setMode('idle')}
@@ -436,6 +452,11 @@ function EntryBody({
               {state === 'reapproval'
                 ? t('integrations.action.reapprove')
                 : t('integrations.action.connect')}
+            </Button>
+          )}
+          {canApprove && addable.length > 0 && (
+            <Button size="sm" variant="primary" disabled={busy} onClick={() => setMode('approve')}>
+              {t('integrations.action.update')}
             </Button>
           )}
           {canSetUp && (

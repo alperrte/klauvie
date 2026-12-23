@@ -368,6 +368,82 @@ describe('Integrations', () => {
     expect(screen.queryByText('Bağlı')).toBeNull();
   });
 
+  const SUBAGENTS_OPEN = [
+    ...candidate().capabilities,
+    { capability: 'subagents', vsCodePanel: true, cli: false },
+  ] as const;
+  const connectedWithNewEvent = (overrides: Partial<TrustCandidateView> = {}) =>
+    trust({
+      records: [
+        record({
+          selected: ['stop', 'claudeWrite', 'claudePermissionRequest', 'claudeAskUserQuestion'],
+          active: ['stop', 'claudeWrite', 'claudePermissionRequest', 'claudeAskUserQuestion'],
+        }),
+      ],
+      candidates: [candidate({ trusted: true, capabilities: [...SUBAGENTS_OPEN], ...overrides })],
+    });
+
+  it('lets a connected approval add an event and never preselects the new one', async () => {
+    const user = userEvent.setup();
+    const { container } = renderScreen(connectedWithNewEvent());
+    expect(await screen.findByText('Bağlı')).toBeVisible();
+    expect(
+      screen.getByText('İzlemediğin olaylar: Alt ajanların başlaması ve bitmesi.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Onayı güncelle…' }));
+
+    const form = screen.getByRole('form', { name: 'Bağlantıyı onayla' });
+    expect(within(form).getByRole('radio', { name: 'VS Code paneli' })).toBeChecked();
+    const added = within(form).getByRole('checkbox', {
+      name: 'Alt ajanların başlaması ve bitmesi',
+    });
+    expect(added).not.toBeChecked();
+    for (const box of within(form).getAllByRole('checkbox'))
+      if (box !== added) expect(box).toBeChecked();
+    await expectNoAxeViolations(container);
+
+    // Another surface is a new declaration: nothing carries over to it.
+    await user.click(within(form).getByRole('radio', { name: 'CLI' }));
+    expect(within(form).queryAllByRole('checkbox')).toHaveLength(0);
+    await user.click(within(form).getByRole('radio', { name: 'VS Code paneli' }));
+
+    await user.click(
+      within(form).getByRole('checkbox', { name: 'Alt ajanların başlaması ve bitmesi' }),
+    );
+    invoke.mockResolvedValueOnce(connectedWithNewEvent());
+    await user.click(within(form).getByRole('button', { name: 'Onayı güncelle' }));
+    expect(invoke).toHaveBeenLastCalledWith('approve_panel_trust', {
+      approval: {
+        provider: 'claude',
+        configurationId: 'cfg-user',
+        surface: 'vsCodePanel',
+        capabilities: [
+          'stop',
+          'claudeWrite',
+          'claudePermissionRequest',
+          'claudeAskUserQuestion',
+          'subagents',
+        ],
+      },
+    });
+  });
+
+  it('offers no approval update without something new or a verified check', async () => {
+    const first = renderScreen(
+      connectedWithNewEvent({ capabilities: [...candidate().capabilities] }),
+    );
+    expect(await screen.findByText('Bağlı')).toBeVisible();
+    expect(screen.queryByText(/İzlemediğin olaylar/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Onayı güncelle…' })).toBeNull();
+    first.unmount();
+    renderScreen(connectedWithNewEvent({ health: 'configured', receiverAuthenticated: true }));
+    expect(
+      await screen.findByText(/İzlemediğin olaylar: Alt ajanların başlaması ve bitmesi/),
+    ).toHaveTextContent('Eklemek için önce bağlantıyı yeniden kontrol et.');
+    expect(screen.queryByRole('button', { name: 'Onayı güncelle…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Yeniden kontrol et' })).toBeEnabled();
+  });
+
   it('shows the silent startup check as checking', async () => {
     invoke.mockResolvedValue(
       trust({
