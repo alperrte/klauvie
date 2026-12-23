@@ -27,7 +27,8 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.back': 'Geri',
   'onboarding.next': 'Devam et',
   'onboarding.failed': 'Bu adım kaydedilemedi. Yeniden dene.',
-  'onboarding.welcome.title': 'Merhaba, ben Vie.',
+  'onboarding.welcome.hello': 'Merhaba,',
+  'onboarding.welcome.name': 'ben Vie.',
   'onboarding.welcome.body':
     'Claude Code ve Codex çalışırken ben gözümü onlardan ayırmam. Sana soru sorduklarında ya da işleri incelemeye hazır olduğunda haber veririm.',
   'onboarding.welcome.start': 'Başlayalım',

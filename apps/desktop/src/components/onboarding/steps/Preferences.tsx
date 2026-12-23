@@ -31,18 +31,16 @@ export function Preferences({ flow, vie }: StepProps) {
 
   return (
     <>
-      <div className="onb-name">
-        <h1 className="onb-title" tabIndex={-1}>
-          {t('onboarding.preferences.title')}
-        </h1>
-        <VieNicknameInput />
+      <h1 className="onb-title" tabIndex={-1}>
+        {t('onboarding.preferences.title')}
+      </h1>
+      <div className="onb-greeting" aria-live="polite">
+        <PaperSlip tone="peach">
+          <PaperSays>{t('onboarding.preferences.greeting', { nickname })}</PaperSays>
+        </PaperSlip>
       </div>
-      <div className="onb-voice">
-        <div aria-live="polite">
-          <PaperSlip tone="peach">
-            <PaperSays>{t('onboarding.preferences.greeting', { nickname })}</PaperSays>
-          </PaperSlip>
-        </div>
+      <div className="onb-talk">
+        <VieNicknameInput />
         <SettingSwitch
           checked={voice}
           onChange={(next) => setVieSettings({ voice: next })}

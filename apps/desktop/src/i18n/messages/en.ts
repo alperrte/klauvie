@@ -28,7 +28,9 @@ export const en = {
   'onboarding.back': 'Back',
   'onboarding.next': 'Continue',
   'onboarding.failed': "This step couldn't be saved. Try again.",
-  'onboarding.welcome.title': "Hi, I'm Vie.",
+  // One sentence, said around Vie: the first half on the left, the second on the right.
+  'onboarding.welcome.hello': 'Hi,',
+  'onboarding.welcome.name': "I'm Vie.",
   'onboarding.welcome.body':
     "While Claude Code and Codex work, I keep an eye on them. I'll let you know when they ask you something or have work ready to review.",
   'onboarding.welcome.start': "Let's go",

@@ -6,7 +6,7 @@ import { PaperSays, PaperSlip } from '../../ui';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
 
-/** Step 1: Vie says hello, and the language is picked before anything has to be read. */
+/** Step 1: Vie stands inside its own greeting. */
 export function Welcome({ flow, vie }: StepProps) {
   const { t } = useI18n();
   const { phase, director } = vie;
@@ -20,20 +20,20 @@ export function Welcome({ flow, vie }: StepProps) {
 
   return (
     <>
-      <div className="onb-hello">
-        <LanguageChoice />
-        <h1 className="onb-title" tabIndex={-1}>
-          {t('onboarding.welcome.title')}
-        </h1>
-        <p className="onb-lead">{t('onboarding.welcome.body')}</p>
-        <StepActions flow={flow} nextLabel={t('onboarding.welcome.start')} />
-      </div>
+      <h1 className="onb-title onb-hello" tabIndex={-1}>
+        <span>{t('onboarding.welcome.hello')}</span> <span>{t('onboarding.welcome.name')}</span>
+      </h1>
       <div className="onb-slogan" lang="en">
         <PaperSlip tone="peach">
           <PaperSays>{t('onboarding.welcome.slogan')}</PaperSays>
         </PaperSlip>
       </div>
-      <p className="onb-floor onb-trust">{t('onboarding.welcome.trust')}</p>
+      <div className="onb-start">
+        <p className="onb-lead">{t('onboarding.welcome.body')}</p>
+        <StepActions flow={flow} nextLabel={t('onboarding.welcome.start')} />
+        <p className="onb-trust">{t('onboarding.welcome.trust')}</p>
+      </div>
+      <LanguageChoice />
     </>
   );
 }
