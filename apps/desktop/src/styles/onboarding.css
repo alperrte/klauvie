@@ -49,13 +49,27 @@
   position: relative;
   display: grid;
   min-height: 100%;
+  /* clip, not hidden: the sticky footer keeps following .onb-main. */
+  overflow: clip;
 }
 .onb-scene .desk-vie {
   grid-area: vie;
   align-self: end;
   justify-self: center;
-  margin: 0;
+  /* The model's feet reach a little below its square. */
+  margin: 0 0 calc(var(--desk-vie-h) * 0.03);
   transform-origin: 50% 100%;
+}
+/* The still image has wide empty edges. This puts its Vie exactly where the 3D one appears. */
+.onb-scene .desk-vie img {
+  position: absolute;
+  bottom: calc(var(--desk-vie-h) * -0.41);
+  left: 50%;
+  width: calc(var(--desk-vie-h) * 1.73);
+  max-width: none;
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 .onb-title {
   margin: 0;
@@ -87,4 +101,117 @@
 }
 .onb-next {
   min-width: 128px;
+}
+
+/* The line Vie stands on. It stays at the window's bottom while a small window scrolls. */
+.onb-floor {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  grid-area: floor;
+  margin: 0;
+  padding: 0 var(--onb-gutter);
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+/* ---------- 1 · Welcome ---------- */
+.onb-scene[data-step='welcome'] {
+  /* With both paws out, Vie is 1.1 times as wide as tall: 42vw keeps the wave in its half. */
+  --desk-vie-h: clamp(300px, min(64vh, 42vw), 660px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  grid-template:
+    'hello vie' minmax(0, 1fr)
+    'floor floor' auto / minmax(0, 1fr) minmax(0, 1fr);
+}
+.onb-hello {
+  position: relative;
+  z-index: 1;
+  grid-area: hello;
+  align-self: center;
+  max-width: 500px;
+  margin-left: var(--onb-gutter);
+  padding: 24px 0 48px;
+}
+.onb-lead {
+  max-width: 44ch;
+  margin: 16px 0 32px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-card-title);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+.onb-hello .onb-next {
+  order: -1;
+}
+/* Its own line under the button, kept free so the failure text moves nothing. */
+.onb-hello .onb-failed {
+  flex-basis: 100%;
+  min-height: 20px;
+}
+.onb-trust {
+  padding-block: 18px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.onb-slogan {
+  z-index: 1;
+  grid-area: vie;
+  align-self: end;
+  justify-self: center;
+  margin-bottom: calc(var(--desk-vie-h) * 1.01);
+  transform: translateX(-62%) rotate(-3deg);
+}
+
+/* Two languages side by side, each in its own words. */
+.onb-language {
+  display: inline-flex;
+  gap: 2px;
+  margin: 0 0 32px;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.onb-language label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.onb-language label:hover {
+  color: var(--text-primary);
+}
+.onb-language label:has(input:checked) {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+.onb-language label:has(input:focus-visible) {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: 2px;
+}
+.onb-language input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@media (max-width: 899.98px) {
+  .onb {
+    --onb-gutter: 32px;
+  }
+  .onb-lead {
+    margin: 12px 0 24px;
+  }
+  .onb-language {
+    margin-bottom: 20px;
+  }
 }

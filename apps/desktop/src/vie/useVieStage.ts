@@ -101,7 +101,7 @@ export function useVieStage({ mood, eggs = true }: VieStageOptions): VieStageHan
     };
     const observer = new ResizeObserver(() => director.current?.layout());
 
-    VieRenderer.create({ container, modelUrl })
+    VieRenderer.create({ container, modelUrl, compileFirst: true })
       .then((created) => {
         if (cancelled) {
           created.dispose();

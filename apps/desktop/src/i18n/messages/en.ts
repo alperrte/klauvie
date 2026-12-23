@@ -27,6 +27,13 @@ export const en = {
   'onboarding.skipStep': 'Skip for now',
   'onboarding.back': 'Back',
   'onboarding.failed': "This step couldn't be saved. Try again.",
+  'onboarding.welcome.title': "Hi, I'm Vie.",
+  'onboarding.welcome.body':
+    "While Claude Code and Codex work, I keep an eye on them. I'll let you know when they ask you something or have work ready to review.",
+  'onboarding.welcome.start': "Let's go",
+  'onboarding.welcome.trust': 'No account needed. Your data stays on this computer.',
+  // The brand's official slogan: English in every language (BRAND_IDENTITY §1).
+  'onboarding.welcome.slogan': 'Your little coding buddy.',
 
   // ---- language selector (header)
   'language.label': 'Language',

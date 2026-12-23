@@ -6,6 +6,7 @@ import { useVieStage, type VieStageHandle } from '../../vie/useVieStage';
 import { BrandMark, Button } from '../ui';
 import { OnboardingVie } from './OnboardingVie';
 import { ProgressMark } from './ProgressMark';
+import { Welcome } from './steps/Welcome';
 import { useOnboarding, type OnboardingFlow } from './useOnboarding';
 
 export interface StepProps {
@@ -13,7 +14,9 @@ export interface StepProps {
   vie: VieStageHandle;
 }
 
-const SCREENS: Partial<Record<OnboardingStep, ComponentType<StepProps>>> = {};
+const SCREENS: Partial<Record<OnboardingStep, ComponentType<StepProps>>> = {
+  welcome: Welcome,
+};
 
 export interface OnboardingProps {
   /** The setup has nothing to show any more. Its stored progress is kept. */
