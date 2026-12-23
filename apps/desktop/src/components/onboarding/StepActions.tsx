@@ -7,10 +7,17 @@ export interface StepActionsProps {
   /** Names what the main button does on this step. */
   nextLabel: string;
   skippable?: boolean;
+  /** Something on this step is still missing: it can only be skipped, never counted as done. */
+  unfinished?: boolean;
 }
 
 /** A step's way on, with the way back and around it where the step has one. */
-export function StepActions({ flow, nextLabel, skippable = false }: StepActionsProps) {
+export function StepActions({
+  flow,
+  nextLabel,
+  skippable = false,
+  unfinished = false,
+}: StepActionsProps) {
   const { t } = useI18n();
   return (
     <div className="onb-actions">
@@ -22,13 +29,17 @@ export function StepActions({ flow, nextLabel, skippable = false }: StepActionsP
       <p className="onb-failed" role="status">
         {flow.failed ? t('onboarding.failed') : null}
       </p>
-      {skippable ? (
+      {skippable && !unfinished ? (
         <Button variant="ghost" onClick={flow.skipStep}>
           {t('onboarding.skipStep')}
         </Button>
       ) : null}
-      <Button variant="primary" className="onb-next" onClick={flow.next}>
-        {nextLabel}
+      <Button
+        variant="primary"
+        className="onb-next"
+        onClick={unfinished ? flow.skipStep : flow.next}
+      >
+        {unfinished ? t('onboarding.skipStep') : nextLabel}
       </Button>
     </div>
   );

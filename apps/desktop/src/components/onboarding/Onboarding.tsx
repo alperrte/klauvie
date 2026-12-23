@@ -6,7 +6,10 @@ import { useVieStage, type VieStageHandle } from '../../vie/useVieStage';
 import { BrandMark, Button } from '../ui';
 import { OnboardingVie } from './OnboardingVie';
 import { ProgressMark } from './ProgressMark';
+import { Connections } from './steps/Connections';
 import { Preferences } from './steps/Preferences';
+import { ProviderApproval } from './steps/ProviderApproval';
+import { Providers } from './steps/Providers';
 import { Welcome } from './steps/Welcome';
 import { useOnboarding, type OnboardingFlow } from './useOnboarding';
 
@@ -18,6 +21,9 @@ export interface StepProps {
 const SCREENS: Partial<Record<OnboardingStep, ComponentType<StepProps>>> = {
   welcome: Welcome,
   preferences: Preferences,
+  providers: Providers,
+  connections: Connections,
+  providerApproval: ProviderApproval,
 };
 
 export interface OnboardingProps {
