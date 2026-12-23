@@ -345,6 +345,178 @@
   padding-block: 12px;
 }
 
+/* ---------- 3 · Providers ---------- */
+/* Vie stands on the board that shows what it found: the question on its left, its answer on the
+   right, both tools under its feet. */
+.onb-scene[data-step='providers'] {
+  --desk-vie-h: clamp(176px, min(42vh, 30vw, 100vh - 384px), 480px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  --onb-side: clamp(216px, 27vw, 400px);
+  grid-template:
+    '. . .' minmax(8px, 1fr)
+    'intro vie found' auto
+    'board board board' auto
+    '. . .' minmax(8px, 1fr)
+    'floor floor floor' auto / var(--onb-side) calc(var(--desk-vie-h) * 1.1) var(--onb-side);
+  column-gap: clamp(12px, 2vw, 32px);
+  justify-content: center;
+  font-size: var(--font-size-base);
+}
+.onb-intro {
+  z-index: 1;
+  grid-area: intro;
+  align-self: end;
+  padding-bottom: clamp(16px, 4vh, 48px);
+}
+.onb-intro .onb-title {
+  font-size: clamp(28px, min(3vw, 5.4vh), 48px);
+  text-align: left;
+}
+.onb-intro p {
+  margin: 12px 0 0;
+  color: var(--text-secondary);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.onb-found {
+  z-index: 1;
+  grid-area: found;
+  align-self: end;
+  justify-self: start;
+  margin-bottom: calc(var(--desk-vie-h) * 0.42);
+  transform: rotate(2deg);
+}
+.onb-found .paper-says {
+  font-size: var(--font-size-card-title);
+  text-wrap: balance;
+}
+.onb-board {
+  z-index: 1;
+  grid-area: board;
+  border: 1px solid var(--border);
+  border-top: 3px solid var(--status-review);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+}
+.onb-tools {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.onb-tool {
+  position: relative;
+  padding: clamp(12px, 2vh, 24px) 24px;
+}
+.onb-tool + .onb-tool {
+  border-left: 1px solid var(--border);
+}
+.onb-tool:hover {
+  background: var(--hover);
+}
+.onb-tool:has(input:checked) {
+  background: color-mix(in srgb, var(--status-review) 12%, var(--background));
+}
+.onb-tool:has(input:focus-visible) {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: -4px;
+}
+.onb-tool input {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.onb-tool-name {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  font-size: var(--font-size-card-title);
+  font-weight: 700;
+}
+.onb-check {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: auto;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 6px;
+  color: transparent;
+}
+input:checked ~ .onb-tool-name .onb-check {
+  border-color: var(--status-review);
+  background: var(--status-review);
+  color: var(--background);
+}
+.onb-board dl {
+  margin: 0;
+}
+.onb-fact {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 28px;
+}
+/* Under the tool's name, not under its mark; the answers share one edge. */
+.onb-tool .onb-fact {
+  padding-left: 52px;
+}
+.onb-tool dt {
+  flex: 0 0 9em;
+}
+.onb-fact dt {
+  color: var(--text-secondary);
+}
+.onb-fact dd {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.onb-fact svg {
+  flex: none;
+}
+.onb-fact[data-tone='good'] svg {
+  color: var(--status-success);
+}
+.onb-fact[data-tone='care'] svg {
+  color: var(--status-warning);
+}
+.onb-fact[data-tone='none'] dd {
+  color: var(--text-secondary);
+}
+/* What both tools share: the editor, its bridge, and another look. */
+.onb-around {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 24px;
+  padding: 4px 10px 4px 24px;
+  border-top: 1px solid var(--border);
+}
+.onb-around dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 32px;
+}
+.onb-scan-error {
+  flex: 1;
+  margin: 0;
+  color: var(--status-error);
+  font-size: var(--font-size-sm);
+}
+
 /* A big window gets a bigger group, not the same one with more space in it. */
 @media (min-width: 1600px) and (min-height: 900px) {
   .onb {

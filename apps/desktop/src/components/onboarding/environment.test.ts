@@ -1,0 +1,78 @@
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import type { EnvironmentView, HookPresence } from '../../api/types';
+import { hookPresence, isFound } from './findings';
+import {
+  parseProviderChoice,
+  PROVIDER_CHOICE_KEY,
+  setProviderChoice,
+  useProviderChoice,
+} from './providerChoice';
+
+const environment = (
+  hooks: HookPresence[],
+  patch: Partial<EnvironmentView> = {},
+): EnvironmentView => ({
+  claudeCode: 'notFound',
+  claudeCodeExtension: 'notFound',
+  codex: 'found',
+  codexExtension: 'notFound',
+  vsCode: 'notFound',
+  bridge: 'missing',
+  configurations: hooks.map((item, index) => ({
+    provider: 'claude',
+    configurationId: String(index),
+    scope: 'user',
+    hooks: item,
+  })),
+  unreadable: [],
+  ...patch,
+});
+
+describe('findings', () => {
+  it('counts a provider that lives only in VS Code as found', () => {
+    const view = environment([], { claudeCodeExtension: 'found' });
+    expect(isFound(view, 'claude')).toBe(true);
+    expect(isFound(environment([]), 'claude')).toBe(false);
+    expect(isFound(environment([], { claudeCode: 'undetermined' }), 'claude')).toBe(false);
+  });
+
+  it('lets the configuration that needs care speak for the provider', () => {
+    expect(hookPresence(environment(['absent', 'installed']), 'claude')).toBe('installed');
+    expect(hookPresence(environment(['installed', 'broken']), 'claude')).toBe('broken');
+    expect(hookPresence(environment(['installed']), 'codex')).toBe('absent');
+  });
+
+  it('does not call a hook absent where a folder could not be read', () => {
+    const unreadable = { unreadable: ['claude'] } satisfies Partial<EnvironmentView>;
+    expect(hookPresence(environment(['absent'], unreadable), 'claude')).toBe('unreadable');
+    expect(hookPresence(environment(['installed'], unreadable), 'claude')).toBe('installed');
+  });
+});
+
+describe('provider choice', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    setProviderChoice([]);
+    window.localStorage.clear();
+  });
+
+  it('tells "nothing picked yet" from "none", and drops what it does not know', () => {
+    expect(parseProviderChoice(null)).toBeNull();
+    expect(parseProviderChoice('{broken')).toBeNull();
+    expect(parseProviderChoice('"claude"')).toBeNull();
+    expect(parseProviderChoice('[]')).toEqual([]);
+    expect(parseProviderChoice('["codex","other",7,"claude"]')).toEqual(['claude', 'codex']);
+  });
+
+  it('keeps the choice of this run when it cannot be stored', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    const { result } = renderHook(() => useProviderChoice());
+    act(() => setProviderChoice(['codex']));
+    expect(result.current).toEqual(['codex']);
+    expect(window.localStorage.getItem(PROVIDER_CHOICE_KEY)).toBeNull();
+  });
+});

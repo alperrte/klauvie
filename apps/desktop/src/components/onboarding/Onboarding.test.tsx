@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { OnboardingStep } from '../../api/types';
+import type { AppError, EnvironmentView, OnboardingStep } from '../../api/types';
 import { setLanguagePreference } from '../../i18n';
 import { expectNoAxeViolations } from '../../test/axe';
 import { DEFAULT_VIE_SETTINGS, getVieSettings, setVieSettings } from '../../vie/settings';
 import type { VieStageHandle, VieStagePhase } from '../../vie/useVieStage';
+import { PROVIDER_CHOICE_KEY } from './providerChoice';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -31,6 +32,27 @@ vi.mock('../../vie/useVieStage', async () => {
 
 const { Onboarding } = await import('./Onboarding');
 
+const BOTH: EnvironmentView = {
+  claudeCode: 'found',
+  claudeCodeExtension: 'notFound',
+  codex: 'found',
+  codexExtension: 'notFound',
+  vsCode: 'found',
+  bridge: 'missing',
+  configurations: [
+    { provider: 'claude', configurationId: 'c', scope: 'user', hooks: 'installed' },
+    { provider: 'codex', configurationId: 'x', scope: 'user', hooks: 'absent' },
+  ],
+  unreadable: [],
+};
+const NO_CLAUDE = { claudeCode: 'notFound', claudeCodeExtension: 'notFound' } as const;
+const NO_CODEX = { codex: 'notFound', codexExtension: 'notFound' } as const;
+
+/** What the next scans answer. */
+let environment: Partial<EnvironmentView> | AppError;
+const scans = () => invoke.mock.calls.filter(([command]) => command === 'environment').length;
+const choice = () => window.localStorage.getItem(PROVIDER_CHOICE_KEY);
+
 const view = (step: OnboardingStep) => ({
   status: 'inProgress',
   step,
@@ -41,6 +63,11 @@ const view = (step: OnboardingStep) => ({
 async function open(step: OnboardingStep, after?: OnboardingStep) {
   invoke.mockImplementation((command: string) => {
     if (command === 'onboarding') return Promise.resolve(view(step));
+    if (command === 'environment') {
+      return 'kind' in environment
+        ? Promise.reject(environment)
+        : Promise.resolve({ ...BOTH, ...environment });
+    }
     return after ? Promise.resolve(view(after)) : Promise.reject({ kind: 'storage' });
   });
   const onClose = vi.fn();
@@ -54,11 +81,16 @@ const press = (name: string) =>
     fireEvent.click(screen.getByRole('button', { name }));
   });
 
+const expectSent = (kind: 'advance' | 'skipStep', from: OnboardingStep) =>
+  expect(invoke).toHaveBeenCalledWith('change_onboarding', { change: { kind, from } });
+
 beforeEach(() => {
   invoke.mockReset();
   director.react.mockReset();
   director.demo.mockReset();
   stage.phase = 'ready';
+  environment = {};
+  window.localStorage.removeItem(PROVIDER_CHOICE_KEY);
   setVieSettings(DEFAULT_VIE_SETTINGS);
 });
 
@@ -145,12 +177,107 @@ describe('Preferences', () => {
   });
 
   it('skips only this step, and closes when the next one has no screen yet', async () => {
-    const { onClose } = await open('preferences', 'providers');
+    const { onClose } = await open('providers', 'connections');
     await press('Şimdilik geç');
-    expect(invoke).toHaveBeenCalledWith('change_onboarding', {
-      change: { kind: 'skipStep', from: 'preferences' },
-    });
+    expectSent('skipStep', 'providers');
+    expect(choice()).toBeNull();
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+});
+
+describe('Providers', () => {
+  const claude = () => screen.getByRole('checkbox', { name: 'Claude Code' });
+  const codex = () => screen.getByRole('checkbox', { name: 'Codex' });
+
+  it('shows what was found, never as connected, and picks what is there', async () => {
+    environment = NO_CODEX;
+    await open('providers', 'providers');
+    expect(screen.getByText('Claude Code burada!')).toBeInTheDocument();
+    expect(claude()).toBeChecked();
+    expect(claude()).toHaveAccessibleDescription(
+      'Program Bulundu VS Code eklentisi Bulunamadı Klauvie hook’u Eklenmiş',
+    );
+    expect(codex()).not.toBeChecked();
+    expect(screen.queryByText('Bağlı')).not.toBeInTheDocument();
+    await press('Devam et');
+    expect(choice()).toBe('["claude"]');
+    expectSent('advance', 'providers');
+  });
+
+  it('keeps a changed selection and brings it back', async () => {
+    const { unmount } = await open('providers');
+    expect(claude()).toBeChecked();
+    expect(codex()).toBeChecked();
+    fireEvent.click(claude());
+    expect(choice()).toBe('["codex"]');
+    unmount();
+    await open('providers');
+    expect(claude()).not.toBeChecked();
+    expect(codex()).toBeChecked();
+  });
+
+  it('says when nothing was found, and can only be skipped until something is picked', async () => {
+    environment = { ...NO_CLAUDE, ...NO_CODEX, vsCode: 'notFound', configurations: [] };
+    await open('providers', 'providers');
+    expect(screen.getByText(/Henüz ikisini de bulamadım/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Devam et' })).not.toBeInTheDocument();
+    fireEvent.click(codex());
+    expect(screen.getByRole('button', { name: 'Devam et' })).toBeInTheDocument();
+    fireEvent.click(codex());
+    await press('Şimdilik geç');
+    expectSent('skipStep', 'providers');
+  });
+
+  it('never calls something it could not look at "not found"', async () => {
+    environment = {
+      claudeCode: 'undetermined',
+      claudeCodeExtension: 'undetermined',
+      codex: 'undetermined',
+      codexExtension: 'undetermined',
+      vsCode: 'undetermined',
+      bridge: 'undetermined',
+      configurations: [],
+      unreadable: ['claude', 'codex'],
+    };
+    await open('providers');
+    expect(screen.getByText(/Her yere bakamadım/)).toBeInTheDocument();
+    expect(screen.getAllByText('Belirlenemedi')).toHaveLength(6);
+    expect(screen.getAllByText('Okunamadı')).toHaveLength(2);
+    expect(screen.queryByText('Bulunamadı')).not.toBeInTheDocument();
+  });
+
+  it('says why a scan failed, logs only its kind and can look again', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    environment = { kind: 'timeout' };
+    await open('providers');
+    expect(screen.getByText('Yanıt zamanında gelmedi. Yeniden dene.')).toBeInTheDocument();
+    expect(log.mock.calls).toEqual([['Klauvie could not look at the environment: timeout']]);
+    log.mockRestore();
+    environment = {};
+    await press('Yeniden tara');
+    expect(screen.getByText('İkisi de burada!')).toBeInTheDocument();
+    await press('Yeniden tara');
+    expect(screen.getByText('Yeniden baktım, değişen bir şey yok.')).toBeInTheDocument();
+  });
+
+  it('scans once per request, and Vie thinks only while it runs', async () => {
+    await open('providers');
+    expect(scans()).toBe(1);
+    expect(director.react).toHaveBeenLastCalledWith(['A07_Idle_Look']);
+    let answer: (view: EnvironmentView) => void = () => {};
+    invoke.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await press('Yeniden tara');
+    await press('Yeniden tara');
+    expect(scans()).toBe(2);
+    expect(screen.getByText('Bir bakayım…')).toBeInTheDocument();
+    expect(director.react).toHaveBeenLastCalledWith([
+      'A04_Thinking_In',
+      'A04_Thinking_Hold',
+      'A04_Thinking_Out',
+    ]);
+    await act(async () => answer({ ...BOTH, ...NO_CLAUDE }));
+    expect(screen.getByText('Codex burada!')).toBeInTheDocument();
+    expect(director.react).toHaveBeenLastCalledWith(['A07_Idle_Look']);
   });
 });
 
@@ -160,6 +287,8 @@ describe('accessibility', () => {
     ['welcome', 'en'],
     ['preferences', 'tr'],
     ['preferences', 'en'],
+    ['providers', 'tr'],
+    ['providers', 'en'],
   ] as const)('%s has no axe violations in %s', async (step, language) => {
     setLanguagePreference(language);
     const { container } = await open(step);

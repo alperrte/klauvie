@@ -7,6 +7,7 @@ import { BrandMark, Button } from '../ui';
 import { OnboardingVie } from './OnboardingVie';
 import { ProgressMark } from './ProgressMark';
 import { Preferences } from './steps/Preferences';
+import { Providers } from './steps/Providers';
 import { Welcome } from './steps/Welcome';
 import { useOnboarding, type OnboardingFlow } from './useOnboarding';
 
@@ -18,6 +19,7 @@ export interface StepProps {
 const SCREENS: Partial<Record<OnboardingStep, ComponentType<StepProps>>> = {
   welcome: Welcome,
   preferences: Preferences,
+  providers: Providers,
 };
 
 export interface OnboardingProps {
