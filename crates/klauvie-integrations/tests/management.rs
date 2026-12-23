@@ -81,7 +81,7 @@ fn discovery_queries_only_expected_directories_and_deduplicates() {
         ],
         ..Default::default()
     };
-    let found = discover(&input);
+    let found = discover(&input).configurations;
     assert_eq!(found.len(), 3);
     assert!(found.contains(&config));
     assert!(!config.hooks_path().exists());

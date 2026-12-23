@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{Action, Configuration, HookError, HookPlan, PanelDelivery, storage::read_optional};
+use crate::{Configuration, HookError, HookState, PanelDelivery, storage::read_optional};
 
 static ACTIVE_CHECKS: AtomicUsize = AtomicUsize::new(0);
 const MAX_CHECKS: usize = 8;
@@ -22,6 +22,7 @@ pub enum ConnectionHealth {
     Verified,
     NeedsRepair,
     Unknown,
+    /// The configuration has no Klauvie hook at all.
     Disconnected,
 }
 
@@ -192,31 +193,26 @@ fn inspect(
     evidence: Option<ConnectionEvidence>,
 ) -> HealthReport {
     let path = config.hooks_path();
-    let before = match read_optional(&path) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return report(ConnectionHealth::Disconnected),
-        Err(HookError::Io(_)) => return report(ConnectionHealth::Unknown),
-        Err(_) => return report(ConnectionHealth::NeedsRepair),
-    };
-    match HookPlan::prepare(config, Action::Repair, forwarder, overlapping) {
-        Ok(plan) if !plan.changes_file() || plan.renews_only_time_limit() => {
-            let verified = evidence.is_some_and(|proof| {
-                proof.path == path && proof.fingerprint == blake3::hash(&before)
-            }) && matches!(read_optional(&path), Ok(Some(after)) if after == before);
+    let before = read_optional(&path).ok().flatten();
+    match HookState::read(config, forwarder, overlapping) {
+        HookState::Absent => report(ConnectionHealth::Disconnected),
+        HookState::Unreadable => report(ConnectionHealth::Unknown),
+        HookState::Broken => report(ConnectionHealth::NeedsRepair),
+        HookState::Installed {
+            time_limit_outdated,
+        } => {
+            let unchanged =
+                |before: &[u8]| matches!(read_optional(&path), Ok(Some(after)) if after == before);
+            let verified = evidence.zip(before).is_some_and(|(proof, before)| {
+                proof.path == path
+                    && proof.fingerprint == blake3::hash(&before)
+                    && unchanged(&before)
+            });
             HealthReport {
                 provider_review_may_be_required: !verified,
-                time_limit_outdated: plan.renews_only_time_limit(),
+                time_limit_outdated,
                 ..report(ConnectionHealth::Configured)
             }
         }
-        Ok(_)
-        | Err(
-            HookError::InvalidSettings
-            | HookError::InvalidForwarder
-            | HookError::ConflictingHook
-            | HookError::UnsafePath
-            | HookError::UnsafePermissions,
-        ) => report(ConnectionHealth::NeedsRepair),
-        Err(_) => report(ConnectionHealth::Unknown),
     }
 }

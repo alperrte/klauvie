@@ -35,7 +35,7 @@ const PROGRAM: &str = "bin/windows-x86_64/codex.exe";
 const PROGRAM: &str = "bin/windows-aarch64/codex.exe";
 #[cfg(not(windows))]
 const PROGRAM: &str = "bin/codex";
-const EXTENSION: &str = "openai.chatgpt-";
+pub(crate) const EXTENSION: &str = "openai.chatgpt-";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CodexReading {

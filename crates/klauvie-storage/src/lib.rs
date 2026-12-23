@@ -11,6 +11,7 @@ mod maintenance;
 mod migrations;
 mod notification_content;
 mod notifications;
+mod onboarding;
 mod privacy;
 mod sessions;
 mod settings;

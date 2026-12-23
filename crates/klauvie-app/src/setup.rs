@@ -101,17 +101,12 @@ impl Setup {
         forwarder: &std::path::Path,
     ) -> Result<SetupPlanView, AppError> {
         self.pending = None;
-        let overlapping: Vec<Configuration> = discovered
-            .iter()
-            .filter(|other| other.provider == configuration.provider && **other != configuration)
-            .cloned()
-            .collect();
         let plan = match kind {
             SetupKind::RepairHooks => Plan::Hooks(HookPlan::prepare(
                 &configuration,
                 Action::Repair,
                 forwarder,
-                &overlapping,
+                &configuration.overlapping(discovered),
             )?),
             SetupKind::InstallStatusLine => Plan::StatusLine(StatusLinePlan::prepare(
                 &configuration,

@@ -71,15 +71,10 @@ impl TrustChecks {
         let evidence = host.panel_delivery(&configuration).and_then(|delivery| {
             ConnectionEvidence::from_confirmed_panel_delivery(&configuration, delivery).ok()
         });
-        let overlapping = discovered
-            .iter()
-            .filter(|other| other.provider == configuration.provider && **other != configuration)
-            .cloned()
-            .collect();
         let check = HealthCheck::start(
             configuration.clone(),
             forwarder(),
-            overlapping,
+            configuration.overlapping(discovered),
             evidence,
             CHECK_BUDGET,
             probe_receiver,
@@ -196,6 +191,7 @@ pub fn discover_configurations<'a>(
         explicit: Vec::new(),
         projects,
     })
+    .configurations
 }
 
 fn env_dir(name: &str) -> Option<PathBuf> {

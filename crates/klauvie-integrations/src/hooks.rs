@@ -227,6 +227,44 @@ impl HookPlan {
     }
 }
 
+/// What one configuration file says about Klauvie's hooks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HookState {
+    /// Not a single Klauvie hook, whatever else the file has.
+    Absent,
+    /// Every hook is there. An approved repair may still renew their time limit.
+    Installed { time_limit_outdated: bool },
+    /// Some are missing, outdated, changed or doubled, or the settings are not valid.
+    Broken,
+    /// The file could not be read, so nothing is known about it.
+    Unreadable,
+}
+
+impl HookState {
+    /// Reads only.
+    pub fn read(
+        configuration: &Configuration,
+        forwarder: &Path,
+        overlapping: &[Configuration],
+    ) -> Self {
+        // Another configuration's hooks do not count as this one's, so this comes first.
+        let own = read_optional(&configuration.hooks_path())
+            .and_then(|contents| contains_managed(&parse_json(contents.as_deref())?));
+        let plan = match own {
+            Ok(false) => return Self::Absent,
+            Ok(true) => HookPlan::prepare(configuration, Action::Repair, forwarder, overlapping),
+            Err(error) => Err(error),
+        };
+        match plan {
+            Ok(plan) if !plan.changes_file() || plan.renews_only_time_limit() => Self::Installed {
+                time_limit_outdated: plan.renews_only_time_limit(),
+            },
+            Err(HookError::Io(_)) => Self::Unreadable,
+            Ok(_) | Err(_) => Self::Broken,
+        }
+    }
+}
+
 pub(crate) fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
     let value = match bytes {
         Some(bytes) => serde_json::from_slice(bytes).map_err(|_| HookError::InvalidSettings)?,

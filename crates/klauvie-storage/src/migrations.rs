@@ -5,7 +5,7 @@ use rusqlite::{
     backup::{Backup, StepResult},
 };
 
-use crate::{Result, StorageError, db, privacy};
+use crate::{Result, StorageError, db, onboarding, privacy};
 
 #[cfg(test)]
 mod regressions;
@@ -26,6 +26,10 @@ const V11: &str = include_str!("../migrations/011_claude_account_limits.sql");
 /// predates this state, and rebuilding that table would touch every table that refers to it.
 /// (Kept here, not in the file: `verify_schema` compares statements that start with `CREATE`.)
 const V12: &str = include_str!("../migrations/012_session_stops.sql");
+/// Adds the first-setup progress as "not required": whoever has a database to upgrade already uses
+/// Klauvie. `migrate` corrects the row when it creates the database itself.
+const V13: &str = include_str!("../migrations/013_onboarding.sql");
+const ONBOARDING_VERSION: i64 = 13;
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -76,6 +80,10 @@ const MIGRATIONS: &[Migration] = &[
         sql: V12,
         verify: verify_v12,
     },
+    Migration {
+        sql: V13,
+        verify: verify_v13,
+    },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
 
@@ -120,6 +128,12 @@ fn migrate(connection: &mut Connection, path: &Path, migrations: &[Migration]) -
     for (index, migration) in migrations.iter().enumerate().skip(version as usize) {
         let current = index as i64 + 1;
         apply(&tx, current, migration.sql)
+            .and_then(|()| {
+                if version == 0 && current == ONBOARDING_VERSION {
+                    onboarding::mark_new_installation(&tx)?;
+                }
+                Ok(())
+            })
             .and_then(|()| validate(&tx, migrations).map(|_| ()))
             .map_err(|cause| StorageError::Migration {
                 version: current,
@@ -243,6 +257,13 @@ fn verify_v12(connection: &Connection) -> Result<()> {
     verify_schema(
         connection,
         &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}\n{V11}\n{V12}"),
+    )
+}
+
+fn verify_v13(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}\n{V11}\n{V12}\n{V13}"),
     )
 }
 
