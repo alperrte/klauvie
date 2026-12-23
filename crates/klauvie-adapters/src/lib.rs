@@ -6,10 +6,12 @@ use klauvie_domain::{
 use serde::{Deserialize, Serialize};
 
 mod agents;
+mod app_server;
 mod content;
 mod normalize;
 mod status;
 mod wire;
+pub use app_server::{Call, CodexLimit, Incoming, MAX_REPLY_BYTES, Reply, parse_incoming};
 pub use normalize::normalize_observation;
 pub use status::{
     MAX_STATUS_BYTES, StatusLimit, StatusReport, decode_previous_command, decode_status,

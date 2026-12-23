@@ -3,7 +3,7 @@ use std::{
     io,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use klauvie_core::{
@@ -265,6 +265,28 @@ impl EventCoordinator {
             .registry
             .get(key)
             .map(|snapshot| snapshot.session.clone())
+    }
+
+    /// The provider's sessions, the most recently seen first, with the time of their last event.
+    pub fn recent_sessions(
+        &self,
+        provider: Provider,
+        limit: usize,
+    ) -> Vec<(SessionKey, SystemTime)> {
+        let mut sessions: Vec<_> = self
+            .shared
+            .lock()
+            .registry
+            .sessions()
+            .filter(|snapshot| snapshot.session.key.provider == provider)
+            .map(|snapshot| {
+                let session = snapshot.session;
+                (session.key.clone(), session.last_seen_at)
+            })
+            .collect();
+        sessions.sort_unstable_by_key(|(_, seen)| std::cmp::Reverse(*seen));
+        sessions.truncate(limit);
+        sessions
     }
 
     pub fn next_notification(&self) -> Option<NotificationEvent> {

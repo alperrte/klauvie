@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod codex_server;
 mod contract;
 mod coordinator;
 mod discovery;
@@ -10,6 +11,9 @@ mod runtime;
 mod status_line;
 mod storage;
 
+pub use codex_server::{
+    CodexRead, CodexReadError, CodexReading, MAX_CODEX_TITLES, NoCodexLimits, find_codex_program,
+};
 pub use contract::{
     CAPABILITY_CONTRACT_VERSION, PanelSurface, allowed_capabilities, production_allowed,
 };

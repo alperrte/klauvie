@@ -17,8 +17,9 @@ use std::{
 
 use klauvie_domain::{Provider, SessionKey, SessionName};
 use klauvie_integrations::{
-    Configuration, Launch, MaintenanceAction, MaintenanceResult, PanelCapability, PipelineError,
-    RuntimeError, RuntimeHost, ShutdownOutcome, SilentPendingSummary,
+    CodexReadError, CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult,
+    PanelCapability, PipelineError, RuntimeError, RuntimeHost, ShutdownOutcome,
+    SilentPendingSummary,
 };
 use klauvie_storage::{
     BulkAction, BulkTarget, DashboardSection, ForgetScope, MAX_OVERVIEW_WINDOW,
@@ -26,6 +27,7 @@ use klauvie_storage::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+mod codex;
 mod popups;
 
 use crate::{
@@ -115,6 +117,9 @@ pub struct ServiceConfig {
     pub maintenance_timeout: Duration,
     /// Revision changes within this window produce one change event.
     pub revision_debounce: Duration,
+    /// Ask the installed Codex for its limits and titles. Off by default, so only the desktop
+    /// application ever starts another program.
+    pub read_codex: bool,
 }
 
 impl Default for ServiceConfig {
@@ -123,6 +128,7 @@ impl Default for ServiceConfig {
             read_timeout: Duration::from_secs(5),
             maintenance_timeout: Duration::from_secs(10),
             revision_debounce: Duration::from_millis(16),
+            read_codex: false,
         }
     }
 }
@@ -741,6 +747,8 @@ enum Event {
     RevisionChanged(bool),
     Flush,
     PopupWake,
+    CodexDue,
+    CodexDone(Result<CodexReading, CodexReadError>),
 }
 
 struct Actor {
@@ -779,6 +787,7 @@ struct Actor {
     folder_requests: HashMap<SessionKey, Instant>,
     checks: TrustChecks,
     setup: Setup,
+    codex: codex::Codex,
 }
 
 /// The session whose drawer was read last and the size of its two lists.
@@ -818,6 +827,7 @@ impl Actor {
             folder_requests: HashMap::new(),
             checks: TrustChecks::default(),
             setup: Setup::default(),
+            codex: codex::Codex::default(),
         }
     }
 
@@ -834,6 +844,7 @@ impl Actor {
                 break;
             }
             let popup_at = self.popup_wake();
+            let codex_at = self.codex.wake();
             let event = match backlog.pop_front() {
                 Some(envelope) => Event::Request(envelope),
                 None => {
@@ -842,6 +853,8 @@ impl Actor {
                         _ = stop.changed() => Event::Stop,
                         () = sleep_until(flush_at) => Event::Flush,
                         () = sleep_until(popup_at) => Event::PopupWake,
+                        outcome = self.codex.finished() => Event::CodexDone(outcome),
+                        () = sleep_until(codex_at) => Event::CodexDue,
                         changed = revision_changed(self.revisions.as_mut()) => {
                             Event::RevisionChanged(changed)
                         }
@@ -854,11 +867,14 @@ impl Actor {
                 Event::Flush => {
                     flush_at = None;
                     self.emit_revision();
+                    self.codex_observe();
                     if interruptible(&mut stop, self.sync_popups()).await.is_none() {
                         break;
                     }
                 }
                 Event::PopupWake => self.popup_tick(),
+                Event::CodexDue => self.codex_start(),
+                Event::CodexDone(outcome) => self.codex_done(outcome),
                 Event::RevisionChanged(true) => {
                     flush_at.get_or_insert_with(|| {
                         tokio::time::Instant::now() + self.config.revision_debounce
@@ -1012,6 +1028,7 @@ impl Actor {
                 // approved configurations again now, silently and read-only.
                 let discovered = self.discovered();
                 self.verify_approved(&discovered);
+                self.codex_approval_changed(true);
             }
             Ok(Launch::FocusExistingInstance) => self.unavailable = AppError::AlreadyRunning,
             Err(_) => self.unavailable = AppError::RuntimeUnavailable,
@@ -1528,6 +1545,7 @@ impl Actor {
         )
         .await
         .map_err(|_| AppError::Timeout)??;
+        self.codex_approval_changed(false);
         self.trust_view(&discovered)
     }
 
@@ -1544,6 +1562,7 @@ impl Actor {
             .await
             .map_err(|_| AppError::Timeout)??;
         self.checks.forget(provider, &id);
+        self.codex_approval_changed(false);
         if !removed {
             return Err(AppError::NotFound);
         }

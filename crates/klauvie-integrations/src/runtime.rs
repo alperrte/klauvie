@@ -460,6 +460,21 @@ impl RuntimeHost {
         self.running.as_ref()?.receiver.coordinator().session(key)
     }
 
+    /// Known sessions of a provider, the most recently seen first. Empty when the runtime is
+    /// not running.
+    pub fn recent_sessions(
+        &self,
+        provider: Provider,
+        limit: usize,
+    ) -> Vec<(SessionKey, SystemTime)> {
+        self.running.as_ref().map_or_else(Vec::new, |running| {
+            running
+                .receiver
+                .coordinator()
+                .recent_sessions(provider, limit)
+        })
+    }
+
     /// One bounded, atomic step of a bulk notification change. Repeat a matching target while
     /// the outcome reports more work. Deleting also drops the notification from the live queue.
     pub async fn change_notifications(

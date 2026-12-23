@@ -189,18 +189,23 @@ pub fn discover_configurations<'a>(
             }
         }
     }
-    let env_dir = |name| {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
     discover(&DiscoveryInput {
-        home: env_dir("USERPROFILE").or_else(|| env_dir("HOME")),
+        home: user_home(),
         claude_config_dir: env_dir("CLAUDE_CONFIG_DIR"),
         codex_home: env_dir("CODEX_HOME"),
         explicit: Vec::new(),
         projects,
     })
+}
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+pub fn user_home() -> Option<PathBuf> {
+    env_dir("USERPROFILE").or_else(|| env_dir("HOME"))
 }
 
 /// A configuration id from the UI: the 64-character lowercase hex `wire_id`.

@@ -31,6 +31,16 @@ Claude Code, plan limitlerini yalnızca `statusLine` komutuna verir (https://cod
 - Alıcı yalnızca onaylı Claude yapılandırmalarının raporunu kabul eder. Klauvie kapalıyken komut sessizce geçer.
 - Durum satırı VS Code panelinde çalışmaz (https://github.com/anthropics/claude-code/issues/118165). Panel sohbetleri limitleri güncellemez.
 
+## Codex App Server okuması (KL-014G.3)
+
+Codex limitleri ve sohbet adları hook'larla gelmez. Klauvie bunları, kullanıcının VS Code eklentisiyle kurulu `codex.exe` programını kısa süreliğine başlatarak okur. Hiçbir ayar dosyası değişmez.
+
+- **Koşul:** kullanıcının kendi Codex bağlantısı için geçerli bir PanelTrust onayı. Onay kaldırılırsa süren okuma da durur.
+- **Çağrılar:** `klauvie_adapters::Call` tam listedir: `initialize`, `account/read` (token yenilemez), `account/rateLimits/read` ve `thread/read` (turlar olmadan). Sohbet başlatan, sürdüren veya değiştiren çağrı yoktur; açık sohbetlerin sunucusuna bağlanılmaz.
+- **Gizlilik:** e-posta ve istem metni (`preview`) ayrıştırmada atılır. Hesap, sağlayıcı kimliklerinin tek yönlü özetiyle ayrılır. Hesabın kimin olduğu bilinmiyorsa değer kullanılmaz.
+- **Zamanlama:** açılıştan 15 saniye sonra bir kez, ardından yalnızca yeni Codex etkinliğinden sonra ve en az 5 dakika arayla. %75'i geçen bir limit sıfırlandıktan 1 dakika sonra bir kez daha okunur. Codex kullanılmıyorken süreç yoktur.
+- **Sınırlar:** toplam 20 saniye, satır başına 1 MiB, 256 satır, düşük öncelik. Süre dolarsa yalnızca Klauvie'nin başlattığı süreç kapatılır. Art arda hatalarda ara 5, 10, 20 ve 60 dakikaya çıkar.
+
 ## Bağlantı sağlığı
 
 `HealthCheck::start` sınırlı bir işçi başlatır ve çağıran `poll` veya `cancel` kullanabilir. Sağlık sorgusu onarım yapmaz. Alıcı erişimi, yapılandırma sonucu ve sağlayıcı inceleme ihtimali ayrı alanlardır. Uygulama kimlik doğrulamalı alıcı kontrolünü sağlar. Bir OS çağrısı gecikirse işçi sonucu terk eder ve eşzamanlı kontrol sayısı sekizle sınırlıdır.

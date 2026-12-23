@@ -44,7 +44,7 @@ Bu matris kaynakları belge okumasına ve fixture testlerine dayanır. "Canlı" 
 | Alt ajan kimliği (`agent_id`, `agent_type`) | Alt ajan içinde tetiklenen hook'larda | Alt ajan hook'ları ana oturum kimliğini kullanır | Claude: doğrulandı (17 Aralık 2026). Codex: doğrulanmadı |
 | SubagentStart/Stop, SessionEnd, Interrupt hook'ları | Kurulu | Kurulu, Codex'in kendi hook güvenini bekler | Claude SubagentStart/Stop ve SessionEnd canlı geldi (28 SessionEnd, 17-23 Aralık 2026). Interrupt ve Codex: doğrulanmadı |
 | `StopFailure` (rate_limit, billing_error ...) | Var, yalnızca gözlenir (PanelCapability değil) | Yok | Yalnızca fixture. Gerçek limit token harcamamak için tetiklenmedi |
-| Kullanım limiti | statusLine `rate_limits`; onayla kurulur, yalnızca terminal oturumlarında çalışır | App Server bağlantısı gerekir | Claude: iki kabukta süreç testiyle doğrulandı, canlı oturum bekliyor. Codex: hazırlanıyor |
-| Oturum başlığı | Hook yükünde yok | Hook yükünde yok | Kullanıcı adı ve sıra numarası kullanılır |
+| Kullanım limiti | statusLine `rate_limits`; onayla kurulur, yalnızca terminal oturumlarında çalışır | App Server `account/rateLimits/read` ([belge](https://learn.chatgpt.com/docs/app-server.md)); kurulu eklentinin `codex.exe` programı kısa süreliğine açılıp kapanır | Claude: iki kabukta süreç testiyle doğrulandı, canlı oturum bekliyor. Codex: gerçek uygulamada doğrulandı (codex-cli 0.179.0, 23 Aralık 2026) |
+| Oturum başlığı | statusLine `session_name` | App Server `thread/read` → `name`; `preview` (istem metni) okunurken atılır | Codex: saklama gerçek uygulamada doğrulandı (23 Aralık 2026). Claude: canlı oturum bekliyor |
 | Oturuma git | `vscode://anthropic.claude-code/open?session=` odaktaki pencerede açılır. Oturum orada değilse yeni sohbet başlar | Belgelenmiş yol yok | Etkin değil (yanlış oturum riski) |
 | İlk çalışma klasörü = proje | Var (DEC-025) | Var | Fixture |

@@ -40,7 +40,10 @@ pub fn run() -> tauri::Result<()> {
             let popup_handle = app.handle().clone();
             let service = RuntimeService::spawn_with_popups(
                 || RuntimeHost::launch_default(Vec::new()),
-                ServiceConfig::default(),
+                ServiceConfig {
+                    read_codex: true,
+                    ..ServiceConfig::default()
+                },
                 move |revision| {
                     if let Err(error) = handle.emit_to(window::MAIN_WINDOW, CHANGED_EVENT, revision)
                     {
