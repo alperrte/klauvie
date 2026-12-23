@@ -1045,7 +1045,7 @@ fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_
     dashboard(&service);
 
     let view = block_on(service.trust()).unwrap();
-    assert_eq!(view.contract_version, 3);
+    assert_eq!(view.contract_version, 4);
     assert!(view.records.is_empty());
     assert!(!view.load_failed);
     let candidate = view

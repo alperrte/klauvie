@@ -148,13 +148,13 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 
 Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kaydı vardır, yetenek sözleşmede production için izinlidir ve kayıtta seçilidir. Diğer olaylar `ObservedOnly` kalır.
 
-**Production için izinli yetenekler (sözleşme sürümü 3):**
+**Production için izinli yetenekler (sözleşme sürümü 4):**
 
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
 | `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex `PermissionRequest` doğrulanmadı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık |
-| `Subagents` (`SubagentStart`/`SubagentStop`) | Hayır | **Evet** (v3, 17 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex alt ajanları doğrulanmadı |
+| `Subagents` (`SubagentStart`/`SubagentStop`) | Hayır | **Evet** (v3, 17 Aralık 2026 canlı doğrulaması) | Hayır | **Evet** (v4, 23 Aralık 2026 canlı olayları) |
 | `Interrupt` | Hayır | Hayır. Kullanıcının durdurma tuşuyla canlı test bekliyor | Hayır | Hayır |
 
 Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
@@ -195,7 +195,8 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 ### T2c uygulaması (sözleşme sürümü 2)
 
 - Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 2`, `production_allowed(provider, surface, capability)`. Sürüm 2, VS Code paneli için Claude'da `Stop`, `Write`, `PermissionRequest` ve `AskUserQuestion`'a, Codex'te `Stop` ve `CodexRequestUserInput`'a izin verir (Codex `PermissionRequest` kapalıdır). CLI yüzeyleri hiçbir şeye izin vermez. Sürüm 1'de kayıtlı onaylar otomatik genişlemez, yeni yetenekler için yeniden onay gerekir.
-- **Sürüm 3 (KL-014G.3, 17 Aralık 2026).** Claude VS Code panelinde `Subagents` açıldı. Kanıt: hook onarımıyla eklenen `SubagentStart` ve `SubagentStop` grupları, bu oturumdan başlatılan gerçek bir alt ajan için ana oturumun kimliği ve ajan kimliğiyle geldi. `SubagentStop`, ana tur sürerken `ObservedOnly` bir `Stop` olarak saklandı, yani yanlış bitiş üretmedi. Sürüm 2 onayları kendiliğinden genişlemez. `Subagents` kullanıcı yeniden onaylayınca etkin olur. Codex `Subagents` ve iki sağlayıcıda `Interrupt` kapalı kalır.
+- **Sürüm 3 (KL-014G.3, 17 Aralık 2026).** Claude VS Code panelinde `Subagents` açıldı. Kanıt: hook onarımıyla eklenen `SubagentStart` ve `SubagentStop` grupları, bu oturumdan başlatılan gerçek bir alt ajan için ana oturumun kimliği ve ajan kimliğiyle geldi. `SubagentStop`, ana tur sürerken `ObservedOnly` bir `Stop` olarak saklandı, yani yanlış bitiş üretmedi. Sürüm 2 onayları kendiliğinden genişlemez. `Subagents` kullanıcı yeniden onaylayınca etkin olur. Codex `Subagents` ve iki sağlayıcıda `Interrupt` bu sürümde kapalıydı.
+- **Sürüm 4 (KL-014G.3, 23 Aralık 2026).** Codex VS Code panelinde `Subagents` açıldı. Kanıt: sahibin iki gerçek Codex turunda dört alt ajanın başlangıcı ve bitişi, ajan kimliğiyle ve ana oturumun kimliği altında geldi; ana `Stop` ayrı geldi. Sürüm 3 ve öncesi onaylar kendiliğinden genişlemez. `Interrupt` iki sağlayıcıda da kapalı kalır.
 - `RuntimeHost::approve_panel_trust` açık kullanıcı onayı, aynı yapılandırmanın `HealthCheck` sonucunun `Verified` olması ve her yeteneğin sözleşmede izinli olması koşullarını arar. Bir koşul eksikse tipli `TrustRejection` döner ve hiçbir kayıt yazılmaz. Sessiz daraltma yapılmaz. Aynı anahtarın onayı yenilenirse eski kaydın yerini alır.
 - `revoke_panel_trust` önce canlı listeyi daraltır, sonra SQLite'tan siler. Depo hatası olursa güven bu çalışma için geri alınmış kalır ve hata yeniden denenmek üzere döner. Kuyruktaki işler yazıcıda yeniden değerlendirilir. Güven dışı kalan anahtarların oturumları `LastKnown` olur, durumları ve bildirimleri korunur.
 - Başlangıçta her kayıt için bir `PanelTrustStatus` üretilir: `Valid`, dizin artık aynı kimliği vermiyorsa `NeedsReapproval`, bilinmeyen yetenek veya kodlama varsa `Unreadable`. Sözleşmenin artık izin vermediği yetenek `withdrawn` listesinde görünür ve etkisizdir.
@@ -472,7 +473,8 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Bekleyen onaylar ve doğrulamalar:
-  - Interrupt ve Codex alt ajanları için canlı sağlayıcı testleri.
+  - Interrupt için canlı sağlayıcı testi.
+  - Codex alt ajanlarının ekranda açılıp kapanması: olaylar canlı geldi, sahip yeni yeteneği onayladıktan sonra ekranda denenecek.
 - Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisansı tescillidir; eklenti dağıtılmadan önce ayrıca incelenmelidir. Şimdilik yalnızca yerel kurulumdur.
 - Son görsel ve işlevsel onay sahibe aittir.
 

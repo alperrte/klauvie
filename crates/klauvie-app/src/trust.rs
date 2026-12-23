@@ -440,9 +440,9 @@ fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
 mod tests {
     use super::*;
 
-    /// Codex offers `Stop` and the question capability; `PermissionRequest` stays closed.
+    /// Codex offers `Stop`, questions and subagents; `PermissionRequest` stays closed.
     #[test]
-    fn codex_offers_stop_and_questions_but_never_permission_requests() {
+    fn codex_offers_stop_questions_and_subagents_but_never_permission_requests() {
         let codex: Vec<_> = options(Provider::Codex)
             .into_iter()
             .map(|option| (option.capability, option.vs_code_panel, option.cli))
@@ -452,6 +452,7 @@ mod tests {
             [
                 (CapabilityView::Stop, true, false),
                 (CapabilityView::CodexRequestUserInput, true, false),
+                (CapabilityView::Subagents, true, false),
             ]
         );
         let claude = options(Provider::Claude);
@@ -562,7 +563,11 @@ mod tests {
         let shown: Vec<_> = codex.iter().map(|option| option.capability).collect();
         assert_eq!(
             shown,
-            [CapabilityView::Stop, CapabilityView::CodexRequestUserInput]
+            [
+                CapabilityView::Stop,
+                CapabilityView::CodexRequestUserInput,
+                CapabilityView::Subagents
+            ]
         );
         assert!(
             codex

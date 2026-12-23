@@ -3,7 +3,9 @@ use std::time::UNIX_EPOCH;
 use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
 use klauvie_core::{NotificationKind, RegistryLimits};
 use klauvie_domain::{ActivityCategory, AgentState, AttentionKind, Provider};
-use klauvie_integrations::{EventReceiver, PanelCapability, PanelTrust};
+use klauvie_integrations::{
+    EventReceiver, PanelCapability, PanelSurface, PanelTrust, allowed_capabilities,
+};
 use klauvie_ipc::{Ack, HEALTH_PROBE};
 
 #[test]
@@ -294,6 +296,63 @@ fn codex_panel_question_needs_its_own_approval_and_a_stop_alone_is_p2() {
             Some(NotificationKind::ReadyToReview)
         ]
     );
+}
+
+/// The order a real Codex panel sent on 2026-12-23: two subagents open under the parent session,
+/// both stop, then the main turn stops. Only the main turn is a finish. The capabilities pass
+/// through the production contract, so this also proves that it lets Codex subagents through.
+#[test]
+fn codex_subagents_open_and_close_under_the_production_contract() {
+    let id = configuration_from_argument(&"6".repeat(64)).unwrap();
+    let run = |selected: &[PanelCapability]| {
+        let allowed = allowed_capabilities(Provider::Codex, PanelSurface::VsCodePanel, selected);
+        let trust = PanelTrust::approve(Provider::Codex, id.clone(), allowed, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        let steps = [
+            (
+                "SubagentStart",
+                r#","turn_id":"a1","agent_id":"one","agent_type":"worker""#,
+            ),
+            (
+                "SubagentStart",
+                r#","turn_id":"b1","agent_id":"two","agent_type":"worker""#,
+            ),
+            (
+                "SubagentStop",
+                r#","turn_id":"a1","agent_id":"one","agent_type":"worker""#,
+            ),
+            (
+                "SubagentStop",
+                r#","turn_id":"b1","agent_id":"two","agent_type":"worker""#,
+            ),
+            ("Stop", r#","turn_id":"main""#),
+        ];
+        let mut open = Vec::new();
+        let mut notices = Vec::new();
+        for (name, extra) in steps {
+            let body =
+                format!(r#"{{"hook_event_name":"{name}","session_id":"synthetic-codex"{extra}}}"#);
+            let mut event = parse_hook(Provider::Codex, body.as_bytes()).unwrap();
+            event.configuration = Some(id.clone());
+            let result =
+                receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+            assert_eq!(result.ack, Ack::Accepted);
+            notices.push(result.notification.map(|notice| notice.kind));
+            let session = receiver.registry().sessions().next().unwrap();
+            open.push(session.session.agents.len());
+        }
+        (open, notices)
+    };
+
+    let finish = Some(NotificationKind::ReadyToReview);
+    let (open, notices) = run(&[PanelCapability::Stop, PanelCapability::Subagents]);
+    assert_eq!(open, [1, 2, 1, 0, 0]);
+    assert_eq!(notices, [None, None, None, None, finish]);
+
+    // An older approval without subagents is not widened: they stay invisible.
+    let (open, notices) = run(&[PanelCapability::Stop]);
+    assert_eq!(open, [0; 5]);
+    assert_eq!(notices, [None, None, None, None, finish]);
 }
 
 /// Subagent and interrupt hooks change state only under their own approval. `Stop` alone never
