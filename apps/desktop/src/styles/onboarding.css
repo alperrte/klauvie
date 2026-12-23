@@ -346,10 +346,11 @@
 }
 
 /* ---------- 3 · Providers ---------- */
-/* Vie stands on the board that shows what it found: the question on its left, its answer on the
-   right, both tools under its feet. */
+/* Vie stands just above the board that shows what it found: the question on its left, its answer
+   on the right, both tools under its feet. */
 .onb-scene[data-step='providers'] {
-  --desk-vie-h: clamp(176px, min(42vh, 30vw, 100vh - 384px), 480px);
+  --onb-step: clamp(8px, 1.6vh, 16px);
+  --desk-vie-h: clamp(176px, min(42vh, 30vw, 100vh - 384px - var(--onb-step)), 480px);
   --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
   --onb-side: clamp(216px, 27vw, 400px);
   grid-template:
@@ -393,6 +394,7 @@
 .onb-board {
   z-index: 1;
   grid-area: board;
+  margin-top: var(--onb-step);
   border: 1px solid var(--border);
   border-top: 3px solid var(--status-review);
   border-radius: var(--radius-control);
