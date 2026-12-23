@@ -66,6 +66,54 @@ export const en = {
   'onboarding.finding.broken': 'Needs repair',
   'onboarding.finding.unreadable': "Couldn't read",
 
+  'onboarding.noProviders.title': "You haven't picked a tool yet",
+  'onboarding.noProviders.body':
+    'This step depends on the tools you want Klauvie to watch. You can also pick them later.',
+  'onboarding.noProviders.choose': 'Pick tools',
+  'onboarding.connections.title': "Let's get the connections ready",
+  'onboarding.connections.body':
+    "Klauvie hears from your tools through a hook. That's a small entry in the tool's own settings that lets Klauvie know when something happens.",
+  'onboarding.connections.waiting': "Pick a tool first, then I'll check what it needs.",
+  'onboarding.connections.missingCount': {
+    one: "{count} thing is missing. There's no rush.",
+    other: "{count} things are missing. There's no rush.",
+  },
+  'onboarding.connections.unsure': "I couldn't check everything. We can look again.",
+  'onboarding.connections.allReady': 'Everything is in its place!',
+  'onboarding.connections.failed': "I couldn't check this time. Want to scan again?",
+  'onboarding.connections.group.ready': 'In place',
+  'onboarding.connections.group.missing': 'Missing',
+  'onboarding.connections.group.unknown': "Couldn't be checked",
+  'onboarding.connections.optional': 'Optional',
+  'onboarding.connections.detail': 'Technical details',
+  'onboarding.connections.hookName': '{provider} hook',
+  'onboarding.connections.hook.installed':
+    'Added to the settings. The first real activity will show whether it works.',
+  'onboarding.connections.hook.absent':
+    "Not added yet. Without it, Klauvie can't hear from {provider}.",
+  'onboarding.connections.hook.broken':
+    'Added, but needs repair. Until then, some news may not reach Klauvie.',
+  'onboarding.connections.hook.unreadable':
+    "{provider}'s settings couldn't be read, so it's not clear whether the hook is there.",
+  'onboarding.connections.hook.noProgram':
+    "{provider} wasn't found on this computer. The hook can be added once it's installed.",
+  'onboarding.connections.hookDetail.claude':
+    "Adding the hook only changes Claude Code's settings.json file, or settings.local.json for a single project. If the file already exists, a backup is kept in the same folder. Your other settings and hooks stay as they are.",
+  'onboarding.connections.hookDetail.codex':
+    "Adding the hook only changes Codex's hooks.json file. If the file already exists, a backup is kept in the same folder. Your other settings and hooks stay as they are.",
+  'onboarding.connections.bridge.current':
+    'Installed. “Go to session” can open the right VS Code window.',
+  'onboarding.connections.bridge.missing':
+    'A VS Code extension. “Go to session” uses it to open the right window. Klauvie can watch without it.',
+  'onboarding.connections.bridge.outdated':
+    'An old version is installed. “Go to session” may not work as expected.',
+  'onboarding.connections.bridge.undetermined':
+    "The VS Code extensions couldn't be checked. Klauvie can watch without the Bridge.",
+  'onboarding.connections.bridgeDetail':
+    'Klauvie Bridge is installed from this computer as a local VS Code extension. It finds the window a session belongs to and reads the chat titles there.',
+  'onboarding.connections.readOnly': 'This step only checks. It changes no files.',
+  'onboarding.connections.later': 'You can finish the hooks later in Integrations.',
+
   // ---- language selector (header)
   'language.label': 'Language',
   'language.system': 'System',

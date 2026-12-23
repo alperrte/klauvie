@@ -63,6 +63,53 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.finding.absent': 'Eklenmemiş',
   'onboarding.finding.broken': 'Onarım gerekiyor',
   'onboarding.finding.unreadable': 'Okunamadı',
+  'onboarding.noProviders.title': 'Henüz bir araç seçmedin',
+  'onboarding.noProviders.body':
+    'Bu adım, Klauvie’nin izleyeceği araçlara göre hazırlanır. Araçları daha sonra da seçebilirsin.',
+  'onboarding.noProviders.choose': 'Araç seç',
+  'onboarding.connections.title': 'Bağlantıları hazırlayalım',
+  'onboarding.connections.body':
+    'Klauvie araçlarından haberi hook ile alır. Hook, aracın kendi ayarlarına eklenen küçük bir kayıttır; bir şey olduğunda Klauvie’ye haber verir.',
+  'onboarding.connections.waiting': 'Önce bir araç seç, neye ihtiyacı olduğuna bakayım.',
+  'onboarding.connections.missingCount': {
+    one: '{count} eksik var, acelesi yok.',
+    other: '{count} eksik var, acelesi yok.',
+  },
+  'onboarding.connections.unsure': 'Her şeye bakamadım. Yeniden deneyebiliriz.',
+  'onboarding.connections.allReady': 'Her şey yerli yerinde!',
+  'onboarding.connections.failed': 'Bu kez bakamadım. Yeniden tarayalım mı?',
+  'onboarding.connections.group.ready': 'Yerinde olanlar',
+  'onboarding.connections.group.missing': 'Eksik olanlar',
+  'onboarding.connections.group.unknown': 'Kontrol edilemeyenler',
+  'onboarding.connections.optional': 'İsteğe bağlı',
+  'onboarding.connections.detail': 'Teknik ayrıntı',
+  'onboarding.connections.hookName': '{provider} hook’u',
+  'onboarding.connections.hook.installed':
+    'Ayarlara eklenmiş. Çalışıp çalışmadığı ilk gerçek etkinlikte belli olur.',
+  'onboarding.connections.hook.absent':
+    'Henüz eklenmemiş. Klauvie, {provider} oturumlarından onsuz haber alamaz.',
+  'onboarding.connections.hook.broken':
+    'Eklenmiş ama onarılması gerekiyor. O zamana kadar bazı haberler Klauvie’ye ulaşmayabilir.',
+  'onboarding.connections.hook.unreadable':
+    '{provider} ayarları okunamadı, bu yüzden hook’un durumu bilinmiyor.',
+  'onboarding.connections.hook.noProgram':
+    '{provider} bu bilgisayarda bulunamadı. Hook, kurulumdan sonra eklenebilir.',
+  'onboarding.connections.hookDetail.claude':
+    'Hook eklenirken yalnızca Claude Code’un settings.json dosyası değişir; tek bir proje için bu dosya settings.local.json olur. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
+  'onboarding.connections.hookDetail.codex':
+    'Hook eklenirken yalnızca Codex’in hooks.json dosyası değişir. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
+  'onboarding.connections.bridge.current':
+    'Kurulu. “Oturuma git” doğru VS Code penceresini açabilir.',
+  'onboarding.connections.bridge.missing':
+    'Bir VS Code eklentisi. “Oturuma git” doğru pencereyi onunla açar. Klauvie onsuz da izleyebilir.',
+  'onboarding.connections.bridge.outdated':
+    'Eski bir sürümü kurulu. “Oturuma git” beklediğin gibi çalışmayabilir.',
+  'onboarding.connections.bridge.undetermined':
+    'VS Code eklentilerine bakılamadı. Klauvie, Bridge olmadan da izleyebilir.',
+  'onboarding.connections.bridgeDetail':
+    'Klauvie Bridge, bu bilgisayardan kurulan yerel bir VS Code eklentisidir. Oturumun açık olduğu pencereyi bulur ve sohbet başlıklarını oradan okur.',
+  'onboarding.connections.readOnly': 'Bu adım yalnızca kontrol eder, hiçbir dosyayı değiştirmez.',
+  'onboarding.connections.later': 'Eksik hook’ları sonra Entegrasyonlar’dan tamamlayabilirsin.',
 
   // ---- language selector (header)
   'language.label': 'Dil',

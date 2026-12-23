@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AppError, EnvironmentView, OnboardingStep } from '../../api/types';
@@ -177,10 +177,9 @@ describe('Preferences', () => {
   });
 
   it('skips only this step, and closes when the next one has no screen yet', async () => {
-    const { onClose } = await open('providers', 'connections');
+    const { onClose } = await open('connections', 'providerApproval');
     await press('Şimdilik geç');
-    expectSent('skipStep', 'providers');
-    expect(choice()).toBeNull();
+    expectSent('skipStep', 'connections');
     await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 });
@@ -281,6 +280,84 @@ describe('Providers', () => {
   });
 });
 
+describe('Connections', () => {
+  const list = (name: string) => within(screen.getByRole('region', { name }));
+
+  it('keeps what is missing apart from what is in place, and can only be skipped', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
+    await open('connections', 'connections');
+    expect(list('Yerinde olanlar').getByRole('heading', { level: 3 })).toHaveTextContent(
+      'Claude Code hook’u',
+    );
+    const missing = list('Eksik olanlar').getAllByRole('heading', { level: 3 });
+    expect(missing.map((item) => item.textContent)).toEqual([
+      'Codex hook’u',
+      'Klauvie Bridgeİsteğe bağlı',
+    ]);
+    expect(screen.getByText('2 eksik var, acelesi yok.')).toBeInTheDocument();
+    expect(screen.queryByText('Bağlı')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Devam et' })).not.toBeInTheDocument();
+    expect(director.react).toHaveBeenLastCalledWith(['R01_ReadyToReview']);
+    await press('Şimdilik geç');
+    expectSent('skipStep', 'connections');
+  });
+
+  it('follows the choice and tells which file a hook would change', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["codex"]');
+    environment = { vsCode: 'notFound' };
+    await open('connections');
+    expect(screen.queryByText(/Claude Code/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Klauvie Bridge')).not.toBeInTheDocument();
+    const detail = screen.getByRole('button', { name: 'Teknik ayrıntı: Codex hook’u' });
+    expect(detail).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByText(/hooks\.json/)).not.toBeVisible();
+    await press('Teknik ayrıntı: Codex hook’u');
+    expect(screen.getByText(/hooks\.json/)).toBeVisible();
+  });
+
+  it('counts as done only when everything is in place', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    environment = { bridge: 'current' };
+    await open('connections', 'connections');
+    expect(screen.getByText('Her şey yerli yerinde!')).toBeInTheDocument();
+    await press('Devam et');
+    expectSent('advance', 'connections');
+  });
+
+  it('says what could not be checked instead of calling it missing', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    environment = { bridge: 'undetermined', configurations: [], unreadable: ['claude'] };
+    await open('connections');
+    expect(list('Kontrol edilemeyenler').getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByRole('region', { name: 'Eksik olanlar' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Şimdilik geç' })).toBeInTheDocument();
+  });
+
+  it('says why the check failed and can try again', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    environment = { kind: 'timeout' };
+    await open('connections');
+    log.mockRestore();
+    expect(screen.getByText('Yanıt zamanında gelmedi. Yeniden dene.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Şimdilik geç' })).toBeInTheDocument();
+    environment = {};
+    await press('Yeniden tara');
+    expect(screen.getByRole('region', { name: 'Eksik olanlar' })).toBeInTheDocument();
+  });
+
+  it('leads back to the choice when no tool was picked, without losing its place', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '[]');
+    await open('connections');
+    expect(screen.getByText('Henüz bir araç seçmedin')).toBeInTheDocument();
+    await press('Araç seç');
+    expect(screen.getByRole('heading', { name: 'Çalışma ortamını keşfedelim' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Codex' }));
+    await press('Devam et');
+    expect(screen.getByRole('heading', { name: 'Codex hook’u' })).toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith('change_onboarding', expect.anything());
+  });
+});
+
 describe('accessibility', () => {
   it.each([
     ['welcome', 'tr'],
@@ -289,6 +366,8 @@ describe('accessibility', () => {
     ['preferences', 'en'],
     ['providers', 'tr'],
     ['providers', 'en'],
+    ['connections', 'tr'],
+    ['connections', 'en'],
   ] as const)('%s has no axe violations in %s', async (step, language) => {
     setLanguagePreference(language);
     const { container } = await open(step);

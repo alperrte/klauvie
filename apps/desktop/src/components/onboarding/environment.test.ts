@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EnvironmentView, HookPresence } from '../../api/types';
+import { connectionParts } from './connectionParts';
 import { hookPresence, isFound } from './findings';
 import {
   parseProviderChoice,
@@ -28,6 +29,28 @@ const environment = (
   })),
   unreadable: [],
   ...patch,
+});
+
+describe('connectionParts', () => {
+  const states = (patch: Partial<EnvironmentView>) => {
+    const parts = connectionParts(environment([], patch), ['claude', 'codex']);
+    return [parts.ready, parts.missing, parts.unknown].map((group) =>
+      group.map((part) => part.state),
+    );
+  };
+
+  it('names a missing program only when it looked everywhere', () => {
+    expect(states({ codex: 'notFound' })).toEqual([[], ['noProgram', 'noProgram'], []]);
+    expect(states({ claudeCodeExtension: 'undetermined' })).toEqual([[], ['absent', 'absent'], []]);
+  });
+
+  it('lists the Bridge where VS Code is, may be, or the Bridge itself was seen', () => {
+    expect(states({ bridge: 'current' })[0]).toEqual(['current']);
+    expect(states({ vsCode: 'found', bridge: 'outdated' })[1]).toContain('outdated');
+    expect(
+      states({ vsCode: 'undetermined', bridge: 'undetermined', unreadable: ['codex'] }),
+    ).toEqual([[], ['noProgram'], ['unreadable', 'undetermined']]);
+  });
 });
 
 describe('findings', () => {
