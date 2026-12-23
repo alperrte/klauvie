@@ -705,7 +705,8 @@ export const tr: Record<MessageKey, Message> = {
   'vieSettings.preview': 'Önizleme',
   'vieSettings.activity': "Vie'nin hareketliliği",
   'vieSettings.activity.quiet': 'Sakin',
-  'vieSettings.activity.quietHint': 'Yalnızca önemli durumlarda hareket eder.',
+  'vieSettings.activity.quietHint':
+    'Göz kırpar ve nefes alır, yalnızca önemli durumlarda hareket eder.',
   'vieSettings.activity.balanced': 'Dengeli',
   'vieSettings.activity.balancedHint': 'Arada küçük animasyonlar yapar.',
   'vieSettings.activity.playful': 'Oyuncu',

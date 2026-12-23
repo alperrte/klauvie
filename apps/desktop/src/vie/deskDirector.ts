@@ -17,9 +17,11 @@ import {
   CLIPS,
   CURSOR_COOLDOWN_MS,
   CURSOR_DWELL_MS,
+  CURSOR_FLIGHT_SHARES,
   CURSOR_HOLD_MS,
   CURSOR_OUT_MS,
   CURSOR_RETURN_MS,
+  CURSOR_STILL_PX,
   CURSOR_TURN_MS,
   HOLD_LOOP_MS,
   HOLD_REPLAY_MS,
@@ -37,6 +39,7 @@ import {
   eggRetryMs,
   flightOffset,
   idleGapMs,
+  idleKinds,
   mayInteractOver,
   nextIdle,
   noticeEntry,
@@ -233,8 +236,10 @@ export class DeskDirector {
   private readonly unhookTurn: () => void;
   /** The gaze last sent while following the cursor, or null when the clip has the eyes. */
   private gaze: Point | null = null;
-  /** Since when the pointer has stayed near Vie (Date.now()), or null. */
-  private nearSince: number | null = null;
+  /** Where the pointer came to rest, only to tell a movement from a tremble; null outside. */
+  private restedAt: Point | null = null;
+  /** The pointer has moved since the last flight, so its next rest near Vie may get another. */
+  private moved = false;
   private lastFlight = Number.NEGATIVE_INFINITY;
   private unhooks: (() => void)[] = [];
   private speech: Speech | null = null;
@@ -270,7 +275,7 @@ export class DeskDirector {
     this.inputs = inputs;
     const now = Date.now();
     this.idleDue = Object.fromEntries(
-      IDLE_KINDS.map((kind) => [kind, now + idleGapMs(kind, rng)]),
+      IDLE_KINDS.map((kind) => [kind, now + idleGapMs(kind, inputs.activity, rng)]),
     ) as Record<IdleKind, number>;
     this.unhookTurn = vie.addStepHook((delta) => this.easeTurn(delta));
     this.pendingSince = inputs.mood === 'pending' ? Date.now() : null;
@@ -294,7 +299,8 @@ export class DeskDirector {
       before.rules.reduced !== next.rules.reduced ||
       before.rules.eggs !== next.rules.eggs ||
       before.rules.idles !== next.rules.idles ||
-      before.rules.cursor !== next.rules.cursor;
+      before.rules.cursor !== next.rules.cursor ||
+      before.rules.approach !== next.rules.approach;
     if (rulesChanged || before.activity !== next.activity) this.scheduleEgg();
     if (!next.rules.cursor || next.rules.reduced) this.unfollow();
     if (rulesChanged && this.layer !== 'notification') {
@@ -576,6 +582,14 @@ export class DeskDirector {
    */
   trackPointer(at: Point | null): void {
     this.pointer = at;
+    const rested = this.restedAt;
+    if (!at) {
+      this.restedAt = null;
+    } else if (!rested || Math.hypot(at.x - rested.x, at.y - rested.y) >= CURSOR_STILL_PX) {
+      this.restedAt = at;
+      this.moved = true;
+      this.clearDwell();
+    }
     this.follow();
   }
 
@@ -770,7 +784,7 @@ export class DeskDirector {
     const { rules } = this.inputs;
     if (this.disposed || !this.visible || rules.reduced || !rules.idles) return;
     if (this.mood() === 'sleep') return;
-    const kind = nextIdle(this.idleDue);
+    const kind = nextIdle(this.idleDue, idleKinds(this.inputs.activity));
     const delay = Math.max(0, this.idleDue[kind] - Date.now());
     this.idleTimer = window.setTimeout(() => this.idleSlot(), delay);
   }
@@ -781,15 +795,17 @@ export class DeskDirector {
    */
   private idleSlot(): void {
     if (this.disposed || !this.visible) return;
-    const kind = nextIdle(this.idleDue);
-    this.idleDue[kind] = Date.now() + idleGapMs(kind, this.rng);
+    const { activity } = this.inputs;
+    const kind = nextIdle(this.idleDue, idleKinds(activity));
+    this.idleDue[kind] = Date.now() + idleGapMs(kind, activity, this.rng);
     const mood = this.mood();
     if (this.layer !== null || this.press || this.dragging || mood === 'sleep') {
       this.scheduleIdle();
       return;
     }
     // At most once per PENDING_THINK_EVERY_MS, so the thought does not tick like a metronome.
-    if (mood === 'pending' && Date.now() - this.lastThinkAt >= PENDING_THINK_EVERY_MS) {
+    const thinksAgain = mood === 'pending' && activity !== 'quiet';
+    if (thinksAgain && Date.now() - this.lastThinkAt >= PENDING_THINK_EVERY_MS) {
       this.think();
       return;
     }
@@ -862,8 +878,9 @@ export class DeskDirector {
 
   /**
    * Stage 1, the eyes go to the pointer anywhere in the window; stage 2, within CURSOR_NEAR_PX the
-   * body turns toward it; stage 3, a pointer that stays near for CURSOR_DWELL_MS gets a short
-   * flight (see `fly`). Asleep Vie does not follow: only a click wakes it.
+   * body turns toward it; stage 3, a pointer that rests near for CURSOR_DWELL_MS gets a short
+   * flight (see `fly`), and then none until it moves again. Asleep Vie does not follow: only a click
+   * wakes it.
    */
   private follow(): void {
     const at = this.pointer;
@@ -875,21 +892,18 @@ export class DeskDirector {
     const { centre, eyes } = this.centre();
     this.look(cursorGaze(at, eyes));
     if (!cursorNear(at, centre)) {
-      this.nearSince = null;
       this.clearDwell();
       this.setTurn(0);
       return;
     }
     this.setTurn(cursorTurn(at, centre));
-    if (this.nearSince === null) {
-      this.nearSince = Date.now();
+    if (this.moved && this.inputs.rules.approach && this.dwellTimer === undefined) {
       this.armDwell(CURSOR_DWELL_MS);
     }
   }
 
   /** Hands the eyes and the body back to the clips. */
   private unfollow(): void {
-    this.nearSince = null;
     this.clearDwell();
     this.setTurn(0);
     if (this.gaze !== null) {
@@ -935,18 +949,18 @@ export class DeskDirector {
     this.dwellTimer = undefined;
   }
 
-  /** The pointer stayed near Vie: fly toward it unless the cooldown or something higher holds. */
+  /** The pointer rested near Vie: fly toward it unless the cooldown or something higher holds. */
   private dwelt(): void {
     this.dwellTimer = undefined;
     const at = this.pointer;
-    if (!at || this.nearSince === null || this.disposed) return;
+    if (!at || this.disposed) return;
     const wait = this.lastFlight + CURSOR_COOLDOWN_MS - Date.now();
     if (wait > 0) {
       this.armDwell(wait);
       return;
     }
     const free =
-      this.inputs.rules.cursor &&
+      this.inputs.rules.approach &&
       !this.inputs.rules.reduced &&
       this.mood() !== 'sleep' &&
       !this.press &&
@@ -961,22 +975,26 @@ export class DeskDirector {
 
   /**
    * Stage 3: a short flight toward the pointer (at most CURSOR_FLIGHT_PX), a moment there and back
-   * in about CURSOR_RETURN_MS. Only where Vie's box stays inside the stage and the window and
-   * clear of every control and note; otherwise this dwell passes without one.
+   * in about CURSOR_RETURN_MS. As far as Vie's box stays inside the stage and the window and clear
+   * of every control and note; with no room at all this rest passes without one.
    */
   private fly(at: Point): void {
-    this.lastFlight = Date.now();
+    this.moved = false;
     const { centre, eyes, rect } = this.centre();
-    const offset = flightOffset(at, centre);
-    const moved: Rect = {
-      left: rect.left + offset.x,
-      right: rect.right + offset.x,
-      top: rect.top + offset.y,
-      bottom: rect.bottom + offset.y,
-    };
+    const full = flightOffset(at, centre);
+    const offset = CURSOR_FLIGHT_SHARES.map((k) => ({ x: full.x * k, y: full.y * k })).find((by) =>
+      this.rectFits({
+        left: rect.left + by.x,
+        right: rect.right + by.x,
+        top: rect.top + by.y,
+        bottom: rect.bottom + by.y,
+      }),
+    );
+    if (!offset) return;
     const from = this.vie.clientToPlane(centre.x, centre.y);
     const to = this.vie.clientToPlane(centre.x + offset.x, centre.y + offset.y);
-    if (!from || !to || !this.rectFits(moved)) return;
+    if (!from || !to) return;
+    this.lastFlight = Date.now();
     this.cut();
     this.layer = 'cursor';
     const token = this.playToken;
@@ -1039,7 +1057,8 @@ export class DeskDirector {
 
   /**
    * The egg timer fired. A safe moment plays an egg that fits; anything else (a notification,
-   * the user's own gesture, the pointer near Vie, a fresh wait, no room) tries again in 30–60 s.
+   * the user's own gesture, a pointer Vie is still attending to, a fresh wait, no room) tries
+   * again in 30–60 s.
    * An old pending wait does not hold eggs back forever.
    */
   private eggSlot(): void {
@@ -1054,7 +1073,7 @@ export class DeskDirector {
       (this.layer !== null && this.layer !== 'idle') ||
       this.press !== null ||
       this.dragging ||
-      this.nearSince !== null ||
+      this.dwellTimer !== undefined ||
       this.speech !== null;
     if (busy || freshWait) {
       retry();
@@ -1435,7 +1454,6 @@ export class DeskDirector {
     window.clearTimeout(this.idleTimer);
     window.clearTimeout(this.eggTimer);
     this.eggTimer = undefined;
-    this.nearSince = null;
     this.clearDwell();
     this.clearHold();
   }

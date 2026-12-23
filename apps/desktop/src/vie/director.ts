@@ -60,17 +60,21 @@ export interface MotionRules {
   reduced: boolean;
   idles: boolean;
   eggs: boolean;
+  /** Eyes and body follow the pointer. */
   cursor: boolean;
+  /** Vie may also fly a little toward a pointer that rests near it. */
+  approach: boolean;
 }
 
 export function motionRules(settings: VieSettings, systemReduced: boolean): MotionRules {
   const reduced = settings.reducedMotion || systemReduced;
   return {
     reduced,
-    idles: !reduced && settings.activity !== 'quiet',
-    // Quiet keeps important-event animation only; no random fun.
+    idles: !reduced,
+    // Quiet keeps important-event animation, a blink and a breath; no random fun.
     eggs: !reduced && settings.easterEggs && settings.activity !== 'quiet',
     cursor: !reduced && settings.mouseTracking,
+    approach: !reduced && settings.mouseTracking && settings.activity !== 'quiet',
   };
 }
 
@@ -100,17 +104,26 @@ export const IDLE_KIND_CLIP: Readonly<Record<IdleKind, string | null>> = {
   tilt: 'A07_Idle_Tilt',
 };
 
-/** Pause until the next gesture of this kind (ms). */
-export function idleGapMs(kind: IdleKind, rng: Rng): number {
-  const [min, max] = IDLE_TIMINGS[kind];
-  return Math.round(min + (max - min) * rng());
+const QUIET_IDLE_KINDS: readonly IdleKind[] = ['blink', 'breath'];
+
+/** The gestures an activity level has: quiet only blinks and breathes. */
+export function idleKinds(activity: VieActivity): readonly IdleKind[] {
+  return activity === 'quiet' ? QUIET_IDLE_KINDS : IDLE_KINDS;
 }
 
-/** The gesture that is due first (ties go to the earlier kind in IDLE_KINDS). */
-export function nextIdle(due: Readonly<Record<IdleKind, number>>): IdleKind {
-  let best: IdleKind = IDLE_KINDS[0]!;
-  for (const kind of IDLE_KINDS) if (due[kind] < due[best]) best = kind;
-  return best;
+/** Pause until the next gesture of this kind (ms). Playful stays in the livelier half. */
+export function idleGapMs(kind: IdleKind, activity: VieActivity, rng: Rng): number {
+  const [min, max] = IDLE_TIMINGS[kind];
+  const span = activity === 'playful' ? (max - min) / 2 : max - min;
+  return Math.round(min + span * rng());
+}
+
+/** The gesture among `kinds` that is due first (ties go to the earlier one). */
+export function nextIdle(
+  due: Readonly<Record<IdleKind, number>>,
+  kinds: readonly IdleKind[],
+): IdleKind {
+  return kinds.reduce((best, kind) => (due[kind] < due[best] ? kind : best));
 }
 
 /**
@@ -250,13 +263,18 @@ export const HOLD_REPLAY_MS = 45_000;
  * pointer inside this window. The position is used for the current frame and never kept.
  * - eyes: the gaze eases toward the pointer (the renderer settles it in about 200 ms);
  * - within CURSOR_NEAR_PX of Vie, the head and body turn toward it in about CURSOR_TURN_MS;
- * - after CURSOR_DWELL_MS near Vie, a short flight toward it of at most CURSOR_FLIGHT_PX, back in
- *   about CURSOR_RETURN_MS, then not again for CURSOR_COOLDOWN_MS.
+ * - once it has rested near Vie for CURSOR_DWELL_MS, a short flight toward it of at most
+ *   CURSOR_FLIGHT_PX, back in about CURSOR_RETURN_MS. The next one needs a new movement and
+ *   CURSOR_COOLDOWN_MS; quiet has none.
  */
 export const CURSOR_NEAR_PX = 180;
 export const CURSOR_TURN_MS = 400;
 export const CURSOR_DWELL_MS = 3_000;
+/** A hand on the mouse is never perfectly still: less than this is not a movement. */
+export const CURSOR_STILL_PX = 4;
 export const CURSOR_FLIGHT_PX = 80;
+/** Where the full flight does not fit, Vie tries these shares of it; less would not read as one. */
+export const CURSOR_FLIGHT_SHARES: readonly number[] = [1, 0.75, 0.5, 0.35];
 export const CURSOR_OUT_MS = 450;
 export const CURSOR_HOLD_MS = 500;
 export const CURSOR_RETURN_MS = 400;

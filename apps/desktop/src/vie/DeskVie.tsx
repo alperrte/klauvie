@@ -66,7 +66,7 @@ export function DeskVie({ notifications, sessions, now }: DeskVieProps) {
   const inputs: DeskInputs = useMemo(
     () => ({ mood, rules, activity: settings.activity }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [mood, rules.reduced, rules.idles, rules.eggs, rules.cursor, settings.activity],
+    [mood, rules.reduced, rules.idles, rules.eggs, rules.cursor, rules.approach, settings.activity],
   );
   const latest = useRef(inputs);
   useLayoutEffect(() => {

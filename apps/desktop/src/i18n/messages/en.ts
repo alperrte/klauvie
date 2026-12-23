@@ -707,7 +707,7 @@ export const en = {
   'vieSettings.preview': 'Preview',
   'vieSettings.activity': 'How lively is Vie?',
   'vieSettings.activity.quiet': 'Calm',
-  'vieSettings.activity.quietHint': 'Moves only when something needs you.',
+  'vieSettings.activity.quietHint': 'Blinks and breathes, and moves only when something needs you.',
   'vieSettings.activity.balanced': 'Balanced',
   'vieSettings.activity.balancedHint': 'Small animations now and then.',
   'vieSettings.activity.playful': 'Playful',

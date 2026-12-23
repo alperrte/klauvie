@@ -19,6 +19,7 @@ import {
   eggRetryMs,
   flightOffset,
   idleGapMs,
+  idleKinds,
   mayInteractOver,
   nextIdle,
   motionRules,
@@ -156,16 +157,26 @@ describe('Vie director', () => {
       idles: true,
       eggs: true,
       cursor: true,
+      approach: true,
     });
     expect(motionRules(DEFAULT_VIE_SETTINGS, true)).toEqual({
       reduced: true,
       idles: false,
       eggs: false,
       cursor: false,
+      approach: false,
     });
     expect(motionRules({ ...DEFAULT_VIE_SETTINGS, activity: 'quiet' }, false)).toMatchObject({
-      idles: false,
+      idles: true,
       eggs: false,
+      cursor: true,
+      approach: false,
+    });
+    // Following and eggs are independent settings.
+    expect(motionRules({ ...DEFAULT_VIE_SETTINGS, mouseTracking: false }, false)).toMatchObject({
+      eggs: true,
+      cursor: false,
+      approach: false,
     });
   });
 
@@ -197,13 +208,23 @@ describe('Vie director', () => {
     });
     for (const kind of IDLE_KINDS) {
       const [min, max] = IDLE_TIMINGS[kind];
-      expect(idleGapMs(kind, () => 0)).toBe(min);
-      expect(idleGapMs(kind, () => 1)).toBe(max);
+      expect(idleGapMs(kind, 'balanced', () => 0)).toBe(min);
+      expect(idleGapMs(kind, 'balanced', () => 1)).toBe(max);
+      expect(idleGapMs(kind, 'playful', () => 0)).toBe(min);
+      expect(idleGapMs(kind, 'playful', () => 1)).toBe((min + max) / 2);
     }
     expect(IDLE_KIND_CLIP.breath).toBeNull();
     expect(Object.values(IDLE_KIND_CLIP)).not.toContain('A07_Idle_Look');
-    expect(nextIdle({ blink: 9, doubleBlink: 5, breath: 7, bob: 8, tilt: 6 })).toBe('doubleBlink');
-    expect(nextIdle({ blink: 5, doubleBlink: 5, breath: 5, bob: 5, tilt: 5 })).toBe('blink');
+    expect(nextIdle({ blink: 9, doubleBlink: 5, breath: 7, bob: 8, tilt: 6 }, IDLE_KINDS)).toBe(
+      'doubleBlink',
+    );
+    expect(nextIdle({ blink: 5, doubleBlink: 5, breath: 5, bob: 5, tilt: 5 }, IDLE_KINDS)).toBe(
+      'blink',
+    );
+    const quiet = idleKinds('quiet');
+    expect(nextIdle({ blink: 9, doubleBlink: 5, breath: 7, bob: 1, tilt: 6 }, quiet)).toBe(
+      'breath',
+    );
   });
 
   it('keeps the curious cursor out of the automatic eggs', () => {
