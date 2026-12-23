@@ -68,8 +68,9 @@ impl Call<'_> {
 /// The parts of a reply Klauvie keeps. An absent field was not in the reply.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
-    /// The account signs in with ChatGPT, so it has plan limits.
-    pub plan_account: bool,
+    /// Whether the account signs in with ChatGPT and so has plan limits. None: the server named
+    /// no account. That also happens while a sign-in is being renewed, so it proves nothing.
+    pub plan_account: Option<bool>,
     /// Provider IDs, only ever used to tell accounts apart.
     pub user: Option<String>,
     pub workspace: Option<String>,
@@ -182,7 +183,7 @@ pub fn parse_incoming(line: &[u8]) -> Result<Incoming, ParseError> {
                 .as_ref()
                 .and_then(|account| account.get("type"))
                 .and_then(Value::as_str)
-                == Some("chatgpt"),
+                .map(|kind| kind == "chatgpt"),
             user: text(fields.user_id),
             workspace: text(fields.account_id),
             limits,
@@ -301,7 +302,7 @@ mod tests {
         let account = reply(
             r#"{"id":2,"result":{"account":{"type":"chatgpt","email":"a@b.example","planType":"plus"},"userId":"u-1"}}"#,
         );
-        assert!(account.plan_account);
+        assert_eq!(account.plan_account, Some(true));
         assert_eq!(account.user.as_deref(), Some("u-1"));
         let thread = reply(
             r#"{"id":4,"result":{"thread":{"id":"t-1","preview":"my private prompt","name":"Fix login","cwd":"C:\\secret","turns":[]}}}"#,
@@ -321,8 +322,12 @@ mod tests {
         let unnamed =
             reply(r#"{"id":4,"result":{"thread":{"id":"t-1","preview":"hello","name":null}}}"#);
         assert_eq!(unnamed.thread.unwrap().1, None);
-        assert!(!reply(r#"{"id":2,"result":{"account":{"type":"apiKey"}}}"#).plan_account);
-        assert!(!reply(r#"{"id":2,"result":{"account":null}}"#).plan_account);
+        let plan = |json| reply(json).plan_account;
+        assert_eq!(
+            plan(r#"{"id":2,"result":{"account":{"type":"apiKey"}}}"#),
+            Some(false)
+        );
+        assert_eq!(plan(r#"{"id":2,"result":{"account":null}}"#), None);
     }
 
     #[test]

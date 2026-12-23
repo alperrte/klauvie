@@ -209,7 +209,7 @@ export const en = {
   'limits.gap.notConnected': "Claude Code isn't set up to send its limits to Klauvie yet.",
   'limits.gap.notApproved': "This connection isn't approved in Klauvie yet.",
   'limits.gap.notInstalled': "The Codex program wasn't found on this computer.",
-  'limits.gap.noPlan': 'This account has no plan limits.',
+  'limits.gap.noPlan': 'Codex is signed in with an account that has no plan limits.',
   'limits.gap.failed': "The last reading didn't work. Klauvie will try again after new activity.",
   'limits.openIntegrations': 'Open integrations',
   'limits.notice.warning': '{provider} limit is running low',

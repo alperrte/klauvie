@@ -208,7 +208,7 @@ export const tr: Record<MessageKey, Message> = {
     'Claude Code henüz limitlerini Klauvie’ye gönderecek şekilde ayarlı değil.',
   'limits.gap.notApproved': 'Bu bağlantı Klauvie’de henüz onaylı değil.',
   'limits.gap.notInstalled': 'Codex programı bu bilgisayarda bulunamadı.',
-  'limits.gap.noPlan': 'Bu hesabın plan limiti yok.',
+  'limits.gap.noPlan': 'Codex şu an plan limiti olmayan bir hesapla açık.',
   'limits.gap.failed': 'Son okuma başarısız oldu. Klauvie yeni etkinlikten sonra tekrar dener.',
   'limits.openIntegrations': 'Entegrasyonları aç',
   'limits.notice.warning': '{provider} limiti azalıyor',

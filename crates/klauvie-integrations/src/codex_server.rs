@@ -57,9 +57,9 @@ pub enum CodexReadError {
 /// Why a finished reading has no limits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoCodexLimits {
-    /// Nobody is signed in, or with an API key, which has no plan limits.
+    /// The account signs in another way, such as with an API key, and has no plan limits.
     NoPlan,
-    /// The provider sent no usable limits, or did not say whose they are.
+    /// The provider named no account, sent no usable limits, or did not say whose they are.
     Unavailable,
 }
 
@@ -270,8 +270,11 @@ fn read(
 }
 
 fn usage(account: Reply, limits: Reply, read_at: SystemTime) -> Result<UsageReport, NoCodexLimits> {
-    if !account.plan_account {
-        return Err(NoCodexLimits::NoPlan);
+    match account.plan_account {
+        Some(true) => {}
+        Some(false) => return Err(NoCodexLimits::NoPlan),
+        // A refused or empty answer is no statement about the plan.
+        None => return Err(NoCodexLimits::Unavailable),
     }
     // A workspace can have several members with limits of their own, so both IDs are needed.
     // With one missing the values could land on another account and are not used.
@@ -400,6 +403,12 @@ mod tests {
                 ("account/read", "api-key") => say(format!(
                     r#"{{"id":{id},"result":{{"account":{{"type":"apiKey"}}}}}}"#
                 )),
+                ("account/read", "no-account") => {
+                    say(format!(r#"{{"id":{id},"result":{{"account":null}}}}"#));
+                }
+                ("account/read", "account-refused") => {
+                    say(format!(r#"{{"id":{id},"error":{{"code":1}}}}"#));
+                }
                 ("account/read", _) => say(format!(
                     r#"{{"id":{id},"result":{{"account":{{"type":"chatgpt","email":"a@b.example"}},"userId":"user-1"}}}}"#
                 )),
@@ -497,7 +506,10 @@ mod tests {
     fn limits_without_a_plan_or_an_owner_are_not_used() {
         let usage = |behaviour| run(behaviour, &[]).unwrap().usage;
         assert_eq!(usage("api-key"), Err(NoCodexLimits::NoPlan));
-        assert_eq!(usage("unowned"), Err(NoCodexLimits::Unavailable));
+        // Taken for "no plan" once (2026-12-23) although the account had one. It is tried again.
+        for unclear in ["unowned", "no-account", "account-refused"] {
+            assert_eq!(usage(unclear), Err(NoCodexLimits::Unavailable), "{unclear}");
+        }
     }
 
     #[test]

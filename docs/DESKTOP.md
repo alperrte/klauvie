@@ -385,7 +385,7 @@ Ayarlar ayrı bir ekrandır: kenar çubuğunun altındaki "Ayarlar" ile açılı
 
 - **Genel:** dil. Dil seçicisi başlıktan buraya taşındı.
 - **Vie:** takma ad, etkinlik düzeyi, 3D.
-- **Ses ve bildirimler:** ses, düzey, örnek ve **Limit uyarıları** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır.
+- **Ses ve bildirimler:** ses, düzey, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır.
 - **Animasyonlar:** egg'ler, imleç takibi ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
 - **Geçmiş ve depolama:** 7 ya da 30 gün. Değer `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek onay ister.
 - **Erişilebilirlik:** azaltılmış hareket.

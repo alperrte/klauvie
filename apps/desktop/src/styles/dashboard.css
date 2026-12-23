@@ -286,8 +286,10 @@
 .limits-gap {
   font-size: var(--font-size-sm);
 }
+/* On a line of its own, with its label under the text. */
 .limits-gap > button {
-  margin-left: 4px;
+  display: flex;
+  margin: 2px 0 0 -10px;
 }
 .limits-number {
   font-size: var(--font-size-sm);
