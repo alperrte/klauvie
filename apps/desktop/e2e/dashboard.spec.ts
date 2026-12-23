@@ -57,10 +57,10 @@ test.describe('Dashboard', () => {
       session: { provider: 'claude', sessionId: 's-wait' },
     });
     expect(await commandsOf(page)).not.toContain('mark_read');
-    await expect(drawer.getByRole('button', { name: 'Oturuma git' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    await drawer.getByRole('button', { name: 'Oturuma git' }).click();
+    await expect
+      .poll(async () => (await callsOf(page)).find((c) => c.cmd === 'open_session')?.args)
+      .toEqual({ session: { provider: 'claude', sessionId: 's-wait' } });
   });
 
   test('shows the empty desk and the §10.3 empty state without sessions', async ({ page }) => {
@@ -217,6 +217,20 @@ test.describe('Regressions', () => {
       trust: trustView(),
     });
     await expect(page.getByText('Klauvie başlatılamadı.')).toBeVisible();
+  });
+
+  test('the longest reason a session was not shown fits the narrow panel', async ({ page }) => {
+    const base = setup();
+    base.failures = { open_session: { kind: 'session', reason: 'ambiguous' } };
+    await open(page, base, { width: 800, height: 600 });
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    const drawer = page.getByRole('complementary', { name: 'klauvie' });
+    const go = drawer.getByRole('button', { name: 'Oturuma git' });
+    await go.click();
+    const reason = drawer.getByText(/^Bu proje birden çok pencerede açık\./);
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(go).toBeInViewport({ ratio: 1 });
+    expect(await reason.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   });
 
   test('a folder error shows a typed toast, not a crash', async ({ page }) => {

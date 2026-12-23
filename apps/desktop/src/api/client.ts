@@ -56,6 +56,7 @@ const ERROR_KINDS = new Set<AppError['kind']>([
   'notFound',
   'rateLimited',
   'folder',
+  'session',
   'trust',
   'setup',
   'storage',
@@ -137,6 +138,8 @@ export const api = {
   acknowledgePendingSummary: () => call<null>('acknowledge_pending_summary'),
   retryRuntime: () => call<null>('retry_runtime'),
   openWorkspaceFolder: (session: SessionRef) => call<null>('open_workspace_folder', { session }),
+  /** Shows the session's own conversation in its VS Code window, or fails and opens nothing. */
+  openSession: (session: SessionRef) => call<null>('open_session', { session }),
   panelTrust: () => call<TrustView>('panel_trust'),
   checkPanelTrust: (configuration: ConfigurationRef) =>
     call<TrustView>('check_panel_trust', { configuration }),
@@ -264,6 +267,8 @@ export function errorMessage(i18n: I18n, error: AppError): string {
   switch (error.kind) {
     case 'folder':
       return i18n.t(`error.folder.${error.reason}`);
+    case 'session':
+      return i18n.t(`error.session.${error.reason}`);
     case 'trust':
       return i18n.t(`error.trust.${error.reason}`);
     case 'setup':

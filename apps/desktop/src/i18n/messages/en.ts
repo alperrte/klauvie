@@ -347,7 +347,8 @@ export const en = {
   'drawer.noteRead': 'read {when}',
   'drawer.noteDismissed': 'dismissed {when}',
   'drawer.goToSession': 'Go to session',
-  'drawer.goDisabled': 'Go to session stays off until it is verified.',
+  'drawer.goHint': 'Shows this chat in its VS Code window. Sends nothing.',
+  'drawer.goBusy': 'Looking for the chat in VS Code…',
   'drawer.openFolder': 'Open folder',
 
   // ---- integrations
@@ -624,6 +625,21 @@ export const en = {
   'error.folder.notFound': 'Folder not found. It may have been moved or deleted.',
   'error.folder.openFailed': "File Explorer couldn't be started. Try again.",
   'error.folder.unsupported': "Opening folders isn't supported on this system.",
+  'error.session.noBridge':
+    "No open VS Code window has Klauvie's extension. Install it, or reload the window.",
+  'error.session.noWindow': "This project isn't open in VS Code. Open it there, then try again.",
+  'error.session.elsewhere':
+    "This session runs in a terminal or in a window Klauvie can't reach. Continue there.",
+  'error.session.ambiguous':
+    'This project is open in more than one window. Nothing was opened, to avoid the wrong chat. Close one, then try again.',
+  'error.session.noAnswer':
+    "Klauvie couldn't tell which window has this chat, so nothing was opened. Try again.",
+  'error.session.notFound':
+    "This chat is no longer in the provider's history. Klauvie still has its own record.",
+  'error.session.notFocused':
+    "The right VS Code window didn't come to the front. Switch to it, then try again.",
+  'error.session.notOpened': "VS Code didn't open the chat. Try again.",
+  'error.session.unsupported': "This kind of session can't be shown in VS Code.",
   'error.trust.notApproved': 'Pick the events to approve first.',
   'error.trust.healthNotVerified': 'Check the connection first. Approval needs a verified check.',
   'error.trust.capabilityNotAllowed': "The selected event isn't allowed on this surface.",

@@ -4,7 +4,7 @@ use klauvie_integrations::{HookError, PipelineError, RuntimeError, TrustRejectio
 use klauvie_storage::StorageError;
 use serde::Serialize;
 
-use crate::folder::FolderProblem;
+use crate::{folder::FolderProblem, show_session::SessionProblem};
 
 /// Which command argument failed validation. Never carries the rejected value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -90,6 +90,10 @@ pub enum AppError {
     Folder {
         reason: FolderProblem,
     },
+    /// The session was not shown in its window.
+    Session {
+        reason: SessionProblem,
+    },
     /// A trust approval or revocation was refused.
     Trust {
         reason: TrustProblem,
@@ -116,6 +120,7 @@ impl fmt::Display for AppError {
             Self::NotFound => "item not found",
             Self::RateLimited => "requested again too soon",
             Self::Folder { .. } => "the folder was not opened",
+            Self::Session { .. } => "the session was not shown",
             Self::Trust { .. } => "the trust change was refused",
             Self::Setup { .. } => "the provider settings were not changed",
             Self::Storage => "local storage failed",

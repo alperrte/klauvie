@@ -10,9 +10,11 @@ mod receiver;
 mod runtime;
 mod status_line;
 mod storage;
+mod vscode_bridge;
 
 pub use codex_server::{
     CodexRead, CodexReadError, CodexReading, MAX_CODEX_TITLES, NoCodexLimits, find_codex_program,
+    read_codex_thread,
 };
 pub use contract::{
     CAPABILITY_CONTRACT_VERSION, PanelSurface, allowed_capabilities, production_allowed,
@@ -37,3 +39,4 @@ pub use runtime::{
     SilentPendingSummary, TrustRejection, UnixMillis,
 };
 pub use status_line::{StatusLineAction, StatusLinePlan, StatusLineState};
+pub use vscode_bridge::{Candidates, Editor, EditorWindow, ProvenWindow, ShowError, VsCodeBridge};

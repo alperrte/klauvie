@@ -12,7 +12,7 @@ mod window;
 
 use std::time::Duration;
 
-use klauvie_app::{RuntimeService, ServiceConfig};
+use klauvie_app::{RuntimeService, ServiceConfig, SessionOpener, prepare_session_bridge};
 use klauvie_integrations::RuntimeHost;
 use tauri::{Emitter, Manager, RunEvent};
 
@@ -34,12 +34,17 @@ pub fn run() -> tauri::Result<()> {
         .setup(|app| {
             tray::create(app.handle())?;
             app.manage(commands::Opener(folder_opener()));
+            app.manage(SessionOpener::default());
             app.manage(window::MainOnScreen::default());
             // The window exists by now; the runtime starts last (plugin, window, runtime).
             let handle = app.handle().clone();
             let popup_handle = app.handle().clone();
             let service = RuntimeService::spawn_with_popups(
-                || RuntimeHost::launch_default(Vec::new()),
+                || {
+                    let launch = RuntimeHost::launch_default(Vec::new());
+                    prepare_session_bridge();
+                    launch
+                },
                 ServiceConfig {
                     read_codex: true,
                     ..ServiceConfig::default()
@@ -79,6 +84,7 @@ pub fn run() -> tauri::Result<()> {
             commands::acknowledge_pending_summary,
             commands::retry_runtime,
             commands::open_workspace_folder,
+            commands::open_session,
             commands::panel_trust,
             commands::check_panel_trust,
             commands::approve_panel_trust,

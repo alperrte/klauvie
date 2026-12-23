@@ -47,6 +47,32 @@ describe('api', () => {
     );
   });
 
+  it('has a message for every reason a session was not shown', async () => {
+    const reasons = [
+      'noBridge',
+      'noWindow',
+      'elsewhere',
+      'ambiguous',
+      'noAnswer',
+      'notFound',
+      'notFocused',
+      'notOpened',
+      'unsupported',
+    ];
+    for (const language of ['tr', 'en'] as const) {
+      const messages = new Set<string>();
+      for (const reason of reasons) {
+        invoke.mockRejectedValue({ kind: 'session', reason });
+        const error = await api
+          .openSession({ provider: 'claude', sessionId: 's' })
+          .catch((thrown: unknown) => thrown);
+        messages.add(errorMessage(i18nFor(language), toAppError(error)));
+      }
+      expect(messages.size).toBe(reasons.length);
+      expect([...messages].join()).not.toMatch(/error\.session/);
+    }
+  });
+
   it('maps anything unknown to internal', async () => {
     invoke.mockRejectedValue('IPC broke at C:\\secret\\path');
     const error = await api.dashboard().catch((thrown: unknown) => thrown);

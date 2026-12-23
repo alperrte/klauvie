@@ -156,7 +156,7 @@ impl Codex {
 }
 
 impl Actor {
-    fn codex_home(&self) -> Option<PathBuf> {
+    pub(super) fn codex_home(&self) -> Option<PathBuf> {
         approved_home(self.host.as_deref()?.panel_trust_status())
     }
 

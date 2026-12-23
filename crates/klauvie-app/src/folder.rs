@@ -53,9 +53,7 @@ pub trait FolderOpener: Send + Sync + 'static {
 /// an existing directory on a local drive. Symlinks and junctions are followed and their
 /// target must pass the same rules.
 pub fn local_directory(raw: &str) -> Result<LocalDirectory, FolderProblem> {
-    check_text(raw)?;
-    let canonical = fs::canonicalize(raw).map_err(|_| FolderProblem::NotFound)?;
-    let canonical = check_canonical(canonical)?;
+    let canonical = local_path(raw)?;
     if !fs::metadata(&canonical)
         .map_err(|_| FolderProblem::NotFound)?
         .is_dir()
@@ -63,6 +61,27 @@ pub fn local_directory(raw: &str) -> Result<LocalDirectory, FolderProblem> {
         return Err(FolderProblem::NotFound);
     }
     Ok(LocalDirectory(canonical))
+}
+
+/// The same rules for an existing file with this extension.
+pub(crate) fn local_file(raw: &str, extension: &str) -> Result<(), FolderProblem> {
+    let canonical = local_path(raw)?;
+    let named = |path: &Path| {
+        path.extension()
+            .is_some_and(|found| found.eq_ignore_ascii_case(extension))
+    };
+    if !named(Path::new(raw)) || !named(&canonical) {
+        return Err(FolderProblem::Invalid);
+    }
+    if !canonical.is_file() {
+        return Err(FolderProblem::NotFound);
+    }
+    Ok(())
+}
+
+fn local_path(raw: &str) -> Result<PathBuf, FolderProblem> {
+    check_text(raw)?;
+    check_canonical(fs::canonicalize(raw).map_err(|_| FolderProblem::NotFound)?)
 }
 
 /// Rules that need no file system access. UNC paths are refused before anything touches them.
@@ -255,6 +274,30 @@ mod tests {
         assert!(folder.path().is_dir());
         assert!(!folder.path().to_str().unwrap().starts_with("\\\\"));
         assert_eq!(format!("{folder:?}"), "LocalDirectory(..)");
+    }
+
+    #[test]
+    fn a_file_counts_only_with_its_extension_and_only_when_it_exists() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = |name: &str| dir.path().join(name).to_str().unwrap().to_owned();
+        fs::write(path("a.code-workspace"), b"{}").unwrap();
+        fs::write(path("a.exe"), b"").unwrap();
+        fs::create_dir(path("b.code-workspace")).unwrap();
+        let check = |raw: &str| local_file(raw, "code-workspace");
+        assert_eq!(check(&path("a.code-workspace")), Ok(()));
+        assert_eq!(check(&path("a.exe")), Err(FolderProblem::Invalid));
+        assert_eq!(
+            check(&path("b.code-workspace")),
+            Err(FolderProblem::NotFound)
+        );
+        assert_eq!(
+            check(&path("c.code-workspace")),
+            Err(FolderProblem::NotFound)
+        );
+        assert_eq!(
+            check("--new-window.code-workspace"),
+            Err(FolderProblem::Invalid)
+        );
     }
 
     #[cfg(windows)]

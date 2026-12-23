@@ -40,6 +40,7 @@ fn main_capability_matches_snapshot() {
             "allow-acknowledge-pending-summary",
             "allow-retry-runtime",
             "allow-open-workspace-folder",
+            "allow-open-session",
             "allow-panel-trust",
             "allow-check-panel-trust",
             "allow-approve-panel-trust",

@@ -17,9 +17,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_adapters::{Call, Incoming, MAX_REPLY_BYTES, Reply, parse_incoming};
+use klauvie_adapters::{Call, CodexThread, Incoming, MAX_REPLY_BYTES, Reply, parse_incoming};
 use klauvie_domain::{
-    Provider, SessionKey, SessionTitle, UsageAccount, UsageReport, UsageSource, UsageWindow,
+    Provider, SessionId, SessionKey, SessionTitle, UsageAccount, UsageReport, UsageSource,
+    UsageWindow,
 };
 use tokio::sync::oneshot;
 
@@ -27,6 +28,8 @@ use tokio::sync::oneshot;
 pub const MAX_CODEX_TITLES: usize = 8;
 /// A reading normally takes about three seconds, most of it Codex asking its own service.
 const READ_BUDGET: Duration = Duration::from_secs(20);
+/// One conversation is looked up while the user waits.
+const THREAD_BUDGET: Duration = Duration::from_secs(8);
 /// After its input closes the server ends by itself; past this it is stopped.
 const EXIT_BUDGET: Duration = Duration::from_secs(2);
 const CANCEL_CHECK: Duration = Duration::from_millis(100);
@@ -112,19 +115,7 @@ impl CodexRead {
     /// `home` is the Codex folder of the configuration the user approved, so the reading is
     /// about the account of exactly those sessions.
     pub fn start(program: &Path, home: &Path, sessions: Vec<SessionKey>) -> io::Result<Self> {
-        let mut command = Command::new(program);
-        command
-            .arg("app-server")
-            .env("CODEX_HOME", home)
-            .current_dir(home);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-            const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
-            command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
-        }
-        Self::spawn(command, sessions, READ_BUDGET)
+        Self::spawn(app_server(program, home), sessions, READ_BUDGET)
     }
 
     fn spawn(command: Command, sessions: Vec<SessionKey>, budget: Duration) -> io::Result<Self> {
@@ -152,6 +143,22 @@ impl Drop for CodexRead {
     fn drop(&mut self) {
         self.cancelled.store(true, Ordering::Release);
     }
+}
+
+fn app_server(program: &Path, home: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .arg("app-server")
+        .env("CODEX_HOME", home)
+        .current_dir(home);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
+    }
+    command
 }
 
 /// The process Klauvie started. It is gone when this is dropped, on every path.
@@ -187,16 +194,13 @@ impl Drop for Server {
     }
 }
 
-fn read(
+/// Starts the server and introduces Klauvie, which comes before every question.
+fn connect(
     mut command: Command,
-    sessions: &[SessionKey],
     budget: Duration,
     cancelled: &AtomicBool,
-) -> Result<CodexReading, CodexReadError> {
+) -> Result<(Server, Replies<'_>), CodexReadError> {
     const INITIALIZE: u64 = 1;
-    const ACCOUNT: u64 = 2;
-    const LIMITS: u64 = 3;
-    const FIRST_THREAD: u64 = 10;
 
     let deadline = Instant::now() + budget;
     let mut child = command
@@ -226,12 +230,55 @@ fn read(
             _ => {}
         }
     }
+    server.send(Call::Initialized, 0)?;
+    Ok((server, replies))
+}
+
+/// What Codex itself knows about one conversation; None when it has no such conversation.
+/// Blocks for a second or two and leaves no process behind.
+pub fn read_codex_thread(
+    program: &Path,
+    home: &Path,
+    session: &SessionId,
+) -> Result<Option<CodexThread>, CodexReadError> {
+    thread_of(app_server(program, home), session, THREAD_BUDGET)
+}
+
+fn thread_of(
+    command: Command,
+    session: &SessionId,
+    budget: Duration,
+) -> Result<Option<CodexThread>, CodexReadError> {
+    const THREAD: u64 = 2;
+    let cancelled = AtomicBool::new(false);
+    let (mut server, mut replies) = connect(command, budget, &cancelled)?;
+    server.send(Call::ReadThread(session), THREAD)?;
+    loop {
+        if let (THREAD, reply) = replies.next()? {
+            // An answer about another conversation says nothing about this one.
+            return Ok(reply
+                .and_then(|reply| reply.thread)
+                .filter(|thread| thread.id == *session));
+        }
+    }
+}
+
+fn read(
+    command: Command,
+    sessions: &[SessionKey],
+    budget: Duration,
+    cancelled: &AtomicBool,
+) -> Result<CodexReading, CodexReadError> {
+    const ACCOUNT: u64 = 2;
+    const LIMITS: u64 = 3;
+    const FIRST_THREAD: u64 = 10;
+
+    let (mut server, mut replies) = connect(command, budget, cancelled)?;
     let sessions: Vec<&SessionKey> = sessions
         .iter()
         .filter(|key| key.provider == Provider::Codex)
         .take(MAX_CODEX_TITLES)
         .collect();
-    server.send(Call::Initialized, 0)?;
     server.send(Call::ReadAccount, ACCOUNT)?;
     server.send(Call::ReadLimits, LIMITS)?;
     for (id, session) in (FIRST_THREAD..).zip(&sessions) {
@@ -253,8 +300,9 @@ fn read(
                 let Some(session) = asked else { continue };
                 waiting = waiting.saturating_sub(1);
                 // An answer about another conversation names nothing.
-                if let Some((thread, Some(title))) = reply.and_then(|reply| reply.thread)
-                    && thread == session.session_id
+                if let Some(thread) = reply.and_then(|reply| reply.thread)
+                    && thread.id == session.session_id
+                    && let Some(title) = thread.title
                 {
                     titles.push(((*session).clone(), title));
                 }
@@ -368,7 +416,7 @@ fn lines(output: impl Read + Send + 'static) -> Result<mpsc::Receiver<Vec<u8>>, 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use klauvie_domain::{SessionId, UsagePeriod};
+    use klauvie_domain::UsagePeriod;
 
     const SERVER: &str = "KLAUVIE_TEST_APP_SERVER";
 
@@ -438,7 +486,7 @@ mod tests {
                             r#"{{"id":{id},"result":{{"thread":{{"id":"else","preview":"p","name":"Wrong"}}}}}}"#
                         ),
                         _ => format!(
-                            r#"{{"id":{id},"result":{{"thread":{{"id":"{thread}","preview":"private","name":"Title of {thread}"}}}}}}"#
+                            r#"{{"id":{id},"result":{{"thread":{{"id":"{thread}","source":"vscode","preview":"private","name":"Title of {thread}"}}}}}}"#
                         ),
                     });
                 }
@@ -500,6 +548,22 @@ mod tests {
             reading.titles,
             [(named, SessionTitle::new("Title of t-1").unwrap())]
         );
+    }
+
+    #[test]
+    fn one_conversation_is_looked_up_without_any_other_question() {
+        let look = |behaviour, id| {
+            thread_of(
+                command(behaviour),
+                &SessionId::new(id).unwrap(),
+                Duration::from_secs(10),
+            )
+        };
+        let found = look("normal", "t-1").unwrap().unwrap();
+        assert!(found.in_editor);
+        assert_eq!(look("normal", "gone"), Ok(None));
+        assert_eq!(look("normal", "swapped"), Ok(None));
+        assert_eq!(look("quits", "t-1"), Err(CodexReadError::Protocol));
     }
 
     #[test]

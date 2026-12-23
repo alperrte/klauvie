@@ -418,6 +418,7 @@ describe('Notification centre in the shell', () => {
       'approve_panel_trust',
       'revoke_panel_trust',
       'open_workspace_folder',
+      'open_session',
       'retry_runtime',
     ]) {
       expect(commands).not.toContain(forbidden);

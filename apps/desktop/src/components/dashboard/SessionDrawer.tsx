@@ -198,10 +198,60 @@ function NoteSlip({
 }
 
 /**
+ * "Go to session" and "Open folder". When the conversation was not shown, the line below the
+ * buttons says why and what to do; it stays until the next try, because the way out is in VS Code.
+ */
+function DrawerActions({ target, hasFolder }: { target: SessionRef; hasFolder: boolean }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const actions = useSessionActions();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<AppError | null>(null);
+  const lineId = useId();
+
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.openSession(target);
+    } catch (thrown) {
+      setError(toAppError(thrown));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="pacts">
+        <Button
+          variant="primary"
+          disabled={busy}
+          aria-describedby={lineId}
+          onClick={() => void go()}
+        >
+          {t('drawer.goToSession')}
+        </Button>
+        {hasFolder && (
+          <IconButton
+            icon={FolderOpen}
+            variant="base"
+            label={t('drawer.openFolder')}
+            onClick={() => void actions.openFolder(target)}
+          />
+        )}
+      </div>
+      <p id={lineId} role="status" className="dline">
+        {busy ? t('drawer.goBusy') : error ? errorMessage(i18n, error) : t('drawer.goHint')}
+      </p>
+    </>
+  );
+}
+
+/**
  * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks the session's unread notes read,
  * once per opening (KL-014G.2): reading is not answering, so a waiting request stays on the desk.
- * Mark as read and Dismiss touch only the notification, never the agent. "Go to session" stays off
- * until it is verified.
+ * Mark as read and Dismiss touch only the notification, never the agent.
  */
 export function SessionDrawer({
   target,
@@ -216,7 +266,6 @@ export function SessionDrawer({
   const i18n = useI18n();
   const { t } = i18n;
   const { show } = useToast();
-  const actions = useSessionActions();
   // Each response is stored with the session it belongs to, so another session never shows it.
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [busy, setBusy] = useState(false);
@@ -224,7 +273,6 @@ export function SessionDrawer({
   /** The opening whose unread notes were already marked read: at most once per opening. */
   const readFor = useRef<string | null>(null);
   const notesInfo = useDisclosure();
-  const dlineId = useId();
   const { provider, sessionId } = target;
   const key = `${provider}:${sessionId}`;
   const current = loaded?.key === key ? loaded : null;
@@ -309,28 +357,6 @@ export function SessionDrawer({
 
   const session = data?.session ?? fallback;
   const title = projectTitle(i18n, session);
-  const ref = { provider, sessionId };
-
-  const footer = (
-    <>
-      <div className="pacts">
-        <Button variant="primary" disabled aria-describedby={dlineId}>
-          {t('drawer.goToSession')}
-        </Button>
-        {session?.workspace != null && (
-          <IconButton
-            icon={FolderOpen}
-            variant="base"
-            label={t('drawer.openFolder')}
-            onClick={() => void actions.openFolder(ref)}
-          />
-        )}
-      </div>
-      <p id={dlineId} className="dline">
-        {t('drawer.goDisabled')}
-      </p>
-    </>
-  );
 
   return (
     <Drawer
@@ -339,7 +365,14 @@ export function SessionDrawer({
       title={<span className={cn(session?.projectName == null && 'card-unnamed')}>{title}</span>}
       sessionKey={`${provider}:${sessionId}`}
       leading={<ProviderMark provider={provider} size={40} />}
-      footer={footer}
+      footer={
+        // Another session, or the same one opened again, starts without the last answer.
+        <DrawerActions
+          key={`${key}#${openCount}`}
+          target={{ provider, sessionId }}
+          hasFolder={session?.workspace != null}
+        />
+      }
     >
       <p className="dr-sub">
         {session

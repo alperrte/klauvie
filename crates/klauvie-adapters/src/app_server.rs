@@ -75,7 +75,15 @@ pub struct Reply {
     pub user: Option<String>,
     pub workspace: Option<String>,
     pub limits: Vec<CodexLimit>,
-    pub thread: Option<(SessionId, Option<SessionTitle>)>,
+    pub thread: Option<CodexThread>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodexThread {
+    pub id: SessionId,
+    pub title: Option<SessionTitle>,
+    /// Codex says the conversation started in an editor panel, not in a terminal or elsewhere.
+    pub in_editor: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,6 +136,7 @@ pub fn parse_incoming(line: &[u8]) -> Result<Incoming, ParseError> {
     struct Thread {
         id: String,
         name: Option<String>,
+        source: Option<Value>,
     }
 
     if line.len() > MAX_REPLY_BYTES {
@@ -169,10 +178,11 @@ pub fn parse_incoming(line: &[u8]) -> Result<Incoming, ParseError> {
             .collect()
     });
     let thread = match fields.thread {
-        Some(thread) => Some((
-            SessionId::new(&thread.id).map_err(|_| ParseError::InvalidPayload)?,
-            thread.name.as_deref().and_then(SessionTitle::new),
-        )),
+        Some(thread) => Some(CodexThread {
+            id: SessionId::new(&thread.id).map_err(|_| ParseError::InvalidPayload)?,
+            title: thread.name.as_deref().and_then(SessionTitle::new),
+            in_editor: thread.source.as_ref().and_then(Value::as_str) == Some("vscode"),
+        }),
         None => None,
     };
     Ok(Incoming::Reply(
@@ -309,10 +319,11 @@ mod tests {
         );
         assert_eq!(
             thread.thread,
-            Some((
-                SessionId::new("t-1").unwrap(),
-                SessionTitle::new("Fix login")
-            ))
+            Some(CodexThread {
+                id: SessionId::new("t-1").unwrap(),
+                title: SessionTitle::new("Fix login"),
+                in_editor: false,
+            })
         );
         let kept = format!("{account:?}{thread:?}");
         for private in ["a@b.example", "private prompt", "secret"] {
@@ -321,13 +332,35 @@ mod tests {
         // A thread without a name stays without one: the preview never stands in for it.
         let unnamed =
             reply(r#"{"id":4,"result":{"thread":{"id":"t-1","preview":"hello","name":null}}}"#);
-        assert_eq!(unnamed.thread.unwrap().1, None);
+        assert_eq!(unnamed.thread.unwrap().title, None);
         let plan = |json| reply(json).plan_account;
         assert_eq!(
             plan(r#"{"id":2,"result":{"account":{"type":"apiKey"}}}"#),
             Some(false)
         );
         assert_eq!(plan(r#"{"id":2,"result":{"account":null}}"#), None);
+    }
+
+    #[test]
+    fn only_a_conversation_of_an_editor_panel_counts_as_one() {
+        let in_editor = |source: &str| {
+            reply(&format!(
+                r#"{{"id":4,"result":{{"thread":{{"id":"t-1"{source}}}}}}}"#
+            ))
+            .thread
+            .unwrap()
+            .in_editor
+        };
+        assert!(in_editor(r#","source":"vscode""#));
+        for other in [
+            "",
+            r#","source":null"#,
+            r#","source":"cli""#,
+            r#","source":"unknown""#,
+            r#","source":{"custom":"vscode"}"#,
+        ] {
+            assert!(!in_editor(other), "{other}");
+        }
     }
 
     #[test]

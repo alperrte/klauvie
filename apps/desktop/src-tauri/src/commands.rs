@@ -2,7 +2,7 @@
 //! to the front end is a typed `AppError` without paths or payloads.
 
 use klauvie_app::{
-    AppError, DashboardBackend, FolderOpener, RuntimeService,
+    AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener,
     dto::{
         CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
         HealthView, MutationOutcome, NotificationChange, NotificationList, PopupId, PopupView,
@@ -10,7 +10,7 @@ use klauvie_app::{
         SetupKind, SetupPlanView, TrustApproval, TrustView, UsageView,
     },
 };
-use tauri::{AppHandle, Emitter, State, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 use crate::popup::{self, POPUP_OPEN_EVENT};
 use crate::tray::{TrayItems, TrayLanguage};
@@ -171,6 +171,20 @@ pub async fn open_workspace_folder(
         .0
         .open(&directory)
         .map_err(|reason| AppError::Folder { reason })
+}
+
+/// Asks VS Code windows, so it runs on a thread that may wait. `SessionOpener` allows one at
+/// a time.
+#[tauri::command]
+pub async fn open_session(
+    app: AppHandle,
+    service: Service<'_>,
+    session: SessionRef,
+) -> Result<(), AppError> {
+    let target = service.session_target(session).await?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<SessionOpener>().show(&target))
+        .await
+        .map_err(|_| AppError::Internal)?
 }
 
 #[tauri::command]

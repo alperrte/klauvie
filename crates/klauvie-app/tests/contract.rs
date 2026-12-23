@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use klauvie_app::{
-    AppError, FolderProblem, InputField, SetupProblem, TrustProblem,
+    AppError, FolderProblem, InputField, SessionProblem, SetupProblem, TrustProblem,
     dto::{
         AccountUsageView, ActivityCategoryView, ActivityView, AgentKindView, AgentStateView,
         AttentionView, CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput,
@@ -377,6 +377,13 @@ fn folder_and_trust_errors_carry_only_a_reason() {
         })
         .unwrap(),
         serde_json::json!({ "kind": "folder", "reason": "networkLocation" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::Session {
+            reason: SessionProblem::NoBridge
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "session", "reason": "noBridge" })
     );
     assert_eq!(
         serde_json::to_value(AppError::Trust {

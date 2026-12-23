@@ -382,6 +382,17 @@ export type InputField =
   'receipt' | 'session' | 'configuration' | 'query' | 'range' | 'window' | 'selection' | 'name';
 export type FolderProblem =
   'noWorkspace' | 'invalid' | 'networkLocation' | 'notFound' | 'openFailed' | 'unsupported';
+/** Why a session's conversation was not shown. Nothing was opened then. */
+export type SessionProblem =
+  | 'noBridge'
+  | 'noWindow'
+  | 'elsewhere'
+  | 'ambiguous'
+  | 'noAnswer'
+  | 'notFound'
+  | 'notFocused'
+  | 'notOpened'
+  | 'unsupported';
 export type TrustProblem =
   | 'notApproved'
   | 'healthNotVerified'
@@ -409,6 +420,7 @@ export type AppError =
   | { kind: 'notFound' }
   | { kind: 'rateLimited' }
   | { kind: 'folder'; reason: FolderProblem }
+  | { kind: 'session'; reason: SessionProblem }
   | { kind: 'trust'; reason: TrustProblem }
   | { kind: 'setup'; reason: SetupProblem }
   | { kind: 'storage' }

@@ -23,6 +23,7 @@ const COMMANDS: &[&str] = &[
     "acknowledge_pending_summary",
     "retry_runtime",
     "open_workspace_folder",
+    "open_session",
     "panel_trust",
     "check_panel_trust",
     "approve_panel_trust",

@@ -125,15 +125,45 @@ describe('SessionDrawer', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('keeps "Oturuma git" off and explains why', async () => {
-    invoke.mockResolvedValue(panel());
-    renderDrawer();
+  it('goes to the session once at a time, by its id, and changes nothing else', async () => {
+    let finish: (value: null) => void = () => undefined;
+    invoke.mockImplementation((command: string) =>
+      command === 'open_session'
+        ? new Promise((resolve) => (finish = resolve))
+        : Promise.resolve(panel()),
+    );
+    const { onChanged } = renderDrawer();
     const go = screen.getByRole('button', { name: 'Oturuma git' });
-    expect(go).toHaveAttribute('aria-disabled', 'true');
-    expect(go).toHaveAccessibleDescription('Oturuma git, doğrulanana kadar kapalı.');
+    const hint = 'Bu sohbeti VS Code penceresinde gösterir. Mesaj göndermez.';
+    expect(go).toHaveAccessibleDescription(hint);
     await userEvent.click(go);
-    expect(commands()).toEqual(['session_notifications']);
-    expect(await screen.findByText('Bu oturum için açık bildirim yok.')).toBeVisible();
+    expect(go).toHaveAccessibleDescription('Sohbet VS Code’da aranıyor…');
+    await userEvent.click(go);
+    expect(invoke).toHaveBeenCalledWith('open_session', { session: target });
+    expect(commands()).toEqual(['session_notifications', 'open_session']);
+    finish(null);
+    await waitFor(() => expect(go).toHaveAccessibleDescription(hint));
+    expect(go).not.toHaveAttribute('aria-disabled');
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('says why the session was not shown until the next try or opening', async () => {
+    let reason = 'ambiguous';
+    invoke.mockImplementation((command: string) =>
+      command === 'open_session'
+        ? Promise.reject({ kind: 'session', reason })
+        : Promise.resolve(panel()),
+    );
+    const { container, rerender } = renderDrawer();
+    const go = () => screen.getByRole('button', { name: 'Oturuma git' });
+    await userEvent.click(go());
+    expect(await screen.findByText(/^Bu proje birden çok pencerede açık\./)).toBeVisible();
+    await expectNoAxeViolations(container);
+    reason = 'noWindow';
+    await userEvent.click(go());
+    expect(await screen.findByText(/^Bu proje VS Code’da açık değil\./)).toBeVisible();
+    rerender({ openCount: 2 });
+    expect(go()).toHaveAccessibleDescription(/Mesaj göndermez/);
   });
 
   it('marks read and dismisses separately, then refreshes the dashboard', async () => {

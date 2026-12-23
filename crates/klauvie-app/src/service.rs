@@ -43,6 +43,7 @@ use crate::{
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
     setup::Setup,
+    show_session::SessionTarget,
     trust::{self, TrustChecks},
     usage,
 };
@@ -244,6 +245,12 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         session: SessionRef,
     ) -> impl Future<Output = Result<LocalDirectory, AppError>> + Send + 'static;
+    /// Looks up a session in the most recent dashboard view or drawer for [`SessionOpener`],
+    /// which works outside the service because it waits for other programs.
+    fn session_target(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<SessionTarget, AppError>> + Send + 'static;
     /// Stored approvals and the provider configurations discovered on this computer.
     fn trust(&self) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
     /// Starts a read-only connection check of one discovered configuration.
@@ -302,6 +309,7 @@ enum Request {
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
+    SessionTarget(SessionRef, Reply<SessionTarget>),
     Trust(Reply<TrustView>),
     CheckTrust(ConfigurationRef, Reply<TrustView>),
     ApproveTrust(TrustApproval, Reply<TrustView>),
@@ -349,6 +357,7 @@ impl Envelope {
             | Request::PopupSuppress(_, reply) => answer(reply, error),
             Request::PopupCurrent(reply) => answer(reply, error),
             Request::WorkspaceFolder(_, reply) => answer(reply, error),
+            Request::SessionTarget(_, reply) => answer(reply, error),
             Request::Trust(reply)
             | Request::CheckTrust(_, reply)
             | Request::ApproveTrust(_, reply)
@@ -704,6 +713,15 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn session_target(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<SessionTarget, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, |reply| {
+            Request::SessionTarget(session, reply)
+        })
+    }
+
     fn trust(&self) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
         self.send(self.config.read_timeout, Request::Trust)
     }
@@ -1015,6 +1033,9 @@ impl Actor {
             }
             Request::WorkspaceFolder(session, reply) => {
                 let _ = reply.send(self.workspace_folder(&session));
+            }
+            Request::SessionTarget(session, reply) => {
+                let _ = reply.send(self.session_target(&session));
             }
             Request::Trust(reply) => {
                 let discovered = self.discovered();
@@ -1525,6 +1546,19 @@ impl Actor {
             reason: FolderProblem::NoWorkspace,
         })?;
         local_directory(&workspace).map_err(|reason| AppError::Folder { reason })
+    }
+
+    fn session_target(&self, session: &SessionRef) -> Result<SessionTarget, AppError> {
+        let key = mapping::session_key(session)?;
+        let workspace = self.workspaces.get(&key).ok_or(AppError::NotFound)?.clone();
+        Ok(SessionTarget {
+            codex_home: match key.provider {
+                Provider::Codex => self.codex_home(),
+                Provider::Claude => None,
+            },
+            key,
+            workspace,
+        })
     }
 
     /// Configurations of the user and of the workspaces in view, in a stable order.

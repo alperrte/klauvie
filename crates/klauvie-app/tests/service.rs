@@ -901,6 +901,24 @@ fn workspace_folders_open_only_for_sessions_in_view_and_only_local_directories()
 }
 
 #[test]
+fn only_a_session_in_view_can_be_gone_to() {
+    let (_temp, path) = fixture();
+    bulk(&path, "session-bare", 1, AgentState::ReadyToReview);
+    let (service, _) = service(&path);
+    let target = |id| block_on(service.session_target(claude(id)));
+    assert_eq!(target("session-bare-0").err(), Some(AppError::NotFound));
+    dashboard(&service);
+    assert!(target("session-bare-0").is_ok());
+    assert_eq!(target("not-a-session").err(), Some(AppError::NotFound));
+    assert_eq!(
+        target("").err(),
+        Some(AppError::InvalidInput {
+            field: InputField::Session
+        })
+    );
+}
+
+#[test]
 fn sessions_carry_a_stable_number_and_only_sessions_in_view_can_be_renamed() {
     let (temp, path) = fixture();
     let workspace = temp.path().join("repo");

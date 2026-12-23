@@ -344,7 +344,8 @@ export const tr: Record<MessageKey, Message> = {
   'drawer.noteRead': 'okundu {when}',
   'drawer.noteDismissed': 'kapatıldı {when}',
   'drawer.goToSession': 'Oturuma git',
-  'drawer.goDisabled': 'Oturuma git, doğrulanana kadar kapalı.',
+  'drawer.goHint': 'Bu sohbeti VS Code penceresinde gösterir. Mesaj göndermez.',
+  'drawer.goBusy': 'Sohbet VS Code’da aranıyor…',
   'drawer.openFolder': 'Klasörü aç',
 
   // ---- integrations
@@ -619,6 +620,21 @@ export const tr: Record<MessageKey, Message> = {
   'error.folder.notFound': 'Klasör bulunamadı. Taşınmış ya da silinmiş olabilir.',
   'error.folder.openFailed': 'Dosya gezgini başlatılamadı. Yeniden dene.',
   'error.folder.unsupported': 'Bu sistemde klasör açma desteklenmiyor.',
+  'error.session.noBridge':
+    'Açık VS Code pencerelerinde Klauvie eklentisi yok. Eklentiyi kur ya da pencereyi yeniden yükle.',
+  'error.session.noWindow': 'Bu proje VS Code’da açık değil. Orada açıp yeniden dene.',
+  'error.session.elsewhere':
+    'Bu oturum terminalde ya da Klauvie’nin ulaşamadığı bir pencerede çalışıyor. Oradan devam et.',
+  'error.session.ambiguous':
+    'Bu proje birden çok pencerede açık. Yanlış sohbet açılmasın diye hiçbir şey açılmadı. Birini kapatıp yeniden dene.',
+  'error.session.noAnswer':
+    'Bu sohbetin hangi pencerede olduğu anlaşılamadı, bu yüzden hiçbir şey açılmadı. Yeniden dene.',
+  'error.session.notFound':
+    'Bu sohbet sağlayıcının geçmişinde artık yok. Klauvie’deki kaydı duruyor.',
+  'error.session.notFocused':
+    'Doğru VS Code penceresi öne gelmedi. O pencereye geçip yeniden dene.',
+  'error.session.notOpened': 'VS Code sohbeti açmadı. Yeniden dene.',
+  'error.session.unsupported': 'Bu tür bir oturum VS Code’da gösterilemiyor.',
   'error.trust.notApproved': 'Onaylamak için yetenekleri seçmen gerekiyor.',
   'error.trust.healthNotVerified':
     'Önce bağlantıyı kontrol et. Onay için doğrulanmış bir kontrol gerekiyor.',

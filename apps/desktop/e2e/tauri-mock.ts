@@ -154,6 +154,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return null;
       },
       open_workspace_folder: () => null,
+      open_session: () => null,
       panel_trust: () => state.trust,
       check_panel_trust: ({ configuration }) => {
         for (const c of state.trust.candidates) {
