@@ -226,7 +226,7 @@ Bütün projenin güncel listesi [BACKLOG.md](BACKLOG.md) dosyasındadır. Aşa�
 - 005 öncesi takılı kalmış, TurnId bilgisi olmayan oturumların güvenli toparlanması. Tahmin yapılmaz. Aday: saklı tur yokken gelen yeni sırasız dikkatin turunu benimsemek (ayrı onay gerektirir).
 
 - Claude'da izin onayı sonrası dikkat turun ortasında kapanmaz; turun `Stop`'unu bekler. Hook belgeleri diyalog çözümü için olay sunmuyor.
-- Kesilen turun dikkati (23 Aralık 2026, KL-014G.3): başka bir ana turun doğrulanmış sorusu veya izni eskisinin yerini alır. Başka bir ana turun `Stop`'u da, Claude "çalışan iş yok" (`background_tasks` boş) diyorsa eskisini kapatır. Tur bilgisi veya iş listesi yoksa ya da olay bir alt ajandan geliyorsa dikkat açık kalır. Codex iş listesi bildirmediği için orada yalnızca yeni soru kuralı geçerlidir. Kesildikten sonra yeni tur başlamazsa dikkat, `Interrupt` canlı doğrulanıp açılana kadar kalır.
+- Kesilen turun dikkati (23 Aralık 2026, KL-014G.3): başka bir ana turun doğrulanmış sorusu veya izni eskisinin yerini alır. Başka bir ana turun `Stop`'u da, Claude "çalışan iş yok" (`background_tasks` boş) diyorsa eskisini kapatır. Tur bilgisi veya iş listesi yoksa ya da olay bir alt ajandan geliyorsa dikkat açık kalır. Codex iş listesi bildirmediği için orada yalnızca yeni soru kuralı geçerlidir. Kesildikten sonra yeni tur başlamazsa dikkat, sahip `Interrupt` olayını onaylamadığı sürece kalır; onaylıysa kesinti olayı o turun dikkatini kapatır.
 - `attention_turn` migration 005 ile kalıcıdır; dikkat kapanınca veya oturum silinince satırı da silinir. Tur bilgisi olmayan (005 öncesi) dikkat satırları tur eşleşmesi olmadan kapanmaz.
 - `Notification(permission_prompt)` hâlâ yalnızca gözlemdir. Bağımsız izin isteğinin ikinci kez (hem `PermissionRequest` hem `Notification`) bildirilmesi bu yüzden engellenmiştir.
 
@@ -472,6 +472,21 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - GPU sürecinin belleği aynı durumda bile 113–208 MB arasında oynadı; 3D farkı bu yüzden yaklaşıktır.
 - Ölçüm tuzağı: pencere küçültülünce .NET `MainWindowHandle` Klauvie'nin yardımcı bir penceresini verir. Ana pencere sınıf ve başlıkla (`Tauri Window`, `Klauvie`) bulunmalıdır.
 
+**KL-014G.4 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 240 Hz ekran)**
+
+| Ölçüm (50 sn) | Önce | Sonra |
+| --- | --- | --- |
+| Uyanıkken çizim ortalaması | 17,2 kare/sn | 19,0 kare/sn (bu pencereye iki sürpriz animasyon denk geldi) |
+| Animasyonlar arasında çizim ve rAF | 0 ve 0 | 0 ve 0 (en uzun duruş 3,4 sn) |
+| rAF çağrısı, çizilen kare başına | 7,8 | 4,1 |
+| Sürekli animasyonda rAF | 240/sn | 125/sn |
+| Sürekli animasyonda CPU (bir çekirdeğin yüzdesi) | GPU süreci 5,5; renderer 5,1 | GPU süreci 4,6; renderer 4,3 |
+| Küçültülmüş pencere, 12 sn | 0 kare | 0 kare, 0 rAF |
+
+- Boştaki 18,4 kare/sn ortalaması sürekli çizim değildi. Oyuncu modunda göz kırpma, nefes, eğilme ve süzülme jestleri zamanın yaklaşık üçte ikisini 30 kare/sn ile doldurur; aralarda hiçbir şey çizilmez. Ortalama, pencereye düşen jest ve sürprizlere göre değişir.
+- Gereksiz olan iki şey giderildi. Döngü çizimler arasında her ekran karesinde uyanıyordu, artık zamanlayıcıyla uyuyup tek rAF ister. Zaten duruş pozunda biten jestlerden sonra aynı poza yapılan 0,25 sn'lik geçiş (yaklaşık 8 kare) kaldırıldı.
+- Jest sıklığı bir tasarım kararıdır ve değiştirilmedi. Dengeli mod daha az çizer.
+
 ### Yayın engelleri
 
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
@@ -479,6 +494,6 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Bekleyen onaylar ve doğrulamalar:
   - Sahibin `Interrupt` yeteneğini onaylaması ve "Durduruldu" durumunun ekranda denenmesi.
   - Codex alt ajanları: sahip kararıyla ertelendi (23 Aralık 2026).
-- Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisansı tescillidir; eklenti dağıtılmadan önce ayrıca incelenmelidir. Şimdilik yalnızca yerel kurulumdur.
+- Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisans incelendi: paket tescillidir ve dağıtımı engeller. Ayrıntılar ve diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir. Eklenti yalnızca yerel kurulumdur.
 - Son görsel ve işlevsel onay sahibe aittir.
 

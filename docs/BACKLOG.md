@@ -1,0 +1,75 @@
+# Backlog
+
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-014G.4).
+
+- Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
+- "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
+- Biten madde silinir, sonucu ilgili belgeye yazılır.
+
+## 1. Codex alt ajan takibi (sahip kararıyla ertelendi)
+
+Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test yapılmıyor.
+
+| No | Konu | Bilinen | Kalan iş |
+| --- | --- | --- | --- |
+| CX-1 | Kaybolan `SubagentStop` | 23 Aralık 2026, 14:57 turunda iki bitişten biri (14:59:13) Klauvie'ye ulaşmadı. Codex o bitişte 2,02 saniye bekledi; bu, hook'un o günkü 2 saniyelik sınırıydı. Nedenin zaman aşımı olduğu çıkarımdır, Codex bunu ayrıca kaydetmiyor | Yeni sınırla aynı senaryoyu tekrarlamak |
+| CX-2 | Zaman aşımı değişikliği | Codex hook sınırı 2 saniyeden 10 saniyeye çıkarıldı (`6423a66`). Canlı doğrulanmadı | Entegrasyonlar ekranında Codex için "Onar…", ardından Codex'te hook güveni ve Klauvie'de onay. Kurulu hook'lar o zamana kadar eski sınırla çalışır |
+| CX-3 | Kayıp bitişin etkisi | Bitişi gelmeyen alt ajan açık kalır ve ana oturumun "incelemeye hazır" bildirimini `SessionEnd` gelene kadar tutar. Ekran 30 dakika sessizlikten sonra "sessiz" gösterir, tamamlandı demez | Codex'ten çalışan iş listesi gibi güvenilir ikinci bir kaynak bulunursa kural eklemek. Süreye bakıp tamamlandı saymak kabul edilmez |
+| CX-4 | Eksik canlı doğrulama | Olaylar canlı geldi. Alt ajanın ekranda açılıp kapanması, kesilen turda ve yeniden başlatmada davranışı canlı görülmedi | Sahip Codex işine döndüğünde |
+
+## 2. Canlı doğrulama bekleyenler
+
+| No | Konu | Durum |
+| --- | --- | --- |
+| LV-1 | `Interrupt` (Durduruldu durumu) | Hook olayı iki sağlayıcıda da canlı geldi. Sözleşme sürüm 5'te VS Code panelleri için açık, ama kullanıcının Klauvie'de onay vermesi gerekir. Onaydan sonra ekranda denenmedi |
+| LV-2 | `Interrupt` ve tur kimliği | Olayın durdurulan turun kimliğini her zaman taşıdığı kanıtlanmadı. Kimlik yoksa veya eşleşmiyorsa bekleme kapatılmaz |
+| LV-3 | Codex `PermissionRequest` | Sözleşmede kapalı. Codex soruları VS Code panelinde açık |
+| LV-4 | Terminal (CLI) oturumları | Hiçbir yetenek doğrulanmadı, sözleşme CLI'ye izin vermiyor |
+| LV-5 | Claude statusLine limitleri | Yalnızca terminal oturumlarında çalışır. Gerçek bir terminal oturumuyla denenmedi |
+| LV-6 | Codex `SessionEnd` | Canlı hiç görülmedi |
+| LV-7 | `StopFailure` ve gerçek limit dolması | Yalnızca örnek veriyle test edildi |
+| LV-8 | İçerik çıkarımı | Soru ve izin metinleri gerçek yüklerle tek tek karşılaştırılmadı |
+| LV-9 | Donanım ve süre | Düşük güçlü bilgisayar, farklı DPI'li çoklu monitör ve günler süren çalışma ölçülmedi |
+
+## 3. Oturum durumu
+
+- **OD-1. "Durduruldu" ve "Hazır" yeni istemle hemen kalkmaz.** Durumu yalnızca doğrulanmış olaylar değiştirir. Yeni istemden sonra ilk dosya yazma, izin, soru veya bitiş olayına kadar eski durum görünür.
+- **OD-2. Claude izni turun ortasında kapanmaz.** İzin verildikten sonra bekleme, turun `Stop` olayına kadar kalır. Hook belgelerinde iznin yanıtlandığını bildiren bir olay yok.
+- **OD-3. Kesinti olayı diske hemen yazılmaz.** Kuyruktayken uygulama kapanırsa "Durduruldu" kaybolabilir; oturum yeniden açılışta "son bilinen" olarak görünür.
+- **OD-4. Migration 005 öncesi takılı satırlar.** Tur kimliği olmayan eski bekleme satırları kendiliğinden kapanmaz. Tahminle kapatılmaz; aday çözüm ayrı onay ister.
+- **OD-5. Geçmiş listeleri.** Çözülmüş bir soru, geçmişte hâlâ bekliyormuş gibi okunmamalı. Masa ve çekmece düzeltildi, diğer yüzeyler gözden geçirilmeli.
+- **OD-6. "Son bilinen" oturumların masadaki notlarında güncellik uyarısı eksik.**
+
+## 4. Kullanım limitleri
+
+- **UL-1. Claude `get_usage` deneysel.** VS Code paneliyle uyumlu, terminal açmayan ve ücret üretmeyen resmi kaynak olarak yalnızca bu bulundu ([Agent SDK başvurusu](https://code.claude.com/docs/en/agent-sdk/typescript)). SDK bu yöntemi "değişebilir, güvenmeyin" diye işaretliyor. Yanıt değişirse Klauvie yüzde göstermez, nedenini yazar. Her Claude Code büyük sürümünde yeniden denenmeli.
+- **UL-2. Panelde statusLine.** [Resmi belge](https://code.claude.com/docs/en/statusline) limit alanlarını anlatıyor ama VS Code panelinde çalıştığını söylemiyor. Belgelenirse `get_usage` yerine tercih edilir.
+
+## 5. Oturuma Git
+
+- **OG-1. Codex için belgelenmiş bir bağlantı yok.** Kullanılan yol eklentinin güncellemesiyle bozulabilir. Bozulursa Klauvie sohbet açmaz ve nedenini söyler.
+- **OG-2. Yalnızca pencerenin ilk klasörü aranır.** Çok klasörlü bir çalışma alanında ikinci klasördeki Claude sohbeti bulunmayabilir. Yanlış sohbet açılmaz.
+
+## 6. Dağıtım engelleri
+
+Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu bölüm hukuki görüş değildir.
+
+| No | Engel | Resmi kaynak ne diyor | Gereken |
+| --- | --- | --- | --- |
+| DE-1 | Klauvie Bridge, `@anthropic-ai/claude-agent-sdk` paketini içerir | Paket "All rights reserved" lisanslıdır ve Anthropic'in [hukuki sözleşmelerine](https://code.claude.com/docs/en/legal-and-compliance) bağlıdır. SDK, son kullanıcıya sunulan ürünlerde de Ticari Şartlara tabidir ([SDK genel bakış](https://code.claude.com/docs/en/agent-sdk/overview)). MIT lisansı bu paketi kapsamaz | Anthropic'ten yazılı yanıt ya da başlık okumayı SDK'sız, belgelenmiş bir yolla yapmak |
+| DE-2 | Klauvie, limitleri okumak için kullanıcının kendi `claude.exe` programını başlatır | Üçüncü taraf ürünler, önceden onay olmadan claude.ai girişi veya limitleri sunamaz; kullanıcı adına plan kimliğiyle istek yönlendiremez. Klauvie kimlik bilgisi okumaz ve model isteği göndermez, ancak bu kullanımın izinli olduğu açıkça yazmıyor | Anthropic'ten yazılı yanıt. O zamana kadar yalnızca kişisel, yerel kullanım; özellik varsayılan olarak kapalı |
+| DE-3 | Ad ve görünüm | Ürünler "Claude Code" adını taşıyamaz ve Claude Code gibi görünemez | Yayından önce ad, metin ve mağaza açıklamalarını kontrol etmek |
+| DE-4 | Vie'nin sesi | Yerel ElevenLabs kayıtları lisanslı değildir. Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Lisanslı kayıt. Yedek dal hiçbir zaman push edilmez |
+| DE-5 | Geçici varlıklar | `assets/provisional/` içindeki Vie kırpmaları, yonca ve harf rozetleri yayın varlığı değildir | Son varlıklar |
+| DE-6 | İmza ve kurulum | İmzalı kurulum paketi yok | Yayın aşaması |
+
+## 7. Teknik borç
+
+- **TB-1.** `finish_batch` geri çekme yolu deterministik bir testle sınanmadı.
+- **TB-2.** `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açık. `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalı.
+- **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. "Bağlantıyı kaldır" yalnızca izleme onayını siler, hook dosyalarına dokunmaz. Hook grupları bugün elle ya da yedekten geri alınır.
+- **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
+
+## 8. Ürün kararları
+
+Açık kararlar [DECISIONS.md §12](DECISIONS.md) içindedir. Vie'nin son görsel onayı ve KL-014G'nin kapanışı proje sahibindedir.

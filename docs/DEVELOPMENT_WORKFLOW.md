@@ -63,7 +63,7 @@ After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e fea
 - `npm ci`, then `npm run typecheck`, `npm test` and `npm run build`.
 - `npm run package` writes `dist/klauvie-bridge.vsix`. Install it with `code --install-extension dist/klauvie-bridge.vsix`; open windows pick it up after a reload.
 
-It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose licence must be reviewed before the extension is distributed.
+It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose proprietary licence blocks distribution for now (see [BACKLOG.md §6](BACKLOG.md)).
 
 ## Distribution check
 
