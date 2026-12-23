@@ -97,6 +97,8 @@ export const en = {
   'status.review': 'Ready to review',
   'status.agents': 'Subagents running',
   'status.activity': 'Recent activity',
+  'status.stopped': 'Stopped',
+  'status.quiet': 'No recent signal',
   'status.unknown': 'Status unknown',
   'status.ended': 'Session ended',
   'status.activityWith': 'Recent activity: {activity}',
@@ -127,6 +129,14 @@ export const en = {
     "Some activity was seen in this session most recently. It doesn't show that the agent is working right now.",
   'sentence.activityKnown':
     "The latest activity seen in this session was {activity}. It doesn't show that the agent is working right now.",
+  'sentence.stopped':
+    'This turn was interrupted before it finished. Any question or permission request it had open is closed.',
+  'sentence.stoppedAgents':
+    'This turn was interrupted before it finished. Klauvie got no report that its subagents finished.',
+  'sentence.quiet':
+    "No event has arrived for at least 30 minutes. That doesn't mean the task finished; the status updates with the next event.",
+  'sentence.quietAgents':
+    "Subagents were reported running, but no event has arrived for at least 30 minutes. Klauvie can't tell whether they finished.",
   'sentence.unknown':
     "Klauvie doesn't know this session's status. It updates when a supported event arrives.",
   'sentence.ended': 'This session ended. No new events are expected.',
@@ -138,18 +148,23 @@ export const en = {
   'lastKnown.activity': 'Before the restart: activity had been seen',
   'lastKnown.agents': 'Before the restart: subagents were running',
 
+  'lastKnown.stopped': 'Before the restart: had been stopped',
+
   'kind.permission': 'Permission request',
   'kind.question': 'Question',
   'kind.attention': 'Attention request',
   'kind.review': 'Ready to review',
   'kind.activity': 'Activity',
   'kind.agents': 'Subagents',
+  'kind.stopped': 'Notification',
+  'kind.quiet': 'Notification',
   'kind.unknown': 'Notification',
   'kind.ended': 'Notification',
 
   // ---- running agents (subagents and other background agents of a session)
   'agents.count': { one: '{count} subagent running', other: '{count} subagents running' },
   'agents.listLabel': 'Running subagents',
+  'agents.lastListLabel': 'Last reported subagents',
   'agents.toggle': { one: '{count} subagent', other: '{count} subagents' },
   'agents.kind.subagent': 'Subagent',
   'agents.kind.workflow': 'Workflow',

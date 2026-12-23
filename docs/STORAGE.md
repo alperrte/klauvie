@@ -130,3 +130,8 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
   - `session_titles` sağlayıcının sohbet başlığını tutar (1–64 karakter). Oturum silinince cascade ile silinir.
 - **010 oturumu olmayan bitişler:** yalnızca sırasız `SessionEnd` olayından oluşmuş, durumu ve etkinliği hiç olmamış oturumları siler. Kullanıcının adlandırdığı, sağlayıcı başlığı olan, başka bir olayı ya da güvenilir sırası bulunan oturumlar kalır. Koordinatör artık böyle kayıt oluşturmaz.
 - **011 Claude hesap sorgusu:** `usage_sources` tek satırdır ve kullanıcının Claude hesabına limit sorulmasına izin verip vermediğini tutar. Varsayılan kapalıdır.
+
+## Migration 012 (KL-014G.4)
+
+- **`session_stops`:** kullanıcının durdurduğu oturumları işaretler. `sessions.state` sütunu yeni bir değer almaz: durdurulan oturum 0 (bilinmiyor) olarak saklanır ve bu tablodaki satır onu "durduruldu" yapar. Eski satırlar bu yüzden anlamını korur. Durum değişince satır aynı işlemde silinir; oturum silinince cascade ile gider.
+- Durdurulan turun kimliği, varsa, `session_attention_turns` tablosunda tutulur. Böylece yeniden başlatmadan sonra da o turun geç gelen `Stop`u tanınır.

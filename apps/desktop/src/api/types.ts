@@ -23,7 +23,9 @@ export type AgentState =
   | { kind: 'unknown' }
   | { kind: 'activityObserved' }
   | { kind: 'needsAttention'; attention: Attention }
-  | { kind: 'readyToReview' };
+  | { kind: 'readyToReview' }
+  /** The user interrupted the main turn. Not a finish, and says nothing about its subagents. */
+  | { kind: 'stopped' };
 
 export type Lifecycle = 'observed' | 'ended';
 export type Freshness = 'lastKnown' | 'liveVerified';

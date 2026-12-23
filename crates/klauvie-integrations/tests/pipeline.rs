@@ -805,6 +805,42 @@ fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
     assert!(stored_turns(&path).is_empty());
 }
 
+/// A stopped turn that asked something stays stopped after a restart, and its own late `Stop` is
+/// still no finish. The question stays in the notification history.
+#[test]
+fn a_stopped_turn_survives_a_restart_and_keeps_its_notification() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    // Queued, not durable: the shutdown commits it.
+    submit(&pipeline, turned(EventKind::Interrupted, 2, None)).unwrap();
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(&path).unwrap();
+    let saved = storage.last_known_session(&key).unwrap().unwrap().session;
+    assert_eq!(saved.state, AgentState::Stopped);
+    assert_eq!(notices(&storage), 1);
+    drop(storage);
+
+    let pipeline = start(&path);
+    submit(&pipeline, turned(EventKind::Stop, 3, Some("turn-a"))).unwrap();
+    assert_eq!(pipeline.session(&key).unwrap().state, AgentState::Stopped);
+    submit(&pipeline, turned(EventKind::Stop, 4, Some("turn-b"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+    assert_eq!(notices(&Storage::open(&path).unwrap()), 2);
+}
+
+fn notices(storage: &Storage) -> usize {
+    storage
+        .notifications_after(NotificationView::History, None, 10)
+        .unwrap()
+        .len()
+}
+
 fn subagent(id: &str) -> klauvie_domain::RunningAgent {
     klauvie_domain::RunningAgent {
         id: klauvie_domain::AgentId::new(id).unwrap(),

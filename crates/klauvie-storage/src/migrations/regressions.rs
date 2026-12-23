@@ -770,6 +770,24 @@ fn v9_to_v10_upgrade_removes_only_sessions_that_never_did_anything() {
 }
 
 #[test]
+fn v11_to_v12_upgrade_keeps_every_session_and_marks_none_as_stopped() {
+    let (_root, path, old) = fixture(11);
+    old.execute_batch(BASE).unwrap();
+    let before = count(&old, "sessions");
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    assert_eq!(count(&store.connection, "sessions"), before);
+    assert_eq!(count(&store.connection, "session_stops"), 0);
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 11);
+}
+
+#[test]
 fn limits_and_titles_are_bounded_by_the_schema() {
     let (_root, _path, connection) = fixture(9);
     connection.execute_batch(BASE).unwrap();

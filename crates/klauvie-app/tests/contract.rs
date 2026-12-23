@@ -882,6 +882,7 @@ fn every_enum_value_keeps_its_wire_name() {
             wire(AgentStateView::ReadyToReview),
             json!({ "kind": "readyToReview" }),
         ),
+        (wire(AgentStateView::Stopped), json!({ "kind": "stopped" })),
         (wire(LifecycleView::Observed), json!("observed")),
         (wire(LifecycleView::Ended), json!("ended")),
         (wire(FreshnessView::LastKnown), json!("lastKnown")),

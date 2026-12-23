@@ -9,7 +9,7 @@ use klauvie_domain::Provider;
 use crate::{PanelCapability, Scope};
 
 /// Increase when the table in [`production_allowed`] changes. Stored with each approval.
-pub const CAPABILITY_CONTRACT_VERSION: u16 = 4;
+pub const CAPABILITY_CONTRACT_VERSION: u16 = 5;
 
 /// Where the user says the configuration's events come from. A declaration, not evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -29,7 +29,7 @@ pub(crate) const ALL_CAPABILITIES: [PanelCapability; 8] = [
     PanelCapability::Interrupt,
 ];
 
-/// Contract version 4. `Stop` from a VS Code panel is live-verified for both providers.
+/// Contract version 5. `Stop` from a VS Code panel is live-verified for both providers.
 /// Claude `Write`, `PermissionRequest` and `AskUserQuestion` from a VS Code panel were
 /// live-verified together with the `prompt_id` turn resolution. Codex `request_user_input`
 /// (its `_async` tool) from a VS Code panel is live-verified too. Codex `PermissionRequest`
@@ -38,7 +38,9 @@ pub(crate) const ALL_CAPABILITIES: [PanelCapability; 8] = [
 /// live-verified to carry the parent session id and an agent id (KL-014G.3). `SessionEnd`
 /// arrives live as well and only closes the agents a session leaves open. Version 4 opens
 /// Codex `Subagents` from a VS Code panel: in two live runs every subagent's start and stop
-/// arrived with an agent id under the parent session, apart from the main `Stop`. Stored
+/// arrived with an agent id under the parent session, apart from the main `Stop`. Version 5
+/// opens `Interrupt` from a VS Code panel for both providers: each one's hook arrived within a
+/// second of the interruption that the provider recorded itself, and no `Stop` came. Stored
 /// approvals are filtered through this function, so opening a capability never widens one.
 pub fn production_allowed(
     provider: Provider,
@@ -53,10 +55,7 @@ pub fn production_allowed(
             | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
             PanelCapability::CodexRequestUserInput => provider == Provider::Codex,
             PanelCapability::CodexPermissionRequest => false,
-            PanelCapability::Subagents => true,
-            // Not verified yet: `Interrupt` (both providers) stays closed until a live test
-            // opens it.
-            PanelCapability::Interrupt => false,
+            PanelCapability::Subagents | PanelCapability::Interrupt => true,
         }
 }
 
@@ -139,27 +138,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn version_four_allows_claude_panel_signals_and_codex_stop_questions_and_subagents() {
+    fn version_five_allows_every_panel_signal_except_codex_permission_requests() {
         for provider in [Provider::Claude, Provider::Codex] {
             for surface in [PanelSurface::VsCodePanel, PanelSurface::Cli] {
                 for capability in ALL_CAPABILITIES {
                     assert_eq!(
                         production_allowed(provider, surface, capability),
                         surface == PanelSurface::VsCodePanel
-                            && (capability == PanelCapability::Stop
-                                || (provider == Provider::Codex
-                                    && matches!(
-                                        capability,
-                                        PanelCapability::CodexRequestUserInput
-                                            | PanelCapability::Subagents
-                                    ))
-                                || (provider == Provider::Claude
-                                    && !matches!(
-                                        capability,
-                                        PanelCapability::CodexPermissionRequest
-                                            | PanelCapability::CodexRequestUserInput
-                                            | PanelCapability::Interrupt
-                                    ))),
+                            && match capability {
+                                PanelCapability::Stop
+                                | PanelCapability::Subagents
+                                | PanelCapability::Interrupt => true,
+                                PanelCapability::CodexPermissionRequest => false,
+                                PanelCapability::CodexRequestUserInput => {
+                                    provider == Provider::Codex
+                                }
+                                _ => provider == Provider::Claude,
+                            },
                         "{provider:?} {surface:?} {capability:?}"
                     );
                 }
@@ -190,7 +185,8 @@ mod tests {
             [
                 PanelCapability::Stop,
                 PanelCapability::CodexRequestUserInput,
-                PanelCapability::Subagents
+                PanelCapability::Subagents,
+                PanelCapability::Interrupt
             ]
         );
         // A stored Stop-only approval is never widened, and the closed bit stays filtered.

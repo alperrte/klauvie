@@ -211,11 +211,13 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 - Claude VS Code canlı testi 9 Aralık 2026'da yapıldı: teslim ve bildirim üretimi VERIFIED, durum yaşam döngüsü NOT VERIFIED. Codex VS Code canlı testi 10 Aralık 2026'da yapıldı: `Stop` için teslim, P2 bildirimi ve `ReadyToReview` durumu VERIFIED, Codex P1 doğrulanmadı.
 - **Düzeltme ve ikinci canlı test (10 Aralık 2026).** Sahip iki asgari düzeltmeyi onayladı: (1) `PermissionRequest(AskUserQuestion)` artık yalnızca etkinlik gözlemidir, ikinci P1 üretmez. Bağımsız izin istekleri (diğer araçlar, bilinmeyen veya araçsız) P1 üretmeye devam eder. (2) Claude `prompt_id` değeri opak `TurnId` olarak taşınır. `NeedsAttention`, yalnızca dikkati açan turla aynı turun `Stop` olayıyla kapanır. Tur eksik veya eşleşmiyorsa durum kilitli kalır (güvenli varsayılan). Sırası belirsiz `Stop` koşulsuz temizlemez. Canlı sonuç: izin koşusunda tek `Permission` P1 ve `Stop` sonrası `ReadyToReview`; `AskUserQuestion` koşusunda tek `Question` P1 ve `Stop` sonrası `ReadyToReview`. 0 taşıma hatası. Bu sonuçla sözleşme sürümü 2'ye geçildi.
-- **Bilinen sınırlar:** Onaydan sonra dikkat, turun sonundaki `Stop`'a kadar sürer (tur ortasında kapanmaz). Kullanıcı turu keserse `Stop` çalışmaz; dikkat sonraki ana turda kapanır (aşağıdaki backlog notuna bakın). `attention_turn` kalıcıdır (migration 005, `session_attention_turns`); her olayda durum DB'den yeniden kurulsa da aynı turun `Stop`'u dikkati kapatır. Tur bilgisi kaydedilmemiş eski satırlar tahmin edilmez ve kilitli kalır. Dikkatten önce gelen aynı turun `Stop`'u o dikkati kapatmaz (`PermissionRequest` hook'u diyaloğu beklettiği için olası sayılmıyor).
+- **Bilinen sınırlar:** Onaydan sonra dikkat, turun sonundaki `Stop`'a kadar sürer (tur ortasında kapanmaz). Kullanıcı turu keserse `Stop` çalışmaz; `Interrupt` onayı varsa dikkat o anda kapanır ve kart "Durduruldu" der, yoksa sonraki ana turda kapanır (aşağıdaki nota bakın). `attention_turn` kalıcıdır (migration 005, `session_attention_turns`); her olayda durum DB'den yeniden kurulsa da aynı turun `Stop`'u dikkati kapatır. Tur bilgisi kaydedilmemiş eski satırlar tahmin edilmez ve kilitli kalır. Dikkatten önce gelen aynı turun `Stop`'u o dikkati kapatmaz (`PermissionRequest` hook'u diyaloğu beklettiği için olası sayılmıyor).
 - Sentetik ön kontrol: Release forwarder, izole Claude yapılandırma kimliği ve `panel_receiver --trust-claude-panel` ile `UserPromptSubmit`, `PreToolUse(AskUserQuestion)`, `PermissionRequest`, `PostToolUse(Write)` ve `Stop` sırayla gönderildi. 5 kayıt teslim edildi ve beklenen türlere normalize edildi. Bildirimler P1, P1 ve P2 olarak üretildi. Sıfır taşıma hatası vardı. Bu sonuç canlı kanıt değildir.
 - **Çözülmüş çelişki (tarihçe).** Claude olayları güvenilir sağlayıcı sırası taşımaz (`Unsequenced`). Mevcut state machine ve PROVIDER_COMPATIBILITY "Durum ve bildirim sözleşmesi" gereği sırası belirsiz `Stop`, bekleyen müdahaleyi temizlemez. Sırası belirsiz ikinci soru veya izin de ilkinin üzerine yazmaz. Ön kontrolde son durum `ReadyToReview` yerine `NeedsAttention(Question)` kaldı, `ReadyToReview` bildirimi yine üretildi. Bu yetenekler production'a alınırsa izin veya soru görmüş her Claude oturumu cevaplanıp bitse bile kalıcı olarak "Bekleyen" bölümünde kalır. Yukarıdaki T2b.1 beklenti tablosundaki "`Stop` → `ReadyToReview`" satırı bu kuralla çelişir. Canlı test bu çelişkiyi gerçek panelde doğruladı. Sahip, sırası belirsiz `Stop`'un bütün bekleyen müdahaleleri koşulsuz temizlemesini reddetti. Aynı oturum ve tura ait açık çözüm kanıtına dayanan bir düzeltme state machine sözleşmesini değiştirir ve ayrı onay gerektirir.
 
 ### Açık konular (backlog)
+
+Bütün projenin güncel listesi [BACKLOG.md](BACKLOG.md) dosyasındadır. Aşağıdakiler bu bölümün ayrıntı notlarıdır.
 
 - Codex P1 (izin/soru bildirimi) canlı doğrulanmadı. Codex `PermissionRequest` sözleşmede kapalı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık.
 - Claude CLI yüzeyi doğrulanmadı. Sözleşmede CLI hiçbir yeteneğe izin vermez.
@@ -351,7 +353,9 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. Kullanıcının 
 - Sağlayıcının bildirdiği devam eden ajanlar oturum başına en çok 8 kayıtla `session_agents` tablosunda tutulur (migration 007). Kart üzerindeki "Ajanlar" düğmesi bunları açar. Bu, "yalnızca doğrulanmış durum" kuralının tek istisnasıdır: kart "çalışıyor" diyebilir, çünkü bu bilgi sağlayıcının kendi raporudur.
 - `StopFailure` (rate_limit, billing_error, server_error ...) bir PanelCapability değildir. Bu yüzden yalnızca gözlenir (`ObservedOnly`), durum değiştirmez ve kırmızı hata ya da limit durumu üretmez.
 - Codex'te arka plan alanı ve `StopFailure` yoktur; Codex alt ajan hook'ları ana oturum kimliğini kullanır. SubagentStart/Stop, SessionEnd ve Interrupt hook'ları KL-014G.3 ile her iki sağlayıcıda kuruludur; Codex tarafı Codex'in kendi hook güvenini bekler.
-- Hook olayları sağlayıcı sıra numarası taşımaz. Sırasız bir `SessionEnd` oturumu kalıcı olarak kapatmaz (aynı oturum sürdürülebilir), ama açık kalmış alt ajanları kapatır ve "çalışıyor" durumunu "bilinmiyor"a çevirir. Biten tur ve açık soru yerinde kalır. Kayıp bir `SubagentStop` böyle düzelir. Bu etki `Subagents` onayına bağlıdır.
+- Hook olayları sağlayıcı sıra numarası taşımaz. Sırasız bir `SessionEnd` oturumu kalıcı olarak kapatmaz (aynı oturum sürdürülebilir), ama açık kalmış alt ajanları kapatır ve "çalışıyor" durumunu "bilinmiyor"a çevirir. Biten ve durdurulan tur yerinde kalır. Açık bir soru ya da izin de "bilinmiyor"a döner, çünkü diyaloğu gösteren süreç kapanmıştır. Kayıp bir `SubagentStop` böyle düzelir. Bu etki `Subagents` onayına bağlıdır.
+- **Durdurulan tur (KL-014G.4).** Doğrulanmış bir `Interrupt`, kendi turunun sorusunu ya da iznini kapatır ve oturumu `Stopped` yapar ("Durduruldu"). Bildirim, ses ve kutlama üretmez; önceki bildirimler geçmişte kalır. Başka bir turun `Interrupt`i açık soruya dokunmaz. Bir alt ajanın içinden gelen `Interrupt` ana oturumu durdurmaz. Çalışan alt ajanlar bitmiş sayılmaz, son bildirilen hâliyle listelenir. Durdurulan turun geç gelen `Stop`u bitiş, geç gelen sorusu da bekleyen soru sayılmaz. Durum migration 012 ile yeniden başlatmada korunur.
+- **Sessiz oturum (KL-014G.4).** Çalışıyor görünen bir oturumdan 30 dakika hiç olay gelmezse kart "Bir süredir sinyal yok" der. Bu yalnızca gösterimdir: bitti sayılmaz, bildirim üretmez, saklanan durum değişmez ve ilk yeni olayda kart yeniden "çalışıyor" olur. Eşik gerçek kayıtlardan seçildi: 17.114 Claude aralığında turun içindeki en uzun sessizlik 24,5 dakikaydı, Codex'te 2 dakika. Bekleyen soru ve izinler bu kurala girmez, çünkü kullanıcı gerçekten uzun süre yanıtlamayabilir.
 - Klauvie'nin hiç tanımadığı bir oturumun sırasız `SessionEnd` olayı hiçbir şey kaydetmez. Claude'un VS Code eklentisi pencere açılırken hiç kullanılmayan arka plan oturumları açıp kapatır; bunlar eskiden boş kart olarak birikiyordu.
 - Yinelenen ve sırası bozuk olaylar, bağlantı kopması ve yeniden başlatma fixture'lı Rust testleriyle korunur. Canlı sağlayıcı testleri kullanıcı katılımı gerektirir ve DOĞRULANMADI olarak işaretlidir.
 
@@ -366,7 +370,7 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. Kullanıcının 
 
 ### Oturumlar ekranı ve geçmiş
 
-- Açık oturumlar (bu süreçte doğrulanmış, bitmemiş) proje gruplarında gösterilir. Gruplar katlanabilir ve aciliyete göre sıralanır (bekleyen > incelemeye hazır > etkinlik). Eski kategori sekmeleri kaldırıldı. Rust bölümleri (`DashboardSection`) değişmedi; gruplama yalnızca arayüzdedir.
+- Açık oturumlar (bu süreçte doğrulanmış, bitmemiş) proje gruplarında gösterilir. Gruplar katlanabilir ve aciliyete göre sıralanır (bekleyen > incelemeye hazır > etkinlik > durduruldu > sinyal yok). Eski kategori sekmeleri kaldırıldı. Rust bölümleri (`DashboardSection`) değişmedi; gruplama yalnızca arayüzdedir.
 - Son bilinen (`lastKnown`) oturumlar katlanmış bir **Son görülen** grubunda durur.
 - **Geçmiş ekranı:** açık olmayan bütün oturumlar. Arama, proje grupları ve onaylı tek tek ya da toplu silme vardır.
 - **Gizle ve unut ayrıdır.**
@@ -473,8 +477,8 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Bekleyen onaylar ve doğrulamalar:
-  - Interrupt için canlı sağlayıcı testi.
-  - Codex alt ajanlarının ekranda açılıp kapanması: olaylar canlı geldi, sahip yeni yeteneği onayladıktan sonra ekranda denenecek.
+  - Sahibin `Interrupt` yeteneğini onaylaması ve "Durduruldu" durumunun ekranda denenmesi.
+  - Codex alt ajanları: sahip kararıyla ertelendi (23 Aralık 2026).
 - Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisansı tescillidir; eklenti dağıtılmadan önce ayrıca incelenmelidir. Şimdilik yalnızca yerel kurulumdur.
 - Son görsel ve işlevsel onay sahibe aittir.
 

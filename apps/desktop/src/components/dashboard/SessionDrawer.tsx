@@ -91,9 +91,9 @@ function StatusCard({ session, now }: { session: SessionView; now: number }) {
   const i18n = useI18n();
   const { t } = i18n;
   const { triggerProps, panelProps } = useDisclosure();
-  const kind = sessionStatus(session);
+  const kind = sessionStatus(session, now);
   const lastKnown = session.freshness === 'lastKnown';
-  const label = sessionLabel(i18n, session);
+  const label = sessionLabel(i18n, session, now);
   return (
     <section aria-label={t('drawer.status')} className="stcard">
       <div className="stcard-row">
@@ -109,15 +109,19 @@ function StatusCard({ session, now }: { session: SessionView; now: number }) {
       <p className="stcard-t tnum">
         {drawerTime(i18n, session, now)} · {t(`drawer.fresh.${session.freshness}.short`)}
       </p>
-      <p>{statusSentence(i18n, session)}</p>
-      {kind === 'agents' && (
-        <ul aria-label={t('agents.listLabel')} className="stcard-agents">
-          {session.agents.map((agent, index) => (
-            // Agent ids stay in Rust; the list order is the provider's and stable per view.
-            <li key={index}>{agentName(i18n, agent)}</li>
-          ))}
-        </ul>
-      )}
+      <p>{statusSentence(i18n, session, now)}</p>
+      {(kind === 'agents' || kind === 'stopped' || kind === 'quiet') &&
+        session.agents.length > 0 && (
+          <ul
+            aria-label={t(kind === 'agents' ? 'agents.listLabel' : 'agents.lastListLabel')}
+            className="stcard-agents"
+          >
+            {session.agents.map((agent, index) => (
+              // Agent ids stay in Rust; the list order is the provider's and stable per view.
+              <li key={index}>{agentName(i18n, agent)}</li>
+            ))}
+          </ul>
+        )}
     </section>
   );
 }

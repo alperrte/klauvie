@@ -22,15 +22,31 @@ export const SECTION_ORDER: readonly SectionKind[] = [
   'other',
 ];
 
-/** Status shown for a session. An ended session is "Session ended", whatever its state. */
-export function sessionStatus(session: SessionView): StatusKind {
+/**
+ * After this long without any event, a session seen at work no longer looks at work. In 17,000
+ * recorded gaps inside running Claude and Codex turns none reached 30 minutes, so a longer silence
+ * most likely means a lost Stop or SubagentStop, or a closed terminal.
+ */
+export const QUIET_AFTER_MS = 30 * 60_000;
+
+/**
+ * Status shown for a session. An ended session is "Session ended", whatever its state. A silent
+ * one is "No recent signal": that is what Klauvie knows, not that the work finished. It is derived
+ * for display only, so nothing is stored or notified and the next event brings the status back.
+ */
+export function sessionStatus(session: SessionView, now: number): StatusKind {
   if (session.lifecycle === 'ended') return 'ended';
   switch (session.state.kind) {
     case 'needsAttention':
       return session.state.attention === 'other' ? 'attention' : session.state.attention;
     case 'readyToReview':
       return 'review';
+    case 'stopped':
+      return 'stopped';
     case 'activityObserved':
+      if (session.freshness === 'liveVerified' && now - session.lastSeenAt >= QUIET_AFTER_MS) {
+        return 'quiet';
+      }
       // The main turn paused while the provider still reports subagents in flight: not finished.
       return session.agents.length > 0 ? 'agents' : 'activity';
     case 'unknown':
@@ -39,9 +55,9 @@ export function sessionStatus(session: SessionView): StatusKind {
 }
 
 /** A `LastKnown` session speaks in the past tense (DASHBOARD §5). */
-export function lastKnownLabel(i18n: I18n, session: SessionView): string | undefined {
+export function lastKnownLabel(i18n: I18n, session: SessionView, now: number): string | undefined {
   if (session.freshness !== 'lastKnown') return undefined;
-  const kind = sessionStatus(session);
+  const kind = sessionStatus(session, now);
   switch (kind) {
     case 'permission':
     case 'question':
@@ -49,6 +65,7 @@ export function lastKnownLabel(i18n: I18n, session: SessionView): string | undef
     case 'review':
     case 'agents':
     case 'activity':
+    case 'stopped':
       return i18n.t(`lastKnown.${kind}`);
     default:
       return undefined;
@@ -56,9 +73,9 @@ export function lastKnownLabel(i18n: I18n, session: SessionView): string | undef
 }
 
 /** The status line of a card or the drawer: past tense for a previous run, a count for agents. */
-export function sessionLabel(i18n: I18n, session: SessionView): string {
-  const kind = sessionStatus(session);
-  const past = lastKnownLabel(i18n, session);
+export function sessionLabel(i18n: I18n, session: SessionView, now: number): string {
+  const kind = sessionStatus(session, now);
+  const past = lastKnownLabel(i18n, session, now);
   if (past) return past;
   if (kind === 'agents') return i18n.t('agents.count', { count: session.agents.length });
   return statusLabel(i18n, kind, activityLabel(i18n, session));
@@ -75,8 +92,12 @@ export function activityLabel(i18n: I18n, session: SessionView): string | undefi
 }
 
 /** One-sentence explanation in the drawer (DASHBOARD §4). */
-export function statusSentence(i18n: I18n, session: SessionView): string {
-  const kind = sessionStatus(session);
+export function statusSentence(i18n: I18n, session: SessionView, now: number): string {
+  const kind = sessionStatus(session, now);
+  // Neither an interrupt nor silence proves that the subagents finished.
+  if (session.agents.length > 0 && (kind === 'stopped' || kind === 'quiet')) {
+    return i18n.t(`sentence.${kind}Agents`);
+  }
   const category = session.lastActivity?.category;
   if (kind === 'activity' && category) {
     const activity = i18n.t(`activityInline.${category}`);
@@ -92,7 +113,7 @@ export interface TimeLabel {
 
 /** The card's single time value (DASHBOARD §6.4). */
 export function cardTime(i18n: I18n, session: SessionView, now: number): TimeLabel {
-  const kind = sessionStatus(session);
+  const kind = sessionStatus(session, now);
   const at = (value: number, text: string): TimeLabel => ({ text, title: absolute(i18n, value) });
   if (session.freshness === 'lastKnown') {
     return at(session.lastSeenAt, relative(i18n, session.lastSeenAt, now));
@@ -108,6 +129,7 @@ export function cardTime(i18n: I18n, session: SessionView, now: number): TimeLab
       };
     }
     case 'review':
+    case 'stopped':
     case 'ended': {
       const since = session.stateChangedAt ?? session.lastSeenAt;
       return at(since, relative(i18n, since, now));
@@ -117,6 +139,7 @@ export function cardTime(i18n: I18n, session: SessionView, now: number): TimeLab
       const seen = session.lastActivity?.at ?? session.lastSeenAt;
       return at(seen, relative(i18n, seen, now));
     }
+    case 'quiet':
     case 'unknown':
       return at(
         session.lastSeenAt,
@@ -175,7 +198,8 @@ export function sessionName(
 
 /**
  * Open as far as Klauvie can verify: seen in this run and not ended. A state the provider never
- * reported still counts ("Status unknown"); nothing is closed because of time alone.
+ * reported still counts ("Status unknown"), and so does a silent one ("No recent signal"): nothing
+ * is closed because of time alone.
  */
 export function isCurrent(session: SessionView): boolean {
   return session.lifecycle === 'observed' && session.freshness === 'liveVerified';
@@ -203,15 +227,17 @@ const STATUS_RANK: Record<StatusKind, number> = {
   review: 1,
   agents: 2,
   activity: 3,
-  unknown: 4,
-  ended: 5,
+  stopped: 4,
+  quiet: 5,
+  unknown: 6,
+  ended: 7,
 };
 
 /** What needs the user first, then the most recent. */
-export function byUrgency(a: SessionView, b: SessionView): number {
-  return (
-    STATUS_RANK[sessionStatus(a)] - STATUS_RANK[sessionStatus(b)] || b.lastSeenAt - a.lastSeenAt
-  );
+export function byUrgency(now: number): (a: SessionView, b: SessionView) => number {
+  return (a, b) =>
+    STATUS_RANK[sessionStatus(a, now)] - STATUS_RANK[sessionStatus(b, now)] ||
+    b.lastSeenAt - a.lastSeenAt;
 }
 
 export interface ProjectGroup {

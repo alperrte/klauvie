@@ -33,7 +33,7 @@ pub enum DashboardSection {
     /// Unfinished with a known state but not verified this run; NeedsAttention first, then
     /// the latest seen first.
     LastKnown,
-    /// Ended or Unknown; the latest seen first.
+    /// Ended, Unknown or Stopped; the latest seen first.
     Other,
 }
 
@@ -46,10 +46,12 @@ impl DashboardSection {
         Self::Other,
     ];
 
-    /// The rules apply in this order: Ended, Unknown, not live, then the state.
+    /// The rules apply in this order: Ended, Unknown or Stopped, not live, then the state.
     pub fn of(state: AgentState, lifecycle: SessionLifecycle, live: bool) -> Self {
         match (lifecycle, state, live) {
-            (SessionLifecycle::Ended, ..) | (_, AgentState::Unknown, _) => Self::Other,
+            (SessionLifecycle::Ended, ..) | (_, AgentState::Unknown | AgentState::Stopped, _) => {
+                Self::Other
+            }
             (_, _, false) => Self::LastKnown,
             (_, AgentState::NeedsAttention(_), true) => Self::Waiting,
             (_, AgentState::ReadyToReview, true) => Self::Review,

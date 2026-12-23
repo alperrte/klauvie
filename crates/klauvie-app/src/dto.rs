@@ -212,8 +212,12 @@ pub enum AttentionView {
 pub enum AgentStateView {
     Unknown,
     ActivityObserved,
-    NeedsAttention { attention: AttentionView },
+    NeedsAttention {
+        attention: AttentionView,
+    },
     ReadyToReview,
+    /// The main turn was interrupted. A count by state reports it as `Unknown`.
+    Stopped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

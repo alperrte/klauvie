@@ -316,6 +316,7 @@ fn agent_state(state: AgentState) -> AgentStateView {
             attention: attention(kind),
         },
         AgentState::ReadyToReview => AgentStateView::ReadyToReview,
+        AgentState::Stopped => AgentStateView::Stopped,
     }
 }
 

@@ -98,6 +98,8 @@ export const STATUS_KINDS: StatusKind[] = [
   'review',
   'agents',
   'activity',
+  'stopped',
+  'quiet',
   'unknown',
   'ended',
 ];

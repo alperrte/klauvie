@@ -440,9 +440,9 @@ fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
 mod tests {
     use super::*;
 
-    /// Codex offers `Stop`, questions and subagents; `PermissionRequest` stays closed.
+    /// Codex offers everything but `PermissionRequest`, which stays closed.
     #[test]
-    fn codex_offers_stop_questions_and_subagents_but_never_permission_requests() {
+    fn codex_offers_every_signal_but_never_permission_requests() {
         let codex: Vec<_> = options(Provider::Codex)
             .into_iter()
             .map(|option| (option.capability, option.vs_code_panel, option.cli))
@@ -453,6 +453,7 @@ mod tests {
                 (CapabilityView::Stop, true, false),
                 (CapabilityView::CodexRequestUserInput, true, false),
                 (CapabilityView::Subagents, true, false),
+                (CapabilityView::Interrupt, true, false),
             ]
         );
         let claude = options(Provider::Claude);
@@ -552,8 +553,9 @@ mod tests {
     #[test]
     fn options_follow_the_capability_contract() {
         let claude = options(Provider::Claude);
-        assert_eq!(claude.len(), 5);
+        assert_eq!(claude.len(), 6);
         assert_eq!(claude[4].capability, CapabilityView::Subagents);
+        assert_eq!(claude[5].capability, CapabilityView::Interrupt);
         assert!(
             claude
                 .iter()
@@ -566,7 +568,8 @@ mod tests {
             [
                 CapabilityView::Stop,
                 CapabilityView::CodexRequestUserInput,
-                CapabilityView::Subagents
+                CapabilityView::Subagents,
+                CapabilityView::Interrupt
             ]
         );
         assert!(

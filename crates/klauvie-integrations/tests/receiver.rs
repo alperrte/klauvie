@@ -431,5 +431,5 @@ fn subagent_and_interrupt_hooks_are_live_only_under_their_own_approval() {
         &interrupt,
     );
     assert_eq!(notices, [None], "an interrupt is never a finish");
-    assert_eq!(session.state, AgentState::ReadyToReview);
+    assert_eq!(session.state, AgentState::Stopped);
 }

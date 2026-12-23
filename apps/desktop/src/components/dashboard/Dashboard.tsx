@@ -122,8 +122,8 @@ export function Dashboard({
     onHide,
   });
   const groups = useMemo(
-    () => projectGroups(i18n, currentSessions(view).sort(byUrgency)),
-    [i18n, view],
+    () => projectGroups(i18n, currentSessions(view).sort(byUrgency(now))),
+    [i18n, view, now],
   );
   const desk = (
     <>

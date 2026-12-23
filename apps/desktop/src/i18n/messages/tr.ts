@@ -96,6 +96,8 @@ export const tr: Record<MessageKey, Message> = {
   'status.review': 'İncelemeye hazır',
   'status.agents': 'Alt ajanlar çalışıyor',
   'status.activity': 'Son etkinlik',
+  'status.stopped': 'Durduruldu',
+  'status.quiet': 'Bir süredir sinyal yok',
   'status.unknown': 'Durum bilinmiyor',
   'status.ended': 'Oturum sona erdi',
   'status.activityWith': 'Son etkinlik: {activity}',
@@ -126,6 +128,13 @@ export const tr: Record<MessageKey, Message> = {
     'Bu oturumda en son bir etkinlik görüldü. Ajanın şu an çalıştığını göstermez.',
   'sentence.activityKnown':
     'Bu oturumda en son {activity} görüldü. Ajanın şu an çalıştığını göstermez.',
+  'sentence.stopped': 'Bu tur bitmeden durduruldu. Açık bir sorusu veya izin isteği varsa kapandı.',
+  'sentence.stoppedAgents':
+    'Bu tur bitmeden durduruldu. Alt ajanlarının bittiğine dair bir bilgi gelmedi.',
+  'sentence.quiet':
+    'En az 30 dakikadır hiçbir olay gelmedi. Bu, görevin bittiği anlamına gelmez; yeni bir olay gelince durum güncellenir.',
+  'sentence.quietAgents':
+    'Alt ajanlar çalışıyor görünüyordu ama en az 30 dakikadır hiçbir olay gelmedi. Klauvie bitip bitmediklerini bilmiyor.',
   'sentence.unknown':
     'Klauvie bu oturumun durumunu bilmiyor. Desteklenen bir olay geldiğinde güncellenir.',
   'sentence.ended': 'Bu oturum sona erdi. Yeni olay beklenmiyor.',
@@ -137,18 +146,23 @@ export const tr: Record<MessageKey, Message> = {
   'lastKnown.activity': 'Yeniden başlatmadan önce: etkinlik görülmüştü',
   'lastKnown.agents': 'Yeniden başlatmadan önce: alt ajanlar çalışıyordu',
 
+  'lastKnown.stopped': 'Yeniden başlatmadan önce: durdurulmuştu',
+
   'kind.permission': 'İzin isteği',
   'kind.question': 'Soru',
   'kind.attention': 'İlgi isteği',
   'kind.review': 'İncelemeye hazır',
   'kind.activity': 'Etkinlik',
   'kind.agents': 'Alt ajanlar',
+  'kind.stopped': 'Bildirim',
+  'kind.quiet': 'Bildirim',
   'kind.unknown': 'Bildirim',
   'kind.ended': 'Bildirim',
 
   // ---- running agents (subagents and other background agents of a session)
   'agents.count': { one: '{count} alt ajan çalışıyor', other: '{count} alt ajan çalışıyor' },
   'agents.listLabel': 'Çalışan alt ajanlar',
+  'agents.lastListLabel': 'Son bildirilen alt ajanlar',
   'agents.toggle': { one: '{count} alt ajan', other: '{count} alt ajan' },
   'agents.kind.subagent': 'Alt ajan',
   'agents.kind.workflow': 'İş akışı',

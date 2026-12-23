@@ -192,7 +192,7 @@ fn session_end_clears_running_agents() {
 }
 
 #[test]
-fn session_end_keeps_a_finished_turn_and_an_open_question() {
+fn session_end_keeps_a_finished_turn_and_closes_an_open_question() {
     let mut fixture = Fixture::new();
     fixture.ingest(stop(1, Some(Vec::new())));
     fixture.ingest(event(EventKind::SessionEnd, 2, AgentReport::default()));
@@ -204,11 +204,10 @@ fn session_end_keeps_a_finished_turn_and_an_open_question() {
         1,
         AgentReport::default(),
     ));
-    fixture.ingest(event(EventKind::SessionEnd, 2, AgentReport::default()));
-    assert_eq!(
-        fixture.state(),
-        AgentState::NeedsAttention(AttentionKind::Question)
-    );
+    // The dialog went away with the session, so nobody can answer it any more.
+    let end = event(EventKind::SessionEnd, 2, AgentReport::default());
+    assert_eq!(fixture.ingest(end), None);
+    assert_eq!(fixture.state(), AgentState::Unknown);
 }
 
 #[test]
@@ -244,9 +243,12 @@ fn an_interrupt_before_the_subagent_stops_waits_for_it_without_a_finish() {
         fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default())),
         None
     );
-    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    // The turn stopped; its subagent is still listed until it reports its own end.
+    assert_eq!(fixture.state(), AgentState::Stopped);
+    assert_eq!(fixture.agent_ids(), ["a1"]);
     assert_eq!(fixture.ingest(subagent_stop(3, "a1")), None);
     assert!(fixture.agent_ids().is_empty());
+    assert_eq!(fixture.state(), AgentState::Stopped);
 }
 
 /// What `SubagentStart` normalizes to: an activity from within the named agent.
@@ -327,7 +329,85 @@ fn an_interrupt_ends_the_turn_silently_and_closes_its_dialog() {
     let mut interrupt = event(EventKind::Interrupted, 2, AgentReport::default());
     interrupt.turn = None;
     assert_eq!(fixture.ingest(interrupt), None);
-    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+    assert_eq!(fixture.state(), AgentState::Stopped);
+}
+
+#[test]
+fn a_stopped_turn_never_finishes_or_asks_afterwards() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(WRITE, 1, AgentReport::default()));
+    fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default()));
+    // Hooks of the same turn that arrive late.
+    for late in [
+        stop(3, Some(Vec::new())),
+        event(WRITE, 4, AgentReport::default()),
+        event(PERMISSION, 5, AgentReport::default()),
+        event(EventKind::Interrupted, 6, AgentReport::default()),
+        event(EventKind::SessionEnd, 7, AgentReport::default()),
+    ] {
+        assert_eq!(fixture.ingest(late), None);
+        assert_eq!(fixture.state(), AgentState::Stopped);
+    }
+}
+
+#[test]
+fn a_new_turn_after_a_stopped_one_works_asks_and_finishes_as_usual() {
+    let stopped = || {
+        let mut fixture = Fixture::new();
+        fixture.ingest(event(EventKind::Interrupted, 1, AgentReport::default()));
+        fixture
+    };
+    let mut fixture = stopped();
+    fixture.ingest(in_turn(event(WRITE, 2, AgentReport::default()), "turn-2"));
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    // The stopped turn stays silent only as long as it is the last one.
+    assert_eq!(
+        fixture.ingest(in_turn(stop(3, Some(Vec::new())), "turn-2")),
+        Some(NotificationKind::ReadyToReview)
+    );
+
+    let mut fixture = stopped();
+    assert_eq!(
+        fixture.ingest(in_turn(
+            event(PERMISSION, 2, AgentReport::default()),
+            "turn-2"
+        )),
+        Some(NotificationKind::NeedsAttention(AttentionKind::Permission))
+    );
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Permission)
+    );
+}
+
+#[test]
+fn a_subagent_that_outlives_the_stopped_turn_can_still_ask() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(subagent_start(1, "a1"));
+    fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default()));
+    let within = AgentReport {
+        within: Some(agent("a1", None)),
+        background: None,
+    };
+    assert_eq!(
+        fixture.ingest(event(PERMISSION, 3, within)),
+        Some(NotificationKind::NeedsAttention(AttentionKind::Permission))
+    );
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Permission)
+    );
+}
+
+#[test]
+fn an_interrupt_that_names_no_turn_remembers_the_turn_whose_dialog_it_closed() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(PERMISSION, 1, AgentReport::default()));
+    let mut interrupt = event(EventKind::Interrupted, 2, AgentReport::default());
+    interrupt.turn = None;
+    fixture.ingest(interrupt);
+    assert_eq!(fixture.ingest(stop(3, Some(Vec::new()))), None);
+    assert_eq!(fixture.state(), AgentState::Stopped);
 }
 
 #[test]
@@ -352,7 +432,7 @@ fn an_interrupt_of_another_turn_leaves_the_dialog_and_running_agents_keep_workin
         fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default())),
         None
     );
-    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.state(), AgentState::Stopped);
     assert_eq!(fixture.agent_ids(), ["a1"]);
 }
 

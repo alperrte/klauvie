@@ -62,11 +62,21 @@ pub(crate) fn last_known(
     Ok(Some(saved))
 }
 
-/// Adds what is stored beside the session row: its running agents and its label.
+/// Adds what is stored beside the session row: a stopped turn, its running agents and its label.
 pub(crate) fn attach(connection: &Connection, saved: &mut LastKnownSession) -> Result<()> {
+    if saved.session.state == AgentState::Unknown && stopped(connection, &saved.session.key)? {
+        saved.session.state = AgentState::Stopped;
+    }
     saved.session.agents = agents(connection, &saved.session.key)?;
     saved.label = label(connection, &saved.session.key)?;
     Ok(())
+}
+
+fn stopped(connection: &Connection, key: &SessionKey) -> Result<bool> {
+    let mut query = connection.prepare_cached(
+        "SELECT 1 FROM session_stops WHERE provider = ?1 AND provider_session_id = ?2",
+    )?;
+    Ok(query.exists(params![provider(key.provider), key.session_id.as_str()])?)
 }
 
 fn label(connection: &Connection, key: &SessionKey) -> Result<SessionLabel> {
@@ -124,7 +134,8 @@ impl WriteTransaction<'_> {
     /// Saves an authoritative core snapshot. An older last-seen timestamp cannot replace it.
     pub fn save_session(&self, session: &Session) -> Result<()> {
         let (state, detail) = match session.state {
-            AgentState::Unknown => (0, None),
+            // A stopped turn is a mark beside the row: see migration 012.
+            AgentState::Unknown | AgentState::Stopped => (0, None),
             AgentState::ActivityObserved => (1, None),
             AgentState::NeedsAttention(kind) => (2, Some(attention(kind))),
             AgentState::ReadyToReview => (3, None),
@@ -182,6 +193,14 @@ impl WriteTransaction<'_> {
             "DELETE FROM session_agents WHERE provider = ?1 AND provider_session_id = ?2",
             key,
         )?;
+        self.connection.execute(
+            "DELETE FROM session_stops WHERE provider = ?1 AND provider_session_id = ?2",
+            key,
+        )?;
+        if session.state == AgentState::Stopped {
+            self.connection
+                .execute("INSERT INTO session_stops VALUES (?1, ?2)", key)?;
+        }
         // The session's number within its project is given once, in first-seen order. It moves
         // only if the project itself was not known yet when the number was given.
         self.connection.execute(
@@ -266,6 +285,7 @@ impl WriteTransaction<'_> {
     }
 }
 
+/// The state in the session row itself. A stopped turn reads as `Unknown` until [`attach`].
 pub(crate) fn decode_state(state: i64, attention: Option<i64>) -> Result<AgentState> {
     Ok(match (state, attention) {
         (0, None) => AgentState::Unknown,

@@ -30,20 +30,20 @@ const tr = i18nFor('tr');
 
 describe('sessionStatus', () => {
   it('maps the domain state to a UI status', () => {
-    expect(sessionStatus(session())).toBe('permission');
+    expect(sessionStatus(session(), NOW)).toBe('permission');
     expect(
-      sessionStatus(session({ state: { kind: 'needsAttention', attention: 'question' } })),
+      sessionStatus(session({ state: { kind: 'needsAttention', attention: 'question' } }), NOW),
     ).toBe('question');
-    expect(sessionStatus(session({ state: { kind: 'needsAttention', attention: 'other' } }))).toBe(
-      'attention',
-    );
-    expect(sessionStatus(session({ state: { kind: 'readyToReview' } }))).toBe('review');
-    expect(sessionStatus(session({ state: { kind: 'activityObserved' } }))).toBe('activity');
-    expect(sessionStatus(session({ state: { kind: 'unknown' } }))).toBe('unknown');
+    expect(
+      sessionStatus(session({ state: { kind: 'needsAttention', attention: 'other' } }), NOW),
+    ).toBe('attention');
+    expect(sessionStatus(session({ state: { kind: 'readyToReview' } }), NOW)).toBe('review');
+    expect(sessionStatus(session({ state: { kind: 'activityObserved' } }), NOW)).toBe('activity');
+    expect(sessionStatus(session({ state: { kind: 'unknown' } }), NOW)).toBe('unknown');
   });
 
   it('shows an ended session as ended whatever its last state', () => {
-    expect(sessionStatus(session({ lifecycle: 'ended' }))).toBe('ended');
+    expect(sessionStatus(session({ lifecycle: 'ended' }), NOW)).toBe('ended');
   });
 });
 
@@ -58,15 +58,15 @@ describe('running subagents', () => {
   });
 
   it('keeps a paused main turn with agents in flight out of review', () => {
-    expect(sessionStatus(busy)).toBe('agents');
-    expect(sessionLabel(tr, busy)).toBe('2 alt ajan çalışıyor');
-    expect(sessionLabel(en, busy)).toBe('2 subagents running');
-    expect(statusSentence(en, busy)).toMatch(/isn't ready to review yet/);
+    expect(sessionStatus(busy, NOW)).toBe('agents');
+    expect(sessionLabel(tr, busy, NOW)).toBe('2 alt ajan çalışıyor');
+    expect(sessionLabel(en, busy, NOW)).toBe('2 subagents running');
+    expect(statusSentence(en, busy, NOW)).toMatch(/isn't ready to review yet/);
   });
 
   it('lets a pending question win over running agents', () => {
     const waiting = { ...busy, state: { kind: 'needsAttention', attention: 'question' } } as const;
-    expect(sessionStatus(waiting)).toBe('question');
+    expect(sessionStatus(waiting, NOW)).toBe('question');
   });
 
   it('names agents as received and falls back to their kind', () => {
@@ -75,27 +75,95 @@ describe('running subagents', () => {
   });
 
   it('speaks in the past tense after a restart', () => {
-    expect(sessionLabel(tr, { ...busy, freshness: 'lastKnown' })).toBe(
+    expect(sessionLabel(tr, { ...busy, freshness: 'lastKnown' }, NOW)).toBe(
       'Yeniden başlatmadan önce: alt ajanlar çalışıyordu',
     );
   });
 });
 
+describe('a stopped turn', () => {
+  const en = i18nFor('en');
+  const stopped = session({ state: { kind: 'stopped' } });
+  const withAgent = { ...stopped, agents: [{ kind: 'subagent', name: 'Explore' }] } as const;
+
+  it('is shown as stopped, never as waiting, ready or working', () => {
+    expect(sessionStatus(stopped, NOW)).toBe('stopped');
+    expect(sessionLabel(tr, stopped, NOW)).toBe('Durduruldu');
+    expect(sessionLabel(en, stopped, NOW)).toBe('Stopped');
+    expect(cardTime(tr, stopped, NOW).text).toBe('12 dk önce');
+  });
+
+  it('does not count its open subagents as finished', () => {
+    const view = { ...withAgent, agents: [...withAgent.agents] };
+    expect(sessionStatus(view, NOW)).toBe('stopped');
+    expect(statusSentence(en, view, NOW)).toMatch(/no report that its subagents finished/);
+  });
+
+  it('closes the note of the question it interrupted, and keeps the notification', () => {
+    const note = notification();
+    expect(belongsOnDesk(note, stopped)).toBe(false);
+    expect(note.dismissedAt).toBeNull();
+  });
+
+  it('moves to the history in the past tense after a restart', () => {
+    const past = { ...stopped, freshness: 'lastKnown' } as const;
+    expect(sessionLabel(tr, past, NOW)).toBe('Yeniden başlatmadan önce: durdurulmuştu');
+  });
+});
+
+describe('a silent session', () => {
+  const en = i18nFor('en');
+  const quietAt = (minutes: number, overrides = {}) =>
+    session({
+      state: { kind: 'activityObserved' },
+      lastSeenAt: NOW - minutes * MINUTE,
+      ...overrides,
+    });
+  const agents = [{ kind: 'subagent' as const, name: null }];
+
+  it('stops looking at work after 30 minutes without an event', () => {
+    expect(sessionStatus(quietAt(29), NOW)).toBe('activity');
+    expect(sessionStatus(quietAt(30), NOW)).toBe('quiet');
+    expect(sessionStatus(quietAt(29, { agents }), NOW)).toBe('agents');
+    expect(sessionStatus(quietAt(30, { agents }), NOW)).toBe('quiet');
+    expect(cardTime(tr, quietAt(45), NOW).text).toBe('son olay 45 dk önce');
+  });
+
+  it('never claims the work finished', () => {
+    expect(statusSentence(en, quietAt(45), NOW)).toMatch(/doesn't mean the task finished/);
+    expect(statusSentence(en, quietAt(45, { agents }), NOW)).toMatch(/can't tell/);
+    expect(isCurrent(quietAt(45))).toBe(true);
+  });
+
+  it('leaves a waiting, finished or stopped session as it is', () => {
+    const old = { lastSeenAt: NOW - 600 * MINUTE };
+    expect(sessionStatus(session(old), NOW)).toBe('permission');
+    expect(sessionStatus(session({ ...old, state: { kind: 'readyToReview' } }), NOW)).toBe(
+      'review',
+    );
+    expect(sessionStatus(session({ ...old, state: { kind: 'stopped' } }), NOW)).toBe('stopped');
+  });
+});
+
 describe('lastKnownLabel', () => {
   it('speaks in the past tense only for LastKnown sessions', () => {
-    expect(lastKnownLabel(tr, session())).toBeUndefined();
-    expect(lastKnownLabel(tr, session({ freshness: 'lastKnown' }))).toBe(
+    expect(lastKnownLabel(tr, session(), NOW)).toBeUndefined();
+    expect(lastKnownLabel(tr, session({ freshness: 'lastKnown' }), NOW)).toBe(
       'Yeniden başlatmadan önce: izin bekliyordu',
     );
     expect(
-      lastKnownLabel(tr, session({ freshness: 'lastKnown', state: { kind: 'readyToReview' } })),
+      lastKnownLabel(
+        tr,
+        session({ freshness: 'lastKnown', state: { kind: 'readyToReview' } }),
+        NOW,
+      ),
     ).toBe('Yeniden başlatmadan önce: incelemeye hazırdı');
   });
 });
 
 describe('statusSentence', () => {
   it('never claims success for a stop', () => {
-    const sentence = statusSentence(tr, session({ state: { kind: 'readyToReview' } }));
+    const sentence = statusSentence(tr, session({ state: { kind: 'readyToReview' } }), NOW);
     expect(sentence).toContain('başarıyla bittiği anlamına gelmez');
   });
 
@@ -106,6 +174,7 @@ describe('statusSentence', () => {
         state: { kind: 'activityObserved' },
         lastActivity: { category: 'fileEdit', toolName: 'Write', at: NOW },
       }),
+      NOW,
     );
     expect(sentence).toBe(
       'Bu oturumda en son dosya düzenleme görüldü. Ajanın şu an çalıştığını göstermez.',
@@ -426,13 +495,9 @@ describe('open sessions and history', () => {
     const busy = session({ sessionId: 'busy', state: { kind: 'activityObserved' } });
     const older = session({ sessionId: 'older', lastSeenAt: NOW - 60 * MINUTE });
     const newer = session({ sessionId: 'newer', lastSeenAt: NOW });
-    expect([busy, live, review, older, newer].sort(byUrgency).map((s) => s.sessionId)).toEqual([
-      'newer',
-      'older',
-      'review',
-      'busy',
-      'live',
-    ]);
+    expect([busy, live, review, older, newer].sort(byUrgency(NOW)).map((s) => s.sessionId)).toEqual(
+      ['newer', 'older', 'review', 'busy', 'live'],
+    );
   });
 });
 

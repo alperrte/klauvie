@@ -59,7 +59,7 @@ impl WriteTransaction<'_> {
                 ],
             )?;
         }
-        match machine.attention_turn() {
+        match machine.state_turn() {
             Some(turn) => self.connection.execute(
                 "INSERT INTO session_attention_turns VALUES (?1, ?2, ?3)
                  ON CONFLICT (provider, provider_session_id) DO UPDATE SET turn = excluded.turn",

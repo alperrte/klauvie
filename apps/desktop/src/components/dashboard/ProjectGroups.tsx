@@ -23,9 +23,9 @@ export interface ListContext {
 }
 
 /** Waiting for the user right now: the card gets the amber P1 frame (§6.2). */
-function isP1(session: SessionView): boolean {
+function isP1(session: SessionView, now: number): boolean {
   if (!isCurrent(session)) return false;
-  const kind = sessionStatus(session);
+  const kind = sessionStatus(session, now);
   return kind === 'permission' || kind === 'question' || kind === 'attention';
 }
 
@@ -47,7 +47,7 @@ export function SessionList({
             <SessionCard
               session={session}
               now={context.now}
-              p1={isP1(session)}
+              p1={isP1(session, context.now)}
               selected={context.selectedKey === key}
               noteTone={context.noteTones.get(key)}
               onOpen={context.onOpen}

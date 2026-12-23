@@ -52,8 +52,8 @@ export interface SessionCardProps {
   actions: SessionActions;
 }
 
-/** The provider's running subagents, folded under their session by default. */
-function AgentList({ session }: { session: SessionView }) {
+/** The session's open subagents, folded under it by default. */
+function AgentList({ session, running }: { session: SessionView; running: boolean }) {
   const i18n = useI18n();
   const panelId = useId();
   const [open, setOpen] = useState(false);
@@ -69,7 +69,11 @@ function AgentList({ session }: { session: SessionView }) {
         <Icon icon={ChevronRight} size={14} className="others-chevron" />
         {i18n.t('agents.toggle', { count: session.agents.length })}
       </button>
-      <ul id={panelId} hidden={!open} aria-label={i18n.t('agents.listLabel')}>
+      <ul
+        id={panelId}
+        hidden={!open}
+        aria-label={i18n.t(running ? 'agents.listLabel' : 'agents.lastListLabel')}
+      >
         {session.agents.map((agent, index) => (
           // Agent ids stay in Rust; the list order is the provider's and stable per view.
           <li key={index}>{agentName(i18n, agent)}</li>
@@ -97,9 +101,9 @@ export function SessionCard({
   const id = useId();
   const titleId = `${id}-title`;
   const statusId = `${id}-status`;
-  const kind = sessionStatus(session);
+  const kind = sessionStatus(session, now);
   const lastKnown = session.freshness === 'lastKnown';
-  const label = sessionLabel(i18n, session);
+  const label = sessionLabel(i18n, session, now);
   const time = cardTime(i18n, session, now);
   const title = projectTitle(i18n, session);
   const ref = refOf(session);
@@ -163,7 +167,9 @@ export function SessionCard({
             · {time.text}
           </span>
         </div>
-        {session.agents.length > 0 && !lastKnown && <AgentList session={session} />}
+        {session.agents.length > 0 && !lastKnown && (
+          <AgentList session={session} running={kind !== 'stopped' && kind !== 'quiet'} />
+        )}
       </div>
       <div className="card-acts">
         {unread > 0 && noteTone && (
