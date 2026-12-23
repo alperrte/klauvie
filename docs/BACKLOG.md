@@ -13,7 +13,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 | No | Konu | Bilinen | Kalan iş |
 | --- | --- | --- | --- |
 | CX-1 | Kaybolan `SubagentStop` | 23 Aralık 2026, 14:57 turunda iki bitişten biri (14:59:13) Klauvie'ye ulaşmadı. Codex o bitişte 2,02 saniye bekledi; bu, hook'un o günkü 2 saniyelik sınırıydı. Nedenin zaman aşımı olduğu çıkarımdır, Codex bunu ayrıca kaydetmiyor | Yeni sınırla aynı senaryoyu tekrarlamak |
-| CX-2 | Zaman aşımı değişikliği | Codex hook sınırı 2 saniyeden 10 saniyeye çıkarıldı (`6423a66`). Canlı doğrulanmadı | Entegrasyonlar ekranında Codex için "Süreyi yenile…", ardından Codex'te hook güveni ve Klauvie'de onay. Kurulu hook'lar o zamana kadar eski sınırla çalışır |
+| CX-2 | Zaman aşımı değişikliği | Codex hook sınırı 2 saniyeden 10 saniyeye çıkarıldı (`0fe0991`). Canlı doğrulanmadı | Entegrasyonlar ekranında Codex için "Süreyi yenile…", ardından Codex'te hook güveni ve Klauvie'de onay. Kurulu hook'lar o zamana kadar eski sınırla çalışır |
 | CX-3 | Kayıp bitişin etkisi | Bitişi gelmeyen alt ajan açık kalır ve ana oturumun "incelemeye hazır" bildirimini `SessionEnd` gelene kadar tutar. Ekran 30 dakika sessizlikten sonra "sessiz" gösterir, tamamlandı demez | Codex'ten çalışan iş listesi gibi güvenilir ikinci bir kaynak bulunursa kural eklemek. Süreye bakıp tamamlandı saymak kabul edilmez |
 | CX-4 | Eksik canlı doğrulama | Olaylar canlı geldi. Alt ajanın ekranda açılıp kapanması, kesilen turda ve yeniden başlatmada davranışı canlı görülmedi | Sahip Codex işine döndüğünde |
 
