@@ -477,7 +477,9 @@ fn without_a_usable_window_there_are_no_titles() {
 async fn a_title_reading_can_be_waited_for_again() {
     let (_home, bridge) = bridge();
     publish(&bridge, 1, &record(1, &[]));
-    let _windows = Windows::play(&bridge, |_, _, _| {
+    let (answer, may_answer) = std::sync::mpsc::channel();
+    let _windows = Windows::play(&bridge, move |_, _, _| {
+        may_answer.recv().unwrap();
         Some(json!({ "state": "titles", "titles": [{ "session": id(5), "title": "Name" }] }))
     });
     let mut reading = ClaudeTitleRead::start(bridge, vec![claude(5)]).unwrap();
@@ -486,6 +488,7 @@ async fn a_title_reading_can_be_waited_for_again() {
             .await
             .is_err()
     );
+    answer.send(()).unwrap();
     assert_eq!(names(&reading.finished().await), [(id(5).as_str(), "Name")]);
 }
 
