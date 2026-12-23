@@ -117,14 +117,16 @@ fn extension_version(folder: &str, prefix: &str) -> Option<Vec<u32>> {
 
 /// Starts without a window and behind the user's own work.
 pub(crate) fn quiet_command(program: &Path) -> Command {
-    let mut command = Command::new(program);
+    let command = Command::new(program);
     #[cfg(windows)]
-    {
+    let command = {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+        let mut command = command;
         command.creation_flags(CREATE_NO_WINDOW | BELOW_NORMAL_PRIORITY_CLASS);
-    }
+        command
+    };
     command
 }
 

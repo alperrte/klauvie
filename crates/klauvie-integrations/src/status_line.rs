@@ -322,6 +322,26 @@ mod tests {
     }
 
     #[test]
+    fn only_a_path_that_means_the_same_in_both_shells_goes_without_powershell() {
+        for path in [
+            "C:/Users/ada/klauvie-hook.exe",
+            "D:/araç/my_tools-2.0/klauvie-hook.exe",
+        ] {
+            assert!(bare(path), "{path}");
+        }
+        for path in [
+            "C:/with space/klauvie-hook.exe",
+            "C:/Users/RUNNER~1/klauvie-hook.exe",
+            "C:/a$b/klauvie-hook.exe",
+            "C:/a'b/klauvie-hook.exe",
+            "C:/a(b)/klauvie-hook.exe",
+            r"C:\Users\ada\klauvie-hook.exe",
+        ] {
+            assert!(!bare(path), "{path}");
+        }
+    }
+
+    #[test]
     fn a_new_status_line_is_added_and_removed_without_touching_anything_else() {
         for folder in ["araç", "with space"] {
             let f = fixture(folder);
@@ -337,7 +357,9 @@ mod tests {
             f.apply(StatusLineAction::Install);
             let command = f.read()[KEY]["command"].as_str().unwrap().to_owned();
             assert!(!command.contains('\\'), "Git Bash would drop these");
-            assert_eq!(command.contains("powershell.exe"), folder != "araç");
+            // The temporary folder can need quoting by itself: `C:/Users/RUNNER~1/…`.
+            let plain = folder == "araç" && bare(&portable(f.root.path().to_str().unwrap()));
+            assert_eq!(command.contains("powershell.exe"), !plain);
             assert_eq!(f.state(), StatusLineState::Installed { wraps: false });
             assert!(!f.plan(StatusLineAction::Install).unwrap().changes_file());
 
