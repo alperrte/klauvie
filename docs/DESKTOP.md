@@ -148,14 +148,14 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 
 Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kaydı vardır, yetenek sözleşmede production için izinlidir ve kayıtta seçilidir. Diğer olaylar `ObservedOnly` kalır.
 
-**Production için izinli yetenekler (sözleşme sürümü 4):**
+**Production için izinli yetenekler (sözleşme sürümü 5):**
 
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
 | `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex `PermissionRequest` doğrulanmadı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık |
 | `Subagents` (`SubagentStart`/`SubagentStop`) | Hayır | **Evet** (v3, 17 Aralık 2026 canlı doğrulaması) | Hayır | **Evet** (v4, 23 Aralık 2026 canlı olayları) |
-| `Interrupt` | Hayır | Hayır. Kullanıcının durdurma tuşuyla canlı test bekliyor | Hayır | Hayır |
+| `Interrupt` | Hayır | **Evet** (v5, canlı olay) | Hayır | **Evet** (v5, canlı olay) |
 
 Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
 
@@ -311,7 +311,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 - Tam ekran uygulama / Odak Yardımı algılaması ve ses yoktur.
 - Pencere davranışı (odak çalmama, çalışma alanı, çoklu monitör, karışık DPI) otomatik testlerle değil, gerçek Windows'ta doğrulanmalıdır; bkz. test durumu raporu.
 
-## Vie entegrasyonu (KL-014G, geliştirmede)
+## Vie entegrasyonu (KL-014G, kabul edildi)
 
 **Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 hiçbir zaman kendiliğinden oynamaz; A05 yalnızca plan limiti gerçekten dolduğunda oynar (KL-014G.3). Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
 
@@ -323,7 +323,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta sesin otomatik başlaması gerçek uygulamada doğrulanmalıdır.
 
-## KL-014G.1 kararlılık ve arayüz düzeltmeleri (geliştirmede)
+## KL-014G.1 kararlılık ve arayüz düzeltmeleri (kabul edildi)
 
 **Popup'ın saydam alanı tıklamayı geçirir.** CSS `pointer-events` yalnızca pencerenin zaten aldığı tıklamaya ne olacağını seçer; Windows saydam pencerenin her pikselini pencereye sayar. Çözüm yereldir: Vie yerine oturunca sayfa `popup_settled` komutunu çağırır ve kabuk pencereye bir *pencere bölgesi* (`SetWindowRgn`) verir: yuvarlak köşeli panel (`.pop` ile aynı 8 px) ile Vie'nin durduğu köşe. Bölgenin dışındaki tıklamalar alttaki uygulamaya gider. Vie gelirken ve giderken pencere tüm alanını korur ki yolu kırpılmasın. Şekil `popup.rs::settled_shape` içinde, ölçek (DPI) çarpanıyla fiziksel piksele çevrilerek hesaplanır ve birim testlidir. `popup_settled` yalnızca `popup` yeteneğindedir; ana pencereye verilmez.
 
@@ -345,9 +345,9 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Egg alanı.** Otomatik egg'ler katı sığma kuralını (`fits`) kullanır: Vie'nin yolu ve varsa hayvan ya da kuş, sahnenin içinde kalmalı ve not ya da baloncuğun üstüne binmemelidir. Ayarlar çekmecesi açıkken masa daralır. "Animasyonları dene" önizlemesi bu yüzden daha gevşek bir kural kullanır (`previewSide`): Vie'nin yolunun en az %80'i ve eşlikçinin en az %30'u görünür olmalıdır, eşlikçi ise dikey olarak sahnede kalmalıdır. Sahne notların altına boyanır ve tıklama almaz, bu yüzden önizlemede notlar engel sayılmaz. E06 kuşu Vie'nin kökünden 2,1 m yukarı uçar. 760 px'ten yüksek pencerelerde masa yüksekliği `--desk-vie-h × 2,15 + 30px` olur (`dashboard.css`). Daha kısa pencerelerde kuş otomatik oynamaz ve bir sonraki egg aralığını bekler.
 
-## KL-014G.2 ajan zekâsı, arayüz yenilemesi ve kararlılık (geliştirmede)
+## KL-014G.2 ajan zekâsı, arayüz yenilemesi ve kararlılık (kabul edildi)
 
-Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. Kullanıcının son görsel ve işlevsel onayı olmadan KL-014G tamamlanmış sayılmaz.
+Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. KL-014G, 23 Aralık 2026'da proje sahibinin kabul testleri ve Vie tasarım onayıyla kapandı. Açık kalan işler [BACKLOG.md](BACKLOG.md) içindedir.
 
 ### Ajan yaşam döngüsü ve alt ajanlar
 
@@ -505,9 +505,7 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
-- Bekleyen onaylar ve doğrulamalar:
-  - Sahibin `Interrupt` yeteneğini onaylaması ve "Durduruldu" durumunun ekranda denenmesi.
-  - Codex alt ajanları: sahip kararıyla ertelendi (23 Aralık 2026).
+- Codex alt ajanları sahip kararıyla ertelendi (23 Aralık 2026). Kalan canlı doğrulamalar [BACKLOG.md §2](BACKLOG.md) içindedir.
 - Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisans incelendi: paket tescillidir ve dağıtımı engeller. Ayrıntılar ve diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir. Eklenti yalnızca yerel kurulumdur.
-- Son görsel ve işlevsel onay sahibe aittir.
+- KL-014G'nin kabulü (23 Aralık 2026) dağıtım onayı değildir.
 

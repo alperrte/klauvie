@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-014G.4).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-014G kapanışı).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -21,16 +21,15 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 
 | No | Konu | Durum |
 | --- | --- | --- |
-| LV-1 | `Interrupt` (Durduruldu durumu) | Hook olayı iki sağlayıcıda da canlı geldi. Sözleşme sürüm 5'te VS Code panelleri için açık, ama kullanıcının Klauvie'de onay vermesi gerekir. Onaydan sonra ekranda denenmedi |
+| LV-1 | `Interrupt` (Durduruldu durumu) | Proje sahibi 23 Aralık 2026'da ekranda denediğini ve kabul ettiğini bildirdi. Kapanıştaki kayıtlar bunu göstermiyor: saklanan onaylarda `Interrupt` yok (Claude sözleşme 3, Codex sözleşme 2) ve son kesinti olayı 16:20'de, onaysız geldi. Onay Klauvie'de "Onayı güncelle…" ile verilince bir kesintinin kaydı görülmeli |
 | LV-2 | `Interrupt` ve tur kimliği | Olayın durdurulan turun kimliğini her zaman taşıdığı kanıtlanmadı. Kimlik yoksa veya eşleşmiyorsa bekleme kapatılmaz |
 | LV-3 | Codex `PermissionRequest` | Sözleşmede kapalı. Codex soruları VS Code panelinde açık |
 | LV-4 | Terminal (CLI) oturumları | Hiçbir yetenek doğrulanmadı, sözleşme CLI'ye izin vermiyor |
 | LV-5 | Claude statusLine limitleri | Yalnızca terminal oturumlarında çalışır. Gerçek bir terminal oturumuyla denenmedi |
-| LV-6 | Codex `SessionEnd` | Canlı hiç görülmedi |
+| LV-6 | Codex `SessionEnd` | Hook olayı ilk kez canlı geldi (23 Aralık 2026 18:13:20). `Subagents` onayı olmadığı için duruma etkisi olmadı; onaylı etkisi denenmedi |
 | LV-7 | `StopFailure` ve gerçek limit dolması | Yalnızca örnek veriyle test edildi |
 | LV-8 | İçerik çıkarımı | Soru ve izin metinleri gerçek yüklerle tek tek karşılaştırılmadı |
 | LV-9 | Donanım ve süre | Düşük güçlü bilgisayar, farklı DPI'li çoklu monitör ve günler süren çalışma ölçülmedi |
-| LV-10 | Popup'taki "Bildirimi aç" | Gerçek uygulamada denenmedi, çünkü odağı ana pencereye alır ve bilgisayar kullanımdaydı. Playwright testi var |
 | LV-11 | Popup'ın erken kapanması | Bir kez, testler bilgisayarı tam yüklerken, popup 8 yerine yaklaşık 4,3 sn sonra kapandı. İki tekrarda olmadı, nedeni bulunmadı |
 
 ## 3. Oturum durumu
@@ -76,4 +75,4 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 
 ## 8. Ürün kararları
 
-Açık kararlar [DECISIONS.md §12](DECISIONS.md) içindedir. Vie'nin son görsel onayı ve KL-014G'nin kapanışı proje sahibindedir.
+Açık kararlar [DECISIONS.md §12](DECISIONS.md) içindedir. KL-014G, 23 Aralık 2026'da proje sahibinin kabulüyle kapandı. Buradaki maddeler o kapanıştan sonra da açıktır.
