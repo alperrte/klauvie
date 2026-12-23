@@ -108,7 +108,7 @@ impl Actor {
         }
         // Which settings file is connected matters only while there is nothing to show.
         (!known).then(|| {
-            if trust::sends_limits(&self.discovered()) {
+            if trust::sends_limits(&self.discovered().configurations) {
                 UsageGap::WaitingTerminal
             } else {
                 UsageGap::NotConnected

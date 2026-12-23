@@ -602,6 +602,23 @@ pub enum ConnectionHealthView {
     Disconnected,
 }
 
+/// The one status of a connection that every screen shows. Decided in `connection`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ConnectionStatusView {
+    Checking,
+    /// Klauvie could not tell. Never the same as not installed.
+    Undetermined,
+    /// The configuration was read and has no Klauvie hook.
+    NotInstalled,
+    Problem,
+    WaitingForActivity,
+    ApprovalNeeded,
+    /// Approved, the hook is in place and Klauvie's receiver answers. Whether a real event
+    /// arrived in this run is `live_verified`.
+    Connected,
+}
+
 /// A stored approval, including invalid ones only the user may remove.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -614,6 +631,8 @@ pub struct TrustRecordView {
     pub approved_at: Millis,
     pub contract_version: u16,
     pub validity: TrustValidityView,
+    /// The same as the candidate's when the configuration was found.
+    pub status: ConnectionStatusView,
     pub selected: Vec<CapabilityView>,
     /// Selected, allowed by the current contract and valid: these produce state.
     pub active: Vec<CapabilityView>,
@@ -638,6 +657,9 @@ pub struct TrustCandidateView {
     pub configuration_id: String,
     pub scope: ScopeView,
     pub directory: String,
+    pub status: ConnectionStatusView,
+    /// A real session delivered an event through exactly this hook in this run.
+    pub live_verified: bool,
     pub health: ConnectionHealthView,
     pub provider_review_may_be_required: bool,
     /// The check reached Klauvie's local receiver and it answered authenticated.
@@ -669,6 +691,8 @@ pub struct TrustView {
     pub contract_version: u16,
     pub records: Vec<TrustRecordView>,
     pub candidates: Vec<TrustCandidateView>,
+    /// Providers with a configuration folder that is there but could not be used.
+    pub unreadable: Vec<ProviderView>,
     /// The user lets Klauvie ask their Claude account for its limits.
     pub claude_limits: bool,
     pub load_failed: bool,

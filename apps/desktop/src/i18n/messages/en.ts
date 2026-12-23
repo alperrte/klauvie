@@ -376,21 +376,28 @@ export const en = {
   'integrations.recheck': 'Check again',
   'integrations.cancel': 'Cancel',
   'integrations.notFound': 'No {provider} configuration was found on this computer.',
-  'integrations.state.notConnected': 'Not connected',
+  'integrations.unreadable':
+    "The {provider} configuration folder couldn't be read, so Klauvie can't tell its status.",
+  'integrations.state.notInstalled': 'Not set up',
+  'integrations.state.undetermined': 'Status unknown',
+  'integrations.state.waitingForActivity': 'Waiting for first activity',
   'integrations.state.checking': 'Checking',
-  'integrations.state.approvalNeeded': 'Approval needed',
+  'integrations.state.approvalNeeded': 'Waiting for approval',
   'integrations.state.connected': 'Connected',
   'integrations.state.problem': 'Connection problem',
-  'integrations.state.reapproval': 'Re-approval needed',
-  'integrations.stateHint.notConnected':
-    "Klauvie doesn't monitor this configuration. Check the connection to see whether its hook reaches Klauvie.",
+  'integrations.stateHint.notInstalled':
+    "This configuration has no Klauvie hook, so Klauvie doesn't monitor it.",
+  'integrations.stateHint.undetermined':
+    "Klauvie can't tell yet whether this connection works. Check the connection.",
+  'integrations.stateHint.waitingForActivity':
+    'The hook is in place. Klauvie verifies the connection with the first real activity; you approve it after that.',
   'integrations.stateHint.checking': 'Reading the hook settings. This takes a few seconds.',
   'integrations.stateHint.approvalNeeded':
     'The hook reaches Klauvie. Connect to choose which events Klauvie may turn into status and notifications.',
   'integrations.stateHint.connected':
     'Klauvie monitors the events you approved from this configuration.',
   'integrations.stateHint.problem':
-    "The approval is kept, but Klauvie can't confirm the hook works right now. Fix it in the provider, then check again.",
+    "Klauvie can't receive events from this configuration right now. Nothing you approved was removed.",
   'integrations.stateHint.reapproval':
     'The approval no longer matches this configuration or the current contract, so nothing is monitored. Approve again to resume.',
   'integrations.facts.surface': 'Supported surface',

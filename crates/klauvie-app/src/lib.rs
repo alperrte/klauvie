@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod center;
+mod connection;
 pub mod dto;
 mod error;
 mod folder;

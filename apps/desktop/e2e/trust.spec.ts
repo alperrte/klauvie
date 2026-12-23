@@ -12,7 +12,7 @@ test.describe('PanelTrust', () => {
     await open(page, setup());
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     const claude = page.getByRole('article', { name: 'Claude Code' });
-    await expect(claude.getByText('Bağlı değil')).toBeVisible();
+    await expect(claude.getByText('Durum belirlenemedi')).toBeVisible();
     await expect(page.getByRole('article', { name: 'Codex' })).toBeVisible();
     await expect(page.getByRole('form')).toHaveCount(0);
 
@@ -63,6 +63,8 @@ test.describe('PanelTrust', () => {
     const base = setup();
     const candidate = base.trust.candidates[0]!;
     candidate.health = 'verified';
+    candidate.liveVerified = true;
+    candidate.status = 'connected';
     candidate.trusted = true;
     candidate.capabilities.push({ capability: 'subagents', vsCodePanel: true, cli: false });
     base.trust.records = [
@@ -75,6 +77,7 @@ test.describe('PanelTrust', () => {
         approvedAt: 0,
         contractVersion: 2,
         validity: 'valid',
+        status: 'connected',
         selected: ['stop', 'claudePermissionRequest'],
         active: ['stop', 'claudePermissionRequest'],
         withdrawn: [],
@@ -119,7 +122,7 @@ test.describe('PanelTrust', () => {
 
     await confirm.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
     await expect(page.getByText('Bağlantı kaldırıldı.')).toBeVisible();
-    await expect(page.getByText('Onay gerekiyor')).toBeVisible();
+    await expect(page.getByText('Onay bekliyor')).toBeVisible();
     const calls = await callsOf(page);
     expect(calls.find((c) => c.cmd === 'revoke_panel_trust')?.args).toEqual({
       configuration: { provider: 'claude', configurationId: 'cfg-user' },
@@ -129,6 +132,7 @@ test.describe('PanelTrust', () => {
   test('repairing a hook shows the exact change first', async ({ page }) => {
     const base = setup();
     base.trust.candidates[0]!.health = 'needsRepair';
+    base.trust.candidates[0]!.status = 'problem';
     await open(page, base);
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await page.getByRole('button', { name: 'Onar…' }).click();

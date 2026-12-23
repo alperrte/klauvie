@@ -17,7 +17,7 @@ use std::{
 
 use klauvie_domain::{Provider, SessionKey, SessionName, SessionTitle, UsageReport};
 use klauvie_integrations::{
-    CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult, NoLimits,
+    CodexReading, Configuration, Discovery, Launch, MaintenanceAction, MaintenanceResult, NoLimits,
     PanelCapability, PipelineError, ProviderReadError, RuntimeError, RuntimeHost, ShutdownOutcome,
     SilentPendingSummary,
 };
@@ -1098,7 +1098,7 @@ impl Actor {
             }
             Request::Trust(reply) => {
                 let discovered = self.discovered();
-                self.verify_approved(&discovered);
+                self.verify_approved(&discovered.configurations);
                 let _ = reply.send(self.trust_view(&discovered));
             }
             Request::CheckTrust(configuration, reply) => {
@@ -1149,7 +1149,7 @@ impl Actor {
                 // Approvals survive a restart; their connection checks do not. Check the
                 // approved configurations again now, silently and read-only.
                 let discovered = self.discovered();
-                self.verify_approved(&discovered);
+                self.verify_approved(&discovered.configurations);
                 self.codex_approval_changed(true);
                 self.claude_limits_changed(true);
                 self.claude_titles_observe();
@@ -1616,7 +1616,7 @@ impl Actor {
     }
 
     /// Configurations of the user and of the workspaces in view, in a stable order.
-    fn discovered(&self) -> Vec<Configuration> {
+    fn discovered(&self) -> Discovery {
         let approved = self
             .host
             .as_deref()
@@ -1644,7 +1644,7 @@ impl Actor {
         }
     }
 
-    fn trust_view(&mut self, discovered: &[Configuration]) -> Result<TrustView, AppError> {
+    fn trust_view(&mut self, discovered: &Discovery) -> Result<TrustView, AppError> {
         let host = self.host.as_deref().ok_or(self.unavailable)?;
         let load_failed = host.health().panel_trust_error.is_some();
         trust::view(
@@ -1660,8 +1660,9 @@ impl Actor {
         let (provider, id) = trust::configuration_id(reference)?;
         let host = self.host.as_deref().ok_or(self.unavailable)?;
         let discovered = self.discovered();
-        let configuration = trust::find(&discovered, provider, &id)?;
-        self.checks.start(host, configuration, &discovered)?;
+        let configuration = trust::find(&discovered.configurations, provider, &id)?;
+        self.checks
+            .start(host, configuration, &discovered.configurations)?;
         self.trust_view(&discovered)
     }
 
@@ -1678,7 +1679,7 @@ impl Actor {
             return Err(self.unavailable);
         }
         let discovered = self.discovered();
-        let configuration = trust::find(&discovered, provider, &id)?;
+        let configuration = trust::find(&discovered.configurations, provider, &id)?;
         let report = self
             .checks
             .verified(&configuration)
@@ -1745,8 +1746,9 @@ impl Actor {
     ) -> Result<SetupPlanView, AppError> {
         let (provider, id) = trust::configuration_id(reference)?;
         let discovered = self.discovered();
-        let configuration = trust::find(&discovered, provider, &id)?;
-        self.setup.plan(configuration, kind, &discovered)
+        let configuration = trust::find(&discovered.configurations, provider, &id)?;
+        self.setup
+            .plan(configuration, kind, &discovered.configurations)
     }
 
     /// The file is changed when this returns, whatever happens to the check that follows: a
@@ -1760,7 +1762,9 @@ impl Actor {
         self.checks
             .forget(configuration.provider, &configuration.wire_id());
         if let Some(host) = self.host.as_deref() {
-            let _ = self.checks.start(host, configuration, &discovered);
+            let _ = self
+                .checks
+                .start(host, configuration, &discovered.configurations);
         }
         self.trust_view(&discovered)
     }

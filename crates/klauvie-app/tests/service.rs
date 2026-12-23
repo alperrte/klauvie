@@ -15,10 +15,10 @@ use klauvie_app::{
     dto::{
         AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
-        ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
-        NotificationKindView, NotificationList, PopupEvent, PopupId, PriorityView, ProviderFilter,
-        ProviderView, Receipt, Retention, Revision, ScopeView, SectionKind, SectionView,
-        SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
+        ConnectionHealthView, ConnectionStatusView, DashboardView, ForgetTarget, FreshnessView,
+        NotificationChange, NotificationKindView, NotificationList, PopupEvent, PopupId,
+        PriorityView, ProviderFilter, ProviderView, Receipt, Retention, Revision, ScopeView,
+        SectionKind, SectionView, SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
     },
     local_directory,
 };
@@ -1055,6 +1055,9 @@ fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_
         .expect("the workspace's .claude folder is discovered");
     assert_eq!(candidate.provider, ProviderView::Claude);
     assert_eq!(candidate.health, ConnectionHealthView::NotChecked);
+    // The folder was read and has no Klauvie hook; nothing real arrived either.
+    assert_eq!(candidate.status, ConnectionStatusView::NotInstalled);
+    assert!(!candidate.live_verified);
     assert!(!candidate.trusted);
     assert_eq!(candidate.capabilities.len(), 6);
 

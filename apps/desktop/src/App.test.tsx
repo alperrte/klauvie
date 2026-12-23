@@ -18,6 +18,7 @@ const EMPTY_TRUST: TrustView = {
   contractVersion: 2,
   records: [],
   candidates: [],
+  unreadable: [],
   loadFailed: false,
   claudeLimits: false,
 };
@@ -290,7 +291,7 @@ describe('Language', () => {
     await user.click(await screen.findByRole('button', { name: 'Integrations' }));
     expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Codex' })).toBeVisible();
-    expect(screen.getAllByText('Not connected').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Not set up').length).toBeGreaterThan(0);
     await expectNoAxeViolations(container);
   });
 

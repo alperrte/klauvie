@@ -309,6 +309,19 @@ export type ConnectionHealth =
   | 'unknown'
   | 'disconnected';
 
+/**
+ * The one status of a connection that every screen shows, decided in Rust
+ * (crates/klauvie-app/src/connection.rs). `undetermined` is never "not installed".
+ */
+export type ConnectionStatus =
+  | 'checking'
+  | 'undetermined'
+  | 'notInstalled'
+  | 'problem'
+  | 'waitingForActivity'
+  | 'approvalNeeded'
+  | 'connected';
+
 export interface TrustRecordView {
   provider: ProviderId;
   configurationId: string;
@@ -318,6 +331,8 @@ export interface TrustRecordView {
   approvedAt: Millis;
   contractVersion: number;
   validity: TrustValidity;
+  /** The same as the candidate's when the configuration was found. */
+  status: ConnectionStatus;
   selected: Capability[];
   active: Capability[];
   withdrawn: Capability[];
@@ -334,6 +349,9 @@ export interface TrustCandidateView {
   configurationId: string;
   scope: Scope;
   directory: string;
+  status: ConnectionStatus;
+  /** A real session delivered an event through exactly this hook in this run. */
+  liveVerified: boolean;
   health: ConnectionHealth;
   providerReviewMayBeRequired: boolean;
   /** The check reached Klauvie's local receiver and it answered authenticated. */
@@ -353,6 +371,8 @@ export interface TrustView {
   contractVersion: number;
   records: TrustRecordView[];
   candidates: TrustCandidateView[];
+  /** Providers with a configuration folder that is there but could not be used. */
+  unreadable: ProviderId[];
   loadFailed: boolean;
   /** Whether Klauvie asks the user's Claude account for its plan limits; off until turned on. */
   claudeLimits: boolean;
