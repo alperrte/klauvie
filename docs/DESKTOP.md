@@ -309,7 +309,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 **Açma.** "Bildirimi aç" ana pencereyi (tray'de gizliyse) öne getirir, Oturumlar ekranında Bildirimler çekmecesini açar (açık oturum çekmecesinin yerine), filtreleri ve aramayı sıfırlar, **taze** bir okuma bekler, satırı bulur (gerekirse en çok 4 pencere büyütür), genişletir, odaklar ve 3,2 sn vurgular. Bildirim artık listede değilse bunu söyler. Servis, gösterilen makbuzu açarken yalnızca **o** makbuzu okundu işaretler (en iyi çaba; işaretleme başarısız olsa bile açma sürer ve bildirim okunmamış kalır). Normal revizyon yolu kenar çubuğu sayacını, Bildirim Merkezi'ni ve Vie'nin masa notlarını günceller. X, süre dolması ve hover okundu yapmaz.
 
 **Oturuma git.** Popup, bildirimin oturumunu ana pencereyi açmadan VS Code'da gösterir (`popup_go`). Pencere ve sohbet, aşağıdaki "Oturuma git" kurallarıyla kanıtlanır.
-- Arama sürerken popup kapanmaz (en çok 45 sn), düğmeler kapalıdır, X çalışır.
+- Arama sürerken popup kapanmaz (en çok 30 sn; başarılı yanıt gelince hemen kapanır), düğmeler kapalıdır, X çalışır.
 - Oturum gösterilirse popup kapanır ve yalnızca o bildirim okundu olur. Gösterilemezse nedeni popup'ta yazar, popup en az 8 sn daha kalır ve bildirim okunmamış kalır.
 - Popup yalnızca bu anda odak alır: Windows, başka bir pencereyi öne getirme hakkını odaktaki uygulamaya verir. Odak, doğru pencere kanıtlandıktan sonra alınır ve hemen VS Code'a geçer.
 - Plan limiti bildirimlerinde bu düğme yoktur; onların oturumu yoktur.

@@ -43,8 +43,10 @@ pub const RESUME_MIN: Duration = Duration::from_secs(3);
 /// A hold pauses the countdown for this long unless the pointer shows life again. It is what
 /// closes a popup whose "pointer left" message never arrived.
 pub const HOLD_LEASE: Duration = Duration::from_secs(12);
-/// Longest a popup waits for its session to be shown. `SessionOpener::show` answers sooner.
-pub const GO_LEASE: Duration = Duration::from_secs(45);
+/// Longest a popup waits for its session to be shown: a safety net for an answer that never
+/// comes. The steps of `SessionOpener::show` add up to 26 s at most (8 s Codex, 8 s asking the
+/// windows, 10 s opening); an answer ends the wait at once.
+pub const GO_LEASE: Duration = Duration::from_secs(30);
 /// Least time a popup stays after its session could not be shown: the reason must be readable.
 pub const REASON_VISIBLE: Duration = Duration::from_secs(8);
 
