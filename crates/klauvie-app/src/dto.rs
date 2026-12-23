@@ -642,6 +642,8 @@ pub struct TrustCandidateView {
     pub provider_review_may_be_required: bool,
     /// The check reached Klauvie's local receiver and it answered authenticated.
     pub receiver_authenticated: bool,
+    /// The hooks work but carry an older, shorter time limit that a repair would renew.
+    pub time_limit_outdated: bool,
     pub capabilities: Vec<CapabilityOptionView>,
     /// A stored approval exists for this configuration.
     pub trusted: bool,

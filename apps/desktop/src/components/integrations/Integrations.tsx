@@ -506,6 +506,9 @@ function EntryBody({
           {!canApprove && ` ${t('integrations.addableCheck')}`}
         </p>
       )}
+      {mode === 'idle' && candidate?.timeLimitOutdated && (
+        <p className="intg-note">{t('integrations.timeLimit')}</p>
+      )}
       {mode === 'approve' && candidate && canApprove ? (
         <ApprovalForm
           candidate={candidate}
@@ -552,6 +555,15 @@ function EntryBody({
                   ? 'integrations.action.repair'
                   : 'integrations.action.addHook',
               )}
+            </Button>
+          )}
+          {candidate?.timeLimitOutdated && (
+            <Button
+              size="sm"
+              disabled={busy || planning}
+              onClick={() => prepareSetup('repairHooks')}
+            >
+              {t('integrations.action.renewTimeLimit')}
             </Button>
           )}
           {canCheck && state !== 'approvalNeeded' && (

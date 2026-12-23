@@ -294,6 +294,52 @@ fn wait(check: &mut HealthCheck) -> ConnectionHealth {
     }
 }
 
+/// A shorter time limit alone keeps a working installation connected. The repair stays an offer;
+/// anything else that differs still needs it.
+#[test]
+fn codex_hooks_with_only_the_short_limit_stay_healthy() {
+    let (root, _, exe) = fixture();
+    let config = Configuration::from_directory(Codex, Scope::User, root.path()).unwrap();
+    let path = config.hooks_path();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let current = read(&path);
+    let check = |document: &serde_json::Value| {
+        fs::write(&path, serde_json::to_vec(document).unwrap()).unwrap();
+        let mut check = HealthCheck::start(
+            config.clone(),
+            exe.clone(),
+            vec![],
+            None,
+            Duration::from_secs(2),
+            || ReceiverHealth::Authenticated,
+        )
+        .unwrap();
+        let status = wait(&mut check);
+        (status, check.poll().time_limit_outdated)
+    };
+    assert_eq!(check(&current), (ConnectionHealth::Configured, false));
+
+    let mut short = current.clone();
+    for groups in short["hooks"].as_object_mut().unwrap().values_mut() {
+        groups[0]["hooks"][0]["timeout"] = json!(2);
+    }
+    assert_eq!(check(&short), (ConnectionHealth::Configured, true));
+    assert_eq!(read(&path), short, "a check changes nothing");
+
+    let mut missing = short.clone();
+    missing["hooks"].as_object_mut().unwrap().remove("Stop");
+    assert_eq!(check(&missing), (ConnectionHealth::NeedsRepair, false));
+
+    let mut moved = short.clone();
+    let handler = &mut moved["hooks"]["Stop"][0]["hooks"][0];
+    let command = handler["command"].as_str().unwrap();
+    handler["command"] = json!(command.replace("klauvie-hook.exe", "old\\klauvie-hook.exe"));
+    assert_eq!(check(&moved), (ConnectionHealth::NeedsRepair, false));
+}
+
 #[test]
 fn authenticated_probe_cannot_substitute_for_live_evidence() {
     let (_root, config, exe) = fixture();

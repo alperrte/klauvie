@@ -111,6 +111,7 @@ pub struct HookPlan {
     inspected: Vec<Inspection>,
     replacement: Option<Vec<u8>>,
     changes: HookChanges,
+    renews_only_time_limit: bool,
 }
 
 impl HookPlan {
@@ -161,6 +162,8 @@ impl HookPlan {
         };
         let original = current.clone();
         let changes = edit(&mut current, configuration, action, command.as_ref())?;
+        let renews_only_time_limit =
+            original != current && with_current_time_limit(&original, configuration) == current;
         let replacement = if original == current {
             None
         } else {
@@ -175,6 +178,7 @@ impl HookPlan {
             inspected,
             replacement,
             changes,
+            renews_only_time_limit,
         })
     }
 
@@ -189,6 +193,10 @@ impl HookPlan {
     }
     pub fn changes(&self) -> &HookChanges {
         &self.changes
+    }
+    /// The installed hooks already work; the plan only gives them the current time limit.
+    pub(crate) fn renews_only_time_limit(&self) -> bool {
+        self.renews_only_time_limit
     }
     /// The file exists, so applying the plan keeps a backup of it.
     pub fn keeps_backup(&self) -> bool {
@@ -367,6 +375,27 @@ pub(crate) fn codex_launcher() -> Option<String> {
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || b":\\._-".contains(&byte))
         .then(|| format!("{system}{CODEX_LAUNCH_ARGS}"))
+}
+
+/// The same document with the current time limit on Klauvie's own hooks and nothing else changed.
+fn with_current_time_limit(doc: &Value, config: &Configuration) -> Value {
+    let limit = match config.provider {
+        Provider::Claude => CLAUDE_TIMEOUT,
+        Provider::Codex => CODEX_TIMEOUT,
+    };
+    let mut doc = doc.clone();
+    doc.get_mut("hooks")
+        .and_then(Value::as_object_mut)
+        .into_iter()
+        .flat_map(|hooks| hooks.values_mut())
+        .filter_map(Value::as_array_mut)
+        .flatten()
+        .filter(|group| owned_group(group, config))
+        .filter_map(|group| group["hooks"][0].as_object_mut())
+        .for_each(|handler| {
+            handler.insert("timeout".into(), limit.into());
+        });
+    doc
 }
 
 fn owned_group(group: &Value, config: &Configuration) -> bool {

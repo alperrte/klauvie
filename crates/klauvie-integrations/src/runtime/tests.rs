@@ -1140,6 +1140,7 @@ fn verified(configuration: &Configuration) -> HealthReport {
         status: ConnectionHealth::Verified,
         receiver: ReceiverHealth::Authenticated,
         provider_review_may_be_required: false,
+        time_limit_outdated: false,
         configuration: crate::health::identity(configuration),
     }
 }

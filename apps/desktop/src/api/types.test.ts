@@ -211,6 +211,7 @@ const TRUST_CANDIDATE = keys<TrustCandidateView>({
   health: true,
   providerReviewMayBeRequired: true,
   receiverAuthenticated: true,
+  timeLimitOutdated: true,
   capabilities: true,
   trusted: true,
   statusLine: true,

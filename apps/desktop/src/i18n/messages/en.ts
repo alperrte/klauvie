@@ -403,6 +403,9 @@ export const en = {
   'integrations.addable': 'Not monitored: {events}.',
   'integrations.addableCheck':
     'To add them, let a panel conversation finish a reply first, then check again.',
+  'integrations.timeLimit':
+    'The hooks work with an older time limit, so an event can get lost when the computer is busy. If you renew it, Codex asks you to trust the hooks again.',
+  'integrations.action.renewTimeLimit': 'Renew time limit…',
   'integrations.action.repair': 'Repair…',
   'integrations.action.addHook': 'Add hook…',
   'integrations.setup.title': 'Update hook settings',

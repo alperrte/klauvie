@@ -298,6 +298,7 @@ fn trust_sample() -> TrustView {
             health: ConnectionHealthView::NotChecked,
             provider_review_may_be_required: true,
             receiver_authenticated: false,
+            time_limit_outdated: false,
             capabilities: vec![option(CapabilityView::Stop, true)],
             trusted: false,
             status_line: Some(StatusLineView::NotInstalled),

@@ -276,6 +276,7 @@ pub fn view(
                     .is_some_and(|report| report.provider_review_may_be_required),
                 receiver_authenticated: report
                     .is_some_and(|report| report.receiver == ReceiverHealth::Authenticated),
+                time_limit_outdated: report.is_some_and(|report| report.time_limit_outdated),
                 capabilities: options(config.provider),
                 status_line: StatusLineState::read(config, &forwarder).map(status_line_view),
             }

@@ -338,6 +338,8 @@ export interface TrustCandidateView {
   providerReviewMayBeRequired: boolean;
   /** The check reached Klauvie's local receiver and it answered authenticated. */
   receiverAuthenticated: boolean;
+  /** The hooks work but carry an older, shorter time limit that a repair would renew. */
+  timeLimitOutdated: boolean;
   capabilities: CapabilityOption[];
   trusted: boolean;
   /** null where the provider has no status line Klauvie could read plan limits from. */

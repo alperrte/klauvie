@@ -29,6 +29,7 @@ function candidate(overrides: Partial<TrustCandidateView> = {}): TrustCandidateV
     health: 'verified',
     providerReviewMayBeRequired: false,
     receiverAuthenticated: false,
+    timeLimitOutdated: false,
     capabilities: [
       { capability: 'stop', vsCodePanel: true, cli: false },
       { capability: 'claudeWrite', vsCodePanel: true, cli: false },
@@ -268,6 +269,34 @@ describe('Integrations', () => {
     expect(invoke).toHaveBeenLastCalledWith('apply_provider_setup', { planId: 8 });
     expect(await screen.findByText('Hook ayarları güncellendi.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Onar…' })).toBeNull();
+  });
+
+  it('offers a longer hook time limit without calling a working connection broken', async () => {
+    const user = userEvent.setup();
+    const entry = { provider: 'codex', configurationId: 'cfg-codex' } as const;
+    renderScreen(
+      trust({
+        records: [record(entry)],
+        candidates: [
+          candidate({
+            ...entry,
+            health: 'configured',
+            receiverAuthenticated: true,
+            timeLimitOutdated: true,
+            trusted: true,
+          }),
+        ],
+      }),
+    );
+    expect(await screen.findByText(/eski süre sınırıyla çalışıyor/)).toBeVisible();
+    expect(screen.queryByText('Bağlantı sorunu')).toBeNull();
+    expect(screen.queryByText('Onarılmalı.')).toBeNull();
+    invoke.mockResolvedValueOnce({ ...PLAN, provider: 'codex', added: [] });
+    await user.click(screen.getByRole('button', { name: 'Süreyi yenile…' }));
+    expect(invoke).toHaveBeenLastCalledWith('plan_provider_setup', {
+      configuration: entry,
+      kind: 'repairHooks',
+    });
   });
 
   it('asks the Claude account for limits only after the user confirmed what that means', async () => {

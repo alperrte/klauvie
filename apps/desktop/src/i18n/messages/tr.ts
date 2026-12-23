@@ -397,6 +397,9 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.addable': 'İzlemediğin olaylar: {events}.',
   'integrations.addableCheck':
     'Eklemek için önce panelde bir sohbet yanıtını bitirsin, sonra yeniden kontrol et.',
+  'integrations.timeLimit':
+    'Hook’lar eski süre sınırıyla çalışıyor. Bilgisayar yoğunken bir olay kaçabilir. Süreyi yenilersen Codex hook onayını yeniden ister.',
+  'integrations.action.renewTimeLimit': 'Süreyi yenile…',
   'integrations.action.repair': 'Onar…',
   'integrations.action.addHook': 'Hook’u ekle…',
   'integrations.setup.title': 'Hook ayarlarını güncelle',

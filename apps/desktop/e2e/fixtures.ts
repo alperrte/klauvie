@@ -61,6 +61,7 @@ export function trustView(): TrustView {
         health: 'notChecked',
         providerReviewMayBeRequired: false,
         receiverAuthenticated: false,
+        timeLimitOutdated: false,
         statusLine: 'notInstalled',
         trusted: false,
         capabilities: [
