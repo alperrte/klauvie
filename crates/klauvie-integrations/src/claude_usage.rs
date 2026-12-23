@@ -27,7 +27,7 @@ const READ_BUDGET: Duration = Duration::from_secs(20);
 const PROGRAM: &str = "resources/native-binary/claude.exe";
 #[cfg(not(windows))]
 const PROGRAM: &str = "resources/native-binary/claude";
-const EXTENSION: &str = "anthropic.claude-code-";
+pub(crate) const EXTENSION: &str = "anthropic.claude-code-";
 const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
 /// Where Claude Code notes when it last got the usage from the account.
 const STATE_FILE: &str = ".claude.json";

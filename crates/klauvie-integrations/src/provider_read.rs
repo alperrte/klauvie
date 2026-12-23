@@ -106,7 +106,7 @@ fn newest(extensions: &Path, prefix: &str, program: &str) -> Option<PathBuf> {
 }
 
 /// `openai.chatgpt-26.1215.61830-win32-x64` is version 26.1215.61830.
-fn extension_version(folder: &str, prefix: &str) -> Option<Vec<u32>> {
+pub(crate) fn extension_version(folder: &str, prefix: &str) -> Option<Vec<u32>> {
     let version = folder.strip_prefix(prefix)?.split('-').next()?;
     let parts: Vec<u32> = version
         .split('.')

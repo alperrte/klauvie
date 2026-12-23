@@ -5,6 +5,7 @@ mod codex_server;
 mod contract;
 mod coordinator;
 mod discovery;
+mod environment;
 mod health;
 mod hooks;
 mod provider_read;
@@ -26,9 +27,10 @@ pub use coordinator::{
     NORMAL_FLUSH, NORMAL_QUEUE_CAPACITY, PanelTrustChange, PipelineError, PipelineStatus,
     ProviderReport, QUEUE_CAPACITY, SHUTDOWN_BUDGET, StorageHealth, Submission, UsageOverview,
 };
-pub use discovery::{Configuration, DiscoveryInput, Scope, discover};
+pub use discovery::{Configuration, Discovery, DiscoveryInput, Scope, discover};
+pub use environment::{BridgeState, Environment, EnvironmentInput, Presence};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
-pub use hooks::{Action, Change, HookChanges, HookError, HookPlan};
+pub use hooks::{Action, Change, HookChanges, HookError, HookPlan, HookState};
 pub use provider_read::{NoLimits, ProviderRead, ProviderReadError};
 pub use receiver::{
     EventReceiver, PanelCapability, PanelDelivery, PanelTrust, PersistentEventReceiver,

@@ -49,6 +49,14 @@ impl Configuration {
             (Provider::Codex, _) => "hooks.json",
         })
     }
+
+    /// The other configurations whose hooks could report the same session a second time.
+    pub fn overlapping(&self, all: &[Self]) -> Vec<Self> {
+        all.iter()
+            .filter(|other| other.provider == self.provider && *other != self)
+            .cloned()
+            .collect()
+    }
 }
 
 #[derive(Default)]
@@ -60,13 +68,27 @@ pub struct DiscoveryInput {
     pub projects: Vec<PathBuf>,
 }
 
-pub fn discover(input: &DiscoveryInput) -> Vec<Configuration> {
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Discovery {
+    pub configurations: Vec<Configuration>,
+    /// Providers with a folder that is there but cannot be used: access is denied, or it is a
+    /// link. That is not the same as having no configuration.
+    pub unreadable: BTreeSet<Provider>,
+}
+
+pub fn discover(input: &DiscoveryInput) -> Discovery {
     let mut discovered = BTreeSet::new();
-    let mut add = |provider, scope, path: &Path| {
-        if let Ok(config) = Configuration::from_directory(provider, scope, path) {
-            discovered.insert(config);
-        }
-    };
+    let mut unreadable = BTreeSet::new();
+    let mut add =
+        |provider, scope, path: &Path| match Configuration::from_directory(provider, scope, path) {
+            Ok(config) => {
+                discovered.insert(config);
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(_) => {
+                unreadable.insert(provider);
+            }
+        };
     for (provider, leaf, custom) in [
         (Provider::Claude, ".claude", &input.claude_config_dir),
         (Provider::Codex, ".codex", &input.codex_home),
@@ -84,5 +106,8 @@ pub fn discover(input: &DiscoveryInput) -> Vec<Configuration> {
     for (provider, path) in &input.explicit {
         add(*provider, Scope::User, path);
     }
-    discovered.into_iter().collect()
+    Discovery {
+        configurations: discovered.into_iter().collect(),
+        unreadable,
+    }
 }
