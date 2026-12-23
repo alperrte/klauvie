@@ -283,6 +283,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 - **Liste.** Gerçek geçmiş Bugün, Dün ve daha eski günlere göre gruplanır (yerel gün, `Intl`). Her satır: sağlayıcı işareti, proje, saat, tür simgesi ve adı, durum metni, tek satırlık içerik önizlemesi ve açılır tam içerik (çekmecedeki `NoteContent`, geçmiş zaman, salt okunur). Proje düğmesi mevcut ayrıntı çekmecesini açar.
 - **Sekmeler ve arama (KL-014G.2 ile değişti).** İki sekme vardır: **Yeni** (okunmamış ve kapatılmamış) ve **Geçmiş** (okunmuş *veya* kapatılmış; `CenterStatus::Earlier` = `ReadFilter::ReadOrDismissed`). Eski Tümü / Okunmamış / Okunmuş / Kapatılmış sekmeleri, sağlayıcı, proje, tür ve tarih filtreleri ile "Tüm geçmiş işlemleri" menüsü kaldırıldı. Proje adı ve içerikte arama kalır (250 ms gecikmeli). Her değişiklik pencereyi 50'ye sıfırlar. "Daha fazla göster" 50'şer artırır, 500'de durur ve bunu söyler.
+- **Oturuma git.** Her satırda, iki sekmede de ve satır genişletilmeden görünür. Bildirimle saklanan oturum kimliğini kullanır. Oturum gösterilirse okunmamış bildirim okundu olur; gösterilemezse nedeni satırda yazar ve bildirim değişmez. Seçim korunur. Aynı anda tek bir oturum aranır.
 - **Seçim ve toplu işlem.** Tekli ve çoklu seçim, gösterilenlerin hepsi (ara durumlu). Aramayla eşleşen ama yüklenmemiş bildirimler için "Eşleşen N bildirimin hepsini seç" önerilir; seçim sekme veya arama değişince sıfırlanır. Seçim çubuğunda okundu / okunmadı / sil vardır. Kapatma (dismiss) satırlardan ve seçim çubuğundan kaldırıldı; komut ve veri modeli korunur.
 - **Kapsam açıkça yazılır.** Seçim eylemleri yalnızca seçilenlere uygulanır. Başlıktaki iki düğme sekmeden bağımsız kapsamını söyler ve onay ister: **Tümünü okundu işaretle** bütün okunmamışları, **Geçmişi temizle** Geçmiş sekmesindeki (okunmuş veya kapatılmış) bütün bildirimleri kalıcı olarak siler.
 - **Onay.** Her silme ve her geçmiş ya da eşleşen kapsamlı eylem, etkilenecek kayıt sayısını ve geri alınamayacağını söyleyen bir onay diyaloğu ister (odak Vazgeç'te açılır, Tab içeride kalır, Esc ve dışarı tıklama vazgeçer, odak geri döner). Açık seçime uygulanan okundu, okunmadı ve kapat anında yapılır ve sonucu bir bildirimle (toast) söyler.
@@ -303,9 +304,15 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Ana pencere görünürken popup yok.** Ana pencere ekrandaysa (görünür ve küçültülmemiş) masaüstü popup'ı oluşturulmaz; uygulama içi bildirimler normal çalışır. Kabuk `CloseRequested`, `Resized`, `Focused`, `show_main` ve başlangıçta durumu `RuntimeService::popup_suppress` ile servise bildirir. Bastırma başlayınca açık popup ve bekleyen kuyruk kapanır; ana pencere yeniden gizlenince eski popup'lar **tekrar gösterilmez** (bastırılırken gelen bildirimler yalnızca görülmüş sayılır). Hiçbir bildirim kaydı silinmez. Tepsi ya da küçültülmüş durumda popup'lar çalışır. Küçültme algısı Tauri `Resized` olayına dayanır ve gerçek Windows'ta doğrulanmalıdır.
 
-**Gizlilik.** Popup yalnızca tür başlığı ("{sağlayıcı} bir soru soruyor"), proje adı, "Ayrıntılar Klauvie'de." ipucu ve "+N bildirim daha bekliyor" gösterir. Soru, seçenek, komut ve diğer içerik yalnızca ana uygulamadaki ayrıntıdadır. CSP gevşetilmedi; `popup.html` ikinci bir Vite sayfasıdır ve `check:dist` onu da satır içi betik, stil ve uzak URL için tarar.
+**Gizlilik.** Popup yalnızca tür başlığı ("{sağlayıcı} bir soru soruyor"), proje adı ve "+N bildirim daha bekliyor" gösterir. Soru, seçenek, komut ve diğer içerik yalnızca ana uygulamadaki ayrıntıdadır. CSP gevşetilmedi; `popup.html` ikinci bir Vite sayfasıdır ve `check:dist` onu da satır içi betik, stil ve uzak URL için tarar.
 
-**Açma.** "Bildirimi aç" ana pencereyi (tray'de gizliyse) öne getirir, Oturumlar ekranında Bildirimler çekmecesini açar (açık oturum çekmecesinin yerine), filtreleri ve aramayı sıfırlar, **taze** bir okuma bekler, satırı bulur (gerekirse en çok 4 pencere büyütür), genişletir, odaklar ve 3,2 sn vurgular. Bildirim artık listede değilse bunu söyler. Servis, gösterilen makbuzu açarken yalnızca **o** makbuzu okundu işaretler (en iyi çaba; işaretleme başarısız olsa bile açma sürer ve bildirim okunmamış kalır). Normal revizyon yolu kenar çubuğu sayacını, Bildirim Merkezi'ni ve Vie'nin masa notlarını günceller. X, süre dolması ve hover okundu yapmaz. VS Code oturumuna yönlendirme yoktur.
+**Açma.** "Bildirimi aç" ana pencereyi (tray'de gizliyse) öne getirir, Oturumlar ekranında Bildirimler çekmecesini açar (açık oturum çekmecesinin yerine), filtreleri ve aramayı sıfırlar, **taze** bir okuma bekler, satırı bulur (gerekirse en çok 4 pencere büyütür), genişletir, odaklar ve 3,2 sn vurgular. Bildirim artık listede değilse bunu söyler. Servis, gösterilen makbuzu açarken yalnızca **o** makbuzu okundu işaretler (en iyi çaba; işaretleme başarısız olsa bile açma sürer ve bildirim okunmamış kalır). Normal revizyon yolu kenar çubuğu sayacını, Bildirim Merkezi'ni ve Vie'nin masa notlarını günceller. X, süre dolması ve hover okundu yapmaz.
+
+**Oturuma git.** Popup, bildirimin oturumunu ana pencereyi açmadan VS Code'da gösterir (`popup_go`). Pencere ve sohbet, aşağıdaki "Oturuma git" kurallarıyla kanıtlanır.
+- Arama sürerken popup kapanmaz (en çok 45 sn), düğmeler kapalıdır, X çalışır.
+- Oturum gösterilirse popup kapanır ve yalnızca o bildirim okundu olur. Gösterilemezse nedeni popup'ta yazar, popup en az 8 sn daha kalır ve bildirim okunmamış kalır.
+- Popup yalnızca bu anda odak alır: Windows, başka bir pencereyi öne getirme hakkını odaktaki uygulamaya verir. Odak, doğru pencere kanıtlandıktan sonra alınır ve hemen VS Code'a geçer.
+- Plan limiti bildirimlerinde bu düğme yoktur; onların oturumu yoktur.
 
 **Bilinen sınırlar.**
 - Popup odak almadığı için klavyeyle (Tab, Esc) ulaşılamaz; fare ile kapatılır ya da açılır. Süre dolunca (P1 10 sn, P2 8 sn) kendiliğinden kapanır.
@@ -387,6 +394,7 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. KL-014G, 23 Aral
 
 - **Otomatik okundu:**
   - Bildirimi aç: popup'tan açmak, o makbuzu okundu yapar.
+  - Oturuma git: VS Code oturumu gösterdikten sonra yalnızca o bildirimi okundu yapar (popup ve merkez satırı).
   - Oturum çekmecesi: açıldığında, o oturumun okunmamış notlarını açılış başına bir kez okundu yapar. Kart, masa notu ve merkez satırı aynı yolu kullanır.
   - Bir işlem sürerken gelen yeni bildirim bu okumaya girmez.
 - **Masa:** en çok 3 not, oturum başına bir not, önce P1. Okunmuş bir P1, oturum hâlâ bekliyorsa masada kalır. Post-it ancak bekleme bitince masadan ayrılır.
