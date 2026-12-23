@@ -5,7 +5,7 @@
 > **Version:** 0.2  
 > **Last reviewed:** 2026-12-06  
 > **Status:** Product decisions recorded; technical capabilities subject to compatibility tests  
-> **Next action:** KL-007 desktop foundation: Tauri shell, shared UI components and the production Dashboard (see [DESKTOP.md](DESKTOP.md)).
+> **Next action:** KL-015 first setup, one stage at a time (see [ONBOARDING.md](ONBOARDING.md)).
 
 ## 1. Product vision
 
@@ -296,7 +296,7 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 - **Subagents:** hooks for SubagentStart/Stop, SessionEnd and Interrupt are installed with the owner's consent. Contract version 3 opens Claude `Subagents` for the VS Code panel; the stored approval is not widened, so the owner still approves it. Contract version 4 (approved 2026-12-23) opens Codex `Subagents` for the VS Code panel under the same rule, after two live runs delivered the start and stop of all four subagents. A third run lost one of two stops at the hook's two-second limit, so Codex hooks now get ten seconds; an approved repair renews existing installations. Contract version 5 (KL-014G.4) opens `Interrupt` for both VS Code panels under the same rule, after one live interrupt of each provider matched the provider's own record within a second.
 - **Interrupted questions (approved 2026-12-23):** an interrupted turn sends no `Stop`, so its question or permission used to wait forever. Now another main turn closes it, because an open dialog blocks its turn: a verified question or permission of another known turn replaces it, and a verified `Stop` of another known turn resolves it when Claude also reports that nothing is in flight. A missing turn, a missing in-flight list or a hook from within a subagent proves nothing and leaves it open. Codex reports no in-flight list, so there only a new question replaces the old one. No approval was widened: both rules use capabilities the user already trusts.
 - **Plan limits:** real sources only. Claude answers a `get_usage` control request of the user's own Claude program (every conversation, off until the user turns it on) or reports through the status line (terminal sessions, installed on request); Codex uses its read-only App Server in a short-lived process of Klauvie's own.
-- **Go to session (KL-015):** the owner approved a local VS Code extension. It proves the window and the conversation before anything opens; when that is not possible, nothing opens and the reason is shown.
+- **Go to session (KL-014G.3):** the owner approved a local VS Code extension. It proves the window and the conversation before anything opens; when that is not possible, nothing opens and the reason is shown.
 - **Session names:** user name, then provider title, then number. Prompt text is never kept.
 - **Approval update:** a connected configuration can add newly verified events; they are never preselected.
 
@@ -308,6 +308,13 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md).
 
 **KL-014G CLOSED (2026-12-23):** the owner completed the user acceptance tests and approved Vie's visual, animation and interaction design. The owner reported testing the "Stopped" state and opening a notification from the popup live. Deferred work, missing evidence and distribution blockers stay open in [BACKLOG.md](BACKLOG.md); this closure approves neither a release nor distribution.
+
+**APPROVED (2026-12-23, KL-015, first setup):** the seven-step flow in [ONBOARDING.md](ONBOARDING.md): full window, minimal progress, skippable steps, continues where it stopped. The Integrations screen moves into Settings later. KL-015A (foundation and detection) is implemented; the screens are not, and each later stage needs its own plan and approval.
+- **Trust rule unchanged:** Klauvie's approval still needs a live delivery, so step 5 is the provider's own hook review, and Klauvie's approval follows the first real activity in step 6.
+- **Connected after a restart:** a valid approval, an intact hook and an answering receiver read as "Connected". Whether a real event arrived in this run is reported separately (`liveVerified`).
+- **One status, in Rust:** the connection status is computed in `klauvie-app` only. A real connection problem wins over an approval that needs renewing, and an unknown state is never shown as "Not set up".
+- **Existing users** are never sent into the setup. Only an explicit restart resets its progress, and it changes nothing else.
+- **Detection** is read-only, starts no program, runs only on request and never makes a finding trusted.
 
 ## 12. Open decisions (do not silently decide)
 

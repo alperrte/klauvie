@@ -135,3 +135,18 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
 
 - **`session_stops`:** kullanıcının durdurduğu oturumları işaretler. `sessions.state` sütunu yeni bir değer almaz: durdurulan oturum 0 (bilinmiyor) olarak saklanır ve bu tablodaki satır onu "durduruldu" yapar. Eski satırlar bu yüzden anlamını korur. Durum değişince satır aynı işlemde silinir; oturum silinince cascade ile gider.
 - Durdurulan turun kimliği, varsa, `session_attention_turns` tablosunda tutulur. Böylece yeniden başlatmadan sonra da o turun geç gelen `Stop`u tanınır.
+
+## Migration 013 (KL-015A)
+
+- **`onboarding`:** ilk kurulumun ilerlemesini tek satırda tutar: durum, adım, atlanan adımlar, akış sürümü, başlama ve bitiş zamanı. Kişisel veri ve tercih içermez. Kurallar [ONBOARDING.md](ONBOARDING.md) belgesindedir.
+- Yükseltilen veritabanında satır "gerekmiyor", bu açılışta oluşturulan veritabanında "başlamadı" olarak yazılır. Başka bir tablo değişmez.
+- Testler v12'den yükseltmeyi, hatada geri almayı, migration öncesi kopyayı, bu kopyadan dönüşü ve `integrity_check` sonucunu kapsar. Hepsi geçici dizinlerde çalışır.
+
+**Eski sürüme dönüş.** Eski Klauvie, v13 veritabanını "daha yeni sürüm" diye reddeder ve değiştirmez. Uygulamada geri yükleme düğmesi yoktur, çünkü eski kopya sonradan silinen kayıtları içerebilir. Dönüş elle yapılır:
+
+1. Klauvie'yi tepsi simgesinden **Çıkış** ile kapat.
+2. `%LOCALAPPDATA%\Klauvie\data` klasöründe `klauvie.db` dosyasını, varsa `klauvie.db-wal` ve `klauvie.db-shm` ile **birlikte** başka bir klasöre taşı. Silme: yükseltmeden sonraki veriler yalnızca buradadır ve `-wal` dosyası da veri içerebilir.
+3. Yükseltme tarihli `pre-migration-*.db` dosyasını aynı klasörde kopyala ve kopyanın adını `klauvie.db` yap. Özgün dosya kalsın.
+4. Eski Klauvie'yi aç.
+
+Yükseltmeden sonraki oturumlar, bildirimler, ayarlar ve onaylar bu kopyada yoktur. Yükseltmeden sonra silinen veya geri alınan kayıtlar ise geri gelir; bağlantı onaylarını yeniden kontrol et. Yeni sürüme dönüldüğünde migration yeniden çalışır.

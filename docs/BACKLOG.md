@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-014G kapanışı).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-015A).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -73,6 +73,14 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 - **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
 - **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Yüklemenin hangi adımının sayfayı tuttuğu incelenmedi.
 
-## 8. Ürün kararları
+## 8. İlk kurulum (KL-015)
+
+Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
+
+- **IK-1. Ekranlar yok.** İlerleme kaydı, algılama ve komutlar hazır; hiçbir ekran henüz kullanmıyor. Sonraki aşamalar ayrı plan ister.
+- **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
+- **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
+
+## 9. Ürün kararları
 
 Açık kararlar [DECISIONS.md §12](DECISIONS.md) içindedir. KL-014G, 23 Aralık 2026'da proje sahibinin kabulüyle kapandı. Buradaki maddeler o kapanıştan sonra da açıktır.

@@ -22,6 +22,13 @@ No model acts as an autonomous release manager. The owner approves external writ
 5. **Verify:** Run tests, lint and formatting; report verified outputs and known limits.
 6. **Review:** Show a diff summary, tradeoffs, and any open decisions. Obtain explicit approval before commit/push.
 
+Branches and pull requests (owner's rule, 2026-12-23):
+
+- Every independent development stage gets its own branch and its own PR.
+- Each logical change is a local commit of its own, once the owner has approved the commits of that stage.
+- Avoid piling up large PRs. When a stage grows clearly past its plan, say so and propose a split.
+- Nothing is merged before CI has passed and the review is finished. Push, PR and merge each need the owner's approval.
+
 ## Phased roadmap (high level)
 
 1. Repository foundation and development policies.

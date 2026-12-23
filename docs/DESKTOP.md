@@ -181,6 +181,8 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 - Yüzey (VS Code paneli / CLI) kullanıcının beyanıdır. Sözleşme satırı bu beyana göre seçilir. UI bunu yalnızca teknik ayrıntılarda "(beyan)" etiketiyle gösterir.
 - Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği ayrı bir eylemdir: `plan_provider_setup` değişikliği gösterir, `apply_provider_setup` kullanıcı onayından sonra uygular ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). İki komut da yalnızca ana pencereye açıktır.
 
+**Kullanıcıya gösterilen durum (KL-015A):** üç kavramdan tek bir bağlantı durumunu Rust üretir (`klauvie-app::connection`). Entegrasyonlar ekranı bu değeri yalnızca çevirir, kendi kuralı yoktur. Tablo [ONBOARDING.md](ONBOARDING.md) belgesindedir.
+
 **Yaşam döngüsü:**
 
 - Kayıt anahtarı `(provider, configuration_id)`. `configuration_id`, `Configuration::wire_id()` değeridir. Kayıtta seçilen yetenekler, beyan edilen yüzey, sözleşme sürümü, onay zamanı ve dizin tutulur. İçerik tutulmaz.
@@ -433,7 +435,7 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
   - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.
   - %75, %90, %100 ve doğrulanmış yenilenme, hesap ve dönem başına birer kez duyurulur (`usage://notice` olayı, popup ve masadaki Vie). Aynı okumada birden çok eşik aşılırsa yalnızca en yükseği duyurulur. Ayarlardan kapatılabilir (`set_usage_notices`).
   - %100'de Vie A05'i oynar, süren bir oturum bildirimini kesmez. Yeni ses kaydı yoktur.
-- **Oturuma git (KL-015):** KL-014G.3 ile etkin. VS Code'da yerel **Klauvie Bridge** eklentisini (`apps/vscode-bridge`) gerektirir.
+- **Oturuma git (KL-014G.3):** etkin. VS Code'da yerel **Klauvie Bridge** eklentisini (`apps/vscode-bridge`) gerektirir.
   1. Klauvie, oturumun projesini açmış pencereleri eklentinin durum kayıtlarından bulur ve her birine sohbetin orada olup olmadığını sorar.
   2. Claude için eklenti, sohbetin o klasörde var olduğunu Agent SDK ile, nerede çalıştığını süreç bilgisiyle doğrular. Codex için sohbetin varlığını Klauvie App Server'a sorar.
   3. Tek bir pencere kesinleşirse Klauvie onu öne getirir. Eklenti, pencere gerçekten odağı aldıktan sonra sağlayıcının kendi bağlantısını açar: `vscode://anthropic.claude-code/open?session=<kimlik>` ya da `vscode://openai.chatgpt/local/<kimlik>`. Açık bir Codex editör sekmesi varsa o öne gelir.
