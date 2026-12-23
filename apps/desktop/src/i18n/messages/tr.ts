@@ -587,6 +587,7 @@ export const tr: Record<MessageKey, Message> = {
   'center.row.markUnread': 'Okunmadı işaretle: {project}',
   'center.row.delete': 'Sil: {project}',
   'center.row.open': 'Ayrıntıyı aç: {project}',
+  'center.row.go': 'Oturuma git: {project}',
   'center.row.show': 'İçeriği göster: {project}',
   'center.row.hide': 'İçeriği gizle: {project}',
   'center.row.show.short': 'İçerik',
@@ -725,6 +726,7 @@ export const tr: Record<MessageKey, Message> = {
   'popup.hint': "Ayrıntılar Klauvie'de.",
   'popup.open': 'Bildirimi aç',
   'popup.openApp': "Klauvie'yi aç",
+  'popup.goBusy': 'VS Code’da aranıyor…',
   'popup.close': "Popup'ı kapat",
   'popup.closeHint': "Popup'ı kapat. Bildirim okunmamış kalır.",
   'popup.more': {

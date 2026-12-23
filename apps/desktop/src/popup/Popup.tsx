@@ -1,7 +1,8 @@
-import { X } from 'lucide-react';
+import { SquareArrowOutUpRight, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import type { PopupKind, PopupView } from '../api/types';
+import { errorMessage, toAppError } from '../api/client';
+import type { AppError, PopupKind, PopupView } from '../api/types';
 import { Button, IconButton, PROVIDER_NAME, ProviderMark, StatusIcon } from '../components/ui';
 import { useI18n, type MessageKey } from '../i18n';
 import { LIMIT_TITLE, noticeText, resetText } from '../lib/limits';
@@ -28,6 +29,8 @@ const STATUS_OF = {
 export interface PopupProps {
   view: PopupView;
   onOpen: () => void;
+  /** Goes to the session in VS Code. Rejects when it was not shown; the popup then says why. */
+  onGo: () => Promise<unknown>;
   onClose: () => void;
   /**
    * The pointer is over the popup (true, repeated now and then while it moves) or has left it
@@ -49,7 +52,7 @@ export interface PopupProps {
  * here. Wording never says "done" or "completed": an event that ended a turn is only "ready to
  * review". Pure presentation: opening, closing and the timer live in the backend.
  */
-export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
+export function Popup({ view, onOpen, onGo, onClose, onHold, mascot }: PopupProps) {
   const i18n = useI18n();
   const { t } = i18n;
   const provider = PROVIDER_NAME[view.provider];
@@ -57,6 +60,21 @@ export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
   // A popup lives for seconds: the time left is worked out once, when it shows.
   const [now] = useState(() => Date.now());
   const { limit } = view;
+  const [going, setGoing] = useState(false);
+  const [failed, setFailed] = useState<AppError | null>(null);
+
+  // On success the backend closes the popup, so the buttons keep waiting until it does.
+  const go = async () => {
+    setGoing(true);
+    setFailed(null);
+    try {
+      await onGo();
+    } catch (thrown) {
+      setFailed(toAppError(thrown));
+      setGoing(false);
+    }
+  };
+
   return (
     <section
       className="pop"
@@ -72,18 +90,25 @@ export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
         <span className="pop-media">
           {mascot ?? <ProviderMark provider={view.provider} size={36} />}
         </span>
-        <div className="pop-main" role={view.priority === 'p1' ? 'alert' : 'status'}>
-          <p className="pop-title">
-            <StatusIcon kind={STATUS_OF[view.kind]} size={16} />
-            <span>{t(TITLE[view.kind], { provider })}</span>
+        {failed ? (
+          // The panel has a fixed size, so the reason and the way out take the place of the title.
+          <p key="failed" className="pop-main pop-failed" role="alert">
+            {errorMessage(i18n, failed)}
           </p>
-          {limit !== null && <p className="pop-project tnum">{noticeText(i18n, limit)}</p>}
-          {view.project !== null && (
-            <p className="pop-project" aria-label={t('popup.project', { project: view.project })}>
-              {view.project}
+        ) : (
+          <div className="pop-main" role={view.priority === 'p1' ? 'alert' : 'status'}>
+            <p className="pop-title">
+              <StatusIcon kind={STATUS_OF[view.kind]} size={16} />
+              <span>{t(TITLE[view.kind], { provider })}</span>
             </p>
-          )}
-        </div>
+            {limit !== null && <p className="pop-project tnum">{noticeText(i18n, limit)}</p>}
+            {view.project !== null && (
+              <p className="pop-project" aria-label={t('popup.project', { project: view.project })}>
+                {view.project}
+              </p>
+            )}
+          </div>
+        )}
         <IconButton
           size="sm"
           icon={X}
@@ -94,18 +119,37 @@ export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
         />
       </div>
       <div className="pop-foot">
-        <p className="pop-hint">
-          {(limit && resetText(i18n, limit, now)) ?? t('popup.hint')}
-          {view.more > 0 && (
-            <>
-              {' '}
-              <span className="pop-more tnum">{t('popup.more', { count: view.more })}</span>
-            </>
+        {going ? (
+          <p className="pop-hint" role="status">
+            {t('popup.goBusy')}
+          </p>
+        ) : (
+          <p className="pop-hint">
+            {limit && (resetText(i18n, limit, now) ?? t('popup.hint'))}
+            {view.more > 0 && (
+              <>
+                {' '}
+                <span className="pop-more tnum">{t('popup.more', { count: view.more })}</span>
+              </>
+            )}
+          </p>
+        )}
+        <div className="pop-acts">
+          <Button variant={limit ? 'primary' : 'base'} size="sm" disabled={going} onClick={onOpen}>
+            {limit ? t('popup.openApp') : t('popup.open')}
+          </Button>
+          {limit === null && (
+            <Button
+              variant="primary"
+              size="sm"
+              icon={SquareArrowOutUpRight}
+              disabled={going}
+              onClick={() => void go()}
+            >
+              {t('drawer.goToSession')}
+            </Button>
           )}
-        </p>
-        <Button variant="primary" size="sm" onClick={onOpen}>
-          {limit ? t('popup.openApp') : t('popup.open')}
-        </Button>
+        </div>
       </div>
     </section>
   );

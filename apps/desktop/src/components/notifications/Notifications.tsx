@@ -11,8 +11,16 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { errorMessage, toAppError } from '../../api/client';
-import type { ChangeAction, ChangeOutcome, ChangeTarget, Receipt, Revision } from '../../api/types';
+import { api, errorMessage, toAppError } from '../../api/client';
+import type {
+  AppError,
+  CenterItem,
+  ChangeAction,
+  ChangeOutcome,
+  ChangeTarget,
+  Receipt,
+  Revision,
+} from '../../api/types';
 import { useCenter } from '../../api/useCenter';
 import { useI18n, type MessageKey } from '../../i18n';
 import {
@@ -124,6 +132,12 @@ interface Wanted {
   grown: number;
 }
 
+/** The last "Go to session" of the list: still looking, or why it was not shown. */
+interface Going {
+  receipt: Receipt;
+  failed: AppError | null;
+}
+
 const FLASH_MS = 3200;
 const MAX_GROWS = 4;
 
@@ -153,6 +167,7 @@ export function Notifications({
   const [expanded, setExpanded] = useState<ReadonlySet<Receipt>>(new Set());
   const [pending, setPending] = useState<Pending | null>(null);
   const [working, setWorking] = useState(false);
+  const [going, setGoing] = useState<Going | null>(null);
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -164,7 +179,7 @@ export function Notifications({
   const [flashed, setFlashed] = useState<Receipt | null>(null);
   const [seen, setSeen] = useState<FocusRequest | null>(null);
   const [gone, setGone] = useState(0);
-  const { reload, grow } = center;
+  const { reload, grow, change } = center;
 
   const seek = (receipt: Receipt, tab: CenterTab) => {
     setText('');
@@ -331,6 +346,35 @@ export function Notifications({
     [center.change, onChanged, show, i18n],
   );
 
+  /**
+   * Goes to exactly the session the notification was stored for. The backend proves the window and
+   * the conversation, or opens nothing. Only a session that was shown makes the notification read.
+   */
+  const go = useCallback(
+    async ({ notification }: CenterItem) => {
+      const { receipt, provider, sessionId } = notification;
+      setGoing({ receipt, failed: null });
+      try {
+        await api.openSession({ provider, sessionId });
+      } catch (thrown) {
+        const failed = toAppError(thrown);
+        setGoing({ receipt, failed });
+        // The backend no longer lists it: show what it does list.
+        if (failed.kind === 'notFound') reload();
+        return;
+      }
+      setGoing(null);
+      if (notification.readAt !== null || notification.dismissedAt !== null) return;
+      try {
+        await change({ action: 'markRead', target: { kind: 'receipts', receipts: [receipt] } });
+      } catch (thrown) {
+        show(errorMessage(i18n, toAppError(thrown)));
+      }
+      onChanged();
+    },
+    [change, reload, onChanged, show, i18n],
+  );
+
   const bulk = (action: ChangeAction) => {
     if (view === null || input === null) return;
     if (matching) {
@@ -433,10 +477,14 @@ export function Notifications({
                   flash={flashed === item.notification.receipt}
                   expanded={expanded.has(item.notification.receipt)}
                   busy={working}
+                  going={going?.receipt === item.notification.receipt && going.failed === null}
+                  goWaits={going !== null && going.failed === null}
+                  goFailed={going?.receipt === item.notification.receipt ? going.failed : null}
                   onCheck={check}
                   onToggle={toggleBody}
                   onOpen={onOpen}
                   onAct={rowAct}
+                  onGo={go}
                 />
               ))}
             </ul>

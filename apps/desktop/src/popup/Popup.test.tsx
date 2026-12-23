@@ -21,7 +21,12 @@ function view(overrides: Partial<PopupView> = {}): PopupView {
 }
 
 function setup(popup: PopupView) {
-  const handlers = { onOpen: vi.fn(), onClose: vi.fn(), onHold: vi.fn() };
+  const handlers = {
+    onOpen: vi.fn(),
+    onGo: vi.fn(() => Promise.resolve()),
+    onClose: vi.fn(),
+    onHold: vi.fn(),
+  };
   const utils = render(<Popup view={popup} {...handlers} />);
   return { ...utils, ...handlers };
 }
@@ -100,7 +105,13 @@ describe('Popup', () => {
     const { rerender } = setup(view({ more: 3 }));
     expect(screen.getByText('+3 more waiting')).toBeInTheDocument();
     rerender(
-      <Popup view={view({ more: 0 })} onOpen={vi.fn()} onClose={vi.fn()} onHold={vi.fn()} />,
+      <Popup
+        view={view({ more: 0 })}
+        onOpen={vi.fn()}
+        onGo={vi.fn()}
+        onClose={vi.fn()}
+        onHold={vi.fn()}
+      />,
     );
     expect(screen.queryByText(/more waiting/)).not.toBeInTheDocument();
   });
@@ -113,6 +124,62 @@ describe('Popup', () => {
     expect(onClose).not.toHaveBeenCalled();
     await user.click(screen.getByRole('button', { name: "Popup'ı kapat" }));
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  describe('go to session', () => {
+    const goButton = () => screen.getByRole('button', { name: 'Oturuma git' });
+
+    it('goes once, says it is looking, and keeps waiting for the backend to close it', async () => {
+      const user = userEvent.setup();
+      const { onGo, onOpen, onClose, container } = setup(view());
+      let shown = () => {};
+      onGo.mockReturnValue(new Promise<void>((resolve) => (shown = resolve)));
+      await user.click(goButton());
+      await user.click(goButton());
+      await user.click(screen.getByRole('button', { name: 'Bildirimi aç' }));
+      expect(onGo).toHaveBeenCalledTimes(1);
+      expect(onOpen).not.toHaveBeenCalled();
+      expect(screen.getByRole('status')).toHaveTextContent('VS Code’da aranıyor…');
+      await expectNoAxeViolations(container);
+      // The popup can always be closed, and never claims anything by itself.
+      await user.click(screen.getByRole('button', { name: "Popup'ı kapat" }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      await act(async () => shown());
+      expect(goButton()).toHaveAttribute('aria-disabled', 'true');
+    });
+
+    it('says why the session was not shown and lets the user try again', async () => {
+      const user = userEvent.setup();
+      const { onGo, onOpen, container } = setup(view());
+      onGo.mockRejectedValueOnce({ kind: 'session', reason: 'noBridge' });
+      await user.click(goButton());
+      expect(await screen.findByRole('alert')).toHaveTextContent(/Klauvie eklentisi yok/);
+      await expectNoAxeViolations(container);
+      await user.click(screen.getByRole('button', { name: 'Bildirimi aç' }));
+      expect(onOpen).toHaveBeenCalledTimes(1);
+      await user.click(goButton());
+      expect(onGo).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText(/Klauvie eklentisi yok/)).not.toBeInTheDocument();
+    });
+
+    it('is not offered for a plan limit, which has no session', () => {
+      setup(
+        view({
+          id: 'limit-5',
+          kind: 'limitWarning',
+          project: null,
+          limit: {
+            kind: 'limitWarning',
+            provider: 'claude',
+            account: null,
+            periodMinutes: 300,
+            used: 9150,
+            resetsAt: null,
+          },
+        }),
+      );
+      expect(screen.queryByRole('button', { name: 'Oturuma git' })).not.toBeInTheDocument();
+    });
   });
 
   it('holds while the pointer is over it and releases when it leaves', async () => {
@@ -193,6 +260,7 @@ describe('Popup', () => {
       <Popup
         view={view({ priority: 'p2', kind: 'readyToReview' })}
         onOpen={vi.fn()}
+        onGo={vi.fn()}
         onClose={vi.fn()}
         onHold={vi.fn()}
         mascot={<span data-testid="vie" />}

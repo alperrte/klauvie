@@ -62,6 +62,7 @@ function PopupApp() {
         key={view.id}
         view={view}
         onOpen={() => send(api.popupOpen)}
+        onGo={() => api.popupGo(view.id)}
         onClose={() => send(api.popupClose)}
         onHold={(held) => send((current) => api.popupHold(current, held))}
       />

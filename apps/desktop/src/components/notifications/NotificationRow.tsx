@@ -1,7 +1,8 @@
-import { ChevronDown, Mail, MailOpen, Trash2 } from 'lucide-react';
+import { ChevronDown, Mail, MailOpen, SquareArrowOutUpRight, Trash2 } from 'lucide-react';
 import { memo, useId } from 'react';
 
-import type { CenterItem, ChangeAction, SessionRef } from '../../api/types';
+import { errorMessage } from '../../api/client';
+import type { AppError, CenterItem, ChangeAction, SessionRef } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { cn } from '../../lib/cn';
 import { contentPreview } from '../../lib/content';
@@ -9,7 +10,7 @@ import { kindLabel, notificationStatus, projectTitle } from '../../lib/sessions'
 import { absolute, clock } from '../../lib/time';
 import { NoteContent } from '../dashboard/NoteContent';
 import type { OpenSession } from '../dashboard/types';
-import { IconButton, ProviderMark, StatusIcon } from '../ui';
+import { Button, IconButton, ProviderMark, StatusIcon } from '../ui';
 
 export interface NotificationRowProps {
   item: CenterItem;
@@ -21,10 +22,18 @@ export interface NotificationRowProps {
   busy: boolean;
   /** The row was just brought forward from a desktop popup. */
   flash: boolean;
+  /** Its session is being looked for in VS Code. */
+  going: boolean;
+  /** Another session is being looked for: one at a time. */
+  goWaits: boolean;
+  /** Why its session was not shown. It stays until the next try. */
+  goFailed: AppError | null;
   onCheck: (receipt: string, checked: boolean) => void;
   onToggle: (receipt: string) => void;
   onOpen: OpenSession;
   onAct: (action: ChangeAction, receipt: string) => void;
+  /** Goes to the session this notification was stored for, in VS Code. */
+  onGo: (item: CenterItem) => void;
 }
 
 /**
@@ -39,10 +48,14 @@ export const NotificationRow = memo(function NotificationRow({
   expanded,
   busy,
   flash,
+  going,
+  goWaits,
+  goFailed,
   onCheck,
   onToggle,
   onOpen,
   onAct,
+  onGo,
 }: NotificationRowProps) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -114,8 +127,29 @@ export const NotificationRow = memo(function NotificationRow({
             )}
           </div>
         )}
+        {going && (
+          <p className="crow-going" role="status">
+            {t('drawer.goBusy')}
+          </p>
+        )}
+        {goFailed !== null && (
+          <p className="crow-going crow-failed" role="alert">
+            {errorMessage(i18n, goFailed)}
+          </p>
+        )}
       </div>
       <div className="crow-acts">
+        <Button
+          size="sm"
+          icon={SquareArrowOutUpRight}
+          className="crow-go"
+          aria-label={t('center.row.go', { project })}
+          title={t('drawer.goHint')}
+          disabled={going || goWaits}
+          onClick={() => onGo(item)}
+        >
+          {t('drawer.goToSession')}
+        </Button>
         <IconButton
           size="sm"
           icon={ChevronDown}

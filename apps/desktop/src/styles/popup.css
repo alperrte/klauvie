@@ -149,11 +149,28 @@
 
 .pop-more {
   color: var(--status-warning);
-  white-space: nowrap;
 }
 
-.pop-foot .btn {
+/* Why the session was not shown: up to four lines, where the title and project stood. */
+.pop-failed {
+  padding-top: 0;
+  font-size: var(--font-size-xs);
+  line-height: 1.25;
+  overflow-wrap: break-word;
+}
+
+.pop-acts {
+  display: flex;
   flex: none;
+  gap: var(--space-2);
+}
+
+/* The panel already has the surface colour of a base button. */
+.pop-acts .btn-base {
+  background: var(--border);
+}
+.pop-acts .btn-base:hover:not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--border) 85%, var(--text-primary));
 }
 
 @keyframes pop-in {
