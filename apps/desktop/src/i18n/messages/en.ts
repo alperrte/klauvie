@@ -20,6 +20,26 @@ export const en = {
   'common.cancel': 'Cancel',
   'count.sessions': { one: '{count} session', other: '{count} sessions' },
 
+  // ---- first setup
+  'onboarding.label': 'First setup',
+  'onboarding.progress': 'Step {current} of {total}',
+  'onboarding.skipAll': 'Skip setup',
+  'onboarding.skipStep': 'Skip for now',
+  'onboarding.back': 'Back',
+  'onboarding.next': 'Continue',
+  'onboarding.failed': "This step couldn't be saved. Try again.",
+  // One sentence, said around Vie: the first half on the left, the second on the right.
+  'onboarding.welcome.hello': 'Hi,',
+  'onboarding.welcome.name': "I'm Vie.",
+  'onboarding.welcome.body':
+    "While Claude Code and Codex work, I keep an eye on them. I'll let you know when they ask you something or have work ready to review.",
+  'onboarding.welcome.start': "Let's go",
+  'onboarding.welcome.trust': 'No account needed. Your data stays on this computer.',
+  // The brand's official slogan: English in every language (BRAND_IDENTITY §1).
+  'onboarding.welcome.slogan': 'Your little coding buddy.',
+  'onboarding.preferences.title': "Let's get to know each other",
+  'onboarding.preferences.greeting': 'Nice to meet you, {nickname}!',
+
   // ---- language selector (header)
   'language.label': 'Language',
   'language.system': 'System',

@@ -87,6 +87,11 @@ export interface VieRendererOptions {
   refuseSoftwareGl?: boolean;
   onContextLost?: () => void;
   onContextRestored?: () => void;
+  /**
+   * Waits for the shaders before the first frame. On a computer that has not compiled them yet,
+   * the first frame would otherwise hold the whole page while they compile.
+   */
+  compileFirst?: boolean;
 }
 
 export interface PlayOptions {
@@ -320,7 +325,8 @@ export class VieRenderer {
       parseMs: t2 - t1,
     });
     try {
-      vie.createContext();
+      if (opts.compileFirst) await vie.createCompiledContext();
+      else vie.createContext();
     } catch (error) {
       vie.dispose();
       throw error;
@@ -926,6 +932,14 @@ export class VieRenderer {
       camera.aspect = w / h;
     }
     camera.updateProjectionMatrix();
+  }
+
+  /** Holds the first frame until the browser has compiled the shaders beside the page. */
+  private async createCompiledContext(): Promise<void> {
+    this.loop.pause();
+    this.createContext();
+    await this.renderer?.compileAsync(this.scene, this.camera);
+    this.loop.resume();
   }
 
   private createContext(): void {

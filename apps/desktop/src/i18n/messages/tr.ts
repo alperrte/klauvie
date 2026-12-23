@@ -19,6 +19,24 @@ export const tr: Record<MessageKey, Message> = {
   'common.cancel': 'Vazgeç',
   'count.sessions': { one: '{count} oturum', other: '{count} oturum' },
 
+  // ---- first setup
+  'onboarding.label': 'İlk kurulum',
+  'onboarding.progress': '{current}. adım, toplam {total}',
+  'onboarding.skipAll': 'Kurulumu atla',
+  'onboarding.skipStep': 'Şimdilik geç',
+  'onboarding.back': 'Geri',
+  'onboarding.next': 'Devam et',
+  'onboarding.failed': 'Bu adım kaydedilemedi. Yeniden dene.',
+  'onboarding.welcome.hello': 'Merhaba,',
+  'onboarding.welcome.name': 'ben Vie.',
+  'onboarding.welcome.body':
+    'Claude Code ve Codex çalışırken ben gözümü onlardan ayırmam. Sana soru sorduklarında ya da işleri incelemeye hazır olduğunda haber veririm.',
+  'onboarding.welcome.start': 'Başlayalım',
+  'onboarding.welcome.trust': 'Hesap gerekmez. Veriler bu bilgisayarda kalır.',
+  'onboarding.welcome.slogan': 'Your little coding buddy.',
+  'onboarding.preferences.title': 'Birbirimizi tanıyalım',
+  'onboarding.preferences.greeting': 'Memnun oldum, {nickname}!',
+
   // ---- language selector (header)
   'language.label': 'Dil',
   'language.system': 'Sistem',

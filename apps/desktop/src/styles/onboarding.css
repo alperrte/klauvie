@@ -1,0 +1,359 @@
+/* KL-015B: the first setup. One Vie (.desk-vie on .desk-stage, dashboard.css) stands in the
+   middle of every step; each step's grid builds one group around it. */
+.onb {
+  /* The setup has few controls and room around them: each is a comfortable 44 px target. */
+  --control-height: 44px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  background: var(--background);
+}
+
+/* ---------- Top line ---------- */
+.onb-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  height: var(--header-height);
+  padding: 0 24px;
+}
+.onb-skip-all {
+  height: var(--control-height);
+  justify-self: end;
+}
+.onb-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 20px;
+}
+.onb-dot {
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 50%;
+}
+.onb-dot[data-done] {
+  border-color: var(--vie-body);
+  background: var(--vie-body);
+}
+.onb-paw {
+  color: var(--vie-body);
+}
+
+/* ---------- Scene ---------- */
+.onb-main {
+  overflow: hidden auto;
+  scroll-padding-bottom: 80px;
+}
+.onb-scene {
+  position: relative;
+  display: grid;
+  min-height: 100%;
+  /* clip, not hidden: the sticky footer keeps following .onb-main. */
+  overflow: clip;
+}
+.onb-scene .desk-vie {
+  grid-area: vie;
+  align-self: end;
+  justify-self: center;
+  /* The model's feet reach a little below its square. */
+  margin: 0 0 calc(var(--desk-vie-h) * 0.03);
+  transform-origin: 50% 100%;
+}
+/* The still image has wide empty edges. This puts its Vie exactly where the 3D one appears. */
+.onb-scene .desk-vie img {
+  position: absolute;
+  bottom: calc(var(--desk-vie-h) * -0.41);
+  left: 50%;
+  width: calc(var(--desk-vie-h) * 1.73);
+  max-width: none;
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.onb-title {
+  z-index: 1;
+  margin: 0;
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  text-align: center;
+  text-wrap: balance;
+}
+.onb-title:focus {
+  outline: none;
+}
+
+/* ---------- Actions ---------- */
+.onb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.onb-back {
+  margin-left: -14px;
+}
+.onb-failed {
+  flex: 1;
+  margin: 0;
+  color: var(--status-error);
+  font-size: var(--font-size-sm);
+}
+.onb-next {
+  min-width: 128px;
+}
+
+/* No single word left alone on a hint's last line. */
+.onb .vset-hint {
+  text-wrap: pretty;
+}
+
+/* The way on. It stays at the window's bottom while a small window scrolls. */
+.onb-floor {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  grid-area: floor;
+  margin: 0;
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+/* ---------- 1 · Welcome ---------- */
+/* The greeting runs through Vie: its two halves stand on either side, at eye level. */
+.onb-scene[data-step='welcome'] {
+  --desk-vie-h: clamp(236px, min(50vh, 32vw), 540px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  grid-template:
+    '. . .' minmax(8px, 1.2fr)
+    'hello vie name' auto
+    'start start start' auto
+    '. . .' 1fr
+    'language language language' auto / minmax(0, 1fr)
+    calc(var(--desk-vie-h) * 1.1) minmax(0, 1fr);
+  column-gap: clamp(8px, 2vw, 40px);
+  padding: 0 24px;
+}
+.onb-hello {
+  display: grid;
+  grid-area: hello / hello / name / name;
+  grid-template-columns: subgrid;
+  align-self: end;
+  margin-bottom: calc(var(--desk-vie-h) * 0.5);
+  font-size: clamp(44px, min(6vw, 11vh), 96px);
+  line-height: 1;
+  white-space: nowrap;
+}
+.onb-hello > :first-child {
+  justify-self: end;
+}
+.onb-hello > :last-child {
+  grid-column: 3;
+  justify-self: start;
+}
+/* Vie's own line, handed over under its name. */
+.onb-slogan {
+  z-index: 1;
+  grid-area: name;
+  align-self: end;
+  justify-self: start;
+  margin-bottom: calc(var(--desk-vie-h) * 0.24);
+  transform: rotate(-3deg);
+}
+.onb-slogan .paper-says {
+  font-size: var(--font-size-card-title);
+}
+.onb-start {
+  z-index: 1;
+  display: grid;
+  grid-area: start;
+  justify-items: center;
+  padding-top: clamp(16px, 4vh, 44px);
+  text-align: center;
+}
+.onb-lead {
+  max-width: 62ch;
+  margin: 0 0 clamp(16px, 3.4vh, 36px);
+  color: var(--text-secondary);
+  font-size: var(--font-size-card-title);
+  line-height: 1.6;
+  text-wrap: balance;
+}
+.onb-start .onb-actions {
+  flex-direction: column;
+  gap: 12px;
+}
+.onb-start .onb-next {
+  order: -1;
+  min-width: 232px;
+  height: calc(var(--control-height) + 12px);
+  font-size: var(--font-size-card-title);
+}
+/* The failure text takes the reassurance's place, so nothing moves. */
+.onb-start .onb-failed {
+  flex: none;
+  min-height: 1lh;
+}
+.onb-trust {
+  margin: -1lh 0 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.onb-start:has(.onb-failed:not(:empty)) .onb-trust {
+  visibility: hidden;
+}
+
+/* Two languages side by side, each in its own words. */
+.onb-language {
+  z-index: 1;
+  display: inline-flex;
+  grid-area: language;
+  justify-self: center;
+  gap: 2px;
+  margin: 8px 0 clamp(16px, 3vh, 32px);
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+}
+.onb-language label {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: var(--control-height);
+  padding: 0 14px;
+  /* The whole height answers a click; only the part inside this edge is painted. */
+  border-block: 4px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease;
+}
+.onb-language label:hover {
+  color: var(--text-primary);
+}
+.onb-language label:has(input:checked) {
+  background-color: color-mix(in srgb, var(--status-review) 12%, var(--background));
+  box-shadow: inset 0 0 0 1px var(--status-review);
+  color: var(--text-primary);
+}
+.onb-language label:has(input:focus-visible) {
+  outline: 2px solid var(--sel-frame);
+  outline-offset: 2px;
+}
+.onb-language input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ---------- 2 · Preferences ---------- */
+/* Vie is in the middle: how it talks to the user on the left, how lively it is on the right. */
+.onb-scene[data-step='preferences'] {
+  --desk-vie-h: clamp(200px, min(50vh, 27vw), 540px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  --onb-vie-col: calc(var(--desk-vie-h) * 1.1);
+  --onb-side: clamp(216px, 28vw, 340px);
+  grid-template:
+    '. . .' minmax(16px, 1fr)
+    'title title title' auto
+    'talk vie activity' auto
+    '. . .' minmax(24px, 1.2fr)
+    'floor floor floor' auto / var(--onb-side) var(--onb-vie-col) var(--onb-side);
+  column-gap: clamp(16px, 2.5vw, 48px);
+  justify-content: center;
+}
+.onb-scene[data-step='preferences'] .onb-title {
+  grid-area: title;
+  font-size: clamp(32px, min(3.6vw, 6vh), 56px);
+}
+/* On Vie's head, a little to the side: what Vie says to the nickname. A long one grows upwards. */
+.onb-greeting {
+  z-index: 1;
+  grid-area: vie;
+  align-self: end;
+  justify-self: center;
+  max-width: 100%;
+  margin: clamp(16px, 3vh, 32px) 0 calc(var(--desk-vie-h) * 0.95);
+  transform: rotate(-2deg);
+}
+.onb-greeting .paper-says {
+  font-size: var(--font-size-card-title);
+  overflow-wrap: anywhere;
+}
+.onb-talk,
+.onb-activity {
+  z-index: 1;
+  align-self: end;
+  min-width: 0;
+  /* A small Vie shares its floor with the choices; a tall one gets them beside its paws. */
+  margin: 16px 0 calc((var(--desk-vie-h) - 200px) * 0.24);
+}
+.onb-talk {
+  display: grid;
+  grid-area: talk;
+  gap: 28px;
+}
+/* The shared field border is too faint to show where the field is. */
+.onb-talk .vset-input {
+  min-height: var(--control-height);
+  border-color: color-mix(in srgb, var(--text-secondary) 65%, var(--background));
+}
+.onb-talk .vset-switch {
+  min-height: var(--control-height);
+}
+.onb-talk .vset-switch-text > :first-child {
+  font-weight: 600;
+}
+.onb-activity {
+  grid-area: activity;
+}
+.onb-activity .vset-legend {
+  margin-bottom: 8px;
+}
+.onb-activity .vset-modes {
+  grid-template-columns: none;
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.onb-activity .vset-mode {
+  padding: 12px 16px;
+  border-color: transparent;
+  border-radius: calc(var(--radius-control) - 1px);
+  background: none;
+}
+.onb-activity .vset-mode:hover {
+  background: var(--hover);
+}
+.onb-activity .vset-mode:has(input:checked) {
+  border-color: var(--status-review);
+  background: color-mix(in srgb, var(--status-review) 12%, var(--background));
+}
+.onb-activity .vset-hint {
+  font-size: var(--font-size-sm);
+}
+.onb-footer {
+  padding-block: 12px;
+}
+
+/* A big window gets a bigger group, not the same one with more space in it. */
+@media (min-width: 1600px) and (min-height: 900px) {
+  .onb {
+    --font-size-sm: 15px;
+    --font-size-base: 17px;
+    --font-size-card-title: 20px;
+    --control-height: 52px;
+  }
+  .onb-scene[data-step='preferences'] {
+    --onb-side: 380px;
+  }
+}

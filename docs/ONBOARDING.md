@@ -1,6 +1,6 @@
 # KL-015 · İlk kurulum
 
-> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. Ekranlar henüz yok; şu an hiçbir ekran bu komutları çağırmaz.
+> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B'nin ilk bölümünde 1. ve 2. ekran hazırlandı, ancak yalnızca geliştirme sunucusunda `#onboarding` adresiyle açılır. Paketlenen uygulamada ilk kurulum henüz görünmez.
 
 Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden kurulabilmeli.
 
@@ -99,4 +99,6 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | Aşama | Kapsam | Durum |
 | --- | --- | --- |
 | KL-015A | İlerleme kaydı, algılama, tek bağlantı durumu, IPC | Uygulandı |
-| Sonrakiler | Ekranlar, hook ve eklenti kurulumu, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |
+| KL-015B, 1. bölüm | Ekranların ortak kabuğu, `welcome` ve `preferences` ekranları | Uygulandı, yalnızca geliştirmede açılır |
+| KL-015B, 2. ve 3. bölüm | Kalan ekranlar, ilk açılışta kurulumun gösterilmesi | Planı onaylandı, başlamadı |
+| Sonrakiler | Hook ve eklenti kurulumu, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |

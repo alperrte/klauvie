@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type ReactNode } from 'react';
 import { api, errorMessage, toAppError } from '../../api/client';
 import type { Retention } from '../../api/types';
 import {
+  LANGUAGE_NAMES,
   LANGUAGE_PREFERENCES,
   setLanguagePreference,
   useI18n,
@@ -22,13 +23,11 @@ import { Button, ConfirmDialog, Icon, Select, useToast, type SelectOption } from
 const RETENTIONS: readonly Retention[] = ['seven', 'thirty'];
 const RETENTION_DAYS: Record<Retention, number> = { seven: 7, thirty: 30 };
 
-/** Language names are written in their own language so they stay readable after a wrong pick. */
 function LanguageSelect() {
   const { t } = useI18n();
   const preference = useLanguagePreference();
   const names: Record<LanguagePreference, string> = {
-    en: 'English',
-    tr: 'Türkçe',
+    ...LANGUAGE_NAMES,
     system: t('language.system'),
   };
   const options = LANGUAGE_PREFERENCES.map((value): SelectOption<LanguagePreference> => ({

@@ -9,12 +9,20 @@ import { App } from './App';
 // The component gallery exists only in development builds; production removes this branch.
 const Gallery = import.meta.env.DEV ? lazy(() => import('./dev/Gallery')) : null;
 const VieLab = import.meta.env.DEV ? lazy(() => import('./dev/VieLab')) : null;
+const OnboardingLab = import.meta.env.DEV ? lazy(() => import('./dev/OnboardingLab')) : null;
 
 function Root() {
   if (VieLab && window.location.hash === '#vie-lab') {
     return (
       <Suspense fallback={null}>
         <VieLab />
+      </Suspense>
+    );
+  }
+  if (OnboardingLab && window.location.hash === '#onboarding') {
+    return (
+      <Suspense fallback={null}>
+        <OnboardingLab />
       </Suspense>
     );
   }
