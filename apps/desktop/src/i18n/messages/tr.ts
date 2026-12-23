@@ -36,6 +36,94 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.welcome.slogan': 'Your little coding buddy.',
   'onboarding.preferences.title': 'Birbirimizi tanıyalım',
   'onboarding.preferences.greeting': 'Memnun oldum, {nickname}!',
+  'onboarding.rescan': 'Yeniden tara',
+  'onboarding.providers.title': 'Çalışma ortamını keşfedelim',
+  'onboarding.providers.body':
+    'Klauvie’nin izlemesini istediğin araçları seç. Kurulu olmaları, Klauvie’ye bağlı oldukları anlamına gelmez.',
+  'onboarding.providers.choice': 'İzlenecek araçlar',
+  'onboarding.providers.scanning': 'Bir bakayım…',
+  'onboarding.providers.foundBoth': 'İkisi de burada!',
+  'onboarding.providers.foundOne': '{provider} burada!',
+  'onboarding.providers.foundNone':
+    'Henüz ikisini de bulamadım. Yine de seçebilir ya da bu adımı geçebilirsin.',
+  'onboarding.providers.unsure': 'Her yere bakamadım. Kullandıklarını sen seç.',
+  'onboarding.providers.unchanged': 'Yeniden baktım, değişen bir şey yok.',
+  'onboarding.providers.failed': 'Etrafa bakamadım. Kullandıklarını yine de seçebilirsin.',
+  'onboarding.providers.program': 'Program',
+  'onboarding.providers.extension': 'VS Code eklentisi',
+  'onboarding.providers.hook': 'Klauvie hook’u',
+  'onboarding.finding.waiting': 'Bakılıyor…',
+  'onboarding.finding.found': 'Bulundu',
+  'onboarding.finding.notFound': 'Bulunamadı',
+  'onboarding.finding.undetermined': 'Belirlenemedi',
+  'onboarding.finding.current': 'Kurulu',
+  'onboarding.finding.outdated': 'Eski sürüm',
+  'onboarding.finding.missing': 'Kurulu değil',
+  'onboarding.finding.installed': 'Eklenmiş',
+  'onboarding.finding.absent': 'Eklenmemiş',
+  'onboarding.finding.broken': 'Onarım gerekiyor',
+  'onboarding.finding.unreadable': 'Okunamadı',
+  'onboarding.noProviders.title': 'Henüz bir araç seçmedin',
+  'onboarding.noProviders.body':
+    'Bu adım, Klauvie’nin izleyeceği araçlara göre hazırlanır. Araçları daha sonra da seçebilirsin.',
+  'onboarding.noProviders.choose': 'Araç seç',
+  'onboarding.connections.title': 'Bağlantıları hazırlayalım',
+  'onboarding.connections.body':
+    'Klauvie araçlarından haberi hook ile alır. Hook, aracın kendi ayarlarına eklenen küçük bir kayıttır; bir şey olduğunda Klauvie’ye haber verir.',
+  'onboarding.connections.waiting': 'Önce bir araç seç, neye ihtiyacı olduğuna bakayım.',
+  'onboarding.connections.missingCount': {
+    one: '{count} eksik var, acelesi yok.',
+    other: '{count} eksik var, acelesi yok.',
+  },
+  'onboarding.connections.unsure': 'Her şeye bakamadım. Yeniden deneyebiliriz.',
+  'onboarding.connections.allReady': 'Her şey yerli yerinde!',
+  'onboarding.connections.failed': 'Bu kez bakamadım. Yeniden tarayalım mı?',
+  'onboarding.connections.group.ready': 'Yerinde olanlar',
+  'onboarding.connections.group.missing': 'Eksik olanlar',
+  'onboarding.connections.group.unknown': 'Kontrol edilemeyenler',
+  'onboarding.connections.optional': 'İsteğe bağlı',
+  'onboarding.connections.detail': 'Teknik ayrıntı',
+  'onboarding.connections.hookName': '{provider} hook’u',
+  'onboarding.connections.hook.installed':
+    'Ayarlara eklenmiş. Çalışıp çalışmadığı ilk gerçek etkinlikte belli olur.',
+  'onboarding.connections.hook.absent':
+    'Henüz eklenmemiş. Klauvie, {provider} oturumlarından onsuz haber alamaz.',
+  'onboarding.connections.hook.broken':
+    'Eklenmiş ama onarılması gerekiyor. O zamana kadar bazı haberler Klauvie’ye ulaşmayabilir.',
+  'onboarding.connections.hook.unreadable':
+    '{provider} ayarları okunamadı, bu yüzden hook’un durumu bilinmiyor.',
+  'onboarding.connections.hook.noProgram':
+    '{provider} bu bilgisayarda bulunamadı. Hook, kurulumdan sonra eklenebilir.',
+  'onboarding.connections.hookDetail.claude':
+    'Hook eklenirken yalnızca Claude Code’un settings.json dosyası değişir; tek bir proje için bu dosya settings.local.json olur. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
+  'onboarding.connections.hookDetail.codex':
+    'Hook eklenirken yalnızca Codex’in hooks.json dosyası değişir. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
+  'onboarding.connections.bridge.current':
+    'Kurulu. “Oturuma git” doğru VS Code penceresini açabilir.',
+  'onboarding.connections.bridge.missing':
+    'Bir VS Code eklentisi. “Oturuma git” doğru pencereyi onunla açar. Klauvie onsuz da izleyebilir.',
+  'onboarding.connections.bridge.outdated':
+    'Eski bir sürümü kurulu. “Oturuma git” beklediğin gibi çalışmayabilir.',
+  'onboarding.connections.bridge.undetermined':
+    'VS Code eklentilerine bakılamadı. Klauvie, Bridge olmadan da izleyebilir.',
+  'onboarding.connections.bridgeDetail':
+    'Klauvie Bridge, bu bilgisayardan kurulan yerel bir VS Code eklentisidir. Oturumun açık olduğu pencereyi bulur ve sohbet başlıklarını oradan okur.',
+  'onboarding.connections.readOnly': 'Bu adım yalnızca kontrol eder, hiçbir dosyayı değiştirmez.',
+  'onboarding.connections.later': 'Eksik hook’ları sonra Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.approval.title': 'İzinler senin elinde',
+  'onboarding.approval.body':
+    'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Bu ekran yalnızca sırayı gösterir, hiçbir şeyi onaylamaz.',
+  'onboarding.approval.provider.title': 'Sağlayıcının onayı',
+  'onboarding.approval.provider.claude': 'Klauvie hook’u için ayrı bir onay istemez.',
+  'onboarding.approval.provider.codex':
+    'Hooks ekranında, yalnızca Klauvie klasöründeki klauvie-hook.exe’yi çalıştıran hook’lara güven. Görünen ad kanıt değildir; emin değilsen güvenme.',
+  'onboarding.approval.provider.yours': 'Bu onayı yalnız sen verirsin, Klauvie veremez.',
+  'onboarding.approval.activity.title': 'İlk gerçek etkinlik',
+  'onboarding.approval.activity.body':
+    'Aracınla her zamanki gibi çalış. Klauvie bağlantıyı o anda doğrular.',
+  'onboarding.approval.klauvie.title': 'Klauvie onayı',
+  'onboarding.approval.klauvie.body':
+    'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini Entegrasyonlar’da sen seçersin.',
 
   // ---- language selector (header)
   'language.label': 'Dil',

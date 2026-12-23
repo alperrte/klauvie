@@ -32,6 +32,8 @@ export interface OnboardingFlow {
   skipStep: () => void;
   /** Null on the first step. */
   back: (() => void) | null;
+  /** Shows an earlier step again. The stored progress stays where it is. */
+  revisit: (step: OnboardingStep) => void;
   skipAll: () => void;
 }
 
@@ -91,6 +93,11 @@ export function useOnboarding(): OnboardingFlow {
     void (view.status === 'inProgress' ? change(move) : change({ kind: 'start' }, move));
   };
 
+  const revisit = (earlier: OnboardingStep) => {
+    setFailed(false);
+    setStep(earlier);
+  };
+
   const previous = ONBOARDING_STEPS[ONBOARDING_STEPS.indexOf(step) - 1];
   const open = view !== null && UNFINISHED.includes(view.status);
   return {
@@ -100,12 +107,8 @@ export function useOnboarding(): OnboardingFlow {
     failed,
     next: () => leave('advance'),
     skipStep: () => leave('skipStep'),
-    back: previous
-      ? () => {
-          setFailed(false);
-          setStep(previous);
-        }
-      : null,
+    back: previous ? () => revisit(previous) : null,
+    revisit,
     skipAll: () => void change({ kind: 'skipAll' }),
   };
 }
