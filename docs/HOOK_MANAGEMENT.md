@@ -40,6 +40,8 @@ Terminal açmadan limit okumanın yolu, Agent SDK'nın `get_usage` kontrol iste�
 - **Yalıtım:** araç, MCP sunucusu ve ayar kaynağı yüklenmez, bu yüzden kullanıcının hook'ları çalışmaz. Oturum kaydı tutulmaz. Klauvie jeton okumaz; oturumu Claude'un kendi programı kullanır.
 - **Maliyet kanıtı:** 23 Aralık 2026'daki gerçek denemede maliyet, model isteği ve hook sayısı 0'dı; günlükte tek ağ isteği kullanım sorgusuydu. Bunun token harcamadığını söyleyen resmi bir cümle bulunamadı.
 - **Zamanlama ve sınırlar:** Codex okumasıyla aynıdır (aşağıda).
+- **Eski kopya:** program, sunucuya sormadığında veya ulaşamadığında son aldığı değerleri tekrarlar ve bunu yanıtta söylemez. Bu yüzden Klauvie, değerlerin alınma zamanını Claude'un durum dosyasından (`.claude.json`, `cachedUsageUtilization.fetchedAtMs`) okur; dosyadan başka bir değer almaz. Ekrandaki okuma zamanı budur. Zaman yoksa veya 10 dakikadan eskiyse okuma başarısız sayılır. Bu alan belgelenmemiştir; kalkarsa değer gösterilmez.
+- **Ağ ayarı:** `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` kullanılmaz, çünkü programın limitleri sormasını da engeller ve eski kopyayı döndürtür (23 Aralık 2026'da görülen yanlış değerlerin nedeni). Yerine telemetri, hata bildirimi ve otomatik güncelleme ayrı ayrı kapatılır.
 - **Belirsizlik:** isteğin yanıt biçimi deneyseldir. Tanınmayan yanıt değer üretmez, hata sayılır ve sonra yeniden denenir.
 
 ## Codex App Server okuması (KL-014G.3)

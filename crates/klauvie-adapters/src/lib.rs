@@ -15,7 +15,9 @@ mod wire;
 pub use app_server::{
     Call, CodexLimit, CodexThread, Incoming, MAX_REPLY_BYTES, Reply, parse_incoming,
 };
-pub use claude_control::{ClaudeLimit, ClaudeUsage, ControlCall, ControlIncoming, parse_control};
+pub use claude_control::{
+    ClaudeLimit, ClaudeUsage, ControlCall, ControlIncoming, parse_control, usage_fetched_at,
+};
 pub use normalize::normalize_observation;
 pub use status::{
     MAX_STATUS_BYTES, StatusLimit, StatusReport, decode_previous_command, decode_status,

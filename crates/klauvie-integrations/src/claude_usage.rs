@@ -4,14 +4,17 @@
 //! model runs. The program signs in by itself; Klauvie never sees its credentials.
 
 use std::{
-    io,
+    fs::File,
+    io::{self, Read},
     path::{Path, PathBuf},
     process::Command,
     sync::atomic::AtomicBool,
     time::{Duration, SystemTime},
 };
 
-use klauvie_adapters::{ClaudeUsage, ControlCall, ControlIncoming, parse_control};
+use klauvie_adapters::{
+    ClaudeUsage, ControlCall, ControlIncoming, parse_control, usage_fetched_at,
+};
 use klauvie_domain::{Provider, UsageAccount, UsageReport, UsageSource};
 
 use crate::provider_read::{
@@ -26,6 +29,13 @@ const PROGRAM: &str = "resources/native-binary/claude.exe";
 const PROGRAM: &str = "resources/native-binary/claude";
 const EXTENSION: &str = "anthropic.claude-code-";
 const CONFIG_DIR: &str = "CLAUDE_CONFIG_DIR";
+/// Where Claude Code notes when it last got the usage from the account.
+const STATE_FILE: &str = ".claude.json";
+/// It keeps a little about every project, so it grows with use.
+const MAX_STATE_BYTES: u64 = 32 * 1024 * 1024;
+/// Claude Code answers from its copy for a while instead of asking the account again. An older
+/// copy means that the account could not be asked.
+const MAX_COPY_AGE: Duration = Duration::from_secs(10 * 60);
 
 /// The newest installed Claude Code program of the user's VS Code extension.
 pub fn find_claude_program(home: &Path) -> Option<PathBuf> {
@@ -44,7 +54,8 @@ impl ClaudeRead {
         account: UsageAccount,
     ) -> io::Result<Self> {
         let command = usage_command(program, home, configuration);
-        Self::spawn(move |cancelled| read(command, account, READ_BUDGET, cancelled))
+        let state = state_file(home, configuration);
+        Self::spawn(move |cancelled| read(command, &state, account, READ_BUDGET, cancelled))
     }
 }
 
@@ -71,7 +82,11 @@ fn usage_command(program: &Path, home: &Path, configuration: &Path) -> Command {
     }
     command
         .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
-        .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+        // Not CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, which covers these three: it also keeps
+        // the program from asking the account, and the answer is then an old copy.
+        .env("DISABLE_TELEMETRY", "1")
+        .env("DISABLE_ERROR_REPORTING", "1")
+        .env("DISABLE_AUTOUPDATER", "1");
     // Named only when it is not the default: the variable also moves the sign-in file.
     if !same_folder(configuration, &home.join(".claude")) {
         command.env(CONFIG_DIR, configuration);
@@ -81,6 +96,29 @@ fn usage_command(program: &Path, home: &Path, configuration: &Path) -> Command {
         command.current_dir(folder);
     }
     command
+}
+
+/// Beside the default folder, but inside any other.
+fn state_file(home: &Path, configuration: &Path) -> PathBuf {
+    if same_folder(configuration, &home.join(".claude")) {
+        home.join(STATE_FILE)
+    } else {
+        configuration.join(STATE_FILE)
+    }
+}
+
+/// None when the file is missing, too large or no longer says it.
+fn fetched_at(state: &Path) -> Option<SystemTime> {
+    let mut content = Vec::new();
+    File::open(state)
+        .ok()?
+        .take(MAX_STATE_BYTES + 1)
+        .read_to_end(&mut content)
+        .ok()?;
+    if content.len() as u64 > MAX_STATE_BYTES {
+        return None;
+    }
+    usage_fetched_at(&content)
 }
 
 fn same_folder(one: &Path, other: &Path) -> bool {
@@ -95,6 +133,7 @@ fn belongs_to_a_session(variable: &str) -> bool {
 
 fn read(
     command: Command,
+    state: &Path,
     account: UsageAccount,
     budget: Duration,
     cancelled: &AtomicBool,
@@ -111,17 +150,25 @@ fn read(
             // Refused: this version does not know the call.
             .ok_or(ProviderReadError::Protocol)?;
     }
-    Ok(report(usage, account, SystemTime::now()))
+    // Ended first, so everything it had to note is in the file.
+    drop(program);
+    Ok(report(usage, account, fetched_at(state), SystemTime::now()))
 }
 
+/// The values count from when Claude Code got them, not from when it repeated them. Values
+/// without that time, or with one too long ago, are not shown as the current ones.
 fn report(
     usage: ClaudeUsage,
     account: UsageAccount,
-    read_at: SystemTime,
+    fetched_at: Option<SystemTime>,
+    now: SystemTime,
 ) -> Result<UsageReport, NoLimits> {
     if usage.plan_limits == Some(false) {
         return Err(NoLimits::NoPlan);
     }
+    let read_at = fetched_at
+        .filter(|at| now.duration_since(*at).is_ok_and(|age| age <= MAX_COPY_AGE))
+        .ok_or(NoLimits::Unavailable)?;
     let windows = usage
         .limits
         .into_iter()
@@ -140,11 +187,13 @@ fn report(
 #[cfg(test)]
 mod tests {
     use std::{
+        fs,
         io::{BufRead, Write},
         time::Instant,
     };
 
-    use klauvie_domain::UsagePeriod;
+    use klauvie_adapters::ClaudeLimit;
+    use klauvie_domain::{UsagePeriod, UsedShare};
 
     use super::*;
 
@@ -217,7 +266,18 @@ mod tests {
                 "--nocapture",
             ])
             .env(PROGRAM, behaviour);
-        read(command, account(), budget, &AtomicBool::new(false))
+        let folder = tempfile::tempdir().unwrap();
+        let state = folder.path().join(STATE_FILE);
+        fs::write(&state, copy_from(SystemTime::now())).unwrap();
+        read(command, &state, account(), budget, &AtomicBool::new(false))
+    }
+
+    fn copy_from(at: SystemTime) -> String {
+        let at = at.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+        format!(
+            r#"{{"cachedUsageUtilization":{{"fetchedAtMs":{}}}}}"#,
+            at.as_millis()
+        )
     }
 
     #[test]
@@ -231,6 +291,71 @@ mod tests {
         assert_eq!(usage.windows()[0].period, UsagePeriod::FIVE_HOURS);
         assert_eq!(usage.windows()[0].used.hundredths(), 0);
         assert_eq!(usage.windows()[0].resets_at, None);
+    }
+
+    #[test]
+    fn a_repeated_copy_keeps_its_own_time_and_an_old_one_is_no_reading() {
+        let now = SystemTime::now();
+        let ask = |fetched_at| {
+            let usage = ClaudeUsage {
+                plan_limits: Some(true),
+                limits: vec![ClaudeLimit {
+                    period: UsagePeriod::WEEK,
+                    used: UsedShare::from_hundredths(2_330).unwrap(),
+                    resets_at: None,
+                }],
+            };
+            report(usage, account(), fetched_at, now)
+        };
+        let recent = now - Duration::from_secs(120);
+        assert_eq!(ask(Some(recent)).unwrap().read_at, recent);
+        for unusable in [
+            None,
+            Some(now - MAX_COPY_AGE - Duration::from_secs(1)),
+            Some(now + Duration::from_secs(60)),
+        ] {
+            assert_eq!(ask(unusable), Err(NoLimits::Unavailable));
+        }
+    }
+
+    #[test]
+    fn the_time_comes_from_the_state_file_of_the_same_configuration() {
+        let home = tempfile::tempdir().unwrap();
+        let default = home.path().join(".claude");
+        let other = home.path().join("other");
+        assert_eq!(
+            state_file(home.path(), &default),
+            home.path().join(STATE_FILE)
+        );
+        assert_eq!(state_file(home.path(), &other), other.join(STATE_FILE));
+
+        let state = home.path().join(STATE_FILE);
+        assert_eq!(fetched_at(&state), None);
+        let at = SystemTime::UNIX_EPOCH + Duration::from_secs(1_798_182_000);
+        fs::write(&state, copy_from(at)).unwrap();
+        assert_eq!(fetched_at(&state), Some(at));
+    }
+
+    #[test]
+    fn the_program_may_ask_the_account_but_sends_nothing_about_itself() {
+        let command = usage_command(
+            &Path::new("extension").join("claude"),
+            Path::new("home"),
+            &Path::new("home").join(".claude"),
+        );
+        let set = |name: &str| {
+            command
+                .get_envs()
+                .any(|(key, value)| key == name && value.is_some())
+        };
+        assert!(!set("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"));
+        for off in [
+            "DISABLE_TELEMETRY",
+            "DISABLE_ERROR_REPORTING",
+            "DISABLE_AUTOUPDATER",
+        ] {
+            assert!(set(off), "{off}");
+        }
     }
 
     #[test]
@@ -292,6 +417,7 @@ mod tests {
         let started = Instant::now();
         let usage = read(
             usage_command(&program, &home, &home.join(".claude")),
+            &state_file(&home, &home.join(".claude")),
             account(),
             READ_BUDGET,
             &AtomicBool::new(false),

@@ -131,6 +131,24 @@ pub fn parse_control(line: &[u8]) -> Result<ControlIncoming, ParseError> {
     ))
 }
 
+/// When Claude Code last got the plan's usage from the account. It answers from a copy whenever
+/// it cannot or need not ask again, and the answer does not say so; only the copy in its state
+/// file has a time. That one number is all that is taken from the file.
+pub fn usage_fetched_at(state: &[u8]) -> Option<SystemTime> {
+    #[derive(Deserialize)]
+    struct State {
+        #[serde(rename = "cachedUsageUtilization")]
+        usage: Option<Fetched>,
+    }
+    #[derive(Deserialize)]
+    struct Fetched {
+        #[serde(rename = "fetchedAtMs")]
+        fetched_at: u64,
+    }
+    let state: State = serde_json::from_slice(state).ok()?;
+    SystemTime::UNIX_EPOCH.checked_add(Duration::from_millis(state.usage?.fetched_at))
+}
+
 /// None when the used share is missing or the reset time is unreadable: neither is guessed.
 fn limit(period: UsagePeriod, window: &Value) -> Option<ClaudeLimit> {
     let rounded = window.get("utilization")?.as_f64()?;
@@ -329,6 +347,28 @@ mod tests {
             used(r#"{"utilization":100,"utilization_precise":99.6}"#),
             UsedShare::FULL
         );
+    }
+
+    #[test]
+    fn only_the_time_of_the_copy_is_read_from_the_state_file() {
+        assert_eq!(
+            usage_fetched_at(
+                br#"{"oauthAccount":{"emailAddress":"a@b.example"},"projects":{"C:/secret":{}},
+                "cachedUsageUtilization":{"fetchedAtMs":1798182000000,"utilization":{}}}"#
+            ),
+            at(1_798_182_000)
+        );
+        for unusable in [
+            &b""[..],
+            b"not json",
+            b"{}",
+            br#"{"cachedUsageUtilization":null}"#,
+            br#"{"cachedUsageUtilization":{}}"#,
+            br#"{"cachedUsageUtilization":{"fetchedAtMs":"today"}}"#,
+            br#"{"cachedUsageUtilization":{"fetchedAtMs":-1}}"#,
+        ] {
+            assert_eq!(usage_fetched_at(unusable), None);
+        }
     }
 
     #[test]
