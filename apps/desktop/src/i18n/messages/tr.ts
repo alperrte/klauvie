@@ -116,7 +116,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.approval.provider.title': 'Sağlayıcının onayı',
   'onboarding.approval.provider.claude': 'Klauvie hook’u için ayrı bir onay istemez.',
   'onboarding.approval.provider.codex':
-    'Codex’in Hooks ekranını aç, yalnız “Klauvie managed local hook” kayıtlarına güven. Hook değişirse Codex yeniden sorar.',
+    'Hooks ekranında, yalnızca Klauvie klasöründeki klauvie-hook.exe’yi çalıştıran hook’lara güven. Görünen ad kanıt değildir; emin değilsen güvenme.',
   'onboarding.approval.provider.yours': 'Bu onayı yalnız sen verirsin, Klauvie veremez.',
   'onboarding.approval.activity.title': 'İlk gerçek etkinlik',
   'onboarding.approval.activity.body':

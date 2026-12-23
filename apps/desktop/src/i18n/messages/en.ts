@@ -119,7 +119,7 @@ export const en = {
   'onboarding.approval.provider.title': "Provider's approval",
   'onboarding.approval.provider.claude': 'Asks for no separate approval for the Klauvie hook.',
   'onboarding.approval.provider.codex':
-    'Open the Hooks screen in Codex and trust only the “Klauvie managed local hook” entries. If the hook changes, Codex asks again.',
+    'In the Hooks screen, trust only hooks that run klauvie-hook.exe from Klauvie’s folder and nothing else. The name is no proof. If unsure, don’t trust it.',
   'onboarding.approval.provider.yours': "Only you can give this approval. Klauvie can't.",
   'onboarding.approval.activity.title': 'First real activity',
   'onboarding.approval.activity.body':

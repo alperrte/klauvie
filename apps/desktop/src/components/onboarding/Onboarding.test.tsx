@@ -432,10 +432,29 @@ describe('Provider approval', () => {
     unmount();
     pick('codex');
     await open('providerApproval');
-    expect(screen.getByText(/Klauvie managed local hook/)).toBeInTheDocument();
+    expect(screen.getByText(/klauvie-hook\.exe/)).toBeInTheDocument();
     expect(screen.getByText(/Bu onayı yalnız sen verirsin/)).toBeInTheDocument();
     expect(screen.queryByText(/Claude Code|ayrı bir onay istemez/)).not.toBeInTheDocument();
   });
+
+  it.each([
+    [
+      'tr',
+      /Klauvie klasöründeki klauvie-hook\.exe.*Görünen ad kanıt değildir; emin değilsen güvenme/,
+    ],
+    [
+      'en',
+      /klauvie-hook\.exe from Klauvie’s folder and nothing else.*name is no proof.*unsure, don’t/,
+    ],
+  ] as const)(
+    'never lets the name of a Codex hook be enough to trust it (%s)',
+    async (lang, rule) => {
+      setLanguagePreference(lang);
+      pick('codex');
+      await open('providerApproval');
+      expect(screen.getByText(/klauvie-hook\.exe/)).toHaveTextContent(rule);
+    },
+  );
 
   it('counts as done only when every chosen tool is connected', async () => {
     pick('claude');
