@@ -20,6 +20,7 @@ const V6: &str = include_str!("../migrations/006_notification_content.sql");
 const V7: &str = include_str!("../migrations/007_session_agents.sql");
 const V8: &str = include_str!("../migrations/008_session_labels.sql");
 const V9: &str = include_str!("../migrations/009_usage_limits.sql");
+const V10: &str = include_str!("../migrations/010_ends_without_a_session.sql");
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -55,6 +56,11 @@ const MIGRATIONS: &[Migration] = &[
     },
     Migration {
         sql: V9,
+        verify: verify_v9,
+    },
+    // Removes rows only, so the schema to verify is still the one of version 9.
+    Migration {
+        sql: V10,
         verify: verify_v9,
     },
 ];

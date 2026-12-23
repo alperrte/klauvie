@@ -665,21 +665,32 @@ fn run(shared: &Shared, storage: &mut Storage, mut daily: Option<Daily>) {
     }
 }
 
+/// The end of a session Klauvie does not know. Claude's editor extension opens and closes
+/// sessions nobody ever typed in, and a session the user deleted from the history still ends
+/// later: neither may appear as a session. An end with a provider sequence is kept, because it
+/// is the watermark that holds back older events.
+fn says_nothing_alone(event: &NormalizedEvent) -> bool {
+    event.kind == EventKind::SessionEnd && event.trusted_sequence.is_none()
+}
+
 fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
     let result = storage.transaction(|tx| {
         batch
             .iter()
             .map(|job| {
-                let receipt = match tx.insert_event(&job.event, job.evidence)? {
-                    EventInsert::Duplicate(_) => return Ok(None),
-                    EventInsert::Inserted(receipt) => receipt,
-                };
                 let previous = job
                     .session
                     .as_ref()
                     .map(|key| tx.session_checkpoint(key))
                     .transpose()?
                     .flatten();
+                if previous.is_none() && says_nothing_alone(&job.event) {
+                    return Ok(None);
+                }
+                let receipt = match tx.insert_event(&job.event, job.evidence)? {
+                    EventInsert::Duplicate(_) => return Ok(None),
+                    EventInsert::Inserted(receipt) => receipt,
+                };
                 let order = u64::try_from(receipt).map_err(|_| StorageError::InvalidSchema)?;
                 let change = SessionRegistry::plan_persisted(
                     job.event.clone(),

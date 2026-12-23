@@ -819,6 +819,38 @@ fn an_unsequenced_session_end_closes_open_agents_for_the_next_start_too() {
     assert_eq!(busy.agents, [subagent("agent-2")]);
 }
 
+/// Claude's editor extension opens and closes a session of its own with every window, without a
+/// single prompt. Its end is the only event Klauvie gets, and an end alone is not a session. The
+/// same holds for a session the user deleted from the history and closes afterwards.
+#[test]
+fn the_end_of_an_unknown_session_stores_nothing() {
+    let (_temp, path, pipeline) = fixture();
+    let ghost = event("synthetic-never-used", EventKind::SessionEnd, None);
+    let key = ghost.session_key().unwrap();
+    submit(&pipeline, ghost).unwrap();
+    let used = event("synthetic-used", EventKind::Stop, None);
+    let used_key = used.session_key().unwrap();
+    submit(&pipeline, used).unwrap();
+    submit(
+        &pipeline,
+        event("synthetic-used", EventKind::SessionEnd, None),
+    )
+    .unwrap();
+    assert!(pipeline.session(&key).is_none());
+    let status = pipeline.shutdown().unwrap();
+    assert_eq!(status.last_error, None);
+
+    let storage = Storage::open(&path).unwrap();
+    assert!(storage.last_known_session(&key).unwrap().is_none());
+    assert!(storage.last_known_session(&used_key).unwrap().is_some());
+    drop(storage);
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    let events: i64 = raw
+        .query_row("SELECT count(*) FROM session_events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(events, 2, "only the used session's events are kept");
+}
+
 #[test]
 fn a_stop_with_subagents_in_flight_is_silent_until_the_real_finish() {
     let (_temp, path, pipeline) = fixture();

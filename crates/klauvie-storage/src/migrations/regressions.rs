@@ -716,6 +716,59 @@ fn v8_to_v9_upgrade_adds_limits_and_titles_without_touching_sessions() {
 }
 
 #[test]
+fn v9_to_v10_upgrade_removes_only_sessions_that_never_did_anything() {
+    let (_root, path, old) = fixture(9);
+    old.execute_batch(BASE).unwrap();
+    // One row per session: its only stored event is an end, unless noted otherwise.
+    for (id, state, changed) in [
+        ("ghost", 0, "NULL"),
+        ("finished", 3, "10002"), // Its earlier events were removed by retention.
+        ("stopped", 0, "10002"),  // Was working when it ended.
+        ("named", 0, "NULL"),
+        ("titled", 0, "NULL"),
+        ("sequenced", 0, "NULL"),
+        ("used", 0, "NULL"),
+    ] {
+        old.execute_batch(&format!(
+            "INSERT INTO sessions(provider, provider_session_id, state, lifecycle, last_seen_utc, state_changed_utc)
+             VALUES (1, '{id}', {state}, 0, 10005, {changed});
+             INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc)
+             VALUES (1, '{id}', 5, 0, 10005);
+             INSERT INTO session_labels VALUES (1, '{id}', 'k', 1, NULL, NULL);"
+        ))
+        .unwrap();
+    }
+    old.execute_batch(
+        "INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc)
+         VALUES (1, 'used', 1, 0, 10004);
+         INSERT INTO session_sequence_watermarks VALUES (1, 'sequenced', 7);
+         INSERT INTO session_titles VALUES (1, 'titled', 'Fix the login');
+         UPDATE session_labels SET name = 'Mine' WHERE provider_session_id = 'named';
+         INSERT INTO sessions(provider, provider_session_id, state, lifecycle, last_seen_utc)
+         VALUES (1, 'no-events-left', 0, 0, 10005);",
+    )
+    .unwrap();
+    let before = count(&old, "sessions");
+    let events = count(&old, "session_events");
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    let gone = store
+        .last_known_session(&key(Provider::Claude, "ghost"))
+        .unwrap();
+    assert!(gone.is_none());
+    assert_eq!(count(&store.connection, "sessions"), before - 1);
+    assert_eq!(count(&store.connection, "session_events"), events - 1);
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 9);
+    assert_eq!(count(&backup, "sessions"), before);
+}
+
+#[test]
 fn limits_and_titles_are_bounded_by_the_schema() {
     let (_root, _path, connection) = fixture(9);
     connection.execute_batch(BASE).unwrap();
