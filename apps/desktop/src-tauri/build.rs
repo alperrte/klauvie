@@ -37,6 +37,7 @@ const COMMANDS: &[&str] = &[
     "set_tray_language",
     "popup_current",
     "popup_open",
+    "popup_go",
     "popup_close",
     "popup_hold",
     "popup_settled",

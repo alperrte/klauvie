@@ -100,6 +100,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_tray_language,
             commands::popup_current,
             commands::popup_open,
+            commands::popup_go,
             commands::popup_close,
             commands::popup_hold,
             commands::popup_settled,

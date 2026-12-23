@@ -1,7 +1,8 @@
 //! The actor's side of desktop popups (KL-012). It feeds the pure `PopupDirector` from the
 //! runtime's live notification queue, drops what is no longer worth a popup and reports what
 //! the popup surface should show. Closing, timing out and holding a popup never mark, dismiss or
-//! answer anything; only "Open" marks the opened notification read (`popup_open`).
+//! answer anything; only "Open" (`popup_open`) and a session that was really shown
+//! (`popup_went`) mark that one notification read.
 //!
 //! Limit notices take the same way, except that with the main window open they are handed to it
 //! instead of being dropped: they have no other place in the app that says something is new.
@@ -26,6 +27,7 @@ use crate::{
     mapping,
     popup::{PopupDirector, PopupNotice, PopupSource},
     project_name::project_name,
+    show_session::SessionTarget,
     usage,
 };
 
@@ -41,6 +43,8 @@ pub(super) struct Popups {
     director: PopupDirector,
     /// What the surface was last told, so only real changes are reported.
     shown: Option<PopupView>,
+    /// The notification whose session the user is being taken to.
+    going: Option<PopupId>,
 }
 
 impl Popups {
@@ -49,6 +53,7 @@ impl Popups {
             callback,
             director: PopupDirector::new(),
             shown: None,
+            going: None,
         }
     }
 
@@ -99,6 +104,31 @@ impl Actor {
             return Err(AppError::NotFound);
         };
         open(host, popups, id, deadline).await
+    }
+
+    /// "Go to session" names the visible popup, never a session: the session is the one the
+    /// runtime announced with that notification. Nothing is marked read yet; the popup waits.
+    pub(super) fn popup_go(&mut self, id: PopupId) -> Result<SessionTarget, AppError> {
+        let popups = self.popups.as_mut().ok_or(AppError::NotFound)?;
+        let (key, workspace) = go(popups, id).ok_or(AppError::NotFound)?;
+        Ok(self.target(
+            key,
+            workspace.map(|workspace| workspace.as_str().to_owned()),
+        ))
+    }
+
+    /// How `popup_go` ended. Shown: the popup closes and its notification is marked read, as with
+    /// "Open". Not shown: the popup stays for the reason and the notification stays unread.
+    pub(super) async fn popup_went(
+        &mut self,
+        id: PopupId,
+        shown: bool,
+        deadline: Instant,
+    ) -> Result<(), AppError> {
+        let (Some(host), Some(popups)) = (self.host.as_deref(), self.popups.as_mut()) else {
+            return Err(AppError::NotFound);
+        };
+        went(host, popups, id, shown, deadline).await
     }
 
     /// The main window is open (`true`): popups stop and the queue is dropped. Closing the
@@ -198,16 +228,51 @@ async fn open(
     if !popups.director.is_showing(id) {
         return Err(AppError::NotFound);
     }
+    visited(source, popups, id, deadline).await;
+    Ok(())
+}
+
+/// The session behind the visible popup. None for a limit or a popup that already ended.
+fn go(popups: &mut Popups, id: PopupId) -> Option<(SessionKey, Option<WorkspaceId>)> {
+    let PopupSource::Session { key, workspace } = popups.director.go(id, Instant::now())?.source
+    else {
+        return None;
+    };
+    popups.going = Some(id);
+    Some((key, workspace))
+}
+
+/// Only the popup that `go` accepted can end this way, also when it was closed meanwhile.
+async fn went(
+    source: &impl Live,
+    popups: &mut Popups,
+    id: PopupId,
+    shown: bool,
+    deadline: Instant,
+) -> Result<(), AppError> {
+    if popups.going != Some(id) {
+        return Err(AppError::NotFound);
+    }
+    popups.going = None;
+    if shown {
+        visited(source, popups, id, deadline).await;
+    } else {
+        popups.director.stay(id, Instant::now());
+    }
+    Ok(())
+}
+
+/// The user went to what the popup announced: it closes and its receipt is marked read.
+async fn visited(source: &impl Live, popups: &mut Popups, id: PopupId, deadline: Instant) {
     popups.director.close(id, Instant::now());
     popups.publish();
     let PopupId::Notification(receipt) = id else {
-        return Ok(());
+        return;
     };
     // The time comes from this process, never from the UI. A failed write leaves the
     // notification unread in the centre, which is the safe outcome; the open still succeeds.
     let at = SystemTime::now();
     let _ = until_deadline(deadline, || source.mark_read(receipt.get(), at)).await;
-    Ok(())
 }
 
 async fn sync(source: &impl Live, popups: &mut Popups, deadline: Instant) {
@@ -300,9 +365,9 @@ async fn sync_round(
     let now = Instant::now();
     popups.director.retain_all(
         |notice| match (&notice.source, notice.id.receipt()) {
-            (PopupSource::Session(session), Some(receipt)) => {
+            (PopupSource::Session { key, .. }, Some(receipt)) => {
                 found.contains_key(&receipt.get())
-                    && (!notice.is_urgent() || source.needs_user(session))
+                    && (!notice.is_urgent() || source.needs_user(key))
             }
             // A limit is not a stored notification: nothing elsewhere can answer it.
             _ => true,
@@ -356,7 +421,10 @@ fn notice(
         kind,
         provider: mapping::provider_view(event.session.provider),
         project: workspace.and_then(|workspace| project_name(workspace.as_str())),
-        source: PopupSource::Session(event.session.clone()),
+        source: PopupSource::Session {
+            key: event.session.clone(),
+            workspace: workspace.cloned(),
+        },
     }
 }
 
@@ -708,6 +776,86 @@ mod tests {
         block_on(open(&source, &mut popups, id(1), later())).unwrap();
         assert_eq!(visible(&popups), None, "the popup still closed");
         assert!(source.waiting.borrow().contains_key(&1), "still unread");
+    }
+
+    #[test]
+    fn going_to_a_session_uses_the_one_that_was_announced_and_marks_it_after_it_was_shown() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        // Two sessions of the same project: only their ids tell them apart.
+        source.announce(1, "a", REVIEW);
+        source.announce(2, "b", REVIEW);
+        run(&source, &mut popups);
+        let (key, workspace) = go(&mut popups, id(1)).unwrap();
+        assert_eq!(key, Fake::key("a"));
+        assert_eq!(workspace.unwrap().as_str(), r"C:\work\demo-repo");
+        assert!(source.marked.borrow().is_empty(), "nothing is read yet");
+        assert_eq!(visible(&popups), Some(1));
+        block_on(went(&source, &mut popups, id(1), true, later())).unwrap();
+        assert_eq!(*source.marked.borrow(), [1]);
+        assert_eq!(visible(&popups), None);
+        assert_eq!(events.lock().unwrap().last(), Some(&PopupEvent::Hide));
+    }
+
+    #[test]
+    fn a_session_that_was_not_shown_leaves_the_popup_and_the_notification() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        go(&mut popups, id(1)).unwrap();
+        block_on(went(&source, &mut popups, id(1), false, later())).unwrap();
+        assert!(source.marked.borrow().is_empty());
+        assert_eq!(visible(&popups), Some(1));
+        assert_eq!(events.lock().unwrap().len(), 1, "shown once, never hidden");
+        assert!(go(&mut popups, id(1)).is_some(), "it can be tried again");
+    }
+
+    #[test]
+    fn a_session_shown_after_its_popup_was_closed_is_still_read() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        go(&mut popups, id(1)).unwrap();
+        popups.director.close(id(1), Instant::now());
+        block_on(went(&source, &mut popups, id(1), true, later())).unwrap();
+        assert_eq!(*source.marked.borrow(), [1]);
+    }
+
+    #[test]
+    fn only_the_visible_notification_leads_to_a_session() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", QUESTION);
+        source.announce(2, "b", QUESTION);
+        raise(&source, 5, 91.0, UsageNotice::Reached(UsageLevel::Ninety));
+        run(&source, &mut popups);
+        // 2 and the limit wait, 9 never existed.
+        for other in [id(2), id(9), PopupId::Limit(5)] {
+            assert!(go(&mut popups, other).is_none());
+            assert_eq!(
+                block_on(went(&source, &mut popups, other, true, later())),
+                Err(AppError::NotFound)
+            );
+        }
+        // The visible one was never asked for, so its end cannot be claimed either.
+        assert_eq!(
+            block_on(went(&source, &mut popups, id(1), true, later())),
+            Err(AppError::NotFound)
+        );
+        assert!(source.marked.borrow().is_empty());
+        assert_eq!(visible(&popups), Some(1));
+    }
+
+    #[test]
+    fn a_visible_limit_has_no_session_to_go_to() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        raise(&source, 5, 91.0, UsageNotice::Reached(UsageLevel::Ninety));
+        run(&source, &mut popups);
+        assert!(popups.director.is_showing(PopupId::Limit(5)));
+        assert!(go(&mut popups, PopupId::Limit(5)).is_none());
     }
 
     #[test]

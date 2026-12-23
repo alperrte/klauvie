@@ -1222,6 +1222,63 @@ fn the_centre_lists_the_whole_history_newest_first_with_true_totals_and_projects
 }
 
 #[test]
+fn the_session_of_any_notification_in_the_centre_can_be_gone_to() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, _) = service(&path);
+    let target = |session| block_on(service.session_target(session));
+    assert_eq!(
+        target(claude("alpha-question")).err(),
+        Some(AppError::NotFound),
+        "nothing was listed yet"
+    );
+    // The dashboard was never read: old notifications lead to sessions it does not list.
+    let view = center(&service, CenterFilterInput::default());
+    let read = change(
+        &service,
+        ChangeAction::MarkRead,
+        ChangeTarget::Receipts {
+            receipts: receipts_of(&view),
+        },
+    );
+    assert_eq!(read.unwrap().affected, 3);
+    center(&service, CenterFilterInput::default());
+    let question = target(claude("alpha-question")).unwrap();
+    let permission = target(claude("alpha-permission")).unwrap();
+    assert_ne!(question, permission, "same project, two sessions");
+    // The same id at the other provider is another session, and an unknown one stays unknown.
+    let codex = SessionRef {
+        provider: ProviderView::Codex,
+        session_id: "alpha-question".to_owned(),
+    };
+    assert_eq!(target(codex).err(), Some(AppError::NotFound));
+    assert_eq!(target(claude("alpha")).err(), Some(AppError::NotFound));
+    // The centre and the dashboard name the same session with the same project folder.
+    center(&service, CenterFilterInput::default());
+    dashboard(&service);
+    assert_eq!(target(claude("alpha-question")), Ok(question));
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+}
+
+#[test]
+fn a_session_known_only_from_the_centre_can_not_be_changed() {
+    let (_temp, path) = fixture();
+    seed_center(&path);
+    let (service, _) = service(&path);
+    center(&service, CenterFilterInput::default());
+    let session = || claude("alpha-question");
+    assert!(block_on(service.session_target(session())).is_ok());
+    assert_eq!(
+        block_on(service.rename_session(session(), Some("x".into()))),
+        Err(AppError::NotFound)
+    );
+    assert_eq!(
+        block_on(service.workspace_folder(session())),
+        Err(AppError::NotFound)
+    );
+}
+
+#[test]
 fn centre_filters_combine_and_validate_their_input() {
     let (_temp, path) = fixture();
     seed_center(&path);
