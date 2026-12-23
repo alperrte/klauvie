@@ -11,6 +11,14 @@ use crate::{Configuration, storage::read_optional};
 const MARKER: &str = "Klauvie managed local hook v1";
 const POWERSHELL_RELATIVE: &str = r"System32\WindowsPowerShell\v1.0\powershell.exe";
 const CODEX_LAUNCH_ARGS: &str = " -NoLogo -NoProfile -NonInteractive -Command \"& '";
+/// Seconds before a provider stops the hook. The hook itself gives up after half a second; the
+/// rest is the shell that starts it.
+const CLAUDE_TIMEOUT: u64 = 2;
+/// Codex gets more: one second of PowerShell on an idle computer is normal, and with
+/// the first limit of two seconds a live `SubagentStop` got lost while Codex waited just that long.
+const CODEX_TIMEOUT: u64 = 10;
+/// The limit Klauvie wrote first. An approved repair renews it.
+const CODEX_SHORT_TIMEOUT: u64 = 2;
 /// Events both providers document. `SubagentStart`, `SubagentStop`, `Interrupt` and
 /// `SessionEnd` were added in KL-014G.3: a Repair adds them next to the existing groups.
 const EVENTS: &[&str] = &[
@@ -303,11 +311,11 @@ fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookErr
     let id = config.wire_id();
     let handler = match config.provider {
         Provider::Claude => {
-            json!({"type":"command","command":format!("& '{raw}' claude --configuration {id}"),"shell":"powershell","timeout":2,"onFailure":"continue","statusMessage":MARKER})
+            json!({"type":"command","command":format!("& '{raw}' claude --configuration {id}"),"shell":"powershell","timeout":CLAUDE_TIMEOUT,"onFailure":"continue","statusMessage":MARKER})
         }
         Provider::Codex => {
             let launcher = codex_launcher().ok_or(HookError::InvalidForwarder)?;
-            json!({"type":"command","command":format!("{launcher}{raw}' codex --configuration {id}\""),"timeout":2,"statusMessage":MARKER})
+            json!({"type":"command","command":format!("{launcher}{raw}' codex --configuration {id}\""),"timeout":CODEX_TIMEOUT,"statusMessage":MARKER})
         }
     };
     Ok(json!({"hooks":[handler]}))
@@ -393,14 +401,18 @@ fn owned_group(group: &Value, config: &Configuration) -> bool {
         && path.is_some_and(|path| {
             is_forwarder(Path::new(path))
                 && handler["type"] == "command"
-                && handler["timeout"] == 2
                 && match config.provider {
                     Provider::Claude => {
                         handler.as_object().is_some_and(|h| h.len() == 6)
+                            && handler["timeout"] == CLAUDE_TIMEOUT
                             && handler["shell"] == "powershell"
                             && handler["onFailure"] == "continue"
                     }
-                    Provider::Codex => handler.as_object().is_some_and(|h| h.len() == 4),
+                    Provider::Codex => {
+                        handler.as_object().is_some_and(|h| h.len() == 4)
+                            && (handler["timeout"] == CODEX_TIMEOUT
+                                || handler["timeout"] == CODEX_SHORT_TIMEOUT)
+                    }
                 }
         })
 }

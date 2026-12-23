@@ -181,7 +181,9 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
         for mut shell in [powershell(command), cmd] {
             shell.env("KLAUVIE_HOOK_DIAGNOSTICS", "1");
             let child = through_shell(shell, body);
-            timeout(Duration::from_secs(3), receiver.receive_once(&mut endpoint, |_| panic!("unapproved configuration")))
+            // As long as Codex itself waits for the hook: starting the shell alone can pass three
+            // seconds on a busy computer.
+            timeout(Duration::from_secs(10), receiver.receive_once(&mut endpoint, |_| panic!("unapproved configuration")))
                 .await.unwrap().unwrap();
             let output = child.wait_with_output().unwrap();
             assert!(output.status.success());

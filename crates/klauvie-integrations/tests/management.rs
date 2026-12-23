@@ -238,6 +238,50 @@ fn codex_repair_migrates_only_the_exact_legacy_hook() {
     ));
 }
 
+/// Codex starts the hook through PowerShell, which alone took 0.7 to 1 second on an idle
+/// computer. With the first limit of 2 seconds a live `SubagentStop` got lost.
+#[test]
+fn codex_hooks_get_time_to_start_and_a_repair_renews_the_short_limit() {
+    let (root, _, exe) = fixture();
+    let config = Configuration::from_directory(Codex, Scope::User, root.path()).unwrap();
+    let path = config.hooks_path();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let current = read(&path);
+    for groups in current["hooks"].as_object().unwrap().values() {
+        assert_eq!(groups[0]["hooks"][0]["timeout"], 10);
+    }
+
+    let mut short = current.clone();
+    for groups in short["hooks"].as_object_mut().unwrap().values_mut() {
+        groups[0]["hooks"][0]["timeout"] = json!(2);
+    }
+    fs::write(&path, serde_json::to_vec(&short).unwrap()).unwrap();
+    // Only an approved repair changes an existing installation.
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Install, &exe, &[]),
+        Err(HookError::ConflictingHook)
+    ));
+    let repair = HookPlan::prepare(&config, Action::Repair, &exe, &[]).unwrap();
+    assert!(repair.changes().added.is_empty());
+    assert_eq!(
+        repair.changes().updated.len(),
+        current["hooks"].as_object().unwrap().len()
+    );
+    repair.apply(true).unwrap();
+    assert_eq!(read(&path), current);
+
+    // The short version can still be removed without a repair first.
+    fs::write(&path, serde_json::to_vec(&short).unwrap()).unwrap();
+    HookPlan::prepare(&config, Action::Uninstall, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    assert!(!fs::read_to_string(&path).unwrap().contains("klauvie-hook"));
+}
+
 fn wait(check: &mut HealthCheck) -> ConnectionHealth {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
