@@ -1,4 +1,4 @@
-import fallbackSrc from '../assets/vie/vie-fallback.webp';
+import stillSrc from '../assets/vie/vie-still-880.webp';
 import type { VieStageHandle } from './useVieStage';
 
 /**
@@ -18,7 +18,7 @@ export function VieStage({ vie }: { vie: VieStageHandle }) {
         aria-hidden="true"
         data-vie-phase={phase}
       >
-        {phase !== 'ready' ? <img src={fallbackSrc} alt="" draggable={false} /> : null}
+        {phase !== 'ready' ? <img src={stillSrc} alt="" draggable={false} /> : null}
       </div>
     </>
   );

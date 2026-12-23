@@ -2,6 +2,8 @@
    step; each step's grid gives Vie a place and a floor to stand on. */
 .onb {
   --onb-gutter: max(48px, calc((100vw - 1180px) / 2));
+  /* The setup has few controls and room around them: each is a comfortable 44 px target. */
+  --control-height: 44px;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
@@ -17,6 +19,7 @@
   padding: 0 24px;
 }
 .onb-skip-all {
+  height: var(--control-height);
   justify-self: end;
 }
 .onb-progress {
@@ -103,6 +106,11 @@
   min-width: 128px;
 }
 
+/* No single word left alone on a hint's last line. */
+.onb .vset-hint {
+  text-wrap: pretty;
+}
+
 /* The line Vie stands on. It stays at the window's bottom while a small window scrolls. */
 .onb-floor {
   position: sticky;
@@ -168,7 +176,7 @@
   display: inline-flex;
   gap: 2px;
   margin: 0 0 32px;
-  padding: 3px;
+  padding: 0 4px;
   border: 1px solid var(--border);
   border-radius: 999px;
 }
@@ -176,9 +184,12 @@
   position: relative;
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  padding: 0 12px;
+  height: var(--control-height);
+  padding: 0 14px;
+  /* The whole height answers a click; only the part inside this edge is painted. */
+  border-block: 4px solid transparent;
   border-radius: 999px;
+  background-clip: padding-box;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   font-weight: 600;
@@ -189,7 +200,8 @@
   color: var(--text-primary);
 }
 .onb-language label:has(input:checked) {
-  background: var(--hover);
+  background-color: color-mix(in srgb, var(--status-review) 12%, var(--background));
+  box-shadow: inset 0 0 0 1px var(--status-review);
   color: var(--text-primary);
 }
 .onb-language label:has(input:focus-visible) {
@@ -230,6 +242,7 @@
 }
 /* The shared field border is too faint to show where the field is. */
 .onb-name .vset-input {
+  min-height: var(--control-height);
   border-color: color-mix(in srgb, var(--text-secondary) 65%, var(--background));
 }
 .onb-voice {
@@ -244,6 +257,9 @@
 .onb-voice .paper-says {
   font-size: var(--font-size-card-title);
   overflow-wrap: anywhere;
+}
+.onb-voice .vset-switch {
+  min-height: var(--control-height);
 }
 .onb-voice .vset-switch-text > :first-child {
   font-weight: 600;
