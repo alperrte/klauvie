@@ -483,17 +483,40 @@ export class DeskDirector {
       this.vie.hasClip(step.clip),
     );
     if (steps.length === 0) return 'unavailable';
+    this.playSteps(steps, demoLine(name), speak);
+    return 'started';
+  }
+
+  /**
+   * Plays a short chain of clips as Vie's answer to something the user just did on this screen (a
+   * greeting, a sample of a personality). It follows the previews' rules: never over a
+   * notification or the user's own hand, and a new reaction replaces a running one. Reduced
+   * motion shows the last clip's pose.
+   */
+  react(clips: readonly string[]): DemoResult {
+    if (this.disposed || !this.visible) return 'unavailable';
+    if (this.layer === 'notification' || this.dragging || this.press) return 'busy';
+    const steps = clips.filter((clip) => this.vie.hasClip(clip)).map((clip) => ({ clip }));
+    if (steps.length === 0) return 'unavailable';
+    this.playSteps(this.inputs.rules.reduced ? steps.slice(-1) : steps);
+    return 'started';
+  }
+
+  private playSteps(
+    steps: readonly DemoStep[],
+    line: VoiceLine | null = null,
+    speak: ((line: VoiceLine) => Speech | null) | null = null,
+  ): void {
     this.cut();
     this.speech?.stop();
     this.layer = 'interaction';
     const token = this.demoToken;
     const current = () => token === this.demoToken && this.layer === 'interaction';
-    const line = demoLine(name);
     const say = () => {
       if (!current() || !line || !speak) return;
       this.speakDemo(speak(line));
     };
-    if (reduced) {
+    if (this.inputs.rules.reduced) {
       const still = steps.find((step) => step.holdMs) ?? steps[0]!;
       const seconds = this.vie.getClip(still.clip)?.duration ?? clipSeconds(still.clip);
       this.vie.showPose(still.clip, { at: still.holdMs ? 0 : seconds / 2 });
@@ -501,7 +524,7 @@ export class DeskDirector {
       this.later(() => {
         if (current()) this.toBase();
       }, DEMO_POSE_MS);
-      return 'started';
+      return;
     }
     const cue = voiceCue(steps[0]!.clip);
     if (line && speak) {
@@ -531,7 +554,6 @@ export class DeskDirector {
       this.play(step.clip, () => run(index + 1), 0.2);
     };
     run(0);
-    return 'started';
   }
 
   private demoEgg(name: VieDemo): DemoResult {

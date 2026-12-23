@@ -912,3 +912,53 @@ describe('DeskDirector previews ("Try the animations")', () => {
     expect(desk.demo('A01_WakeUp')).toBe('unavailable');
   });
 });
+
+describe('DeskDirector reactions (a screen answering the user)', () => {
+  const GREETING = [CLIPS.wakeUp, CLIPS.wave];
+
+  it('plays the clips one after the other and hands Vie back', () => {
+    const { vie, desk } = director();
+    vie.plays = [];
+    expect(desk.react(GREETING)).toBe('started');
+    expect(vie.plays).toEqual([CLIPS.wakeUp]);
+    vie.finish();
+    expect(vie.currentClip).toBe(CLIPS.wave);
+    vie.finish();
+    expect(desk.state).toMatchObject({ layer: null, clip: CLIPS.rest });
+  });
+
+  it('gives way to the next reaction and never returns to the old one', () => {
+    const { vie, desk } = director();
+    desk.react(GREETING);
+    expect(desk.react([CLIPS.tickle])).toBe('started');
+    expect(vie.currentClip).toBe(CLIPS.tickle);
+    vie.finish();
+    vi.advanceTimersByTime(20_000);
+    expect(vie.plays).not.toContain(CLIPS.wave);
+  });
+
+  it('never covers a notification', () => {
+    const { vie, desk } = director();
+    desk.notice('question', null);
+    const during = vie.currentClip;
+    expect(desk.react(GREETING)).toBe('busy');
+    expect(vie.currentClip).toBe(during);
+  });
+
+  it('skips a clip the model does not have', () => {
+    const { vie, desk } = director();
+    expect(desk.react(['missing', CLIPS.wave])).toBe('started');
+    expect(vie.currentClip).toBe(CLIPS.wave);
+    expect(desk.react(['missing'])).toBe('unavailable');
+  });
+
+  it('with reduced motion holds the last pose for a moment and plays nothing', () => {
+    const { vie, desk } = director({ rules: { reduced: true, eggs: false } });
+    vie.plays = [];
+    expect(desk.react(GREETING)).toBe('started');
+    expect(vie.currentClip).toBe(CLIPS.wave);
+    vi.advanceTimersByTime(DEMO_POSE_MS);
+    expect(vie.currentClip).toBe(CLIPS.rest);
+    expect(vie.plays).toEqual([]);
+  });
+});
