@@ -1,0 +1,44 @@
+{
+  "name": "klauvie-bridge",
+  "displayName": "Klauvie Bridge",
+  "description": "Lets Klauvie bring the right VS Code window forward and show a Claude Code or Codex conversation in it.",
+  "publisher": "klauvie",
+  "private": true,
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "engines": {
+    "vscode": "^1.110.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "extensionKind": [
+    "ui"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {},
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "build": "node scripts/build.mjs",
+    "package": "npm run build && node scripts/package.mjs",
+    "test": "node --test \"test/*.test.ts\""
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.356"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/vscode": "1.110.0",
+    "esbuild": "0.28.2",
+    "typescript": "6.0.3"
+  }
+}
