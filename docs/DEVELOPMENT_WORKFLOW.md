@@ -32,7 +32,7 @@ No model acts as an autonomous release manager. The owner approves external writ
 6. Tauri dashboard, system tray and notification manager.
 7. Claude Opus visual design integration, mascot animation and accessibility.
 8. Windows compatibility, packaging, GitHub Releases and later SignPath Foundation assessment.
-9. Later: optional VS Code bridge, website and additional platforms.
+9. Later: website and additional platforms. (The optional VS Code bridge came with KL-014G.3.)
 
 ## Compatibility gate
 
@@ -55,6 +55,15 @@ The normal executable has no default features. Two compile-time features exist a
 - `isolated-tests` (`klauvie-ipc`): gives tests their own `.test` pipe and credential scope, so a test run never binds or deletes the production IPC objects of a running Klauvie. It is enabled only as a dev-dependency of `klauvie-hook`, and a release build that enables it fails with `compile_error!`.
 
 After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e features` to confirm neither feature is active.
+
+## VS Code bridge (KL-014G.3)
+
+`apps/vscode-bridge` is a small VS Code extension, separate from the desktop package. From that folder:
+
+- `npm ci`, then `npm run typecheck`, `npm test` and `npm run build`.
+- `npm run package` writes `dist/klauvie-bridge.vsix`. Install it with `code --install-extension dist/klauvie-bridge.vsix`; open windows pick it up after a reload.
+
+It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose licence must be reviewed before the extension is distributed.
 
 ## Distribution check
 

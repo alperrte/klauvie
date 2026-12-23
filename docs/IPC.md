@@ -100,6 +100,25 @@ Bu komutlar yalnızca ana pencerenin yetki dosyasında açıktır: `allow-rename
 - Popup artık oturum bildirimi veya limit duyurusu taşıyabilir. Popup komutları bu yüzden makbuz yerine popup kimliğini (`id`) alır. Limit popup'ı açılınca hiçbir oturum bildirimi okundu sayılmaz; ana pencere panoya geçer.
 - Hiçbir yanıtta hesap kimliği, e-posta veya jeton yoktur. Örnekler: `usage.sample.json`, `popup-limit.sample.json`.
 
+## KL-014G.3 · Oturuma git ve VS Code köprüsü
+
+`open_session` komutu (`SessionRef` alır, yalnızca ana pencerede açıktır) aynı anda tek bir istek yürütür. Yanıt başarı ya da nedeni belli bir hatadır.
+
+Klauvie ile VS Code pencereleri port açmadan, `%LOCALAPPDATA%\Klauvie\bridge` altındaki küçük dosyalarla konuşur. Klasör, Klauvie'nin yalnızca bu Windows kullanıcısına açık dizininin içindedir.
+
+| Klasör | Yazan | İçerik |
+| --- | --- | --- |
+| `windows/` | Eklenti | Pencere başına bir kayıt: süreç kimliği, klasörler, sağlayıcı eklentileri, açık Codex sekmelerinin kimlikleri |
+| `requests/` | Klauvie | `<istek>.<pencere>.ask.json` (göster ya da başlıkları sor) ve `<istek>.<pencere>.go.json` (onay) |
+| `replies/` | Eklenti | `ready`, `opened`, nedeniyle `refused` ya da `titles` |
+
+- İki taraf da dosyaları güvenilmez sayar: en çok 16 KB, sabit sürüm, UUID biçimli kimlikler, dosya adıyla eşleşen içerik. Bağlantı (link) ve klasörler okunmaz. Hiçbir ileti komut, bağlantı ya da açılacak yol taşıyamaz.
+- İstek en çok 30 saniye geçerlidir. Dosya işlenmeden önce silinir ve istek kimliği hatırlanır; tekrar oynatılan istek etkisizdir. `go` yalnızca o pencerenin `ready` dediği istek için bir kez geçerlidir.
+- Kapanmış pencerelerin kayıtları süreç kimliğiyle ayıklanır.
+- Eklenti klasörü olay tabanlı izler, yoklama yapmaz. Klauvie yalnızca bir istek sürerken yanıt bekler.
+- Başlık isteği yalnızca `customTitle` döndürür; istem metni köprüden geçmez.
+- **Bilinen sınır:** aynı Windows kullanıcısıyla çalışan başka bir program bu dosyaları yazabilir. En fazla var olan bir sohbeti gösterebilir, bir pencereyi öne getirebilir ya da sorulan bir oturuma yanlış başlık verebilir.
+
 **Test IPC ad alanı (`isolated-tests`).** Testler eskiden üretimdeki kira borusuna ve kimlik bilgisine bağlanıyordu. Uygulama açıkken bu yüzden erişim reddi alıyorlardı. Uygulama kapalıyken ise sahibin gerçek hook olaylarını alıyor ve bitişte üretim kimlik bilgisini siliyorlardı. Artık test derlemeleri ayrı bir `.test` kapsamı kullanır:
 
 - Bu kapsamı `klauvie-ipc` içindeki `isolated-tests` özelliği açar. Özellik yalnızca `klauvie-hook`'un dev-dependency'sidir.

@@ -350,13 +350,17 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. Kullanıcının 
 - `StopFailure` (rate_limit, billing_error, server_error ...) bir PanelCapability değildir. Bu yüzden yalnızca gözlenir (`ObservedOnly`), durum değiştirmez ve kırmızı hata ya da limit durumu üretmez.
 - Codex'te arka plan alanı ve `StopFailure` yoktur; Codex alt ajan hook'ları ana oturum kimliğini kullanır. SubagentStart/Stop, SessionEnd ve Interrupt hook'ları KL-014G.3 ile her iki sağlayıcıda kuruludur; Codex tarafı Codex'in kendi hook güvenini bekler.
 - Hook olayları sağlayıcı sıra numarası taşımaz. Sırasız bir `SessionEnd` oturumu kalıcı olarak kapatmaz (aynı oturum sürdürülebilir), ama açık kalmış alt ajanları kapatır ve "çalışıyor" durumunu "bilinmiyor"a çevirir. Biten tur ve açık soru yerinde kalır. Kayıp bir `SubagentStop` böyle düzelir. Bu etki `Subagents` onayına bağlıdır.
+- Klauvie'nin hiç tanımadığı bir oturumun sırasız `SessionEnd` olayı hiçbir şey kaydetmez. Claude'un VS Code eklentisi pencere açılırken hiç kullanılmayan arka plan oturumları açıp kapatır; bunlar eskiden boş kart olarak birikiyordu.
 - Yinelenen ve sırası bozuk olaylar, bağlantı kopması ve yeniden başlatma fixture'lı Rust testleriyle korunur. Canlı sağlayıcı testleri kullanıcı katılımı gerektirir ve DOĞRULANMADI olarak işaretlidir.
 
 ### Proje ve oturum kimliği
 
 - Bir oturumun projesi **ilk** çalışma klasörüdür. Oturum sırasında cwd değişse de proje değişmez (DEC-025).
 - Proje anahtarı Windows yoluna göre normalleştirilir: `/` → `\`, sondaki ayırıcı atılır, küçük harfe çevrilir. Aynı adlı iki farklı proje farklı anahtar alır ve kartlarda numaralanır. Türkçe karakterler korunur.
-- Her oturum, projesi içinde kalıcı bir sıra numarası alır ("Claude · Oturum 3"). Kullanıcı oturuma ad verebilir (en çok 64 karakter, Rust'ta doğrulanır). İkisi de migration 008 `session_labels` tablosundadır; mevcut oturumlar migration sırasında numaralanır. Sağlayıcının oturum başlığı hook'larda yoktur; uydurulmaz.
+- Her oturum, projesi içinde kalıcı bir sıra numarası alır ("Claude · Oturum 3"). Kullanıcı oturuma ad verebilir (en çok 64 karakter, Rust'ta doğrulanır). İkisi de migration 008 `session_labels` tablosundadır; mevcut oturumlar migration sırasında numaralanır. Gösterilen adın önceliği: kullanıcının verdiği ad > sağlayıcının sohbet başlığı > "Oturum N" (KL-014G.3).
+  - Claude başlığı, açık bir VS Code penceresindeki Klauvie Bridge eklentisinden (Agent SDK `getSessionInfo` → yalnızca `customTitle`) ya da terminal oturumunda statusLine `session_name` alanından gelir. Codex başlığı App Server `thread/read` → `name` alanıdır.
+  - İstem özeti ve ilk istem (`summary`, `firstPrompt`, `preview`) okunur okunmaz atılır; saklanmaz ve Klauvie'ye gönderilmez. Başlık en çok 64 karaktere indirilir, denetim karakterleri ve gizli değere benzeyen kelimeler temizlenir.
+  - Başlık bulunamazsa numaralı ad kalır; hiçbir ad uydurulmaz.
 
 ### Oturumlar ekranı ve geçmiş
 
@@ -404,8 +408,9 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - **İmleç kademeleri:** yalnızca pencere içindedir. İmleç konumu saklanmaz ve gönderilmez.
   - Gözler yaklaşık 200 ms'de döner.
   - 180 px yakında kök en çok 0,35 rad döner (400 ms).
-  - 3 sn beklenirse en çok 80 px meraklı bir yaklaşım yapılır (450 / 500 / 400 ms). Bu yalnızca yeni kutu sahneye, pencereye ve engellere sığıyorsa olur.
-  - Yaklaşımdan sonra 20 sn bekleme süresi vardır.
+  - İmleç Vie'nin yakınında 3 sn **sabit** kalırsa en çok 80 px meraklı bir yaklaşım yapılır (450 / 500 / 400 ms). Hareket sayacı sıfırlar. Yaklaşım yalnızca yeni kutu sahneye, pencereye ve engellere sığıyorsa olur.
+  - Yaklaşımdan sonra 20 sn bekleme süresi vardır. Sabit duran imleç ikinci bir yaklaşım başlatmaz; önce yeni bir hareket gerekir.
+  - Sakin modda yaklaşım ve otomatik egg yoktur; göz takibi, göz kırpma ve hafif nefes sürer.
   - Uykuda imleç izlenmez, yalnızca tıklama uyandırır.
 - **Boşta saatleri:** göz kırpma 3–7 sn, çift kırpma 20–40 sn, nefes 8–15 sn, süzülme 15–30 sn, baş eğme 30–60 sn. Rastgele bakış kaldırıldı.
 - **Egg aralığı:** dengeli modda 60–120 sn, oyuncu modda 30–60 sn, sakin modda hiç. E03 yalnızca önizlemede oynar.
@@ -420,9 +425,15 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
   - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.
   - %75, %90, %100 ve doğrulanmış yenilenme, hesap ve dönem başına birer kez duyurulur (`usage://notice` olayı, popup ve masadaki Vie). Aynı okumada birden çok eşik aşılırsa yalnızca en yükseği duyurulur. Ayarlardan kapatılabilir (`set_usage_notices`).
   - %100'de Vie A05'i oynar, süren bir oturum bildirimini kesmez. Yeni ses kaydı yoktur.
-- **Oturuma git (KL-015):** etkin değil.
-  - Belgelenmiş `vscode://anthropic.claude-code/open?session=` adresi odaktaki VS Code penceresinde açılır. Oturum o klasörde değilse yeni bir sohbet başlar; bu, yanlış oturuma gitme riskidir.
-  - Eklenti kurmadan, genel ayar değiştirmeden ve fare makrosu kullanmadan doğru pencereyi seçmenin yolu yoktur.
+- **Oturuma git (KL-015):** KL-014G.3 ile etkin. VS Code'da yerel **Klauvie Bridge** eklentisini (`apps/vscode-bridge`) gerektirir.
+  1. Klauvie, oturumun projesini açmış pencereleri eklentinin durum kayıtlarından bulur ve her birine sohbetin orada olup olmadığını sorar.
+  2. Claude için eklenti, sohbetin o klasörde var olduğunu Agent SDK ile, nerede çalıştığını süreç bilgisiyle doğrular. Codex için sohbetin varlığını Klauvie App Server'a sorar.
+  3. Tek bir pencere kesinleşirse Klauvie onu öne getirir. Eklenti, pencere gerçekten odağı aldıktan sonra sağlayıcının kendi bağlantısını açar: `vscode://anthropic.claude-code/open?session=<kimlik>` ya da `vscode://openai.chatgpt/local/<kimlik>`. Açık bir Codex editör sekmesi varsa o öne gelir.
+  - Doğru sohbet kesin değilse hiçbir şey açılmaz ve nedeni yazar: eklenti yok, proje açık değil, sohbet başka yerde çalışıyor, birden çok pencere uygun, sohbet bulunamadı, pencere öne gelmedi.
+  - İstem parametresi hiç kullanılmaz; mesaj gönderilmez.
+  - Claude bağlantısı [belgelidir](https://code.claude.com/docs/en/vs-code-settings.md). Codex bağlantısı için resmi bir belge sayfası bulunamadı; kurulu eklentinin (`openai.chatgpt-26.1215.61830`) incelenmesine dayanır ve bir güncellemeyle değişebilir.
+  - Sınırlar: bir pencerenin yalnızca ilk klasörü aranır. Panelde başlayıp sonra terminalde sürdürülen bir Codex sohbeti hâlâ editörde sayılır.
+- **Bağlı onayı güncelleme:** sözleşme yeni bir olaya izin verdiğinde bağlı yapılandırmanın kartı izlenmeyen olayları adıyla yazar. "Onayı güncelle…" düğmesi, Klauvie açıldıktan sonra o panelde bir yanıt bitip bağlantı yeniden kontrol edilince çıkar. Yeni olay formda hiçbir zaman önceden işaretli gelmez.
 
 ### Ölçümler (gerçek uygulama, 2026-12-17, 144 Hz ekran, 16 çekirdek)
 
@@ -442,14 +453,28 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Ölçüm tuzağı: Playwright `connectOverCDP` gizli bir sayfayı yeniden 'visible' gösterir. Gizli ölçümler bu yüzden CDP bağlanmadan yapıldı.
 - Düşük donanım, çoklu monitör ve uzun süreli testler yapılmadı.
 
+**KL-014G.3 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 16 çekirdek)**
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Vie çizimi, imleç hareketinde | 31 kare/sn |
+| Vie çizimi, Oyuncu modunda boşta (60 sn ortalaması, jestler dahil) | 18 kare/sn |
+| Görünür CPU, 3D açık / kapalı | %0,26 / %0,07 |
+| CPU, küçültülmüş / tray | %0,02 / %0,00 |
+| Özel bellek, 3D kapalı → açık | GPU 145,5 → 168,2 MB; renderer 59,0 → 65,2 MB (toplam yaklaşık +29 MB) |
+
+- GPU sürecinin belleği aynı durumda bile 113–208 MB arasında oynadı; 3D farkı bu yüzden yaklaşıktır.
+- Ölçüm tuzağı: pencere küçültülünce .NET `MainWindowHandle` Klauvie'nin yardımcı bir penceresini verir. Ana pencere sınıf ve başlıkla (`Tauri Window`, `Klauvie`) bulunmalıdır.
+
 ### Yayın engelleri
 
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Bekleyen onaylar ve doğrulamalar:
-  - SubagentStart/Stop, SessionEnd ve Interrupt hook'ları;
+  - Claude `Subagents` onayı ve yeni Codex hook'larının Codex içindeki güven onayı;
   - Claude statusLine kurulumu (Entegrasyonlar ekranından, onayla);
-  - Oturuma git;
-  - canlı sağlayıcı testleri.
+  - bir Codex sohbetinde canlı Oturuma git denemesi;
+  - Interrupt ve Codex alt ajanları için canlı sağlayıcı testleri.
+- Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisansı tescillidir; eklenti dağıtılmadan önce ayrıca incelenmelidir. Şimdilik yalnızca yerel kurulumdur.
 - Son görsel ve işlevsel onay sahibe aittir.
 

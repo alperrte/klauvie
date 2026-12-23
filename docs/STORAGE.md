@@ -120,3 +120,12 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
 - **Unutma (`forget_sessions`):** bitmiş oturumları kalıcı siler. Bağlı bildirimler, içerikleri, ajanlar ve etiketler aynı işlemde cascade ile silinir. Açık oturumlar hiçbir zaman silinmez.
 - **Saklama süresi:** 7 ya da 30 gün olarak Ayarlar ekranından okunur (`ReadRetention`, salt okunur) ve yazılır (`set_retention`). Mevcut temizlik kuralı değişmedi.
 - **Bildirim merkezi Geçmiş sekmesi:** `ReadFilter::ReadOrDismissed` (`read_at_utc IS NOT NULL OR dismissed_at_utc IS NOT NULL`) ile okunur. Veri migration'ı gerekmedi; eski kapatılmış bildirimler Geçmiş'te görünür.
+
+## Migration 009 ve 010 (KL-014G.3)
+
+- **009 plan limitleri ve sohbet başlıkları:**
+  - `usage_accounts` hesabı 64 haneli opak bir anahtarla (özet ya da yapılandırma kimliği) ve bir sıra numarasıyla tutar. E-posta, ad ve jeton saklanmaz.
+  - `usage_windows` hesap ve dönem başına son okunan değeri, sıfırlanma zamanını ve okunma zamanını tutar. Eksik sıfırlanma zamanı `NULL` kalır.
+  - `usage_notices` hangi eşiğin (75, 90, 100) ve hangi yenilenmenin duyurulduğunu tutar; aynı duyuru iki kez çıkmaz. `usage_settings` duyuru tercihidir.
+  - `session_titles` sağlayıcının sohbet başlığını tutar (1–64 karakter). Oturum silinince cascade ile silinir.
+- **010 oturumu olmayan bitişler:** yalnızca sırasız `SessionEnd` olayından oluşmuş, durumu ve etkinliği hiç olmamış oturumları siler. Kullanıcının adlandırdığı, sağlayıcı başlığı olan, başka bir olayı ya da güvenilir sırası bulunan oturumlar kalır. Koordinatör artık böyle kayıt oluşturmaz.

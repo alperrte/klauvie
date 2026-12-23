@@ -16,7 +16,7 @@
 ### Product principles — APPROVED
 
 1. **Desktop-first:** The standalone application must be useful without a Klauvie VS Code extension.
-2. **Extension-optional:** A future VS Code bridge may improve terminal/window targeting but is not a dependency for the first release.
+2. **Extension-optional:** The local VS Code bridge (`apps/vscode-bridge`, KL-014G.3) adds Go to session and Claude chat titles. Monitoring works without it.
 3. **Local-first and privacy-first:** Normal use does not require a hosted service or cloud database.
 4. **Low overhead:** Event-driven observation, minimal idle CPU/RAM, no screen scraping or frequent whole-file polling as a default strategy.
 5. **Observer-first:** Klauvie does not automatically reply, approve permissions, edit code, or control other agents in v0.1.0.
@@ -290,8 +290,14 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
   - Per-kind idle clocks; random glance is removed.
   - Egg cadence is 60–120 s; E03 is preview-only.
 - **Not shipped:**
-  - Go to session was not shipped in KL-014G.2 because of the wrong-chat risk. Usage limits were added in KL-014G.3 from real sources only.
-  - Hooks for SubagentStart/Stop, SessionEnd and Interrupt, the Claude statusLine and the Codex App Server wait for the owner's consent.
+  - Go to session was not shipped in KL-014G.2 because of the wrong-chat risk. It was added in KL-014G.3.
+
+**IMPLEMENTED, AWAITING OWNER ACCEPTANCE (2026-12-23, KL-014G.3):**
+- **Subagents:** hooks for SubagentStart/Stop, SessionEnd and Interrupt are installed with the owner's consent. Contract version 3 opens Claude `Subagents` for the VS Code panel; the stored approval is not widened, so the owner still approves it. Codex `Subagents` and `Interrupt` stay closed until live evidence exists.
+- **Plan limits:** real sources only. Claude uses the status line (terminal sessions, installed on request); Codex uses its read-only App Server in a short-lived process of Klauvie's own.
+- **Go to session (KL-015):** the owner approved a local VS Code extension. It proves the window and the conversation before anything opens; when that is not possible, nothing opens and the reason is shown.
+- **Session names:** user name, then provider title, then number. Prompt text is never kept.
+- **Approval update:** a connected configuration can add newly verified events; they are never preselected.
 
 Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md). KL-014G is not complete until the owner's final visual and functional approval.
 
@@ -303,8 +309,8 @@ Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
 - Claude usage limits inside the VS Code panel: the status line does not run there, and no official source says that `/usage` is free of tokens and quota, so Klauvie does not run it.
-- Go to session (KL-015): a reliable way to target the right VS Code window without an extension install, global config change or UI automation.
-- Installing SubagentStart/Stop, SessionEnd and Interrupt hooks (provider re-trust required).
+- A question or permission that is left open when the user interrupts the turn stays "waiting", because only a `Stop` of the same turn closes it. Proposal: a verified attention of a newer turn replaces the older one, and `Interrupt` closes its own turn once it is verified live. This changes the state machine and needs separate approval.
+- Distribution of the VS Code bridge: the licence of the bundled `@anthropic-ai/claude-agent-sdk` must be reviewed first.
 - Licensed voice recordings for distribution (the local ElevenLabs recordings are dev-only).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
 
