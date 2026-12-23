@@ -530,7 +530,7 @@ button.paper-note:hover {
   font-size: var(--font-size-sm);
   font-weight: 600;
   cursor: pointer;
-  transition: transform 160ms var(--ease-out);
+  transition: transform var(--duration-chevron) var(--ease-out);
 }
 .paper-btn:hover {
   background: color-mix(in srgb, var(--paper-ink) 9%, transparent);
@@ -776,6 +776,7 @@ button.paper-note:hover {
 
 /* ---------- Drawer (DASHBOARD §11.1) ---------- */
 .drawer {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 400px;
@@ -784,6 +785,53 @@ button.paper-note:hover {
   height: 100%;
   background: var(--background);
   border-left: 1px solid var(--divider);
+  animation: drawer-in-side var(--duration-drawer-in) var(--ease-out) backwards;
+}
+/* The notification centre drops down from the bell, at the header's right end. */
+.drawer[data-enter='down'] {
+  transform-origin: top right;
+  animation-name: drawer-in-down;
+}
+@keyframes drawer-in-side {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes drawer-in-down {
+  from {
+    opacity: 0;
+    transform: translateY(-12px) scaleY(0.97);
+  }
+}
+/* Left-edge handle of a resizable drawer: 8px to grab, a 2px line when hovered, held or focused. */
+.drawer-resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -4px;
+  z-index: 2;
+  width: 8px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.drawer-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+  transition: background-color var(--duration-chevron) var(--ease-out);
+}
+.drawer-resize:hover::after,
+.drawer-resize:focus-visible::after,
+.drawer-resize[data-dragging]::after {
+  background: var(--status-review);
+}
+.drawer-resize:focus-visible {
+  outline: none;
 }
 .drawer-head {
   display: grid;
@@ -815,12 +863,14 @@ button.paper-note:hover {
   padding: 12px 20px 16px;
   border-top: 1px solid var(--divider);
 }
+/* Clipped sideways so a drawer sliding in from the right never makes the window scroll. */
 .drawer-layout {
   position: relative;
   display: flex;
   min-width: 0;
   min-height: 0;
   height: 100%;
+  overflow-x: clip;
 }
 .drawer-layout-main {
   flex: 1;
@@ -847,7 +897,8 @@ button.paper-note:hover {
     transition: none;
   }
   .skeleton-mark,
-  .skeleton-bar {
+  .skeleton-bar,
+  .drawer {
     animation: none;
   }
 }
@@ -918,4 +969,42 @@ button.paper-note:hover {
 .btn-danger[aria-disabled='true'] {
   background: var(--surface);
   color: var(--text-secondary);
+}
+
+/* ---------- Rename dialog (KL-014G.2 §8) ---------- */
+.rename-label {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.rename-input {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+.rename-input::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+.rename-input:hover {
+  background: var(--hover);
+}
+.rename-input:focus-visible {
+  outline: 2px solid var(--status-review);
+  outline-offset: 2px;
+}
+.rename-input[aria-invalid='true'] {
+  border-color: var(--status-error);
+}
+.rename-error {
+  margin: 0;
+  color: var(--status-error);
+}
+.rename-hint {
+  margin: 0;
+  font-size: var(--font-size-sm);
 }

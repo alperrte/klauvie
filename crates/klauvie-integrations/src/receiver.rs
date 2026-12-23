@@ -4,18 +4,21 @@ use std::{
     time::SystemTime,
 };
 
-use klauvie_adapters::{HookEvent, HookKind, Tool, decode_observation, normalize_observation};
+use klauvie_adapters::{
+    HookEvent, HookKind, StatusReport, Tool, decode_observation, decode_status,
+    normalize_observation,
+};
 use klauvie_core::{
     IngestOutcome, NotificationEvent, RegistryError, RegistryLimits, SessionRegistry,
     SignalEvidence,
 };
 use klauvie_domain::{
     Activity, AttentionContent, AttentionKind, ConfigurationId, EventKind, NormalizedEvent,
-    Provider,
+    Provider, SessionKey, UsageAccount, UsageReport, UsageSource,
 };
 use klauvie_ipc::{Ack, Delivery, HEALTH_PROBE};
 
-use crate::{EventCoordinator, PipelineError, ReceiverHealth};
+use crate::{EventCoordinator, PipelineError, ProviderReport, ReceiverHealth};
 
 pub struct EventReceiver {
     registry: SessionRegistry,
@@ -33,6 +36,11 @@ pub enum PanelCapability {
     CodexPermissionRequest,
     /// Codex `request_user_input`. Not allowed by the production contract until live-verified.
     CodexRequestUserInput,
+    /// `SubagentStart` and `SubagentStop`: a named subagent opening and closing. `SessionEnd`
+    /// belongs to it: it closes the agents a session leaves behind.
+    Subagents,
+    /// `Interrupt`: the main turn ended without finishing.
+    Interrupt,
 }
 
 /// Caller attestation for a live-tested configuration dedicated to one panel surface.
@@ -86,7 +94,15 @@ impl PanelTrust {
             return false;
         }
         let capability = match (event.provider, event.kind) {
+            // A stop from within an agent closes that agent only; see `event_capability`.
+            (_, HookKind::Stop | HookKind::SubagentStop | HookKind::SubagentStart)
+                if event.agents.within.is_some() =>
+            {
+                PanelCapability::Subagents
+            }
             (_, HookKind::Stop) => PanelCapability::Stop,
+            (_, HookKind::SessionEnd) => PanelCapability::Subagents,
+            (_, HookKind::Interrupt) if event.agents.within.is_none() => PanelCapability::Interrupt,
             (
                 Provider::Claude,
                 HookKind::PreToolUse(Tool::Write) | HookKind::PostToolUse(Tool::Write),
@@ -117,7 +133,16 @@ impl PanelTrust {
 /// Used to withdraw verification after trust narrows, never to grant it; None is untrusted.
 pub(crate) fn event_capability(event: &NormalizedEvent) -> Option<PanelCapability> {
     match (event.provider, event.kind) {
+        (_, EventKind::Stop) if event.agents.within.is_some() => Some(PanelCapability::Subagents),
         (_, EventKind::Stop) => Some(PanelCapability::Stop),
+        (
+            _,
+            EventKind::Activity(Activity {
+                tool_name: None, ..
+            }),
+        ) if event.agents.within.is_some() => Some(PanelCapability::Subagents),
+        (_, EventKind::SessionEnd) => Some(PanelCapability::Subagents),
+        (_, EventKind::Interrupted) => Some(PanelCapability::Interrupt),
         (
             Provider::Claude,
             EventKind::Activity(Activity {
@@ -393,6 +418,9 @@ impl PersistentEventReceiver {
         if body == HEALTH_PROBE {
             return Ok((Ack::Healthy, None));
         }
+        if let Ok(status) = decode_status(body) {
+            return self.accept_status(status, now).map(|ack| (ack, None));
+        }
         let Some(Prepared {
             event,
             evidence,
@@ -419,6 +447,44 @@ impl PersistentEventReceiver {
             }
         }
         Ok((ack, receipt))
+    }
+
+    /// A status line report counts only for a Claude configuration the user approved. It names
+    /// a session and limits, so it can never change a session's state or verify a capability.
+    fn accept_status(&self, status: StatusReport, now: SystemTime) -> Result<Ack, PipelineError> {
+        let approved = status.configuration.as_ref().filter(|configuration| {
+            self.trust().iter().any(|trust| {
+                trust.provider == Provider::Claude && trust.configuration == **configuration
+            })
+        });
+        let Some(configuration) = approved else {
+            return Ok(Ack::Rejected);
+        };
+        // Claude Code keeps one sign-in per configuration and reports no account of its own.
+        let usage = UsageAccount::new(configuration.as_str()).and_then(|account| {
+            UsageReport::new(
+                Provider::Claude,
+                account,
+                UsageSource::Session,
+                now,
+                status.windows(now),
+            )
+        });
+        let session = SessionKey {
+            provider: Provider::Claude,
+            session_id: status.session,
+        };
+        let titles: Vec<_> = status
+            .title
+            .map(|title| (session, title))
+            .into_iter()
+            .collect();
+        if titles.is_empty() && usage.is_none() {
+            return Ok(Ack::Rejected);
+        }
+        self.coordinator
+            .submit_report(ProviderReport { titles, usage })?;
+        Ok(Ack::Queued)
     }
 
     #[cfg(windows)]

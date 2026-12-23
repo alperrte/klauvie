@@ -238,6 +238,50 @@ fn codex_repair_migrates_only_the_exact_legacy_hook() {
     ));
 }
 
+/// Codex starts the hook through PowerShell, which alone took 0.7 to 1 second on an idle
+/// computer. With the first limit of 2 seconds a live `SubagentStop` got lost.
+#[test]
+fn codex_hooks_get_time_to_start_and_a_repair_renews_the_short_limit() {
+    let (root, _, exe) = fixture();
+    let config = Configuration::from_directory(Codex, Scope::User, root.path()).unwrap();
+    let path = config.hooks_path();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let current = read(&path);
+    for groups in current["hooks"].as_object().unwrap().values() {
+        assert_eq!(groups[0]["hooks"][0]["timeout"], 10);
+    }
+
+    let mut short = current.clone();
+    for groups in short["hooks"].as_object_mut().unwrap().values_mut() {
+        groups[0]["hooks"][0]["timeout"] = json!(2);
+    }
+    fs::write(&path, serde_json::to_vec(&short).unwrap()).unwrap();
+    // Only an approved repair changes an existing installation.
+    assert!(matches!(
+        HookPlan::prepare(&config, Action::Install, &exe, &[]),
+        Err(HookError::ConflictingHook)
+    ));
+    let repair = HookPlan::prepare(&config, Action::Repair, &exe, &[]).unwrap();
+    assert!(repair.changes().added.is_empty());
+    assert_eq!(
+        repair.changes().updated.len(),
+        current["hooks"].as_object().unwrap().len()
+    );
+    repair.apply(true).unwrap();
+    assert_eq!(read(&path), current);
+
+    // The short version can still be removed without a repair first.
+    fs::write(&path, serde_json::to_vec(&short).unwrap()).unwrap();
+    HookPlan::prepare(&config, Action::Uninstall, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    assert!(!fs::read_to_string(&path).unwrap().contains("klauvie-hook"));
+}
+
 fn wait(check: &mut HealthCheck) -> ConnectionHealth {
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
@@ -248,6 +292,52 @@ fn wait(check: &mut HealthCheck) -> ConnectionHealth {
         assert!(Instant::now() < deadline);
         thread::sleep(Duration::from_millis(2));
     }
+}
+
+/// A shorter time limit alone keeps a working installation connected. The repair stays an offer;
+/// anything else that differs still needs it.
+#[test]
+fn codex_hooks_with_only_the_short_limit_stay_healthy() {
+    let (root, _, exe) = fixture();
+    let config = Configuration::from_directory(Codex, Scope::User, root.path()).unwrap();
+    let path = config.hooks_path();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let current = read(&path);
+    let check = |document: &serde_json::Value| {
+        fs::write(&path, serde_json::to_vec(document).unwrap()).unwrap();
+        let mut check = HealthCheck::start(
+            config.clone(),
+            exe.clone(),
+            vec![],
+            None,
+            Duration::from_secs(2),
+            || ReceiverHealth::Authenticated,
+        )
+        .unwrap();
+        let status = wait(&mut check);
+        (status, check.poll().time_limit_outdated)
+    };
+    assert_eq!(check(&current), (ConnectionHealth::Configured, false));
+
+    let mut short = current.clone();
+    for groups in short["hooks"].as_object_mut().unwrap().values_mut() {
+        groups[0]["hooks"][0]["timeout"] = json!(2);
+    }
+    assert_eq!(check(&short), (ConnectionHealth::Configured, true));
+    assert_eq!(read(&path), short, "a check changes nothing");
+
+    let mut missing = short.clone();
+    missing["hooks"].as_object_mut().unwrap().remove("Stop");
+    assert_eq!(check(&missing), (ConnectionHealth::NeedsRepair, false));
+
+    let mut moved = short.clone();
+    let handler = &mut moved["hooks"]["Stop"][0]["hooks"][0];
+    let command = handler["command"].as_str().unwrap();
+    handler["command"] = json!(command.replace("klauvie-hook.exe", "old\\klauvie-hook.exe"));
+    assert_eq!(check(&moved), (ConnectionHealth::NeedsRepair, false));
 }
 
 #[test]
@@ -354,4 +444,71 @@ fn health_timeout_and_cancellation_do_not_block_other_checks() {
     slow.cancel();
     let _ = tx.send(());
     assert_eq!(slow.poll().status, ConnectionHealth::Unknown);
+}
+
+/// KL-014G.3 added `SubagentStart`, `SubagentStop`, `Interrupt` and `SessionEnd`. An install from
+/// before them needs repair, and the repair only adds groups: the existing Klauvie groups and the
+/// user's own hooks on the new events stay exactly as they were.
+#[test]
+fn repair_adds_the_lifecycle_events_next_to_existing_and_foreign_hooks() {
+    let (_root, config, exe) = fixture();
+    let path = config.hooks_path();
+    HookPlan::prepare(&config, Action::Install, &exe, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    let mut legacy = read(&path);
+    let new_events = ["SubagentStart", "SubagentStop", "Interrupt", "SessionEnd"];
+    let hooks = legacy["hooks"].as_object_mut().unwrap();
+    for event in new_events {
+        assert!(hooks.shift_remove(event).is_some(), "{event} installed");
+    }
+    let foreign = json!([{"hooks":[{"type":"command","command":"users-own-session-end"}]}]);
+    hooks.insert("SessionEnd".into(), foreign.clone());
+    hooks.insert(
+        "SessionStart".into(),
+        json!([{"hooks":[{"type":"command","command":"users-own-start"}]}]),
+    );
+    let legacy_bytes = serde_json::to_vec_pretty(&legacy).unwrap();
+    fs::write(&path, &legacy_bytes).unwrap();
+
+    let repair = HookPlan::prepare(&config, Action::Repair, &exe, &[]).unwrap();
+    assert!(repair.changes_file() && repair.keeps_backup());
+    assert_eq!(repair.changes().added, new_events);
+    assert!(repair.changes().updated.is_empty() && repair.changes().removed.is_empty());
+    let Change::Updated {
+        backup: Some(backup),
+    } = repair.apply(true).unwrap()
+    else {
+        panic!("missing backup");
+    };
+    assert_eq!(fs::read(backup).unwrap(), legacy_bytes);
+    let repaired = read(&path);
+    for (event, groups) in legacy["hooks"].as_object().unwrap() {
+        let now = repaired["hooks"][event].as_array().unwrap();
+        // Every group that was there is still there, unchanged and in its place.
+        assert_eq!(
+            &now[..groups.as_array().unwrap().len()],
+            groups.as_array().unwrap()
+        );
+    }
+    assert_eq!(repaired["hooks"]["SessionEnd"][0], foreign[0]);
+    assert_eq!(repaired["hooks"]["SessionEnd"].as_array().unwrap().len(), 2);
+    for event in new_events {
+        let groups = repaired["hooks"][event].as_array().unwrap();
+        assert_eq!(
+            groups.last().unwrap(),
+            &repaired["hooks"]["Stop"].as_array().unwrap()[0],
+            "{event} uses the same managed group"
+        );
+    }
+    assert!(
+        repaired["hooks"]["SessionStart"].as_array().unwrap().len() == 1,
+        "Klauvie adds no SessionStart hook"
+    );
+    assert!(
+        !HookPlan::prepare(&config, Action::Repair, &exe, &[])
+            .unwrap()
+            .changes_file()
+    );
 }

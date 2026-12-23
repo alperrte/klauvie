@@ -61,3 +61,15 @@ coverage/
 # Playwright
 test-results/
 playwright-report/
+
+# KL-014G: ElevenLabs Vie voice. Local development and testing only;
+# not tracked, not public, not distributed until licence is verified.
+/apps/desktop/src/assets/vie/voice-local/
+
+# KL-014G.3: rejected Chatterbox voice clips. Removed from history; never add them back.
+/assets/vie/audio/voice/tr/
+/assets/vie/audio/voice/en/
+
+# Python bytecode
+__pycache__/
+*.pyc

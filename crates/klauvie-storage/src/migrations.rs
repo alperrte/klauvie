@@ -17,6 +17,15 @@ const V3: &str = include_str!("../migrations/003_history_indexes.sql");
 const V4: &str = include_str!("../migrations/004_panel_trust.sql");
 const V5: &str = include_str!("../migrations/005_session_attention_turns.sql");
 const V6: &str = include_str!("../migrations/006_notification_content.sql");
+const V7: &str = include_str!("../migrations/007_session_agents.sql");
+const V8: &str = include_str!("../migrations/008_session_labels.sql");
+const V9: &str = include_str!("../migrations/009_usage_limits.sql");
+const V10: &str = include_str!("../migrations/010_ends_without_a_session.sql");
+const V11: &str = include_str!("../migrations/011_claude_account_limits.sql");
+/// The sessions whose main turn was interrupted. Their row in `sessions` says 0 (unknown): its CHECK
+/// predates this state, and rebuilding that table would touch every table that refers to it.
+/// (Kept here, not in the file: `verify_schema` compares statements that start with `CREATE`.)
+const V12: &str = include_str!("../migrations/012_session_stops.sql");
 const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V1,
@@ -41,6 +50,31 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V6,
         verify: verify_v6,
+    },
+    Migration {
+        sql: V7,
+        verify: verify_v7,
+    },
+    Migration {
+        sql: V8,
+        verify: verify_v8,
+    },
+    Migration {
+        sql: V9,
+        verify: verify_v9,
+    },
+    // Removes rows only, so the schema to verify is still the one of version 9.
+    Migration {
+        sql: V10,
+        verify: verify_v9,
+    },
+    Migration {
+        sql: V11,
+        verify: verify_v11,
+    },
+    Migration {
+        sql: V12,
+        verify: verify_v12,
     },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -175,6 +209,41 @@ fn verify_v5(connection: &Connection) -> Result<()> {
 
 fn verify_v6(connection: &Connection) -> Result<()> {
     verify_schema(connection, &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}"))
+}
+
+fn verify_v7(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}"),
+    )
+}
+
+fn verify_v8(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}"),
+    )
+}
+
+fn verify_v9(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}"),
+    )
+}
+
+fn verify_v11(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}\n{V11}"),
+    )
+}
+
+fn verify_v12(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}\n{V11}\n{V12}"),
+    )
 }
 
 fn verify_schema(connection: &Connection, sql: &str) -> Result<()> {

@@ -15,6 +15,7 @@ mod privacy;
 mod sessions;
 mod settings;
 mod trust;
+mod usage;
 mod values;
 
 pub use backups::{
@@ -33,7 +34,7 @@ pub use history::{
     OverviewSession, ProjectCount, ReadFilter, Sections, SessionCount, SessionCursor,
     SessionNotifications, StatusCounts,
 };
-pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep};
+pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep, ForgetScope};
 pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};
 pub use migrations::SCHEMA_VERSION;
 pub use notifications::{
@@ -42,3 +43,4 @@ pub use notifications::{
 pub use sessions::LastKnownSession;
 pub use settings::RetentionDays;
 pub use trust::{MAX_PANEL_TRUST, PanelTrustRecord};
+pub use usage::{MAX_USAGE_ACCOUNTS, RaisedUsageNotice, StoredUsageWindow, UsageRecord};

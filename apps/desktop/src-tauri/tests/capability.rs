@@ -28,22 +28,33 @@ fn main_capability_matches_snapshot() {
             "allow-health",
             "allow-mark-read",
             "allow-dismiss",
+            "allow-rename-session",
+            "allow-hide-session",
+            "allow-forget-sessions",
+            "allow-retention",
+            "allow-set-retention",
+            "allow-usage-limits",
+            "allow-set-usage-notices",
+            "allow-set-claude-limits",
             "allow-notification-center",
             "allow-change-notifications",
             "allow-acknowledge-pending-summary",
             "allow-retry-runtime",
             "allow-open-workspace-folder",
+            "allow-open-session",
             "allow-panel-trust",
             "allow-check-panel-trust",
             "allow-approve-panel-trust",
             "allow-revoke-panel-trust",
+            "allow-plan-provider-setup",
+            "allow-apply-provider-setup",
             "allow-set-tray-language"
         ])
     );
     assert!(capability.get("remote").is_none(), "no remote origins");
 }
 
-/// The popup window gets four popup commands and event listening, nothing of the main window's
+/// The popup window gets five popup commands and event listening, nothing of the main window's
 /// IPC (KL-012). Changing this list must change this test.
 #[test]
 fn popup_capability_matches_snapshot() {
@@ -58,7 +69,8 @@ fn popup_capability_matches_snapshot() {
             "allow-popup-current",
             "allow-popup-open",
             "allow-popup-close",
-            "allow-popup-hold"
+            "allow-popup-hold",
+            "allow-popup-settled"
         ])
     );
     assert!(capability.get("remote").is_none(), "no remote origins");

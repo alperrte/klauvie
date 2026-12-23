@@ -122,6 +122,11 @@ fn classifies_documented_event_names_per_provider() {
             HookKind::Interrupt,
         ),
         (
+            Claude,
+            r#""hook_event_name":"Interrupt","source":"user","reason":"stop""#,
+            HookKind::Interrupt,
+        ),
+        (
             Codex,
             r#""hook_event_name":"PostModelRequest""#,
             HookKind::PostModelRequest,
@@ -314,22 +319,58 @@ fn codex_permission_and_question_are_distinct_attention() {
 }
 
 #[test]
-fn codex_subagent_events_never_look_like_the_main_session_ending() {
-    use klauvie_domain::EventKind;
-    for name in ["SubagentStart", "SubagentStop"] {
-        let event = codex(&format!(
-            r#"{{"hook_event_name":"{name}","session_id":"s","turn_id":"t","agent_id":"a","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}}"#
-        ));
-        let encoded = klauvie_adapters::encode_observation(&event).unwrap();
-        assert!(!String::from_utf8_lossy(&encoded).contains("SYNTHETIC_CONTENT_MARKER"));
-        let kind = normalized(event).kind;
-        assert_eq!(kind, EventKind::Unknown);
-        assert_ne!(kind, EventKind::Stop);
+fn subagent_events_name_their_agent_and_never_look_like_the_main_session_ending() {
+    use klauvie_domain::{Activity, ActivityCategory, EventKind};
+    for provider in [Claude, Codex] {
+        for (name, expected) in [
+            (
+                "SubagentStart",
+                EventKind::Activity(Activity {
+                    category: ActivityCategory::ToolActivity,
+                    tool_name: None,
+                }),
+            ),
+            ("SubagentStop", EventKind::Stop),
+        ] {
+            let body = format!(
+                r#"{{"hook_event_name":"{name}","session_id":"s","turn_id":"t","agent_id":"a","agent_type":"Explore","last_assistant_message":"SYNTHETIC_CONTENT_MARKER","agent_transcript_path":"C:/SYNTHETIC_CONTENT_MARKER"}}"#
+            );
+            let event = parse_hook(provider, body.as_bytes()).unwrap();
+            let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+            assert!(!String::from_utf8_lossy(&encoded).contains("SYNTHETIC_CONTENT_MARKER"));
+            let decoded = klauvie_adapters::decode_observation(&encoded).unwrap();
+            let event = normalized(decoded);
+            assert_eq!(event.kind, expected, "{provider:?} {name}");
+            let within = event.agents.within.expect("the agent is named");
+            assert_eq!(within.id.as_str(), "a");
+            assert_eq!(
+                within.name.as_ref().map(|name| name.as_str()),
+                Some("Explore")
+            );
+            // Without an agent the event says nothing, least of all that the turn ended.
+            let anonymous = parse_hook(
+                provider,
+                format!(r#"{{"hook_event_name":"{name}","session_id":"s"}}"#).as_bytes(),
+            )
+            .unwrap();
+            assert_eq!(normalized(anonymous).kind, EventKind::Unknown);
+        }
+        let interrupt = parse_hook(
+            provider,
+            br#"{"hook_event_name":"Interrupt","session_id":"s","source":"user","reason":"stop"}"#,
+        )
+        .unwrap();
+        assert_eq!(normalized(interrupt).kind, EventKind::Interrupted);
+        // An interrupt that names an agent is not the main turn's: it says nothing.
+        let inside = parse_hook(
+            provider,
+            br#"{"hook_event_name":"Interrupt","session_id":"s","agent_id":"a"}"#,
+        )
+        .unwrap();
+        assert_eq!(normalized(inside).kind, EventKind::Unknown);
     }
     for invalid in [
-        br#"{"provider":"Claude","kind":"SubagentStart"}"#.as_slice(),
-        br#"{"provider":"Claude","kind":"SubagentStop"}"#,
-        br#"{"provider":"Claude","kind":{"PreToolUse":"RequestUserInput"}}"#,
+        br#"{"provider":"Claude","kind":{"PreToolUse":"RequestUserInput"}}"#.as_slice(),
         br#"{"provider":"Codex","kind":{"PermissionRequest":"AskUserQuestion"}}"#,
     ] {
         assert_eq!(
@@ -337,4 +378,107 @@ fn codex_subagent_events_never_look_like_the_main_session_ending() {
             Err(ParseError::InvalidPayload)
         );
     }
+}
+
+#[test]
+fn claude_stop_reports_running_subagents_without_their_text() {
+    let event = parse_hook(
+        Claude,
+        include_bytes!("fixtures/claude-stop-background.json"),
+    )
+    .unwrap();
+    assert_eq!(event.kind, HookKind::Stop);
+    let background = event.agents.background.as_ref().unwrap();
+    assert_eq!(background.len(), 1);
+    assert_eq!(background[0].id.as_str(), "task-agent-1");
+    assert_eq!(background[0].name.as_ref().unwrap().as_str(), "Explore");
+    assert_eq!(event.agents.within, None);
+    assert!(!format!("{event:?}").contains("SYNTHETIC_CONTENT_MARKER"));
+    let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+    assert!(
+        !String::from_utf8(encoded.clone())
+            .unwrap()
+            .contains("SYNTHETIC_CONTENT_MARKER")
+    );
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
+}
+
+#[test]
+fn stops_without_a_task_registry_report_unknown_coverage() {
+    let claude = parse_hook(Claude, br#"{"hook_event_name":"Stop","session_id":"s"}"#).unwrap();
+    assert_eq!(claude.agents.background, None);
+    let empty = parse_hook(
+        Claude,
+        br#"{"hook_event_name":"Stop","session_id":"s","background_tasks":[],"session_crons":[{"id":"c"}]}"#,
+    )
+    .unwrap();
+    assert_eq!(empty.agents.background, Some(Vec::new()));
+    // Codex documents no in-flight list; a field of that name is not read.
+    let codex = parse_hook(
+        Codex,
+        br#"{"hook_event_name":"Stop","session_id":"s","background_tasks":[]}"#,
+    )
+    .unwrap();
+    assert_eq!(codex.agents.background, None);
+    // An unexpected shape loses only the field, never the event.
+    let odd = parse_hook(
+        Claude,
+        br#"{"hook_event_name":"Stop","session_id":"s","background_tasks":{"x":1},"agent_id":7}"#,
+    )
+    .unwrap();
+    assert_eq!(odd.kind, HookKind::Stop);
+    assert_eq!(odd.agents, Default::default());
+}
+
+#[test]
+fn hooks_inside_a_subagent_name_it_and_reach_the_wire() {
+    let event = parse_hook(
+        Claude,
+        br#"{"hook_event_name":"PostToolUse","session_id":"s","tool_name":"Write","agent_id":"agent-7","agent_type":"code-reviewer"}"#,
+    )
+    .unwrap();
+    let within = event.agents.within.as_ref().unwrap();
+    assert_eq!(within.id.as_str(), "agent-7");
+    assert_eq!(within.name.as_ref().unwrap().as_str(), "code-reviewer");
+    let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
+}
+
+#[test]
+fn the_wire_rejects_invalid_or_oversized_agent_lists() {
+    let too_many: Vec<String> = (0..9)
+        .map(|i| format!(r#"{{"id":"a{i}","kind":"Subagent"}}"#))
+        .collect();
+    for invalid in [
+        r#"{"provider":"Claude","session_id":"s","workspace":null,"configuration":null,"kind":"Stop","agent":{"id":" ","kind":"Subagent"}}"#.to_owned(),
+        r#"{"provider":"Claude","session_id":"s","workspace":null,"configuration":null,"kind":"Stop","agent":{"id":"a","kind":"Subagent","name":"bad;name"}}"#.to_owned(),
+        r#"{"provider":"Claude","session_id":"s","workspace":null,"configuration":null,"kind":"Stop","agent":{"id":"a","kind":"Shell"}}"#.to_owned(),
+        format!(
+            r#"{{"provider":"Claude","session_id":"s","workspace":null,"configuration":null,"kind":"Stop","background":[{}]}}"#,
+            too_many.join(",")
+        ),
+    ] {
+        assert_eq!(
+            klauvie_adapters::decode_observation(invalid.as_bytes()),
+            Err(ParseError::InvalidPayload),
+            "{invalid}"
+        );
+    }
+}
+
+#[test]
+fn a_codex_stop_inside_a_subagent_is_never_the_main_finish() {
+    // Codex subagent hooks carry the parent session id, so only `agent_id` tells them apart.
+    let event = parse_hook(
+        Codex,
+        br#"{"hook_event_name":"Stop","session_id":"parent","turn_id":"t","agent_id":"worker-1","agent_type":"explorer"}"#,
+    )
+    .unwrap();
+    assert_eq!(event.session_id.as_ref().unwrap().as_str(), "parent");
+    assert_eq!(
+        event.agents.within.as_ref().unwrap().id.as_str(),
+        "worker-1"
+    );
+    // Codex reports no task registry, so coverage stays unknown rather than "nothing running".
+    assert_eq!(event.agents.background, None);
 }

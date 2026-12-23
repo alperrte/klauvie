@@ -2,16 +2,17 @@
 //! to the front end is a typed `AppError` without paths or payloads.
 
 use klauvie_app::{
-    AppError, DashboardBackend, FolderOpener, RuntimeService,
+    AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener,
     dto::{
-        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, HealthView,
-        MutationOutcome, NotificationChange, NotificationList, PopupView, ProviderFilter, Receipt,
-        SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
+        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
+        HealthView, MutationOutcome, NotificationChange, NotificationList, PopupId, PopupView,
+        ProviderFilter, Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef,
+        SetupKind, SetupPlanView, TrustApproval, TrustView, UsageView,
     },
 };
-use tauri::{AppHandle, Emitter, State, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
-use crate::popup::POPUP_OPEN_EVENT;
+use crate::popup::{self, POPUP_OPEN_EVENT};
 use crate::tray::{TrayItems, TrayLanguage};
 use crate::window;
 
@@ -76,6 +77,66 @@ pub async fn dismiss(service: Service<'_>, receipt: Receipt) -> Result<MutationO
     service.dismiss(receipt).await
 }
 
+/// The user's own name for a session; `None` or blank text removes it. Validated in Rust.
+#[tauri::command]
+pub async fn rename_session(
+    service: Service<'_>,
+    session: SessionRef,
+    name: Option<String>,
+) -> Result<MutationOutcome, AppError> {
+    service.rename_session(session, name).await
+}
+
+/// Hides a session from the dashboard without deleting anything; its next event shows it again.
+#[tauri::command]
+pub async fn hide_session(
+    service: Service<'_>,
+    session: SessionRef,
+) -> Result<MutationOutcome, AppError> {
+    service.hide_session(session).await
+}
+
+/// Permanently deletes one finished session or the whole finished history. Open sessions are
+/// never touched.
+#[tauri::command]
+pub async fn forget_sessions(
+    service: Service<'_>,
+    target: ForgetTarget,
+) -> Result<ChangeOutcome, AppError> {
+    service.forget_sessions(target).await
+}
+
+/// How long finished history is kept.
+#[tauri::command]
+pub async fn retention(service: Service<'_>) -> Result<Retention, AppError> {
+    service.retention().await
+}
+
+/// Keeps finished history 7 or 30 days.
+#[tauri::command]
+pub async fn set_retention(service: Service<'_>, retention: Retention) -> Result<(), AppError> {
+    service.set_retention(retention).await
+}
+
+/// The last known plan limits. Reads what is stored; it never asks a provider.
+#[tauri::command]
+pub async fn usage_limits(service: Service<'_>) -> Result<UsageView, AppError> {
+    service.usage().await
+}
+
+/// Turns the notices about limits that run low on or off.
+#[tauri::command]
+pub async fn set_usage_notices(service: Service<'_>, enabled: bool) -> Result<(), AppError> {
+    service.set_usage_notices(enabled).await
+}
+
+/// Lets Klauvie ask the user's Claude account for its plan limits, or stops it. Needs an
+/// approved Claude connection.
+#[tauri::command]
+pub async fn set_claude_limits(service: Service<'_>, enabled: bool) -> Result<TrustView, AppError> {
+    service.set_claude_limits(enabled).await
+}
+
 /// A window of the notification history with filters. The UI sends a project name, never a path.
 #[tauri::command]
 pub async fn notification_center(
@@ -119,6 +180,20 @@ pub async fn open_workspace_folder(
         .map_err(|reason| AppError::Folder { reason })
 }
 
+/// Asks VS Code windows, so it runs on a thread that may wait. `SessionOpener` allows one at
+/// a time.
+#[tauri::command]
+pub async fn open_session(
+    app: AppHandle,
+    service: Service<'_>,
+    session: SessionRef,
+) -> Result<(), AppError> {
+    let target = service.session_target(session).await?;
+    tauri::async_runtime::spawn_blocking(move || app.state::<SessionOpener>().show(&target))
+        .await
+        .map_err(|_| AppError::Internal)?
+}
+
 #[tauri::command]
 pub async fn panel_trust(service: Service<'_>) -> Result<TrustView, AppError> {
     service.trust().await
@@ -148,6 +223,25 @@ pub async fn revoke_panel_trust(
     service.revoke_trust(configuration).await
 }
 
+/// Says what a change to a provider's settings file would do. Writes nothing.
+#[tauri::command]
+pub async fn plan_provider_setup(
+    service: Service<'_>,
+    configuration: ConfigurationRef,
+    kind: SetupKind,
+) -> Result<SetupPlanView, AppError> {
+    service.plan_setup(configuration, kind).await
+}
+
+/// Applies the plan the user confirmed. The UI names the plan, never a file or its contents.
+#[tauri::command]
+pub async fn apply_provider_setup(
+    service: Service<'_>,
+    plan_id: u32,
+) -> Result<TrustView, AppError> {
+    service.apply_setup(plan_id).await
+}
+
 /// The popup that is showing now, or null. The popup page asks once when it starts.
 #[tauri::command]
 pub async fn popup_current(service: Service<'_>) -> Result<Option<PopupView>, AppError> {
@@ -155,34 +249,38 @@ pub async fn popup_current(service: Service<'_>) -> Result<Option<PopupView>, Ap
 }
 
 /// The user opens the visible popup: it closes, the main window comes forward and is told
-/// which notification to show. That one notification is marked read (the popup layer does it
+/// which notification or limit it was. A notification is marked read (the popup layer does it
 /// in the service); closing or timing out a popup never does.
 #[tauri::command]
 pub async fn popup_open(
     app: AppHandle<Wry>,
     service: Service<'_>,
-    receipt: Receipt,
+    id: PopupId,
 ) -> Result<(), AppError> {
-    service.popup_open(receipt).await?;
+    service.popup_open(id).await?;
     window::show_main_or_log(&app);
-    app.emit_to(window::MAIN_WINDOW, POPUP_OPEN_EVENT, receipt.to_string())
+    app.emit_to(window::MAIN_WINDOW, POPUP_OPEN_EVENT, id)
         .map_err(|_| AppError::Internal)
 }
 
 /// The user closes the visible popup. The notification stays unread and in the centre.
 #[tauri::command]
-pub async fn popup_close(service: Service<'_>, receipt: Receipt) -> Result<(), AppError> {
-    service.popup_close(receipt).await
+pub async fn popup_close(service: Service<'_>, id: PopupId) -> Result<(), AppError> {
+    service.popup_close(id).await
 }
 
 /// The pointer is over the popup (`true`) or left it: its timer pauses and restarts.
 #[tauri::command]
-pub async fn popup_hold(
-    service: Service<'_>,
-    receipt: Receipt,
-    held: bool,
-) -> Result<(), AppError> {
-    service.popup_hold(receipt, held).await
+pub async fn popup_hold(service: Service<'_>, id: PopupId, held: bool) -> Result<(), AppError> {
+    service.popup_hold(id, held).await
+}
+
+/// Vie has arrived next to the popup (`true`) or is flying in (`false`). Only the popup window's
+/// shape follows: once she has arrived, its empty transparent area lets clicks through to the
+/// desktop. Changes no popup, notification or session state.
+#[tauri::command]
+pub fn popup_settled(app: AppHandle<Wry>, settled: bool) {
+    popup::settle(&app, settled);
 }
 
 /// Switches the tray menu language. The front end sends `"en"` or `"tr"`; any other value is

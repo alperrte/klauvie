@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { expectNoAxeViolations } from '../../test/axe';
 import { Drawer, DrawerLayout } from './Drawer';
@@ -107,6 +107,105 @@ describe('Drawer', () => {
     const user = userEvent.setup();
     const { container } = render(<Harness />);
     await user.click(screen.getByRole('button', { name: 'klauvie aç' }));
+    await expectNoAxeViolations(container);
+  });
+});
+
+describe('Drawer entrance', () => {
+  it('comes from the side by default and drops down when asked (the centre, under the bell)', () => {
+    const { rerender } = render(
+      <Drawer open onClose={() => {}} title="Panel">
+        içerik
+      </Drawer>,
+    );
+    expect(screen.getByRole('complementary', { name: 'Panel' })).toHaveAttribute(
+      'data-enter',
+      'side',
+    );
+    rerender(
+      <Drawer open onClose={() => {}} title="Panel" enter="down">
+        içerik
+      </Drawer>,
+    );
+    expect(screen.getByRole('complementary', { name: 'Panel' })).toHaveAttribute(
+      'data-enter',
+      'down',
+    );
+  });
+});
+
+describe('Drawer resize', () => {
+  const KEY = 'test.drawerWidth';
+  const resizable = () =>
+    render(
+      <Drawer
+        open
+        onClose={() => {}}
+        title="Bildirimler"
+        sessionKey="history"
+        resize={{ storageKey: KEY, label: 'Paneli boyutlandır' }}
+      >
+        <p>içerik</p>
+      </Drawer>,
+    );
+  afterEach(() => window.localStorage.clear());
+
+  it('has no handle unless asked', () => {
+    render(
+      <Drawer open onClose={() => {}} title="x" sessionKey="x">
+        <p>içerik</p>
+      </Drawer>,
+    );
+    expect(screen.queryByRole('separator')).not.toBeInTheDocument();
+  });
+
+  it('is a focusable vertical separator that resizes from the keyboard and keeps the width', async () => {
+    const user = userEvent.setup();
+    const { unmount } = resizable();
+    const handle = screen.getByRole('separator', { name: 'Paneli boyutlandır' });
+    expect(handle).toHaveAttribute('aria-orientation', 'vertical');
+    expect(handle).toHaveAttribute('aria-valuenow', '400');
+    expect(handle).toHaveAttribute('aria-valuemin', '360');
+    expect(handle).toHaveAttribute('aria-valuemax', '720');
+    handle.focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(handle).toHaveAttribute('aria-valuenow', '416');
+    expect(screen.getByRole('complementary')).toHaveStyle({ width: '416px' });
+    await user.keyboard('{End}');
+    expect(handle).toHaveAttribute('aria-valuenow', '720');
+    await user.keyboard('{Home}');
+    expect(handle).toHaveAttribute('aria-valuenow', '360');
+    await user.keyboard('{ArrowRight}');
+    expect(handle).toHaveAttribute('aria-valuenow', '360');
+    expect(window.localStorage.getItem(KEY)).toBe('360');
+    unmount();
+    resizable();
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '360');
+  });
+
+  it('follows a drag of the left edge, within bounds, and stores only the final width', () => {
+    resizable();
+    const handle = screen.getByRole('separator');
+    fireEvent.pointerDown(handle, { button: 0, pointerId: 1, clientX: 500 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 450 });
+    expect(handle).toHaveAttribute('aria-valuenow', '450');
+    expect(window.localStorage.getItem(KEY)).toBeNull();
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: -2000 });
+    expect(handle).toHaveAttribute('aria-valuenow', '720');
+    fireEvent.pointerUp(handle, { pointerId: 1, clientX: -2000 });
+    expect(window.localStorage.getItem(KEY)).toBe('720');
+    fireEvent.pointerMove(handle, { pointerId: 1, clientX: 900 });
+    expect(handle).toHaveAttribute('aria-valuenow', '720');
+  });
+
+  it('ignores a stored width that is not a plain number', () => {
+    window.localStorage.setItem(KEY, '1e9');
+    resizable();
+    expect(screen.getByRole('separator')).toHaveAttribute('aria-valuenow', '400');
+  });
+
+  it('has no axe violations with the handle', async () => {
+    const { container } = resizable();
     await expectNoAxeViolations(container);
   });
 });

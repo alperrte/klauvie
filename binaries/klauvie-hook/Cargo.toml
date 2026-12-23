@@ -14,6 +14,8 @@ klauvie-ipc = { path = "../../crates/klauvie-ipc" }
 
 [dev-dependencies]
 klauvie-core = { path = "../../crates/klauvie-core" }
+# The delivery tests run this crate's own hook binary; both sides use the test IPC namespace.
+klauvie-ipc = { path = "../../crates/klauvie-ipc", features = ["isolated-tests"] }
 klauvie-integrations = { path = "../../crates/klauvie-integrations" }
 
 [target.'cfg(windows)'.dev-dependencies]

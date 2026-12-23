@@ -30,6 +30,8 @@
       "directory": "C:\\work\\repo\\.codex",
       "health": "notChecked",
       "providerReviewMayBeRequired": true,
+      "receiverAuthenticated": false,
+      "timeLimitOutdated": false,
       "capabilities": [
         {
           "capability": "stop",
@@ -37,8 +39,10 @@
           "cli": false
         }
       ],
-      "trusted": false
+      "trusted": false,
+      "statusLine": "notInstalled"
     }
   ],
+  "claudeLimits": true,
   "loadFailed": false
 }

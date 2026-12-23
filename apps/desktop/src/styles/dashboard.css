@@ -4,23 +4,120 @@
  */
 
 /* ---------- Vie's desk ---------- */
+/* KL-014G.1: Vie stands on a floor at the desk's left. --desk-vie-h sets Vie's size (the model is
+   framed to about 92% of it, see deskFraming). --desk-room is open floor on the left and
+   --desk-reach the room between Vie and the bubble: Easter eggs measure their boxes against
+   both and play mirrored when one side is short (deskDirector.fits). On a wide desk the room
+   also keeps the group from sitting hard against the left edge. The reach clears E11's flight
+   and the cat's run (about 0.9 m right of Vie's root) plus a tilted note's corner. Vie stands
+   22px above the desk's floor line so E02's fall (0.3 m below the root) stays on the stage.
+   The room never drops below 24px: Vie's arms reach about 20px past the square on each side and
+   the stage ends at the desk's edge, so a narrow desk (drawer open, small window) would cut one. */
 .desk {
+  --desk-vie-w: 132px;
+  --desk-vie-h: 150px;
+  --desk-reach: 68px;
+  /* The group (Vie, reach and the note row or bubble, whichever is wider) is centred on a wide
+     desk; --desk-n and --desk-more mirror the notes shown (data-notes, data-more) at --note-max.
+     Centring only takes over once it passes the 220px room, so narrow desks (an overlay drawer
+     covers their right side) keep the group on the left. */
+  --desk-n: 1;
+  --desk-more: 0px;
+  --desk-group: calc(
+    var(--desk-vie-w) + var(--desk-reach) +
+      max(360px, var(--desk-n) * 184px + (var(--desk-n) - 1) * 14px + var(--desk-more))
+  );
+  --desk-room: max(
+    clamp(24px, calc(100% - 760px), 220px),
+    min(calc((100% - var(--desk-group)) / 2), calc(100% - 760px))
+  );
+  /* The desk's layers (stage 0, Vie/notes 1) are its own; the desk as a whole sits above the
+     session list (whose card actions use 1–2) so a note's preview hanging over the list stays on
+     top and can take the pointer. Drawers and menus (20+) stay above the desk. */
+  position: relative;
+  z-index: 3;
   display: grid;
-  grid-template-columns: 124px minmax(0, 1fr);
+  grid-template-columns: var(--desk-room) var(--desk-vie-w) minmax(0, 1fr);
+  align-content: end;
   align-items: end;
-  column-gap: 16px;
+  column-gap: 0;
   padding: 6px 0 22px;
 }
+.desk:has(.desk-notes[data-notes='2']) {
+  --desk-n: 2;
+}
+.desk:has(.desk-notes[data-notes='3']) {
+  --desk-n: 3;
+}
+.desk:has(.desk-notes[data-more]) {
+  --desk-more: 84px;
+}
+.desk > .desk-say,
+.desk > .desk-notes {
+  grid-column: 3;
+  margin-left: var(--desk-reach);
+}
+/* KL-014G: the 3D Vie draws on a stage that covers the desk and never takes the pointer. The
+   square .desk-vie is where Vie stands, the hit area for clicks, drags and pets, and holds the
+   still image while the model loads or when 3D is off. Text and notes paint above the stage. */
+.desk-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.desk-stage canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
 .desk-vie {
+  position: relative;
+  z-index: 1;
+  grid-column: 2;
   grid-row: 1 / span 2;
   align-self: end;
-  width: 124px;
-  margin-bottom: 2px;
+  width: var(--desk-vie-w);
+  height: var(--desk-vie-h);
+  margin-bottom: 22px;
   user-select: none;
+  touch-action: none;
 }
+.desk-vie img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: bottom;
+}
+.desk-vie[data-dragging] {
+  cursor: grabbing;
+}
+/* Vie's speech bubble: the sentence is said to the user, its tail points down-left at Vie's head. */
 .desk-say {
-  align-self: start;
-  padding-top: 4px;
+  position: relative;
+  z-index: 1;
+  align-self: end;
+  justify-self: start;
+  max-width: 100%;
+  padding: 10px 14px 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+}
+.desk-say::before {
+  content: '';
+  position: absolute;
+  bottom: 12px;
+  left: -9px;
+  width: 16px;
+  height: 12px;
+  border-bottom: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-bottom-left-radius: 3px;
+  background: var(--surface);
+  transform: skewY(24deg) rotate(18deg);
+  transform-origin: right bottom;
 }
 .desk-say h2 {
   font-size: var(--font-size-section-title);
@@ -37,33 +134,78 @@
   color: var(--text-primary);
   font-weight: 600;
 }
+/* KL-014G.1 §6: the notes on the desk are one size and hang from one line. Every note gets the
+   same width: the row's room shared by the notes shown (data-notes) after the "+N" mark
+   (data-more), kept between --note-min and --note-max. Below --note-min a note wraps onto a new
+   row at the same width instead of shrinking. Notes in a row stretch to the tallest one and their
+   status line sits on the bottom edge. Long text is clamped; the detail panel holds all of it. */
 .desk-notes {
+  --note-min: 148px;
+  --note-max: 184px;
+  --note-gap: 14px;
+  --notes: 1;
+  --more-room: 0px;
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 18px 14px;
+  align-items: stretch;
+  gap: 18px var(--note-gap);
   min-width: 0;
   margin: 0;
   padding: 18px 0 0;
   list-style: none;
 }
-/* A note never gets narrower than its text needs: when the detail panel narrows the desk, notes
-   wrap onto a second row instead of shrinking. */
+.desk-notes[data-notes='2'] {
+  --notes: 2;
+}
+.desk-notes[data-notes='3'] {
+  --notes: 3;
+}
+.desk-notes[data-more] {
+  --more-room: 84px;
+}
 .desk-notes > li {
-  flex: 1 1 148px;
-  min-width: 148px;
-  max-width: 184px;
+  flex: none;
+  width: clamp(
+    var(--note-min),
+    calc((100% - (var(--notes) - 1) * var(--note-gap) - var(--more-room)) / var(--notes)),
+    var(--note-max)
+  );
 }
 .desk-note {
   position: relative;
+  display: flex;
+  /* A new note settles onto the desk softly; reduced motion makes it appear at once (base.css). */
+  animation: desk-note-in 240ms var(--ease-out) both;
+}
+@keyframes desk-note-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 .desk-notes .paper-note {
+  display: flex;
+  flex-direction: column;
   width: 100%;
 }
+/* One line for the notes' tops: the hand-placed tilt stays, the drop goes. */
+.desk-notes .paper-tilt-1 {
+  --paper-drop: 0px;
+}
+.desk-notes .paper-says {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+.desk-notes .paper-foot {
+  margin-top: auto;
+}
 .desk-notes > li.desk-more {
-  flex: none;
-  min-width: 0;
-  max-width: none;
+  width: auto;
 }
 .desk-more {
   align-self: center;
@@ -72,25 +214,147 @@
   font-weight: 600;
   white-space: nowrap;
 }
-.desk-empty {
-  grid-template-columns: 72px minmax(0, 1fr);
-  align-items: center;
-  padding-bottom: 14px;
+/* Sky for E06: the bird flies up to 2.1 m above Vie's root (one metre is about 0.913 of
+   --desk-vie-h, so 1.92 of it) and the root sits about 0.23 of --desk-vie-h above the square's
+   bottom, which stands 22px above the desk's edge. Measured natively at 1280×800 (KL-014G.1):
+   the old 1.945 + 46px left the bird 7px short. Short windows skip it; the bird then waits. */
+@media (min-height: 760px) {
+  .desk {
+    min-height: calc(var(--desk-vie-h) * 2.15 + 30px);
+  }
 }
 .desk-empty .desk-vie {
   grid-row: auto;
-  align-self: center;
-  width: 72px;
 }
+/* With no notes the bubble sits by Vie's head instead of on the desk's floor. */
 .desk-empty .desk-say {
-  align-self: center;
-  padding-top: 0;
+  margin-bottom: calc(var(--desk-vie-h) * 0.62);
 }
 
-/* ---------- Segment bar and sections ---------- */
-.dash-segments {
-  margin-bottom: 4px;
+/* ---------- Plan limits (KL-014G.3) ---------- */
+.limits {
+  margin-top: 20px;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  container-type: inline-size;
 }
+.limits-grid {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+}
+.limits-provider {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  padding: 12px 16px 14px;
+}
+.limits-provider + .limits-provider {
+  border-left: 1px solid var(--divider);
+}
+.limits-title,
+.limits-gap {
+  margin: 0;
+}
+.limits-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-height: 20px;
+}
+.limits-name {
+  font-weight: 600;
+}
+.limits-account {
+  display: grid;
+  gap: 6px;
+}
+.limits-account + .limits-account {
+  margin-top: 8px;
+}
+.limits-read,
+.limits-gap,
+.limit-when {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+.limits-read {
+  margin-left: auto;
+}
+.limits-gap {
+  font-size: var(--font-size-sm);
+}
+/* On a line of its own, with its label under the text. */
+.limits-gap > button {
+  display: flex;
+  margin: 2px 0 0 -10px;
+}
+.limits-number {
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+}
+.limits-rows {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.limit {
+  --limit-tone: var(--text-secondary);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 4px;
+  font-size: var(--font-size-sm);
+}
+.limit[data-tone='low'] {
+  --limit-tone: var(--status-warning);
+}
+.limit[data-tone='critical'] {
+  --limit-tone: var(--status-error);
+}
+.limit-left {
+  margin-left: auto;
+  font-weight: 600;
+}
+.limit:is([data-tone='low'], [data-tone='critical']) .limit-left {
+  color: var(--limit-tone);
+}
+.limit-bar {
+  flex-basis: 100%;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+.limit-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--limit-tone);
+}
+/* One provider: its windows stand side by side instead of stretching across the page. */
+@container (min-width: 520px) {
+  .limits-provider:only-child .limits-rows {
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    column-gap: 24px;
+  }
+}
+@container (max-width: 519.98px) {
+  .limits-grid {
+    grid-auto-flow: row;
+  }
+  .limits-provider + .limits-provider {
+    border-top: 1px solid var(--divider);
+    border-left: 0;
+  }
+}
+
+/* ---------- Sections and project groups ---------- */
 .sec {
   margin-top: 20px;
 }
@@ -127,6 +391,60 @@
 .sec-more {
   margin-top: 8px;
 }
+.pgroups {
+  display: grid;
+  gap: 6px;
+}
+.pgroup-h {
+  margin: 0;
+  font: inherit;
+}
+.pgroup-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.pgroup-head:hover {
+  background: var(--sidebar);
+}
+.pgroup-head:focus-visible {
+  outline: 2px solid var(--status-review);
+  outline-offset: 2px;
+}
+.pgroup-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pgroup-head[aria-expanded='true'] .others-chevron {
+  transform: rotate(90deg);
+}
+.pgroup > div > .list {
+  margin-bottom: 8px;
+}
+
+/* ---------- Session history ---------- */
+.history-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
 
 /* ---------- Session card (§6) ---------- */
 .card {
@@ -159,8 +477,11 @@
   gap: 8px;
   min-width: 0;
 }
+/* The project comes first: a long session name takes only the room that is left. */
 .card-proj {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 65%;
   font-size: 15px;
   font-weight: 600;
 }
@@ -197,7 +518,7 @@
   font-style: italic;
 }
 .card-meta {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);
@@ -222,6 +543,46 @@
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
   font-weight: 500;
+}
+/* Running subagents: folded under the status line, above the title's click area. */
+.card-agents {
+  position: relative;
+  z-index: 1;
+  margin-top: 4px;
+}
+.card-agents-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 6px 0 2px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+.card-agents-toggle:hover {
+  background: var(--hover);
+  color: var(--text-primary);
+}
+.card-agents-toggle:focus-visible {
+  outline: 2px solid var(--status-review);
+  outline-offset: 2px;
+}
+.card-agents-toggle[aria-expanded='true'] .others-chevron {
+  transform: rotate(90deg);
+}
+.card-agents ul {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0;
+  padding: 0 0 0 22px;
+  list-style: none;
+  font-size: var(--font-size-sm);
+  overflow-wrap: anywhere;
 }
 .card-acts {
   position: relative;
@@ -307,6 +668,10 @@
 .others[aria-expanded='true'] .others-chevron {
   transform: rotate(90deg);
 }
+/* Inside a section the section already keeps the distance. */
+.pgroup-h > .others {
+  margin-top: 0;
+}
 
 /* ---------- Detail panel content (§11) ---------- */
 .dr-sub {
@@ -351,6 +716,25 @@
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
 }
+.stcard-agents {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.stcard-agents li {
+  max-width: 100%;
+  padding: 2px 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--sidebar);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ph {
   display: flex;
   align-items: center;
@@ -389,35 +773,6 @@
 .dr-empty {
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
-}
-.tech {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  height: 40px;
-  margin-top: 20px;
-  padding: 0 12px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: var(--surface);
-  color: var(--text-primary);
-  font: inherit;
-  font-weight: 600;
-  text-align: left;
-  cursor: pointer;
-}
-.tech:hover {
-  background: var(--hover);
-}
-.tech-hint {
-  margin-left: auto;
-  color: var(--text-secondary);
-  font-size: var(--font-size-xs);
-  font-weight: 500;
-}
-.tech[aria-expanded='true'] .others-chevron {
-  transform: rotate(90deg);
 }
 /* ---------- Notification content on a slip (KL-010): read-only, in paper ink ---------- */
 .ncontent {
@@ -535,10 +890,6 @@
   inset: -12px 0 auto;
   height: 12px;
 }
-.note-preview-end {
-  right: 0;
-  left: auto;
-}
 .note-preview .ncontent {
   margin: 0;
 }
@@ -575,11 +926,6 @@
   font-size: var(--font-size-sm);
   overflow-wrap: anywhere;
 }
-.tech-id {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
 .pacts {
   display: flex;
   gap: 8px;
@@ -610,24 +956,20 @@
 /* ---------- Narrow window ---------- */
 @media (max-width: 899.98px) {
   .desk {
-    grid-template-columns: 92px minmax(0, 1fr);
-    column-gap: 12px;
+    --desk-vie-w: 100px;
+    --desk-vie-h: 112px;
+    --desk-reach: 52px;
     padding-bottom: 16px;
-  }
-  .desk-vie {
-    width: 92px;
   }
   .desk-say h2 {
     font-size: 18px;
   }
   .desk-notes {
-    gap: 16px 12px;
+    --note-min: 140px;
+    --note-max: 168px;
+    --note-gap: 12px;
+    row-gap: 16px;
     padding-top: 14px;
-  }
-  .desk-notes > li {
-    flex-basis: 140px;
-    min-width: 140px;
-    max-width: 168px;
   }
   .desk-notes .paper-note {
     padding: 12px 11px 10px;

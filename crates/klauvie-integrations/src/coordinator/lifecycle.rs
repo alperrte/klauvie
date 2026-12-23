@@ -1,11 +1,12 @@
 use std::time::{Duration, Instant, SystemTime};
 
-use klauvie_domain::{ConfigurationId, Provider, SessionKey};
+use klauvie_domain::{ConfigurationId, Provider, SessionKey, SessionName};
 use klauvie_storage::{
     ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
-    Checkpoint, CleanupStep, DAILY_INTERVAL, NotificationCursor, NotificationHistoryFilter,
-    OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays, Sections, SessionCursor,
-    Storage, StorageError, StorageSize, VACUUM_PAGES, VacuumStep, WaitingNotification,
+    Checkpoint, CleanupStep, DAILY_INTERVAL, ForgetScope, NotificationCursor,
+    NotificationHistoryFilter, OverviewRequest, PanelTrustRecord, ProjectCount, RetentionDays,
+    Sections, SessionCursor, Storage, StorageError, StorageSize, UsageRecord, VACUUM_PAGES,
+    VacuumStep, WaitingNotification,
 };
 use tokio::sync::oneshot;
 
@@ -21,6 +22,8 @@ const RETRY_IDLE: Duration = Duration::from_secs(2);
 pub enum MaintenanceAction {
     Retention(SystemTime),
     SetRetention(RetentionDays),
+    /// Read-only: how many days finished history is kept.
+    ReadRetention,
     /// None starts a clear. Reuse the returned cursor while the returned step has more work.
     ClearActivity(Option<ActivityClear>),
     Backup(SystemTime),
@@ -54,6 +57,12 @@ pub enum MaintenanceAction {
     /// Read-only: which of these receipts (at most `MAX_WAITING_LOOKUP`) are still stored,
     /// unread and not dismissed, for the popup queue.
     WaitingNotifications(Vec<i64>),
+    /// Read-only: the last known limits of every account.
+    ReadUsage,
+    /// Whether new limit notices are raised. The limits themselves are kept either way.
+    SetUsageNotices(bool),
+    /// Whether the user's Claude account may be asked for its limits.
+    SetClaudeLimits(bool),
     /// One bounded, atomic step of a bulk change. Matching targets need `through` and are
     /// repeated until the outcome has no more work. Only notifications change: sessions,
     /// events, agent states, trust records and hook settings stay as they are.
@@ -69,6 +78,20 @@ pub enum MaintenanceAction {
         receipt: i64,
         at: SystemTime,
     },
+    /// Give a stored session the user's own name, or remove it with `None`. Provider
+    /// snapshots never overwrite it; the session number stays as it is.
+    RenameSession {
+        session: SessionKey,
+        name: Option<SessionName>,
+    },
+    /// Hide a stored session from the dashboard until it is seen again. Nothing is deleted.
+    HideSession {
+        session: SessionKey,
+    },
+    /// Delete finished history: one session, or (`None` starts it) the whole history list in
+    /// bounded chunks. Reuse the returned scope while the returned step has more work. A
+    /// session verified during this run is never deleted.
+    Forget(Option<ForgetScope>),
     /// Persist or remove one approval. Only `RuntimeHost::approve_panel_trust` and
     /// `RuntimeHost::revoke_panel_trust` can build the change; they also check consent,
     /// health and the capability contract and update the live trust list.
@@ -98,6 +121,7 @@ pub(crate) enum TrustChange {
 pub enum MaintenanceResult {
     Retention(CleanupStep),
     RetentionSet,
+    RetentionDays(RetentionDays),
     ActivityCleared {
         run: ActivityClear,
         step: CleanupStep,
@@ -113,9 +137,29 @@ pub enum MaintenanceResult {
     NotificationCenter(CenterSnapshot),
     NotificationProjects(Vec<ProjectCount>),
     WaitingNotifications(Vec<WaitingNotification>),
+    Usage(UsageOverview),
+    UsageNoticesSet,
+    ClaudeLimitsSet,
     NotificationsChanged(BulkOutcome),
+    /// False when the session is not stored.
+    SessionRenamed(bool),
+    /// False when the session is not stored.
+    SessionHidden(bool),
+    Forgotten {
+        scope: ForgetScope,
+        step: CleanupStep,
+    },
     /// False when a revoked approval was not stored.
     PanelTrustChanged(bool),
+}
+
+/// Stored limits and whether the user wants notices about them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UsageOverview {
+    pub revision: u64,
+    /// The most recently read account of each provider comes first.
+    pub accounts: Vec<UsageRecord>,
+    pub notices: bool,
 }
 
 pub type MaintenanceWait = oneshot::Receiver<Result<MaintenanceResult, PipelineError>>;
@@ -240,10 +284,15 @@ fn execute(
         &action,
         MaintenanceAction::Retention(_)
             | MaintenanceAction::SetRetention(_)
+            | MaintenanceAction::SetUsageNotices(_)
+            | MaintenanceAction::SetClaudeLimits(_)
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
             | MaintenanceAction::ChangeNotifications { .. }
+            | MaintenanceAction::RenameSession { .. }
+            | MaintenanceAction::HideSession { .. }
+            | MaintenanceAction::Forget(_)
             | MaintenanceAction::PanelTrust(_)
     );
     let kind = action.kind();
@@ -267,7 +316,9 @@ fn execute(
     }
     let deleted = match &result {
         Ok(
-            MaintenanceResult::Retention(step) | MaintenanceResult::ActivityCleared { step, .. },
+            MaintenanceResult::Retention(step)
+            | MaintenanceResult::ActivityCleared { step, .. }
+            | MaintenanceResult::Forgotten { step, .. },
         ) => Some(step),
         Err(error) => {
             state.status.last_maintenance_error = Some(error.clone());
@@ -318,6 +369,9 @@ fn perform(
         MaintenanceAction::SetRetention(retention) => {
             storage.transaction(|tx| tx.set_retention_days(retention))?;
             MaintenanceResult::RetentionSet
+        }
+        MaintenanceAction::ReadRetention => {
+            MaintenanceResult::RetentionDays(storage.retention_days()?)
         }
         MaintenanceAction::ClearActivity(run) => {
             let run = match run {
@@ -409,6 +463,19 @@ fn perform(
         MaintenanceAction::WaitingNotifications(receipts) => {
             MaintenanceResult::WaitingNotifications(storage.waiting_notifications(&receipts)?)
         }
+        MaintenanceAction::ReadUsage => MaintenanceResult::Usage(UsageOverview {
+            accounts: storage.usage()?,
+            notices: storage.usage_notices_enabled()?,
+            revision: *shared.revision.borrow(),
+        }),
+        MaintenanceAction::SetUsageNotices(enabled) => {
+            storage.transaction(|tx| tx.set_usage_notices(enabled))?;
+            MaintenanceResult::UsageNoticesSet
+        }
+        MaintenanceAction::SetClaudeLimits(enabled) => {
+            storage.transaction(|tx| tx.set_reads_claude_account(enabled))?;
+            MaintenanceResult::ClaudeLimitsSet
+        }
         MaintenanceAction::ChangeNotifications { action, target } => {
             MaintenanceResult::NotificationsChanged(storage.transaction(|tx| {
                 tx.change_notifications(action, &target, klauvie_storage::BULK_CHUNK)
@@ -420,6 +487,27 @@ fn perform(
         MaintenanceAction::Dismiss { receipt, at } => MaintenanceResult::NotificationChanged(
             storage.transaction(|tx| tx.dismiss_notification(receipt, at))?,
         ),
+        MaintenanceAction::RenameSession { session, name } => MaintenanceResult::SessionRenamed(
+            storage.transaction(|tx| tx.rename_session(&session, name.as_ref()))?,
+        ),
+        MaintenanceAction::HideSession { session } => {
+            MaintenanceResult::SessionHidden(storage.transaction(|tx| tx.hide_session(&session))?)
+        }
+        MaintenanceAction::Forget(scope) => {
+            let scope = match scope {
+                Some(scope) => scope,
+                None => storage.begin_forget_history()?,
+            };
+            // Only this writer thread changes the registry, so the live set stays valid.
+            let live: Vec<_> = shared
+                .lock()
+                .registry
+                .verified_sessions()
+                .cloned()
+                .collect();
+            let step = storage.forget_step(&scope, &live, CLEANUP_CHUNK)?;
+            MaintenanceResult::Forgotten { scope, step }
+        }
         MaintenanceAction::PanelTrust(PanelTrustChange(TrustChange::Approve(record))) => {
             storage.transaction(|tx| tx.upsert_panel_trust(&record))?;
             MaintenanceResult::PanelTrustChanged(true)

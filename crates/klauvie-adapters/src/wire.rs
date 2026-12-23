@@ -1,5 +1,6 @@
 use klauvie_domain::{
-    AttentionContent, ConfigurationId, Provider, SessionId, TurnId, WorkspaceId,
+    AgentId, AgentKind, AgentName, AgentReport, AttentionContent, ConfigurationId,
+    MAX_RUNNING_AGENTS, Provider, RunningAgent, SessionId, TurnId, WorkspaceId,
     content::{
         ContentText, MAX_DETAIL_BYTES, MAX_HEADER_BYTES, MAX_LABEL_BYTES,
         MAX_OPTION_DESCRIPTION_BYTES, MAX_OPTIONS, MAX_PROGRAM_BYTES, MAX_QUESTION_BYTES,
@@ -24,6 +25,61 @@ struct Observation<'a> {
     kind: HookKind,
     #[serde(skip_serializing_if = "Option::is_none")]
     content: Option<WireContent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<WireAgent>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    background: Option<Vec<WireAgent>>,
+}
+
+/// The wire form of [`RunningAgent`]. Decoding validates every field again.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireAgent {
+    id: String,
+    kind: WireAgentKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum WireAgentKind {
+    Subagent,
+    Workflow,
+    Teammate,
+    CloudSession,
+}
+
+impl From<&RunningAgent> for WireAgent {
+    fn from(agent: &RunningAgent) -> Self {
+        Self {
+            id: agent.id.as_str().to_owned(),
+            kind: match agent.kind {
+                AgentKind::Subagent => WireAgentKind::Subagent,
+                AgentKind::Workflow => WireAgentKind::Workflow,
+                AgentKind::Teammate => WireAgentKind::Teammate,
+                AgentKind::CloudSession => WireAgentKind::CloudSession,
+            },
+            name: agent.name.as_ref().map(|name| name.as_str().to_owned()),
+        }
+    }
+}
+
+impl WireAgent {
+    fn validate(self) -> Result<RunningAgent, ParseError> {
+        Ok(RunningAgent {
+            id: AgentId::new(&self.id).ok_or(ParseError::InvalidPayload)?,
+            kind: match self.kind {
+                WireAgentKind::Subagent => AgentKind::Subagent,
+                WireAgentKind::Workflow => AgentKind::Workflow,
+                WireAgentKind::Teammate => AgentKind::Teammate,
+                WireAgentKind::CloudSession => AgentKind::CloudSession,
+            },
+            name: self
+                .name
+                .map(|name| AgentName::new(&name).ok_or(ParseError::InvalidPayload))
+                .transpose()?,
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,6 +102,12 @@ pub fn encode_observation(event: &HookEvent) -> Result<Vec<u8>, ParseError> {
         turn: event.turn.as_ref().map(TurnId::as_str),
         kind: event.kind,
         content: event.content.as_ref().map(WireContent::from),
+        agent: event.agents.within.as_ref().map(WireAgent::from),
+        background: event
+            .agents
+            .background
+            .as_ref()
+            .map(|agents| agents.iter().map(WireAgent::from).collect()),
     };
     loop {
         let bytes = serde_json::to_vec(&observation).map_err(|_| ParseError::InvalidPayload)?;
@@ -84,6 +146,10 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         /// notification falls back to its generic text.
         #[serde(default)]
         content: Option<serde_json::Value>,
+        #[serde(default)]
+        agent: Option<WireAgent>,
+        #[serde(default)]
+        background: Option<Vec<WireAgent>>,
     }
     let incoming: Incoming =
         serde_json::from_slice(bytes).map_err(|_| ParseError::InvalidPayload)?;
@@ -117,10 +183,25 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         .and_then(|value| serde_json::from_value::<WireContent>(value).ok())
         .filter(|content| content.fits(provider, incoming.kind))
         .and_then(WireContent::validate);
+    if incoming
+        .background
+        .as_ref()
+        .is_some_and(|agents| agents.len() > MAX_RUNNING_AGENTS)
+    {
+        return Err(ParseError::InvalidPayload);
+    }
+    let agents = AgentReport {
+        within: incoming.agent.map(WireAgent::validate).transpose()?,
+        background: incoming
+            .background
+            .map(|agents| agents.into_iter().map(WireAgent::validate).collect())
+            .transpose()?,
+    };
     Ok(HookEvent {
         provider,
         session_id,
         turn,
+        agents,
         workspace,
         content,
         configuration: incoming
@@ -152,9 +233,6 @@ fn valid_kind(provider: Provider, kind: HookKind) -> bool {
         (
             Provider::Claude,
             HookKind::PostModelRequest
-            | HookKind::Interrupt
-            | HookKind::SubagentStart
-            | HookKind::SubagentStop
             | HookKind::PreToolUse(Tool::ApplyPatch)
             | HookKind::PostToolUse(Tool::ApplyPatch)
             | HookKind::PostToolUseFailure(Tool::ApplyPatch),

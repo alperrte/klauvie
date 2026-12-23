@@ -1,0 +1,152 @@
+{
+  "clip": "E03_CuriousCursor",
+  "frames": 130,
+  "fps": 30,
+  "duration_s": 4.3,
+  "loop": false,
+  "kind": "easter_egg",
+  "start_pose": "REST",
+  "end_pose": "REST",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "interrupt": {
+    "any_frame": true,
+    "to": "REST (cross-fade 0.2-0.3 s); companions and FX are hidden at once and disposed",
+    "priority": "important notification > current pending state > opening/wake > user interaction > idle > Easter Egg (VIE_ANIMATIONS.md): any of the first five cuts an egg at once",
+    "reduced_motion": "eggs do not play; interaction clips fall back to a single held pose",
+    "3d_off": "no egg, no companion GLB is loaded"
+  },
+  "cues": [
+    {
+      "frame": 6,
+      "time_s": 0.167,
+      "cue": "notice"
+    },
+    {
+      "frame": 34,
+      "time_s": 1.1,
+      "cue": "fly"
+    },
+    {
+      "frame": 62,
+      "time_s": 2.033,
+      "cue": "curious"
+    },
+    {
+      "frame": 104,
+      "time_s": 3.433,
+      "cue": "return"
+    }
+  ],
+  "audio": "none (timing markers only)",
+  "note": "Eyes first, then the head and body turn a little, then a short flight to a safe point near the cursor, a curious tilt, and back. Authored for a cursor up and to the right.",
+  "safe_area": {
+    "vie_root_x_m": [
+      0.0,
+      0.25
+    ],
+    "vie_root_z_m": [
+      0.0,
+      0.08
+    ],
+    "vie_silhouette_x_m": [
+      -0.45,
+      0.7
+    ],
+    "vie_silhouette_z_m": [
+      0.0,
+      1.035
+    ],
+    "within_safe_band": true,
+    "required": {
+      "vie_root_band_m": {
+        "vie_root_x_m": [
+          -0.85,
+          0.85
+        ],
+        "vie_root_z_m": [
+          -0.35,
+          0.35
+        ]
+      },
+      "units": "metres in Vie's root space; Vie is 0.955 m tall; +X screen right, +Z up",
+      "rule": "play only when the whole silhouette box (plus companions) is free of app content and inside the window; the canvas never takes pointer events; never over a popup, a button or the cursor"
+    }
+  },
+  "sound_cues": [
+    {
+      "frame": 6,
+      "time_s": 0.167,
+      "cue": "notice"
+    },
+    {
+      "frame": 34,
+      "time_s": 1.1,
+      "cue": "fly"
+    },
+    {
+      "frame": 62,
+      "time_s": 2.033,
+      "cue": "curious"
+    },
+    {
+      "frame": 104,
+      "time_s": 3.433,
+      "cue": "return"
+    }
+  ],
+  "effects": [],
+  "assets": [
+    {
+      "glb": "assets/vie/export/CH_Vie_anim.glb",
+      "animation": "E03_CuriousCursor",
+      "role": "vie"
+    }
+  ],
+  "sync": null,
+  "parametric": {
+    "nominal_cursor_m": [
+      0.85,
+      0.85
+    ],
+    "directional_channels": [
+      "root location",
+      "root rotation y (lean) and z (turn)",
+      "eye look morphs"
+    ],
+    "phases": {
+      "eyes": [
+        6,
+        12
+      ],
+      "turn": [
+        14,
+        24
+      ],
+      "flight": [
+        30,
+        56
+      ],
+      "hold": [
+        56,
+        96
+      ],
+      "return": [
+        96,
+        124
+      ]
+    },
+    "min_silhouette_clearance_m": 0.18,
+    "rule": "Vie flies to a safe point beside the cursor, never onto it; the canvas never takes pointer events; the point is clamped to the safe area; no global mouse tracking (KL-014G)."
+  }
+}

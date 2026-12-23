@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retention"
+description = "Enables the retention command without any pre-configured scope."
+commands.allow = ["retention"]
+
+[[permission]]
+identifier = "deny-retention"
+description = "Denies the retention command without any pre-configured scope."
+commands.deny = ["retention"]

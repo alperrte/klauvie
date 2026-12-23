@@ -32,7 +32,7 @@ No model acts as an autonomous release manager. The owner approves external writ
 6. Tauri dashboard, system tray and notification manager.
 7. Claude Opus visual design integration, mascot animation and accessibility.
 8. Windows compatibility, packaging, GitHub Releases and later SignPath Foundation assessment.
-9. Later: optional VS Code bridge, website and additional platforms.
+9. Later: website and additional platforms. (The optional VS Code bridge came with KL-014G.3.)
 
 ## Compatibility gate
 
@@ -45,3 +45,32 @@ An approved design handoff should include component states, Warm Dark tokens (no
 ## Release discipline
 
 The first public version is **v0.1.0** only after there is a usable, tested Windows build. Each later release should have a changelog, test evidence and an explicit release approval. There is no promise of a fixed release cadence.
+
+
+## Build features (KL-014G.2)
+
+The normal executable has no default features. Two compile-time features exist and both are off in normal builds, CI and distribution:
+
+- `panel-validation`: a temporary live-validation feature with its own data directory (see AGENTS.md).
+- `isolated-tests` (`klauvie-ipc`): gives tests their own `.test` pipe and credential scope, so a test run never binds or deletes the production IPC objects of a running Klauvie. It is enabled only as a dev-dependency of `klauvie-hook`, and a release build that enables it fails with `compile_error!`.
+
+After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e features` to confirm neither feature is active.
+
+## VS Code bridge (KL-014G.3)
+
+`apps/vscode-bridge` is a small VS Code extension, separate from the desktop package. From that folder:
+
+- `npm ci`, then `npm run typecheck`, `npm test` and `npm run build`.
+- `npm run package` writes `dist/klauvie-bridge.vsix`. Install it with `code --install-extension dist/klauvie-bridge.vsix`; open windows pick it up after a reload.
+
+It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose proprietary licence blocks distribution for now (see [BACKLOG.md §6](BACKLOG.md)).
+
+## Distribution check
+
+`npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, unlicensed) are present. To produce a clean candidate build, temporarily move the folder aside, build and run the check (expected result: `check-dist: ok`), then restore it. Recordings are never committed or shipped.
+
+## Third-party notices (KL-014G.3)
+
+`THIRD_PARTY_NOTICES.txt` at the repository root lists every third-party package that ships in Klauvie and reproduces each distinct licence text once. `npm run notices` (from `apps/desktop`) generates it offline from the installed npm production dependencies and from `cargo metadata` for the normal dependencies of `klauvie-desktop` and `klauvie-hook` on `x86_64-pc-windows-msvc`. The bundle ships it with `LICENSE` through `bundle.resources` in `tauri.conf.json`.
+
+Before a release candidate, and whenever `package-lock.json` or `Cargo.lock` changes, run `npm run check:notices`; it fails when the file is stale. It is not a CI step because the front-end CI job has no Rust toolchain.

@@ -29,6 +29,11 @@ export function session(overrides: Partial<SessionView> = {}): SessionView {
     freshness: 'liveVerified',
     unreadNotifications: 0,
     activeNotifications: 0,
+    agents: [],
+    number: 1,
+    name: null,
+    title: null,
+    projectKey: 'c:\\work\\klauvie',
     ...overrides,
   };
 }

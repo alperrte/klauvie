@@ -78,7 +78,7 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
     runtime.block_on(async {
         let mut endpoint = Endpoint::bind().unwrap();
         let mut receiver = EventReceiver::new(
-            RegistryLimits { sessions: 3, ..RegistryLimits::default() },
+            RegistryLimits { sessions: 4, ..RegistryLimits::default() },
             vec![
                 PanelTrust::approve(Provider::Claude, config.clone(), vec![
                     PanelCapability::Stop, PanelCapability::ClaudeWrite,
@@ -153,7 +153,10 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
             .unwrap().apply(true).unwrap();
         let hooks: serde_json::Value = serde_json::from_slice(&fs::read(settings.hooks_path()).unwrap()).unwrap();
         let command = hooks["hooks"]["Stop"][0]["hooks"][0]["command"].as_str().unwrap();
-        let body = r#"{"hook_event_name":"Stop","session_id":"shared","cwd":"C:\\Sentetik çalışma","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}"#;
+        // A session of its own: the first valid cwd of "shared" stays (DEC-025), and this part checks
+        // that a Unicode cwd survives both shell launch shapes intact.
+        let body = r#"{"hook_event_name":"Stop","session_id":"shell","cwd":"C:\\Sentetik çalışma","last_assistant_message":"SYNTHETIC_CONTENT_MARKER"}"#;
+        let shell_key = SessionKey { provider: Provider::Codex, session_id: SessionId::new("shell").unwrap() };
         let powershell = |script: &str| {
             let mut cmd = Command::new("powershell.exe");
             cmd.args(["-NoLogo", "-NoProfile", "-NonInteractive", "-Command"])
@@ -165,18 +168,28 @@ fn fixture_hook_processes_reach_one_registry_over_windows_pipe() {
         assert!(!result.status.success());
         assert!(result.stdout.is_empty());
 
+        // The first start of PowerShell and of a freshly copied, unsigned exe pays one-off OS costs
+        // (image loading, real-time scanning) that can exceed the delivery guard below. Pay them here,
+        // outside the guard, so the guard measures only the hook's delivery. A malformed payload
+        // makes the forwarder exit without any IPC.
+        assert!(powershell("$null").output().unwrap().status.success());
+        let warm = through_shell(Command::new(&forwarder), "{").wait_with_output().unwrap();
+        assert!(warm.status.success() && warm.stderr.is_empty());
+
         let mut cmd = Command::new("cmd.exe");
         cmd.args(["/d", "/c"]).raw_arg(format!("\"{command}\""));
         for mut shell in [powershell(command), cmd] {
             shell.env("KLAUVIE_HOOK_DIAGNOSTICS", "1");
             let child = through_shell(shell, body);
-            timeout(Duration::from_secs(3), receiver.receive_once(&mut endpoint, |_| panic!("unapproved configuration")))
+            // As long as Codex itself waits for the hook: starting the shell alone can pass three
+            // seconds on a busy computer.
+            timeout(Duration::from_secs(10), receiver.receive_once(&mut endpoint, |_| panic!("unapproved configuration")))
                 .await.unwrap().unwrap();
             let output = child.wait_with_output().unwrap();
             assert!(output.status.success());
             assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "{}");
             assert_eq!(String::from_utf8_lossy(&output.stderr).trim(), "klauvie-hook: accepted");
-            let snapshot = receiver.registry().get(&codex_key).unwrap();
+            let snapshot = receiver.registry().get(&shell_key).unwrap();
             assert_eq!(snapshot.session.metadata.configuration.as_ref().unwrap().as_str(), settings.wire_id());
             assert_eq!(snapshot.session.metadata.workspace.as_ref().unwrap().as_str(), r"C:\Sentetik çalışma");
         }

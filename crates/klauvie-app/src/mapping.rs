@@ -2,9 +2,10 @@
 
 use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{
-    ActivityCategory, AgentState, AttentionContent, AttentionKind, Provider, SessionId, SessionKey,
-    SessionLifecycle,
+    ActivityCategory, AgentKind, AgentState, AttentionContent, AttentionKind, Provider, SessionId,
+    SessionKey, SessionLifecycle,
     content::{ContentText, PermissionOperation},
+    project_key,
 };
 use klauvie_integrations::{
     IpcHealth, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot, ProviderHealth,
@@ -16,13 +17,13 @@ use klauvie_storage::{DashboardSection, NotificationCount, Sections};
 use crate::{
     AppError, InputField,
     dto::{
-        ActivityCategoryView, ActivityView, AgentStateView, AttentionView, DashboardView,
-        FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis, NotificationContentView,
-        NotificationCountView, NotificationItem, NotificationKindView, PendingSummaryView,
-        PermissionOperationView, PhaseView, PriorityView, ProviderFilter, ProviderHealthView,
-        ProviderView, QuestionOptionView, QuestionView, Receipt, Revision, SectionKind,
-        SectionView, SectionsView, SessionCountView, SessionNotificationsView, SessionRef,
-        SessionView, StorageHealthView,
+        ActivityCategoryView, ActivityView, AgentKindView, AgentStateView, AttentionView,
+        DashboardView, FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis,
+        NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
+        PendingSummaryView, PermissionOperationView, PhaseView, PriorityView, ProviderFilter,
+        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Revision,
+        RunningAgentView, SectionKind, SectionView, SectionsView, SessionCountView,
+        SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
     },
     project_name::project_name,
 };
@@ -250,6 +251,7 @@ fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
         provider,
         session_id,
     } = session.key;
+    let project = session.metadata.workspace.as_ref().map(project_key);
     let workspace = session.metadata.workspace.map(|id| id.as_str().to_owned());
     Ok(SessionView {
         provider: provider_view(provider),
@@ -286,6 +288,23 @@ fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
         freshness: freshness(session.freshness),
         unread_notifications: entry.unread_notifications,
         active_notifications: entry.active_notifications,
+        agents: session
+            .agents
+            .into_iter()
+            .map(|agent| RunningAgentView {
+                kind: match agent.kind {
+                    AgentKind::Subagent => AgentKindView::Subagent,
+                    AgentKind::Workflow => AgentKindView::Workflow,
+                    AgentKind::Teammate => AgentKindView::Teammate,
+                    AgentKind::CloudSession => AgentKindView::CloudSession,
+                },
+                name: agent.name.map(|name| name.to_string()),
+            })
+            .collect(),
+        number: session.label.ordinal,
+        name: session.label.name.map(|name| name.to_string()),
+        title: session.label.title.map(|title| title.to_string()),
+        project_key: project,
     })
 }
 
@@ -297,6 +316,7 @@ fn agent_state(state: AgentState) -> AgentStateView {
             attention: attention(kind),
         },
         AgentState::ReadyToReview => AgentStateView::ReadyToReview,
+        AgentState::Stopped => AgentStateView::Stopped,
     }
 }
 

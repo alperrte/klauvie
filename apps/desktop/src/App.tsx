@@ -1,24 +1,38 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { api, errorMessage, onPopupOpen, toAppError } from './api/client';
-import type { DashboardView, Receipt, SessionRef } from './api/types';
+import { api, errorMessage, isLimitPopup, onPopupOpen, toAppError } from './api/client';
+import type { DashboardView, PopupId, SectionKind, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
+import { useUsage, useUsageNotice } from './api/useUsage';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
-import type { DrawerFocus, OpenSession, Segment } from './components/dashboard/types';
+import type { DrawerFocus, OpenSession } from './components/dashboard/types';
+import { History } from './components/history/History';
 import { Integrations } from './components/integrations/Integrations';
+import { Settings } from './components/settings/Settings';
 import { Notifications, type FocusRequest } from './components/notifications/Notifications';
-import { declaredSurface, useTrust } from './components/integrations/useTrust';
+import { useTrust } from './components/integrations/useTrust';
 import { Header } from './components/shell/Header';
 import { NotificationBell } from './components/shell/NotificationBell';
 import { chipFor, isStartupFailure, stripItems, type StripItem } from './components/shell/health';
 import { Sidebar, type ShellView } from './components/shell/Sidebar';
 import { StartupFailed } from './components/shell/StartupFailed';
 import { SystemStrip } from './components/shell/SystemStrip';
-import { Drawer, DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
+import {
+  Drawer,
+  DrawerLayout,
+  PROVIDER_NAME,
+  SkeletonList,
+  ToastProvider,
+  useToast,
+} from './components/ui';
+import { VieDemoPanel } from './vie/VieSettingsFields';
 import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
 import { unreadTotal } from './lib/center';
-import { providerTotals, sessionIndex, sessionKey, waitingTotal } from './lib/sessions';
+import { LIMIT_TITLE, noticeText } from './lib/limits';
+import { deskTones } from './lib/paper';
+import { PaperTonesContext } from './lib/paperTones';
+import { deskNotes, providerTotals, sessionIndex, sessionKey, waitingTotal } from './lib/sessions';
 import { useNow } from './lib/time';
 import { NARROW_QUERY, useMediaQuery } from './lib/useMediaQuery';
 
@@ -29,9 +43,14 @@ interface Selection {
   count: number;
 }
 
+/** Where the notification panel keeps the width the user chose. */
+const CENTER_WIDTH_KEY = 'klauvie.centerWidth';
+
 const NAV_TITLE = {
   sessions: 'nav.sessions',
+  history: 'nav.history',
   integrations: 'nav.integrations',
+  settings: 'nav.settings',
 } as const satisfies Record<ShellView, MessageKey>;
 
 const loadFailed = (t: Translate): StripItem => ({
@@ -86,9 +105,10 @@ function useTrayLanguage(locale: Locale): void {
 /**
  * The user opened a desktop popup: the notification history opens over the Sessions screen and is
  * told which notification to show. The request is kept until the history is on screen, so it also
- * works while the window was hidden or the dashboard was still starting.
+ * works while the window was hidden or the dashboard was still starting. A limit popup has no
+ * stored notification: it only brings up the Sessions screen, where the limits are.
  */
-function usePopupOpen(onOpen: (receipt: Receipt) => void): void {
+function usePopupOpen(onOpen: (id: PopupId) => void): void {
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
@@ -116,34 +136,61 @@ function Shell() {
   const now = useNow();
   const compact = useMediaQuery(NARROW_QUERY);
   const [screen, setScreen] = useState<ShellView>('sessions');
-  const [segment, setSegment] = useState<Segment>('all');
+  // Settings has a back button; it returns to the screen it was opened from.
+  const [previous, setPrevious] = useState<ShellView>('sessions');
   const [selection, setSelection] = useState<Selection | null>(null);
   // The pending count the user acknowledged; a different count asks again.
   const [acknowledgedCount, setAcknowledgedCount] = useState<number | null>(null);
   const [retrying, setRetrying] = useState(false);
   // The notification history is one of the two things the side panel can show, never both.
   const [historyOpen, setHistoryOpen] = useState(false);
+  // The animation previews (opened from Settings) take the side panel the same way, next to the
+  // desk Vie that plays them.
+  const [vieOpen, setVieOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
-  const openFromPopup = useCallback((receipt: Receipt) => {
+  const openFromPopup = useCallback((id: PopupId) => {
     setScreen('sessions');
+    if (isLimitPopup(id)) return;
     setSelection(null);
+    setVieOpen(false);
     setHistoryOpen(true);
-    setFocusRequest((current) => ({ receipt, count: (current?.count ?? 0) + 1 }));
+    setFocusRequest((current) => ({ receipt: id, count: (current?.count ?? 0) + 1 }));
   }, []);
   usePopupOpen(openFromPopup);
+  const usage = useUsage(view?.revision ?? null);
+  useUsageNotice((notice) =>
+    show(
+      t('limits.toast', {
+        title: t(LIMIT_TITLE[notice.kind], { provider: PROVIDER_NAME[notice.provider] }),
+        detail: noticeText(i18n, notice),
+      }),
+    ),
+  );
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;
   const unread = view && !starting ? unreadTotal(view.notificationCounts) : null;
   const announced = useWaitingAnnouncement(waiting);
-  const surfaceOf = useMemo(() => declaredSurface(trust.trust), [trust.trust]);
   const sessions = useMemo(() => (view ? sessionIndex(view) : null), [view]);
+  // One colour per note wherever it shows: desk, session card and detail panel.
+  const tones = useMemo(
+    () =>
+      deskTones(
+        view && sessions
+          ? deskNotes(view.notifications, view.moreNotifications, sessions).notes.map(
+              (note) => note.receipt,
+            )
+          : [],
+      ),
+    [view, sessions],
+  );
 
   const pendingCount = view?.pendingSummary?.count ?? 0;
   const pendingAcknowledged = pendingCount > 0 && acknowledgedCount === pendingCount;
 
   const open = useCallback<OpenSession>((ref, focus = 'title') => {
     setHistoryOpen(false);
+    setVieOpen(false);
     setFocusRequest(null);
     setSelection((current) => ({
       ref: { provider: ref.provider, sessionId: ref.sessionId },
@@ -163,9 +210,16 @@ function Shell() {
       return;
     }
     setSelection(null);
+    setVieOpen(false);
     setHistoryOpen(true);
   };
   const onChanged = useCallback(() => void refresh(), [refresh]);
+  const showMoreOf = useCallback(
+    async (sections: readonly SectionKind[]) => {
+      for (const section of sections) await showMore(section);
+    },
+    [showMore],
+  );
 
   const retry = async () => {
     setRetrying(true);
@@ -190,21 +244,32 @@ function Shell() {
   };
 
   const navigate = (next: ShellView) => {
+    if (next === 'settings' && screen !== 'settings') setPrevious(screen);
     setScreen(next);
     setFocusRequest(null);
-    // The side panels belong to the Sessions screen.
-    if (next === 'integrations') {
+    // The side panels belong to the Sessions and History screens.
+    if (next === 'integrations' || next === 'settings') {
       setSelection(null);
       setHistoryOpen(false);
-      void trust.reload();
     }
+    setVieOpen(false);
+    if (next === 'integrations') void trust.reload();
   };
+  const tryAnimations = () => {
+    setScreen('sessions');
+    setSelection(null);
+    closeHistory();
+    setVieOpen(true);
+  };
+  // A screen that has its own content, whatever the runtime is doing.
+  const standalone = screen === 'integrations' || screen === 'settings';
 
   const strip: StripItem[] = view ? stripItems(t, view, pendingAcknowledged) : [];
   if (error) strip.unshift(view ? staleView(t) : loadFailed(t));
 
   const content = () => {
     if (screen === 'integrations') return <Integrations state={trust} />;
+    if (screen === 'settings') return <Settings onTryAnimations={tryAnimations} />;
     if (view && isStartupFailure(view)) {
       return (
         <StartupFailed
@@ -215,32 +280,43 @@ function Shell() {
       );
     }
     if (starting) return error ? null : <SkeletonList count={4} label={t('app.loading')} />;
+    const selectedKey = selection ? sessionKey(selection.ref) : null;
+    if (screen === 'history') {
+      return (
+        <History
+          view={view}
+          now={now}
+          selectedKey={selectedKey}
+          onOpen={open}
+          onShowMore={(sections) => void showMoreOf(sections)}
+        />
+      );
+    }
     return (
       <Dashboard
         view={view}
+        usage={usage}
         now={now}
-        segment={segment}
-        onSegment={setSegment}
-        selectedKey={selection ? sessionKey(selection.ref) : null}
+        selectedKey={selectedKey}
         onOpen={open}
-        onShowMore={(section) => void showMore(section)}
-        onClearFilter={() => {
-          setSegment('all');
-          void selectProvider('all');
-        }}
+        onShowMore={(sections) => void showMoreOf(sections)}
+        onClearFilter={() => void selectProvider('all')}
         onIntegrations={() => navigate('integrations')}
+        onHistory={() => navigate('history')}
       />
     );
   };
 
   const historyDrawer =
-    screen === 'sessions' && historyOpen && view && !starting ? (
+    !standalone && historyOpen && view && !starting ? (
       <Drawer
         open
         onClose={closeHistory}
         title={t('nav.notifications')}
         sessionKey="history"
         closeLabel={t('common.closePanel')}
+        resize={{ storageKey: CENTER_WIDTH_KEY, label: t('center.resize') }}
+        enter="down"
       >
         <Notifications
           revision={view.revision}
@@ -253,9 +329,23 @@ function Shell() {
       </Drawer>
     ) : null;
 
+  const vieDrawer =
+    screen === 'sessions' && vieOpen ? (
+      <Drawer
+        open
+        onClose={() => setVieOpen(false)}
+        title={t('vieSettings.demo.title')}
+        sessionKey="vie"
+        closeLabel={t('common.closePanel')}
+      >
+        <VieDemoPanel />
+      </Drawer>
+    ) : null;
+
   const drawer =
     historyDrawer ??
-    (screen !== 'integrations' && selection && view ? (
+    vieDrawer ??
+    (!standalone && selection && view ? (
       <SessionDrawer
         target={selection.ref}
         focus={selection.focus}
@@ -263,60 +353,62 @@ function Shell() {
         fallback={sessions?.get(sessionKey(selection.ref))}
         revision={view.revision}
         now={now}
-        surfaceOf={surfaceOf}
         onClose={close}
         onChanged={onChanged}
       />
     ) : null);
 
-  const showPicker = screen === 'sessions' && view !== null && !starting;
+  const showPicker = !standalone && view !== null && !starting;
 
   return (
-    <div className="app">
-      <Sidebar view={screen} onNavigate={navigate} waiting={waiting} compact={compact} />
-      <main className="main">
-        <Header
-          title={t(NAV_TITLE[screen])}
-          chip={view ? chipFor(t, view.health) : null}
-          compact={compact}
-          bell={
-            showPicker ? (
-              <NotificationBell unread={unread} open={historyOpen} onToggle={toggleHistory} />
-            ) : undefined
-          }
-          provider={
-            showPicker
-              ? {
-                  value: view.provider,
-                  totals: providerTotals(view.sessionCounts),
-                  onChange: (provider) => void selectProvider(provider),
-                }
-              : undefined
-          }
-        />
-        <DrawerLayout drawer={drawer}>
-          <div className="scroller">
-            <div className="col">
-              {strip.length > 0 && (
-                <SystemStrip
-                  items={strip}
-                  busy={retrying}
-                  onAction={(action) => {
-                    if (action === 'retry') void retry();
-                    else if (action === 'integrations') navigate('integrations');
-                    else void acknowledge();
-                  }}
-                />
-              )}
-              {content()}
+    <PaperTonesContext value={tones}>
+      <div className="app">
+        <Sidebar view={screen} onNavigate={navigate} waiting={waiting} compact={compact} />
+        <main className="main">
+          <Header
+            title={t(NAV_TITLE[screen])}
+            chip={view ? chipFor(t, view.health) : null}
+            compact={compact}
+            onBack={screen === 'settings' ? () => navigate(previous) : undefined}
+            bell={
+              showPicker ? (
+                <NotificationBell unread={unread} open={historyOpen} onToggle={toggleHistory} />
+              ) : undefined
+            }
+            provider={
+              showPicker
+                ? {
+                    value: view.provider,
+                    totals: providerTotals(view.sessionCounts),
+                    onChange: (provider) => void selectProvider(provider),
+                  }
+                : undefined
+            }
+          />
+          <DrawerLayout drawer={drawer}>
+            <div className="scroller">
+              <div className="col">
+                {strip.length > 0 && (
+                  <SystemStrip
+                    items={strip}
+                    busy={retrying}
+                    onAction={(action) => {
+                      if (action === 'retry') void retry();
+                      else if (action === 'integrations') navigate('integrations');
+                      else void acknowledge();
+                    }}
+                  />
+                )}
+                {content()}
+              </div>
             </div>
-          </div>
-        </DrawerLayout>
-        <p className="sr-only" role="status" aria-live="polite">
-          {announced === null ? '' : t('app.waitingAnnouncement', { count: announced })}
-        </p>
-      </main>
-    </div>
+          </DrawerLayout>
+          <p className="sr-only" role="status" aria-live="polite">
+            {announced === null ? '' : t('app.waitingAnnouncement', { count: announced })}
+          </p>
+        </main>
+      </div>
+    </PaperTonesContext>
   );
 }
 

@@ -1,15 +1,18 @@
 //! Klauvie desktop shell. Kept thin: the window, the tray, single-instance handling and the
 //! command wrappers around `klauvie-app`.
-#![forbid(unsafe_code)]
+// `deny`, not `forbid`: the only exception is `region::native` (five Win32 calls that give the
+// popup window its native shape, approved by the owner in KL-014G.1). Everything else stays safe.
+#![deny(unsafe_code)]
 
 mod commands;
 mod popup;
+mod region;
 mod tray;
 mod window;
 
 use std::time::Duration;
 
-use klauvie_app::{RuntimeService, ServiceConfig};
+use klauvie_app::{RuntimeService, ServiceConfig, SessionOpener, prepare_session_bridge};
 use klauvie_integrations::RuntimeHost;
 use tauri::{Emitter, Manager, RunEvent};
 
@@ -31,13 +34,23 @@ pub fn run() -> tauri::Result<()> {
         .setup(|app| {
             tray::create(app.handle())?;
             app.manage(commands::Opener(folder_opener()));
+            app.manage(SessionOpener::default());
             app.manage(window::MainOnScreen::default());
             // The window exists by now; the runtime starts last (plugin, window, runtime).
             let handle = app.handle().clone();
             let popup_handle = app.handle().clone();
             let service = RuntimeService::spawn_with_popups(
-                || RuntimeHost::launch_default(Vec::new()),
-                ServiceConfig::default(),
+                || {
+                    let launch = RuntimeHost::launch_default(Vec::new());
+                    prepare_session_bridge();
+                    launch
+                },
+                ServiceConfig {
+                    read_codex: true,
+                    read_claude_limits: true,
+                    read_claude_titles: true,
+                    ..ServiceConfig::default()
+                },
                 move |revision| {
                     if let Err(error) = handle.emit_to(window::MAIN_WINDOW, CHANGED_EVENT, revision)
                     {
@@ -48,7 +61,7 @@ pub fn run() -> tauri::Result<()> {
             )?;
             app.manage(service);
             // The main window may already be on screen at start.
-            window::sync_popups(app.handle());
+            window::sync_on_screen(app.handle());
             Ok(())
         })
         .on_window_event(window::on_event)
@@ -61,20 +74,32 @@ pub fn run() -> tauri::Result<()> {
             commands::health,
             commands::mark_read,
             commands::dismiss,
+            commands::rename_session,
+            commands::hide_session,
+            commands::forget_sessions,
+            commands::retention,
+            commands::set_retention,
+            commands::usage_limits,
+            commands::set_usage_notices,
+            commands::set_claude_limits,
             commands::notification_center,
             commands::change_notifications,
             commands::acknowledge_pending_summary,
             commands::retry_runtime,
             commands::open_workspace_folder,
+            commands::open_session,
             commands::panel_trust,
             commands::check_panel_trust,
             commands::approve_panel_trust,
             commands::revoke_panel_trust,
+            commands::plan_provider_setup,
+            commands::apply_provider_setup,
             commands::set_tray_language,
             commands::popup_current,
             commands::popup_open,
             commands::popup_close,
             commands::popup_hold,
+            commands::popup_settled,
         ])
         .build(tauri::generate_context!())?;
     app.run(|app, event| {

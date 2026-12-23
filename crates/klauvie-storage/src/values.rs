@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use klauvie_domain::{ActivityCategory, AttentionKind, Provider};
+use klauvie_domain::{ActivityCategory, AgentKind, AttentionKind, Provider};
 use rusqlite::Row;
 
 use crate::{Result, StorageError};
@@ -55,6 +55,9 @@ macro_rules! codes {
 
 codes!(provider, decode_provider, Provider { Claude = 1, Codex = 2 });
 codes!(attention, decode_attention, AttentionKind { Question = 1, Permission = 2, Other = 3 });
+codes!(agent_kind, decode_agent_kind, AgentKind {
+    Subagent = 1, Workflow = 2, Teammate = 3, CloudSession = 4
+});
 codes!(category, decode_category, ActivityCategory {
     FileRead = 1, FileEdit = 2, CommandExecution = 3, Search = 4, ToolActivity = 5, Other = 6
 });

@@ -1,12 +1,28 @@
 #![forbid(unsafe_code)]
 
-use klauvie_domain::{AttentionContent, ConfigurationId, Provider, SessionId, TurnId, WorkspaceId};
+use klauvie_domain::{
+    AgentReport, AttentionContent, ConfigurationId, Provider, SessionId, TurnId, WorkspaceId,
+};
 use serde::{Deserialize, Serialize};
 
+mod agents;
+mod app_server;
+mod claude_control;
 mod content;
 mod normalize;
+mod status;
 mod wire;
+pub use app_server::{
+    Call, CodexLimit, CodexThread, Incoming, MAX_REPLY_BYTES, Reply, parse_incoming,
+};
+pub use claude_control::{
+    ClaudeLimit, ClaudeUsage, ControlCall, ControlIncoming, parse_control, usage_fetched_at,
+};
 pub use normalize::normalize_observation;
+pub use status::{
+    MAX_STATUS_BYTES, StatusLimit, StatusReport, decode_previous_command, decode_status,
+    encode_previous_command, encode_status, parse_status_line,
+};
 pub use wire::{decode_observation, encode_observation};
 
 pub const MAX_HOOK_BYTES: usize = 1024 * 1024;
@@ -52,10 +68,11 @@ pub enum HookKind {
         rate_limited: bool,
     },
     PostModelRequest,
+    /// An interrupt ended the main turn. Claude and Codex fire it in place of `Stop`.
     Interrupt,
-    /// A Codex subagent began. Never a statement about the main session.
+    /// A subagent began. Never a statement about the main session.
     SubagentStart,
-    /// A Codex subagent ended. Never the end of the main turn.
+    /// A subagent ended. Never the end of the main turn.
     SubagentStop,
     Unknown,
 }
@@ -73,6 +90,8 @@ pub struct HookEvent {
     pub kind: HookKind,
     /// The question or permission the provider shows, when its documented fields were readable.
     pub content: Option<AttentionContent>,
+    /// Allowlisted subagent facts: ids, kinds and type names only, never descriptions or prompts.
+    pub agents: AgentReport,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +110,10 @@ struct Payload {
     turn_id: Option<String>,
     notification_type: Option<String>,
     error: Option<String>,
+    // Read as raw values so a field with an unexpected shape loses only itself, not the event.
+    agent_id: Option<serde_json::Value>,
+    agent_type: Option<serde_json::Value>,
+    background_tasks: Option<serde_json::Value>,
 }
 
 pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseError> {
@@ -140,9 +163,9 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
             rate_limited: payload.error.as_deref() == Some("rate_limit"),
         },
         (Provider::Codex, "PostModelRequest") => HookKind::PostModelRequest,
-        (Provider::Codex, "Interrupt") => HookKind::Interrupt,
-        (Provider::Codex, "SubagentStart") => HookKind::SubagentStart,
-        (Provider::Codex, "SubagentStop") => HookKind::SubagentStop,
+        (_, "Interrupt") => HookKind::Interrupt,
+        (_, "SubagentStart") => HookKind::SubagentStart,
+        (_, "SubagentStop") => HookKind::SubagentStop,
         _ => HookKind::Unknown,
     };
 
@@ -165,6 +188,16 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         }
         .and_then(|id| TurnId::new(id).ok()),
         content: content::extract(provider, kind, payload.tool_name.as_deref(), json),
+        agents: AgentReport {
+            within: agents::within(payload.agent_id.as_ref(), payload.agent_type.as_ref()),
+            background: match (provider, kind) {
+                // Only Claude's main-turn `Stop` reports the session's in-flight work.
+                (Provider::Claude, HookKind::Stop) => {
+                    agents::background(payload.background_tasks.as_ref())
+                }
+                _ => None,
+            },
+        },
         kind,
     })
 }

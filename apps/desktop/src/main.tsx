@@ -8,8 +8,16 @@ import { App } from './App';
 
 // The component gallery exists only in development builds; production removes this branch.
 const Gallery = import.meta.env.DEV ? lazy(() => import('./dev/Gallery')) : null;
+const VieLab = import.meta.env.DEV ? lazy(() => import('./dev/VieLab')) : null;
 
 function Root() {
+  if (VieLab && window.location.hash === '#vie-lab') {
+    return (
+      <Suspense fallback={null}>
+        <VieLab />
+      </Suspense>
+    );
+  }
   if (Gallery && window.location.hash !== '#shell') {
     return (
       <Suspense fallback={null}>

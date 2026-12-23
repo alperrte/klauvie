@@ -368,6 +368,7 @@ fn apply(query: &mut Query, filter: &CenterFilter, with_status: bool) -> Result<
             ReadFilter::All => {}
             ReadFilter::Read => query.and("read_at_utc IS NOT NULL", []),
             ReadFilter::Unread => query.and("read_at_utc IS NULL", []),
+            ReadFilter::ReadOrDismissed => query.and(super::READ_OR_DISMISSED, []),
         }
         match base.dismissal {
             DismissalFilter::All => {}

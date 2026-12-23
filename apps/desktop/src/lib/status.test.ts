@@ -14,10 +14,20 @@ describe('status mapping', () => {
   });
 
   it('never presents a status as working, live or done', () => {
-    for (const kind of Object.keys(STATUS) as StatusKind[]) {
+    // "Subagents running" is the one exception: it rests on the provider's own report of tasks
+    // still in flight (Claude Stop `background_tasks`), never on observed activity alone.
+    const kinds = (Object.keys(STATUS) as StatusKind[]).filter((kind) => kind !== 'agents');
+    for (const kind of kinds) {
       expect(statusLabel(tr, kind)).not.toMatch(/çalışıyor|canlı|bitti|tamamlandı|başarılı/i);
       expect(statusLabel(en, kind)).not.toMatch(/working|live|done|complete|success/i);
     }
+    expect(statusLabel(tr, 'agents')).not.toMatch(/canlı|bitti|tamamlandı|başarılı/i);
+    expect(statusLabel(en, 'agents')).not.toMatch(/live|done|complete|success/i);
+  });
+
+  it('never shows running subagents as ready to review', () => {
+    expect(STATUS.agents.tone).toBe('active');
+    expect(STATUS.agents.icon).not.toBe(STATUS.review.icon);
   });
 
   it('adds the activity category to the activity label only', () => {

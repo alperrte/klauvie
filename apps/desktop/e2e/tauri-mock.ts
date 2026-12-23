@@ -2,7 +2,7 @@
 // bundle runs, so the bundle under test is the one that ships. Never imported by src/.
 import type { Page } from '@playwright/test';
 
-import type { CenterItem, DashboardView, PopupView, TrustView } from '../src/api/types';
+import type { CenterItem, DashboardView, PopupView, TrustView, UsageView } from '../src/api/types';
 
 export interface MockSetup {
   dashboard: DashboardView;
@@ -11,6 +11,8 @@ export interface MockSetup {
   history?: CenterItem[];
   /** What the popup window is showing (KL-012); null or absent: no popup. */
   popup?: PopupView | null;
+  /** Stored plan limits (KL-014G.3); absent: none read and nothing connected. */
+  usage?: UsageView;
   /** Commands that reject, with the typed error the backend would send. */
   failures?: Record<string, unknown>;
 }
@@ -49,7 +51,10 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       const n = item.notification;
       const needle = f.search?.toLowerCase();
       return (
-        (ignoreStatus || f.status === 'all' || stateOf(n) === f.status) &&
+        (ignoreStatus ||
+          f.status === 'all' ||
+          stateOf(n) === f.status ||
+          (f.status === 'earlier' && stateOf(n) !== 'unread')) &&
         (f.provider === 'all' || n.provider === f.provider) &&
         (f.project === null || item.projectName === f.project) &&
         (f.kind === null || kindOf(n) === f.kind) &&
@@ -149,6 +154,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return null;
       },
       open_workspace_folder: () => null,
+      open_session: () => null,
       panel_trust: () => state.trust,
       check_panel_trust: ({ configuration }) => {
         for (const c of state.trust.candidates) {
@@ -174,6 +180,23 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
           active: approval.capabilities,
           withdrawn: [],
         });
+        return state.trust;
+      },
+      plan_provider_setup: ({ configuration, kind }) => ({
+        planId: 1,
+        kind,
+        provider: configuration.provider,
+        file: 'C:\\Users\\dev\\settings.json',
+        added: kind === 'repairHooks' ? ['SubagentStart', 'SubagentStop'] : [],
+        updated: [],
+        keepsBackup: true,
+        providerReviewRequired: configuration.provider === 'codex',
+        keepsOwnStatusLine: false,
+      }),
+      apply_provider_setup: () => {
+        for (const c of state.trust.candidates) {
+          if (c.health === 'needsRepair') c.health = 'configured';
+        }
         return state.trust;
       },
       revoke_panel_trust: ({ configuration }) => {
@@ -242,11 +265,55 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         }
         return { affected, complete: true };
       },
+      show_more_sessions: () => state.dashboard,
+      show_more_notifications: ({ session }) => handlers.session_notifications!({ session }),
+      // Session care (KL-014G.2): renaming, hiding and forgetting change the dashboard like the
+      // real service does, and bump the revision.
+      rename_session: ({ session, name }) => {
+        const found = all.find((s: Json) => s.sessionId === session.sessionId);
+        if (!found) return { changed: false };
+        found.name = typeof name === 'string' && name.trim() ? name.trim() : null;
+        bump();
+        return { changed: true };
+      },
+      hide_session: ({ session }) => {
+        let changed = false;
+        for (const section of Object.values(state.dashboard.sections) as Json[]) {
+          const before = section.sessions.length;
+          section.sessions = section.sessions.filter(
+            (s: Json) => s.sessionId !== session.sessionId,
+          );
+          section.total = section.sessions.length;
+          changed ||= before !== section.sessions.length;
+        }
+        if (changed) bump();
+        return { changed };
+      },
+      forget_sessions: () => ({ affected: 0, complete: true }),
+      retention: () => state.retention ?? 'seven',
+      set_retention: ({ retention }) => {
+        state.retention = retention;
+        return null;
+      },
+      usage_limits: () => state.usage ?? { revision: '1', notices: true, providers: [] },
+      set_usage_notices: ({ enabled }) => {
+        state.usage = {
+          ...(state.usage ?? { revision: '1', providers: [] }),
+          notices: enabled,
+        };
+        return null;
+      },
+      set_claude_limits: ({ enabled }) => {
+        state.trust.claudeLimits = enabled;
+        return state.trust;
+      },
+      retry_runtime: () => null,
       set_tray_language: () => null,
       popup_current: () => state.popup ?? null,
       popup_open: () => null,
       popup_close: () => null,
       popup_hold: () => null,
+      popup_settled: () => null,
       // Events: `listen` registers the callback `transformCallback` returned an id for;
       // `window.__emit(event, payload)` plays the backend sending one.
       'plugin:event|listen': ({ event, handler }) => {

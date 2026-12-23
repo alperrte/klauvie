@@ -12,8 +12,25 @@ export async function open(page: Page, setup: MockSetup, size = { width: 1280, h
   await page.goto('/');
 }
 
+/**
+ * Waits for the entrance animations that are running (a panel sliding in, notes fading in). A
+ * colour measured halfway through a fade is not the colour the user reads. Looping animations
+ * never finish, so they are left alone.
+ */
+export async function settleAnimations(page: Page) {
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime ?? Infinity))
+        .map((a) => a.finished.catch(() => null)),
+    ),
+  );
+}
+
 /** Runs axe-core inside the page (real layout, so colour contrast is measured too). */
 export async function expectNoAxeViolations(page: Page) {
+  await settleAnimations(page);
   await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') });
   const violations = await page.evaluate(async () => {
     const axe = (

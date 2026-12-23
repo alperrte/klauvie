@@ -16,7 +16,7 @@
 ### Product principles — APPROVED
 
 1. **Desktop-first:** The standalone application must be useful without a Klauvie VS Code extension.
-2. **Extension-optional:** A future VS Code bridge may improve terminal/window targeting but is not a dependency for the first release.
+2. **Extension-optional:** The local VS Code bridge (`apps/vscode-bridge`, KL-014G.3) adds Go to session and Claude chat titles. Monitoring works without it.
 3. **Local-first and privacy-first:** Normal use does not require a hosted service or cloud database.
 4. **Low overhead:** Event-driven observation, minimal idle CPU/RAM, no screen scraping or frequent whole-file polling as a default strategy.
 5. **Observer-first:** Klauvie does not automatically reply, approve permissions, edit code, or control other agents in v0.1.0.
@@ -54,6 +54,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-022 | Desktop security baseline: strict production CSP, per-command capabilities for the main window only, no opener/shell/fs/http/dialog permission in the frontend. | APPROVED 2026-12-06 | **Open folder** opens a validated local workspace directory in Explorer from the backend on a user action only. Network paths are refused. |
 | DEC-023 | Connection health, capability contract level and user trust (`PanelTrust`) are independent. User trust never makes a capability VERIFIED. | APPROVED 2026-12-06 | Only contract-allowed and user-selected capabilities change state or notify. Trust is stored in SQLite (migration 004) and can be revoked. No hook file changes in the trust flow. Claude VS Code `Write`, `PermissionRequest` and `AskUserQuestion` enter the contract only after the live panel validation in T2b.1; until then they stay `ObservedOnly`. |
 | DEC-024 | Sessions that need attention or are ready to review are never hidden by paging; counters show real totals. | APPROVED 2026-12-06 | Separate `dashboard_overview` read; other sessions page by 50 up to 200. |
+| DEC-025 | A session's workspace (and so its project name and "Open folder" target) is the **first valid `cwd` the session reported**; later `cwd` values (`cd`) never replace it. | IMPLEMENTED 2026-12-17 (KL-014G, accepted 2026-12-23) | Hook `cwd` follows the agent. Claude's `CLAUDE_PROJECT_DIR` is documented as the directory the session started in (not a project root) and Codex hooks have no root field, so no provider-verified project root exists; none is guessed (no git, no parent-folder walk, no manifest/folder-name heuristics). A session launched in a subfolder keeps that subfolder; a session first seen after a `cd` keeps the folder it was first seen in. Rule lives in one place (`SessionStateMachine::observe_with_evidence`) so a verified root can later be ranked above it. |
 
 ## 3. First-release scope: v0.1.0
 
@@ -266,17 +267,58 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 
 1. **KL-007 desktop foundation** (current): `klauvie-app`, dashboard overview read, live provider capability validation on real VS Code panels (T2b.1), PanelTrust backend, Tauri shell and CI, design tokens and shared components, production Dashboard with real runtime data, minimal trust approval UI, verification. See [DESKTOP.md](DESKTOP.md).
 2. **KL-006b notification centre and popup design**, then implementation. Design comes first, one screen at a time. The notification centre screen is implemented as KL-011 (history, filters, search, bulk read/dismiss/delete with confirmation; see [DESKTOP.md](DESKTOP.md), [IPC.md](IPC.md) and [STORAGE.md](STORAGE.md)). Delete is a permanent, cascading delete independent of read and dismissed; history-wide actions say their scope. The desktop popup is implemented as KL-012 (verified P1 questions/permissions and P2 ReadyToReview only; no raw provider content in the popup; a separate minimal `popup` capability; the window is created on demand and destroyed afterwards; never takes focus; opening routes to the real notification and marks nothing; see [DESKTOP.md](DESKTOP.md) and [IPC.md](IPC.md)). The mascot overlay remains open.
-3. Integrations screen: hook setup, repair and removal with explicit consent ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
+3. Integrations screen: hook setup and repair with explicit consent are implemented (KL-014G.3, two-step plan and confirm); removal from the app remains open ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
 4. Remaining live verification: CLI surfaces and any panel capability that T2b.1 could not verify.
 5. Build and release an honest, usable Windows v0.1.0; ship improvements as tagged GitHub releases.
 
+**APPROVED (2026-12-15, KL-014G.1):** one narrowly scoped `unsafe` exception in `klauvie-desktop`. The crate stays `#![deny(unsafe_code)]`; only the Windows-only `native` module in `src-tauri/src/region.rs` may use it, to give the transparent popup window a native region (`SetWindowRgn`) so clicks outside the panel and Vie reach the application below. Every block carries a `SAFETY:` note, region handles are owned and freed by a `Drop` guard, errors are typed (`RegionError`) and no dependency was added. Any further `unsafe` needs its own approval. Details: [DESKTOP.md](DESKTOP.md).
+
+**ACCEPTED (2026-12-23; implemented 2026-12-17, KL-014G.2):**
+- **Sessions:**
+  - Provider-reported in-flight subagents keep a session busy.
+  - The project is the first working folder.
+  - Sessions have per-project numbers and user names (migrations 007 and 008).
+  - Sessions are grouped by project, with a separate history screen.
+  - Hide and forget are separate actions.
+- **Notification centre:**
+  - The tabs are New and Earlier; Earlier means read or dismissed.
+  - Opening a session's drawer auto-reads its notes.
+  - The centre width can be resized.
+- **Settings:** Settings is its own screen. Language and 7/30-day history retention moved there.
+- **Vie motion:**
+  - Vie follows the cursor in stages; the pointer is never stored.
+  - Per-kind idle clocks; random glance is removed.
+  - Egg cadence is 60–120 s; E03 is preview-only.
+- **Not shipped:**
+  - Go to session was not shipped in KL-014G.2 because of the wrong-chat risk. It was added in KL-014G.3.
+
+**ACCEPTED (2026-12-23, KL-014G.3):**
+- **Subagents:** hooks for SubagentStart/Stop, SessionEnd and Interrupt are installed with the owner's consent. Contract version 3 opens Claude `Subagents` for the VS Code panel; the stored approval is not widened, so the owner still approves it. Contract version 4 (approved 2026-12-23) opens Codex `Subagents` for the VS Code panel under the same rule, after two live runs delivered the start and stop of all four subagents. A third run lost one of two stops at the hook's two-second limit, so Codex hooks now get ten seconds; an approved repair renews existing installations. Contract version 5 (KL-014G.4) opens `Interrupt` for both VS Code panels under the same rule, after one live interrupt of each provider matched the provider's own record within a second.
+- **Interrupted questions (approved 2026-12-23):** an interrupted turn sends no `Stop`, so its question or permission used to wait forever. Now another main turn closes it, because an open dialog blocks its turn: a verified question or permission of another known turn replaces it, and a verified `Stop` of another known turn resolves it when Claude also reports that nothing is in flight. A missing turn, a missing in-flight list or a hook from within a subagent proves nothing and leaves it open. Codex reports no in-flight list, so there only a new question replaces the old one. No approval was widened: both rules use capabilities the user already trusts.
+- **Plan limits:** real sources only. Claude answers a `get_usage` control request of the user's own Claude program (every conversation, off until the user turns it on) or reports through the status line (terminal sessions, installed on request); Codex uses its read-only App Server in a short-lived process of Klauvie's own.
+- **Go to session (KL-015):** the owner approved a local VS Code extension. It proves the window and the conversation before anything opens; when that is not possible, nothing opens and the reason is shown.
+- **Session names:** user name, then provider title, then number. Prompt text is never kept.
+- **Approval update:** a connected configuration can add newly verified events; they are never preselected.
+
+**ACCEPTED (2026-12-23, KL-014G.4, final integration and stabilization):**
+- **Codex subagents (owner decision):** further work and live tests are deferred. The code and tests stay; the known problems are in [BACKLOG.md](BACKLOG.md).
+- **Stopped turns:** a verified `Interrupt` shows "Stopped", closes only its own turn's question or permission, and is never a finish. It makes no notification, sound or celebration, and running subagents are not marked finished.
+- **Silent sessions:** after 30 minutes without any event a working session is shown as "No recent signal". This is display only; nothing is assumed finished.
+
+Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md).
+
+**KL-014G CLOSED (2026-12-23):** the owner completed the user acceptance tests and approved Vie's visual, animation and interaction design. The owner reported testing the "Stopped" state and opening a notification from the popup live. Deferred work, missing evidence and distribution blockers stay open in [BACKLOG.md](BACKLOG.md); this closure approves neither a release nor distribution.
+
 ## 12. Open decisions (do not silently decide)
 
-- Final Vie artwork, precise animation and greeting sound (name, character concept and colour system are approved).
+- Vie's greeting sound. (Her artwork, animation and interactions were approved with KL-014G on 2026-12-23.)
 - Default history selection (7 days recommended), automatic launch with Windows, default audio state and volume.
 - Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
+- Before distribution: whether Anthropic's terms allow a third-party app to start the user's Claude program for a `get_usage` request ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). The request is experimental and its answer may change.
+- Distribution of the VS Code bridge: the licence of the bundled `@anthropic-ai/claude-agent-sdk` was reviewed on 2026-12-23. The package is proprietary ("All rights reserved") and governed by Anthropic's Commercial Terms, so distribution stays blocked until Anthropic confirms it in writing. Sources and all other blockers: [BACKLOG.md §6](BACKLOG.md).
+- Licensed voice recordings for distribution (the local ElevenLabs recordings are dev-only).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
 
 ## 13. Branding, website, and AI development workflow (updated 2026-12-04)

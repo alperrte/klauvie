@@ -3,7 +3,7 @@ use std::{
     io,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread::{self, JoinHandle},
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 use klauvie_core::{
@@ -12,17 +12,22 @@ use klauvie_core::{
 };
 use klauvie_domain::{
     AttentionContent, ConfigurationId, EventKind, NormalizedEvent, Provider, Session, SessionKey,
+    SessionTitle, UsageReport,
 };
 use klauvie_ipc::Ack;
-use klauvie_storage::{EventInsert, Storage, StorageError};
+use klauvie_storage::{EventInsert, RaisedUsageNotice, Storage, StorageError};
 use tokio::sync::{oneshot, watch};
 
 use crate::{PanelCapability, receiver::event_capability};
 
 mod lifecycle;
+mod reports;
 pub(crate) use lifecycle::TrustChange;
 use lifecycle::{Daily, MaintenanceRequest};
-pub use lifecycle::{MaintenanceAction, MaintenanceResult, MaintenanceWait, PanelTrustChange};
+pub use lifecycle::{
+    MaintenanceAction, MaintenanceResult, MaintenanceWait, PanelTrustChange, UsageOverview,
+};
+use reports::Reports;
 
 pub const QUEUE_CAPACITY: usize = 128;
 pub const NORMAL_QUEUE_CAPACITY: usize = 96;
@@ -48,6 +53,16 @@ impl PipelineError {
             _ => Ack::Busy,
         }
     }
+}
+
+/// What a provider said about a session or an account outside its event stream. It changes no
+/// session state, and only the latest one matters.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProviderReport {
+    /// The provider's own titles of sessions, stored together so that one reading takes one
+    /// place in the queue. Ignored for a session that is not stored.
+    pub titles: Vec<(SessionKey, SessionTitle)>,
+    pub usage: Option<UsageReport>,
 }
 
 pub enum Submission {
@@ -253,8 +268,47 @@ impl EventCoordinator {
             .map(|snapshot| snapshot.session.clone())
     }
 
+    /// The provider's sessions, the most recently seen first, with the time of their last event.
+    pub fn recent_sessions(
+        &self,
+        provider: Provider,
+        limit: usize,
+    ) -> Vec<(SessionKey, SystemTime)> {
+        let mut sessions: Vec<_> = self
+            .shared
+            .lock()
+            .registry
+            .sessions()
+            .filter(|snapshot| snapshot.session.key.provider == provider)
+            .map(|snapshot| {
+                let session = snapshot.session;
+                (session.key.clone(), session.last_seen_at)
+            })
+            .collect();
+        sessions.sort_unstable_by_key(|(_, seen)| std::cmp::Reverse(*seen));
+        sessions.truncate(limit);
+        sessions
+    }
+
     pub fn next_notification(&self) -> Option<NotificationEvent> {
         self.shared.lock().notices.pop_front()
+    }
+
+    /// Queues a report behind ready event work. A waiting report about the same sessions and
+    /// account is replaced, so frequent reports cannot pile up.
+    pub fn submit_report(&self, report: ProviderReport) -> Result<(), PipelineError> {
+        let mut state = self.shared.lock();
+        state.ensure_writable()?;
+        if !state.reports.push(report) {
+            return Err(PipelineError::Capacity);
+        }
+        self.shared.changed.notify_one();
+        Ok(())
+    }
+
+    /// The oldest stored limit notice nobody has shown yet.
+    pub fn next_usage_notice(&self) -> Option<RaisedUsageNotice> {
+        self.shared.lock().reports.next_notice()
     }
 
     /// Close admission, drain priority work and flush normal work within the shutdown budget.
@@ -361,6 +415,7 @@ impl Shared {
                 registry,
                 trust_gate: None,
                 notices: VecDeque::new(),
+                reports: Reports::default(),
                 status: PipelineStatus::default(),
                 maintenance: None,
                 maintenance_failure: None,
@@ -394,6 +449,7 @@ impl Shared {
                     }
                 }
                 state.maintenance.take();
+                state.reports.clear();
                 return None;
             }
             if state.shutdown_at.is_some_and(|deadline| now >= deadline) {
@@ -423,6 +479,9 @@ impl Shared {
             }
             if let Some(request) = state.maintenance.take() {
                 return Some(Work::Requested(request));
+            }
+            if let Some(report) = state.reports.take() {
+                return Some(Work::Report(report));
             }
             if daily.is_some_and(|due| due <= now) {
                 return Some(Work::Daily);
@@ -460,6 +519,7 @@ struct State {
     /// Trusted capabilities; None when the caller decides evidence alone.
     trust_gate: Option<TrustGate>,
     notices: VecDeque<NotificationEvent>,
+    reports: Reports,
     status: PipelineStatus,
     maintenance: Option<MaintenanceRequest>,
     maintenance_failure: Option<lifecycle::MaintenanceKind>,
@@ -584,6 +644,7 @@ impl Schedule {
 enum Work {
     Events(Vec<Job>),
     Requested(MaintenanceRequest),
+    Report(ProviderReport),
     Daily,
 }
 
@@ -594,6 +655,7 @@ fn run(shared: &Shared, storage: &mut Storage, mut daily: Option<Daily>) {
             Work::Requested(request) => {
                 lifecycle::run_request(shared, storage, &mut daily, request)
             }
+            Work::Report(report) => reports::store(shared, storage, report),
             Work::Daily => {
                 if let Some(daily) = &mut daily {
                     daily.step(shared, storage);
@@ -603,21 +665,32 @@ fn run(shared: &Shared, storage: &mut Storage, mut daily: Option<Daily>) {
     }
 }
 
+/// The end of a session Klauvie does not know. Claude's editor extension opens and closes
+/// sessions nobody ever typed in, and a session the user deleted from the history still ends
+/// later: neither may appear as a session. An end with a provider sequence is kept, because it
+/// is the watermark that holds back older events.
+fn says_nothing_alone(event: &NormalizedEvent) -> bool {
+    event.kind == EventKind::SessionEnd && event.trusted_sequence.is_none()
+}
+
 fn run_batch(shared: &Shared, storage: &mut Storage, batch: Vec<Job>) {
     let result = storage.transaction(|tx| {
         batch
             .iter()
             .map(|job| {
-                let receipt = match tx.insert_event(&job.event, job.evidence)? {
-                    EventInsert::Duplicate(_) => return Ok(None),
-                    EventInsert::Inserted(receipt) => receipt,
-                };
                 let previous = job
                     .session
                     .as_ref()
                     .map(|key| tx.session_checkpoint(key))
                     .transpose()?
                     .flatten();
+                if previous.is_none() && says_nothing_alone(&job.event) {
+                    return Ok(None);
+                }
+                let receipt = match tx.insert_event(&job.event, job.evidence)? {
+                    EventInsert::Duplicate(_) => return Ok(None),
+                    EventInsert::Inserted(receipt) => receipt,
+                };
                 let order = u64::try_from(receipt).map_err(|_| StorageError::InvalidSchema)?;
                 let change = SessionRegistry::plan_persisted(
                     job.event.clone(),
@@ -747,6 +820,7 @@ mod tests {
             trusted_occurred_at: None,
             trusted_sequence: None,
             turn: None,
+            agents: Default::default(),
         };
         Job {
             session: event.session_key(),

@@ -1,10 +1,10 @@
 use std::fmt;
 
-use klauvie_integrations::{PipelineError, RuntimeError, TrustRejection};
+use klauvie_integrations::{HookError, PipelineError, RuntimeError, TrustRejection};
 use klauvie_storage::StorageError;
 use serde::Serialize;
 
-use crate::folder::FolderProblem;
+use crate::{folder::FolderProblem, show_session::SessionProblem};
 
 /// Which command argument failed validation. Never carries the rejected value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -21,6 +21,8 @@ pub enum InputField {
     Window,
     /// The target of a bulk change: empty, too large or beyond the last read.
     Selection,
+    /// A session name: too long, or with control or direction characters.
+    Name,
 }
 
 /// Why a trust change was refused. Nothing was stored or changed.
@@ -37,6 +39,28 @@ pub enum TrustProblem {
     UnsupportedDirectory,
     /// The configuration is no longer discovered on this computer.
     ConfigurationNotFound,
+}
+
+/// Why a provider's settings file was not changed. The file is as it was before the request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SetupProblem {
+    /// The confirmed plan is unknown, already used or too old. A new one is needed.
+    Expired,
+    /// The settings already are as the plan would make them.
+    NothingToChange,
+    /// The file changed after the plan was shown, or another program is editing it.
+    Changed,
+    /// Another or a hand-edited Klauvie entry is in the way.
+    Conflict,
+    /// The settings file cannot be read as the provider's format.
+    InvalidSettings,
+    /// Klauvie's own forwarder program is missing next to the application.
+    ForwarderMissing,
+    /// The location is a link, a share or otherwise not safe to write.
+    UnsafeLocation,
+    /// Windows refused to read or write the file.
+    FileAccess,
 }
 
 /// Errors crossing into the UI. Variants carry no paths, payloads or storage messages.
@@ -66,9 +90,17 @@ pub enum AppError {
     Folder {
         reason: FolderProblem,
     },
+    /// The session was not shown in its window.
+    Session {
+        reason: SessionProblem,
+    },
     /// A trust approval or revocation was refused.
     Trust {
         reason: TrustProblem,
+    },
+    /// A provider's settings file was not changed.
+    Setup {
+        reason: SetupProblem,
     },
     /// Stored data could not be read or written.
     Storage,
@@ -88,7 +120,9 @@ impl fmt::Display for AppError {
             Self::NotFound => "item not found",
             Self::RateLimited => "requested again too soon",
             Self::Folder { .. } => "the folder was not opened",
+            Self::Session { .. } => "the session was not shown",
             Self::Trust { .. } => "the trust change was refused",
+            Self::Setup { .. } => "the provider settings were not changed",
             Self::Storage => "local storage failed",
             Self::Internal => "internal error",
         })
@@ -113,6 +147,25 @@ impl From<RuntimeError> for AppError {
                     TrustRejection::CapabilityNotAllowed => TrustProblem::CapabilityNotAllowed,
                     TrustRejection::UnsupportedDirectory => TrustProblem::UnsupportedDirectory,
                 },
+            },
+        }
+    }
+}
+
+impl From<HookError> for AppError {
+    fn from(error: HookError) -> Self {
+        Self::Setup {
+            reason: match error {
+                // Consent is always given by the confirmed plan; this is a missing one.
+                HookError::ApprovalRequired => SetupProblem::Expired,
+                HookError::ConcurrentChange => SetupProblem::Changed,
+                HookError::ConflictingHook => SetupProblem::Conflict,
+                HookError::InvalidSettings => SetupProblem::InvalidSettings,
+                HookError::InvalidForwarder => SetupProblem::ForwarderMissing,
+                HookError::UnsafePath | HookError::UnsafePermissions => {
+                    SetupProblem::UnsafeLocation
+                }
+                HookError::Io(_) => SetupProblem::FileAccess,
             },
         }
     }

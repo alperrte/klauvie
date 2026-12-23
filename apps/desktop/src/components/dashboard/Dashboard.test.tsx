@@ -29,6 +29,7 @@ const review = session({
   provider: 'codex',
   sessionId: 's-review',
   projectName: 'notlar-api',
+  projectKey: 'c:\\work\\notlar-api',
   state: { kind: 'readyToReview' },
 });
 
@@ -42,26 +43,24 @@ function populated(overrides: Partial<DashboardView> = {}): DashboardView {
 
 function renderDashboard(props: Partial<ComponentProps<typeof Dashboard>> = {}) {
   const handlers = {
-    onSegment: vi.fn(),
     onOpen: vi.fn(),
     onShowMore: vi.fn(),
     onClearFilter: vi.fn(),
     onIntegrations: vi.fn(),
+    onHistory: vi.fn(),
   };
   const result = render(
     <ToastProvider>
-      <Dashboard
-        view={populated()}
-        now={NOW}
-        segment="all"
-        selectedKey={null}
-        {...handlers}
-        {...props}
-      />
+      <Dashboard view={populated()} now={NOW} selectedKey={null} {...handlers} {...props} />
     </ToastProvider>,
   );
   return { ...result, ...handlers };
 }
+
+const groupTitles = () =>
+  within(screen.getByRole('group', { name: 'Projelere göre oturumlar' }))
+    .getAllByRole('region')
+    .map((region) => region.getAttribute('aria-label'));
 
 beforeEach(() => {
   invoke.mockReset();
@@ -77,19 +76,71 @@ describe('Dashboard', () => {
     await expectNoAxeViolations(container);
   });
 
-  it('lists sections in order with their totals and a P1 frame on waiting cards', async () => {
+  it('groups open sessions by project, most urgent first, with a P1 frame on waiting cards', async () => {
     const { container } = renderDashboard();
     const headings = screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent);
-    expect(headings).toEqual([
-      'Masa boş, okunmamış not yok.',
-      'Seni bekleyenler1',
-      'İncelemeye hazır1',
-    ]);
+    expect(headings).toEqual(['Masa boş, okunmamış not yok.', 'Açık oturumlar2']);
+    const groups = groupTitles();
+    expect(groups).toEqual(['klauvie', 'notlar-api']);
     const card = screen.getByRole('article', { name: 'klauvie' });
     expect(card).toHaveClass('card-p1');
     expect(within(card).getByText('İzin bekliyor')).toBeInTheDocument();
     expect(screen.getByRole('article', { name: 'notlar-api' })).not.toHaveClass('card-p1');
+    // No category tabs any more.
+    expect(screen.queryByRole('tablist')).toBeNull();
     await expectNoAxeViolations(container);
+  });
+
+  it('folds a project group on its own', async () => {
+    renderDashboard();
+    const toggle = within(screen.getByRole('region', { name: 'klauvie' })).getAllByRole(
+      'button',
+    )[0]!;
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('article', { name: 'klauvie' })).toBeNull();
+    expect(screen.getByRole('article', { name: 'notlar-api' })).toBeVisible();
+  });
+
+  it('keeps namesake projects from different folders apart', () => {
+    const other = session({
+      sessionId: 's-other',
+      projectKey: 'd:\\elsewhere\\klauvie',
+      lastSeenAt: NOW,
+    });
+    renderDashboard({
+      view: dashboard({
+        sections: { waiting: [waiting, other] },
+        sessionCounts: counts([waiting, other]),
+      }),
+    });
+    const groups = groupTitles();
+    // The newer d:\\ session leads; the numbers follow the folders, not the order.
+    expect(groups).toEqual(['klauvie (2)', 'klauvie (1)']);
+  });
+
+  it('lists the running subagents by name behind a toggle', async () => {
+    const busy = session({
+      sessionId: 's-busy',
+      state: { kind: 'activityObserved' },
+      agents: [
+        { kind: 'subagent', name: 'code-reviewer' },
+        { kind: 'workflow', name: null },
+      ],
+    });
+    renderDashboard({
+      view: dashboard({ sections: { activity: [busy] }, sessionCounts: counts([busy]) }),
+    });
+    const toggle = screen.getByRole('button', { name: '2 alt ajan' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.click(toggle);
+    const list = screen.getByRole('list', { name: 'Çalışan alt ajanlar' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['code-reviewer', 'İş akışı']);
   });
 
   it('derives desk notes from unread notifications only, one per session', async () => {
@@ -122,35 +173,54 @@ describe('Dashboard', () => {
     await expectNoAxeViolations(container);
   });
 
-  it('says nothing waits instead of hiding the waiting section', () => {
-    renderDashboard({
-      view: dashboard({
-        sections: { review: [review] },
-        sessionCounts: counts([review]),
-      }),
+  it('says no session is open and offers the history when there is one', async () => {
+    const ended = session({ sessionId: 's-end', projectName: 'eski', lifecycle: 'ended' });
+    const { onHistory } = renderDashboard({
+      view: dashboard({ sections: { other: [ended] }, sessionCounts: counts([ended]) }),
     });
-    expect(screen.getByText('Seni bekleyen bir şey yok.')).toBeInTheDocument();
+    expect(screen.getByText('Şu an açık oturum yok.')).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'eski' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Geçmiş oturumları aç' }));
+    expect(onHistory).toHaveBeenCalled();
   });
 
-  it('offers to clear an empty filter', async () => {
-    const { onClearFilter } = renderDashboard({ segment: 'activity' });
+  it('offers to clear an empty provider filter', async () => {
+    const { onClearFilter } = renderDashboard({
+      view: dashboard({ provider: 'codex', sessionCounts: counts([waiting]) }),
+    });
     expect(screen.getByText('Bu filtreyle eşleşen oturum yok.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Filtreyi temizle' }));
     expect(onClearFilter).toHaveBeenCalled();
   });
 
-  it('keeps "Diğer" collapsed until asked', async () => {
-    const ended = session({ sessionId: 's-end', projectName: 'eski', lifecycle: 'ended' });
+  it('keeps the sessions of the previous run folded apart', async () => {
+    const stale = session({ sessionId: 's-stale', projectName: 'eski', freshness: 'lastKnown' });
     renderDashboard({
-      view: populated({
-        sections: { ...populated().sections, other: { sessions: [ended], total: 1, more: false } },
+      view: dashboard({
+        sections: { waiting: [waiting], lastKnown: [stale] },
+        sessionCounts: counts([waiting, stale]),
       }),
     });
-    const toggle = screen.getByRole('button', { name: /Diğer/ });
+    const toggle = screen.getByRole('button', { name: /Son görülen/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('article', { name: 'eski' })).toBeNull();
     await userEvent.click(toggle);
     expect(screen.getByRole('article', { name: 'eski' })).toBeVisible();
+  });
+
+  it('clears a session from the list without deleting it', async () => {
+    const user = userEvent.setup();
+    invoke.mockResolvedValueOnce({ changed: true });
+    renderDashboard();
+    await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
+    expect(screen.queryByRole('menuitem', { name: 'Geçmişten sil' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Oturumu temizle' }));
+    expect(invoke).toHaveBeenCalledWith('hide_session', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+    });
+    expect(
+      await screen.findByText('Oturum listeden kaldırıldı. Yeni bir hareket olursa geri gelir.'),
+    ).toBeVisible();
   });
 
   it('opens a card on its title and from the menu shortcuts', async () => {
@@ -159,8 +229,60 @@ describe('Dashboard', () => {
     await user.click(screen.getByRole('button', { name: 'klauvie' }));
     expect(onOpen).toHaveBeenLastCalledWith({ provider: 'claude', sessionId: 's-wait' });
     await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
-    await user.click(screen.getByRole('menuitem', { name: 'Teknik ayrıntılar' }));
-    expect(onOpen).toHaveBeenLastCalledWith({ provider: 'claude', sessionId: 's-wait' }, 'tech');
+    await user.click(screen.getByRole('menuitem', { name: 'Bu oturumun bildirimleri' }));
+    expect(onOpen).toHaveBeenLastCalledWith(
+      { provider: 'claude', sessionId: 's-wait' },
+      'notifications',
+    );
+  });
+
+  it("shows the provider's title until the user gives a name, and offers it as the fallback", async () => {
+    const user = userEvent.setup();
+    const titled = { ...waiting, title: 'Fix the login' };
+    renderDashboard({
+      view: dashboard({ sections: { waiting: [titled] }, sessionCounts: counts([titled]) }),
+    });
+    expect(screen.getAllByText('Claude Code · Fix the login')[0]).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Yeniden adlandır' }));
+    const input = screen.getByRole('textbox', { name: 'Ad' });
+    // The field holds the user's own name only; the title is what an empty field brings back.
+    expect(input).toHaveValue('');
+    expect(input).toHaveAttribute('placeholder', 'Fix the login');
+  });
+
+  it('shows the session number, never a provider id, and renames from the menu', async () => {
+    const user = userEvent.setup();
+    renderDashboard();
+    expect(screen.getAllByText('Claude Code · Oturum 1')[0]).toBeVisible();
+    expect(screen.queryByText(/s-wait/)).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Yeniden adlandır' }));
+    const dialog = screen.getByRole('dialog', { name: 'Oturumu yeniden adlandır' });
+    const input = within(dialog).getByRole('textbox', { name: 'Ad' });
+    expect(input).toHaveFocus();
+    expect(input).toHaveAttribute('placeholder', 'Oturum 1');
+
+    invoke.mockRejectedValueOnce({ kind: 'invalidInput', field: 'name' });
+    await user.type(input, 'Ödeme akışı');
+    await user.click(within(dialog).getByRole('button', { name: 'Kaydet' }));
+    expect(invoke).toHaveBeenLastCalledWith('rename_session', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+      name: 'Ödeme akışı',
+    });
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('En fazla 64 karakter');
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+
+    // Blank text removes the name; the dialog closes on success.
+    invoke.mockResolvedValueOnce({ changed: true });
+    await user.clear(input);
+    await user.type(input, '   {Enter}');
+    expect(invoke).toHaveBeenLastCalledWith('rename_session', {
+      session: { provider: 'claude', sessionId: 's-wait' },
+      name: null,
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('sends only ids to open a folder and reports failures in a toast', async () => {

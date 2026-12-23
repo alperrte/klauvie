@@ -51,6 +51,17 @@ export function duration(i18n: I18n, from: number, now: number): string {
   return t('time.days', { n: Math.floor(elapsed / DAY) });
 }
 
+/** Time left until `at`: "45 dk", "1 sa 24 dk", "3 gün 4 sa" / "45m", "1h 24m", "3d 4h". */
+export function until(i18n: I18n, at: number, now: number): string {
+  const { t } = i18n;
+  // Rounded up to a whole minute: "0 minutes" would say it already happened.
+  const left = Math.max(1, Math.ceil((at - now) / MINUTE)) * MINUTE;
+  if (left < DAY) return duration(i18n, 0, left);
+  const days = Math.floor(left / DAY);
+  const hours = Math.floor((left % DAY) / HOUR);
+  return hours > 0 ? t('time.daysHours', { days, hours }) : t('time.days', { n: days });
+}
+
 /** Current time, refreshed on an interval so relative labels stay correct. */
 export function useNow(intervalMs = 30 * SECOND): number {
   const [now, setNow] = useState(() => Date.now());

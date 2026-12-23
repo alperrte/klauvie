@@ -59,6 +59,8 @@ export interface I18n {
   /** "10 Dec 2026 14:16" */
   dateTime: (at: number) => string;
   number: (value: number) => string;
+  /** A fraction 0..1 as a percentage in the language's form (35 %, %35), whole by default. */
+  percent: (fraction: number, digits?: 0 | 1) => string;
   lowercase: (text: string) => string;
 }
 
@@ -78,6 +80,11 @@ function createI18n(locale: Locale): I18n {
   const tag = FORMAT_TAG[locale];
   const numberFormat = new Intl.NumberFormat(tag);
   const plurals = new Intl.PluralRules(tag);
+  const percentFormat = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 0 });
+  const finePercentFormat = new Intl.NumberFormat(tag, {
+    style: 'percent',
+    maximumFractionDigits: 1,
+  });
   const clockFormat = new Intl.DateTimeFormat(tag, { hour: 'numeric', minute: '2-digit' });
   const dayFormat = new Intl.DateTimeFormat(tag, { day: 'numeric', month: 'short' });
   const dateFormat = new Intl.DateTimeFormat(tag, {
@@ -112,6 +119,8 @@ function createI18n(locale: Locale): I18n {
     date: (at) => dateFormat.format(at),
     dateTime: (at) => dateTimeFormat.format(at),
     number: formatNumber,
+    percent: (fraction, digits = 0) =>
+      (digits === 1 ? finePercentFormat : percentFormat).format(fraction),
     lowercase: (text) => text.toLocaleLowerCase(tag),
   };
 }

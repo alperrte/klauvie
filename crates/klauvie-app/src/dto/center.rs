@@ -15,7 +15,8 @@ pub const MAX_SELECTION: usize = 500;
 /// Longest search text, in characters.
 pub const MAX_SEARCH: usize = 64;
 
-/// The state tabs. A dismissed notification is dismissed whether or not it was read.
+/// The state filters. A dismissed notification is dismissed whether or not it was read.
+/// The centre's two tabs are `Unread` ("New") and `Earlier` (read or dismissed).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum CenterStatus {
@@ -24,6 +25,8 @@ pub enum CenterStatus {
     Unread,
     Read,
     Dismissed,
+    /// Everything the user has dealt with: read, or dismissed whether read or not.
+    Earlier,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

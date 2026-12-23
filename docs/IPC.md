@@ -63,11 +63,65 @@ Popup ayrı bir pencere (`popup` etiketi) ve ayrı bir yetki dosyasıdır (`capa
 | Komut | Girdi | Çıktı | Not |
 | --- | --- | --- | --- |
 | `popup_current` | yok | `PopupView` ya da `null` | Pencere açılırken ilk durumu okur. |
-| `popup_open` | `receipt` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur. |
-| `popup_close` | `receipt` | `null` | Popup'ı kapatır. Bildirim okunmamış kalır. |
-| `popup_hold` | `receipt`, `held` | `null` | İşaretçi popup üzerindeyken süre durur (12 sn'lik kira; hareket ettikçe yenilenir), ayrılınca yeniden başlar. Kira dolarsa geri sayım kendiliğinden sürer. |
+| `popup_open` | `id` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur. |
+| `popup_close` | `id` | `null` | Popup'ı kapatır. Bildirim okunmamış kalır. |
+| `popup_hold` | `id`, `held` | `null` | İşaretçi popup üzerindeyken süre durur (12 sn'lik kira; hareket ettikçe yenilenir), ayrılınca yeniden başlar. Kira dolarsa geri sayım kendiliğinden sürer. |
 
 - **Bastırma.** `RuntimeService::popup_suppress(bool)` bir IPC komutu değildir (yeni yetki yok); yalnızca kabuk tarafından çağrılır. Ana pencere ekrandayken popup yaşam döngüsünü durdurur ve kuyruğu boşaltır, geri oynatma yoktur.
 - **Yetki.** Popup penceresi yalnızca `core:event:allow-listen`, `core:event:allow-unlisten` ve bu dört komutu alır. Dosya, kabuk, pencere, yol ve diğer çekirdek yetkileri yoktur; `tests/capability.rs` bir anlık görüntüyle bunu sabitler. Komutlar yalnızca makbuz taşır. `popup_open` makbuz o an gösterilen popup'la eşleşmezse `NotFound` ile reddedilir (ana pencere hiç yönlendirilmez); gecikmiş ya da tekrarlanan `popup_close` ve `popup_hold` zararsızdır ve hiçbir şeyi değiştirmez.
 - **Olaylar.** `popup://update` yalnızca popup penceresine tam `PopupView` taşır. `popup://open` yalnızca ana pencereye makbuz dizgesi taşır. İkisi de arayüzde doğrulanır; sözleşmeye uymayan yük yok sayılır.
 - **Gizlilik.** `PopupView` yalnızca `receipt`, `priority`, `kind`, `provider`, `project` (ad, yol değil) ve `more` taşır. Soru, seçenek, komut ya da başka sağlayıcı metni popup'a hiç gönderilmez. Örnek: `crates/klauvie-app/tests/contract/popup.sample.json`; Rust ve TypeScript testleri aynı JSON'u okur.
+
+
+## KL-014G.2 · Oturum ve saklama komutları
+
+Bu komutlar yalnızca ana pencerenin yetki dosyasında açıktır: `allow-rename-session`, `allow-hide-session`, `allow-forget-sessions`, `allow-retention` ve `allow-set-retention`. Popup yeteneği değişmedi.
+
+| Komut | Girdi | Çıktı |
+| --- | --- | --- |
+| `rename_session` | `SessionRef` ve `name: string \| null`. Boş metin adı kaldırır; ad en çok 64 karakterdir ve Rust'ta doğrulanır | `MutationOutcome` |
+| `hide_session` | `SessionRef` | `MutationOutcome` |
+| `forget_sessions` | `ForgetTarget`: `session` (bitmiş tek oturum) ya da `history` (açık olmayan bütün oturumlar) | `ChangeOutcome` |
+| `retention` | — | `Retention` (`seven` ya da `thirty`) |
+| `set_retention` | `Retention` | — |
+
+- `notification_center` artık `status: earlier` değerini de kabul eder. Bu değer okunmuş veya kapatılmış bildirimleri seçer.
+- Hiçbir komut PanelTrust kaydını, hook ayarlarını veya sağlayıcı oturumlarını değiştirmez.
+
+## KL-014G.3 · Plan limitleri
+
+| Komut / olay | Girdi | Çıktı |
+| --- | --- | --- |
+| `usage_limits` | — | `UsageView`: saklanan son değerler ve değer yoksa nedeni. Sağlayıcıya istek göndermez |
+| `set_usage_notices` | `enabled: bool` | — |
+| `set_claude_limits` | `enabled: bool` | `TrustView` (`claudeLimits`). Onaylı bir Claude bağlantısı yoksa `trust/notApproved` |
+| `usage://notice` | — | Limit duyurusunun tamamı (tür, sağlayıcı, hesap sırası, dönem, kullanılan, sıfırlanma); yalnızca ana pencereye gider |
+
+- Üç komut da yalnızca ana pencerenin yetki dosyasındadır (`allow-usage-limits`, `allow-set-usage-notices`, `allow-set-claude-limits`).
+- Popup artık oturum bildirimi veya limit duyurusu taşıyabilir. Popup komutları bu yüzden makbuz yerine popup kimliğini (`id`) alır. Limit popup'ı açılınca hiçbir oturum bildirimi okundu sayılmaz; ana pencere panoya geçer.
+- Hiçbir yanıtta hesap kimliği, e-posta veya jeton yoktur. Örnekler: `usage.sample.json`, `popup-limit.sample.json`.
+
+## KL-014G.3 · Oturuma git ve VS Code köprüsü
+
+`open_session` komutu (`SessionRef` alır, yalnızca ana pencerede açıktır) aynı anda tek bir istek yürütür. Yanıt başarı ya da nedeni belli bir hatadır.
+
+Klauvie ile VS Code pencereleri port açmadan, `%LOCALAPPDATA%\Klauvie\bridge` altındaki küçük dosyalarla konuşur. Klasör, Klauvie'nin yalnızca bu Windows kullanıcısına açık dizininin içindedir.
+
+| Klasör | Yazan | İçerik |
+| --- | --- | --- |
+| `windows/` | Eklenti | Pencere başına bir kayıt: süreç kimliği, klasörler, sağlayıcı eklentileri, açık Codex sekmelerinin kimlikleri |
+| `requests/` | Klauvie | `<istek>.<pencere>.ask.json` (göster ya da başlıkları sor) ve `<istek>.<pencere>.go.json` (onay) |
+| `replies/` | Eklenti | `ready`, `opened`, nedeniyle `refused` ya da `titles` |
+
+- İki taraf da dosyaları güvenilmez sayar: en çok 16 KB, sabit sürüm, UUID biçimli kimlikler, dosya adıyla eşleşen içerik. Bağlantı (link) ve klasörler okunmaz. Hiçbir ileti komut, bağlantı ya da açılacak yol taşıyamaz.
+- İstek en çok 30 saniye geçerlidir. Dosya işlenmeden önce silinir ve istek kimliği hatırlanır; tekrar oynatılan istek etkisizdir. `go` yalnızca o pencerenin `ready` dediği istek için bir kez geçerlidir.
+- Kapanmış pencerelerin kayıtları süreç kimliğiyle ayıklanır.
+- Eklenti klasörü olay tabanlı izler, yoklama yapmaz. Klauvie yalnızca bir istek sürerken yanıt bekler.
+- Başlık isteği yalnızca `customTitle` döndürür; istem metni köprüden geçmez.
+- **Bilinen sınır:** aynı Windows kullanıcısıyla çalışan başka bir program bu dosyaları yazabilir. En fazla var olan bir sohbeti gösterebilir, bir pencereyi öne getirebilir ya da sorulan bir oturuma yanlış başlık verebilir.
+
+**Test IPC ad alanı (`isolated-tests`).** Testler eskiden üretimdeki kira borusuna ve kimlik bilgisine bağlanıyordu. Uygulama açıkken bu yüzden erişim reddi alıyorlardı. Uygulama kapalıyken ise sahibin gerçek hook olaylarını alıyor ve bitişte üretim kimlik bilgisini siliyorlardı. Artık test derlemeleri ayrı bir `.test` kapsamı kullanır:
+
+- Bu kapsamı `klauvie-ipc` içindeki `isolated-tests` özelliği açar. Özellik yalnızca `klauvie-hook`'un dev-dependency'sidir.
+- Release derlemesinde açılırsa `compile_error!` verir.
+- Normal derlemelerde, CI'da ve dağıtımda kapalıdır.

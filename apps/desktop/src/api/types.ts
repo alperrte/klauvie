@@ -23,7 +23,9 @@ export type AgentState =
   | { kind: 'unknown' }
   | { kind: 'activityObserved' }
   | { kind: 'needsAttention'; attention: Attention }
-  | { kind: 'readyToReview' };
+  | { kind: 'readyToReview' }
+  /** The user interrupted the main turn. Not a finish, and says nothing about its subagents. */
+  | { kind: 'stopped' };
 
 export type Lifecycle = 'observed' | 'ended';
 export type Freshness = 'lastKnown' | 'liveVerified';
@@ -34,6 +36,15 @@ export interface ActivityView {
   category: ActivityCategory;
   toolName: string | null;
   at: Millis;
+}
+
+export type AgentKind = 'subagent' | 'workflow' | 'teammate' | 'cloudSession';
+
+/** A subagent or other background agent still running under its parent session. */
+export interface RunningAgentView {
+  kind: AgentKind;
+  /** The provider's agent type or workflow name; shown as received. */
+  name: string | null;
 }
 
 export interface SessionView {
@@ -50,6 +61,16 @@ export interface SessionView {
   freshness: Freshness;
   unreadNotifications: number;
   activeNotifications: number;
+  /** Agents the provider still reports in flight under this session. */
+  agents: RunningAgentView[];
+  /** Stable number within its project, kept from first sight ("Session 2"). */
+  number: number | null;
+  /** The user's own name for the session. Klauvie never fills it in. */
+  name: string | null;
+  /** What the provider calls the session, shown when the user gave it no name. */
+  title: string | null;
+  /** Groups the sessions of one folder; namesake folders elsewhere differ. Not shown. */
+  projectKey: string | null;
 }
 
 export type NotificationKind =
@@ -178,10 +199,19 @@ export interface MutationOutcome {
   changed: boolean;
 }
 
+/** What a forget deletes: one finished session, or every finished session not open now. */
+export type ForgetTarget = { kind: 'session'; session: SessionRef } | { kind: 'history' };
+
+/** How long finished history is kept: 7 days (the default) or 30 days. */
+export type Retention = 'seven' | 'thirty';
+
 // Notification centre (KL-011; crates/klauvie-app/src/dto/center.rs).
 
-/** The state tabs. A dismissed notification is dismissed whether or not it was read. */
-export type CenterStatus = 'all' | 'unread' | 'read' | 'dismissed';
+/**
+ * Which states a read covers. A dismissed notification is dismissed whether or not it was read.
+ * The centre shows two tabs: `unread` ("New") and `earlier` (read or dismissed).
+ */
+export type CenterStatus = 'all' | 'unread' | 'read' | 'dismissed' | 'earlier';
 export type CenterKind = 'question' | 'permission' | 'otherAttention' | 'readyToReview';
 
 /** Which notifications a read or a bulk change covers. `since` is inclusive, `until` exclusive. */
@@ -266,7 +296,9 @@ export type Capability =
   | 'claudeWrite'
   | 'claudePermissionRequest'
   | 'claudeAskUserQuestion'
-  | 'codexRequestUserInput';
+  | 'codexRequestUserInput'
+  | 'subagents'
+  | 'interrupt';
 export type TrustValidity = 'valid' | 'needsReapproval' | 'unreadable';
 export type ConnectionHealth =
   | 'notChecked'
@@ -304,15 +336,26 @@ export interface TrustCandidateView {
   directory: string;
   health: ConnectionHealth;
   providerReviewMayBeRequired: boolean;
+  /** The check reached Klauvie's local receiver and it answered authenticated. */
+  receiverAuthenticated: boolean;
+  /** The hooks work but carry an older, shorter time limit that a repair would renew. */
+  timeLimitOutdated: boolean;
   capabilities: CapabilityOption[];
   trusted: boolean;
+  /** null where the provider has no status line Klauvie could read plan limits from. */
+  statusLine: StatusLine | null;
 }
+
+/** Claude's status line, a source of plan limits for terminal sessions only. */
+export type StatusLine = 'notInstalled' | 'installed' | 'outdated' | 'unreadable';
 
 export interface TrustView {
   contractVersion: number;
   records: TrustRecordView[];
   candidates: TrustCandidateView[];
   loadFailed: boolean;
+  /** Whether Klauvie asks the user's Claude account for its plan limits; off until turned on. */
+  claudeLimits: boolean;
 }
 
 export interface TrustApproval {
@@ -322,18 +365,58 @@ export interface TrustApproval {
   capabilities: Capability[];
 }
 
+/** A change to a provider's settings file the user can ask for. */
+export type SetupKind = 'repairHooks' | 'installStatusLine' | 'removeStatusLine';
+
+/** What a prepared change would do. Nothing has changed until its `planId` is confirmed. */
+export interface SetupPlanView {
+  planId: number;
+  kind: SetupKind;
+  provider: ProviderId;
+  file: string;
+  /** Provider event names, shown as the provider writes them. */
+  added: string[];
+  updated: string[];
+  keepsBackup: boolean;
+  /** The provider asks the user to trust changed hooks again. */
+  providerReviewRequired: boolean;
+  /** The user's own status line is kept, or put back by a removal. */
+  keepsOwnStatusLine: boolean;
+}
+
 // Errors (crates/klauvie-app/src/error.rs). They never carry paths or payloads.
 
 export type InputField =
-  'receipt' | 'session' | 'configuration' | 'query' | 'range' | 'window' | 'selection';
+  'receipt' | 'session' | 'configuration' | 'query' | 'range' | 'window' | 'selection' | 'name';
 export type FolderProblem =
   'noWorkspace' | 'invalid' | 'networkLocation' | 'notFound' | 'openFailed' | 'unsupported';
+/** Why a session's conversation was not shown. Nothing was opened then. */
+export type SessionProblem =
+  | 'noBridge'
+  | 'noWindow'
+  | 'elsewhere'
+  | 'ambiguous'
+  | 'noAnswer'
+  | 'notFound'
+  | 'notFocused'
+  | 'notOpened'
+  | 'unsupported';
 export type TrustProblem =
   | 'notApproved'
   | 'healthNotVerified'
   | 'capabilityNotAllowed'
   | 'unsupportedDirectory'
   | 'configurationNotFound';
+
+export type SetupProblem =
+  | 'expired'
+  | 'nothingToChange'
+  | 'changed'
+  | 'conflict'
+  | 'invalidSettings'
+  | 'forwarderMissing'
+  | 'unsafeLocation'
+  | 'fileAccess';
 
 export type AppError =
   | { kind: 'busy' }
@@ -345,7 +428,9 @@ export type AppError =
   | { kind: 'notFound' }
   | { kind: 'rateLimited' }
   | { kind: 'folder'; reason: FolderProblem }
+  | { kind: 'session'; reason: SessionProblem }
   | { kind: 'trust'; reason: TrustProblem }
+  | { kind: 'setup'; reason: SetupProblem }
   | { kind: 'storage' }
   | { kind: 'internal' };
 
@@ -354,13 +439,74 @@ export type AppError =
 
 /** What the popup window shows now. */
 export interface PopupView {
-  /** The real notification this popup stands for; opening it names this receipt. */
-  receipt: Receipt;
+  /** What this popup stands for: a notification's receipt ("12") or a limit notice ("limit-5"). */
+  id: PopupId;
   priority: Priority;
-  kind: CenterKind;
+  kind: PopupKind;
   provider: ProviderId;
-  /** The project's display name, or null when the session has no workspace. */
+  /** The project's display name, or null when there is none (always null for a limit). */
   project: string | null;
+  /** The limit this is about; null for a notification. */
+  limit: LimitNoticeView | null;
   /** Notifications waiting behind this one (they stay in the notification centre). */
   more: number;
+}
+
+export type PopupId = string;
+export type PopupKind = CenterKind | LimitKind;
+
+// Plan limits (crates/klauvie-app/src/dto/usage.rs). Only what a provider reported.
+
+export type LimitKind = 'limitWarning' | 'limitReached' | 'limitRenewed';
+
+/** One limit notice; raised once per account, window, period and level. */
+export interface LimitNoticeView {
+  kind: LimitKind;
+  provider: ProviderId;
+  /** The account number, only when the provider has several. */
+  account: number | null;
+  periodMinutes: number;
+  /** The used share in hundredths of a percent, 0 to 10 000. */
+  used: number;
+  resetsAt: Millis | null;
+}
+
+export interface UsageView {
+  revision: Revision;
+  /** Whether the user wants to be told when a limit runs low. */
+  notices: boolean;
+  providers: ProviderUsageView[];
+}
+
+export interface ProviderUsageView {
+  provider: ProviderId;
+  /** The most recently read account first. */
+  accounts: AccountUsageView[];
+  /** Why there are no current limits; may stand next to older values. */
+  gap: UsageGap | null;
+}
+
+export type UsageGap =
+  | 'waiting'
+  | 'waitingTerminal'
+  | 'notConnected'
+  | 'notApproved'
+  | 'notInstalled'
+  | 'noPlan'
+  | 'failed';
+
+/** An account has a number only, never a name or an address. */
+export interface AccountUsageView {
+  number: number;
+  readAt: Millis;
+  /** Shortest window first, only those the provider reported. */
+  windows: UsageWindowView[];
+}
+
+export interface UsageWindowView {
+  periodMinutes: number;
+  /** The used share in hundredths of a percent, 0 to 10 000. */
+  used: number;
+  resetsAt: Millis | null;
+  readAt: Millis;
 }

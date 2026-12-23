@@ -31,6 +31,10 @@
   padding: 0;
   list-style: none;
 }
+.nav-bottom {
+  margin-top: auto;
+  padding-top: 12px;
+}
 .nav-item {
   display: flex;
   align-items: center;

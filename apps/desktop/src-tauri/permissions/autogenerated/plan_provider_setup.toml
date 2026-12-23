@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-plan-provider-setup"
+description = "Enables the plan_provider_setup command without any pre-configured scope."
+commands.allow = ["plan_provider_setup"]
+
+[[permission]]
+identifier = "deny-plan-provider-setup"
+description = "Denies the plan_provider_setup command without any pre-configured scope."
+commands.deny = ["plan_provider_setup"]

@@ -5,20 +5,22 @@
 use std::path::PathBuf;
 
 use klauvie_app::{
-    AppError, FolderProblem, InputField, TrustProblem,
+    AppError, FolderProblem, InputField, SessionProblem, SetupProblem, TrustProblem,
     dto::{
-        ActivityCategoryView, ActivityView, AgentStateView, AttentionView, CapabilityOptionView,
-        CapabilityView, CenterCounts, CenterFilterInput, CenterItem, CenterKind, CenterProject,
-        CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, ConnectionHealthView, DashboardView, FreshnessView, HealthView,
-        IpcHealthView, LifecycleView, Millis, MutationOutcome, NotificationChange,
-        NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
-        NotificationList, PendingSummaryView, PermissionOperationView, PhaseView, PopupView,
-        PriorityView, ProviderFilter, ProviderHealthView, ProviderView, QuestionOptionView,
-        QuestionView, Receipt, Revision, ScopeView, SectionKind, SectionView, SectionsView,
-        SessionCountView, SessionNotificationsView, SessionRef, SessionView, StorageHealthView,
-        SurfaceView, TrustApproval, TrustCandidateView, TrustRecordView, TrustValidityView,
-        TrustView,
+        AccountUsageView, ActivityCategoryView, ActivityView, AgentKindView, AgentStateView,
+        AttentionView, CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput,
+        CenterItem, CenterKind, CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction,
+        ChangeOutcome, ChangeTarget, ConfigurationRef, ConnectionHealthView, DashboardView,
+        ForgetTarget, FreshnessView, HealthView, IpcHealthView, LifecycleView, LimitKind,
+        LimitNoticeView, Millis, MutationOutcome, NotificationChange, NotificationContentView,
+        NotificationCountView, NotificationItem, NotificationKindView, NotificationList,
+        PendingSummaryView, PermissionOperationView, PhaseView, PopupId, PopupKind, PopupView,
+        PriorityView, ProviderFilter, ProviderHealthView, ProviderUsageView, ProviderView,
+        QuestionOptionView, QuestionView, Receipt, Retention, Revision, RunningAgentView,
+        ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
+        SessionNotificationsView, SessionRef, SessionView, SetupKind, SetupPlanView,
+        StatusLineView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
+        TrustRecordView, TrustValidityView, TrustView, UsageGap, UsageView, UsageWindowView,
     },
 };
 
@@ -46,6 +48,14 @@ fn question_session() -> SessionView {
         freshness: FreshnessView::LiveVerified,
         unread_notifications: 1,
         active_notifications: 1,
+        agents: vec![RunningAgentView {
+            kind: AgentKindView::Subagent,
+            name: Some("Explore".into()),
+        }],
+        number: Some(2),
+        name: Some("Ödeme akışı".into()),
+        title: None,
+        project_key: Some(r"c:\work\demo-repo".into()),
     }
 }
 
@@ -130,6 +140,11 @@ fn sample() -> DashboardView {
                     freshness: FreshnessView::LiveVerified,
                     unread_notifications: 0,
                     active_notifications: 0,
+                    agents: Vec::new(),
+                    number: Some(1),
+                    name: None,
+                    title: Some("Fix the login".into()),
+                    project_key: Some(r"c:\work\demo-repo".into()),
                 }],
                 total: 1,
                 more: false,
@@ -150,6 +165,11 @@ fn sample() -> DashboardView {
                     freshness: FreshnessView::LastKnown,
                     unread_notifications: 0,
                     active_notifications: 1,
+                    agents: Vec::new(),
+                    number: Some(1),
+                    name: None,
+                    title: None,
+                    project_key: None,
                 }],
                 total: 260,
                 more: true,
@@ -256,6 +276,7 @@ fn trust_sample() -> TrustView {
     };
     TrustView {
         contract_version: 2,
+        claude_limits: true,
         records: vec![TrustRecordView {
             provider: ProviderView::Claude,
             configuration_id: CONFIGURATION_ID.into(),
@@ -276,8 +297,11 @@ fn trust_sample() -> TrustView {
             directory: "C:\\work\\repo\\.codex".into(),
             health: ConnectionHealthView::NotChecked,
             provider_review_may_be_required: true,
+            receiver_authenticated: false,
+            time_limit_outdated: false,
             capabilities: vec![option(CapabilityView::Stop, true)],
             trusted: false,
+            status_line: Some(StatusLineView::NotInstalled),
         }],
         load_failed: false,
     }
@@ -322,6 +346,35 @@ fn trust_inputs_name_a_configuration_never_a_path() {
 }
 
 #[test]
+fn setup_plans_use_the_shape_the_ui_expects() {
+    let plan = SetupPlanView {
+        plan_id: 7,
+        kind: SetupKind::RepairHooks,
+        provider: ProviderView::Claude,
+        file: r"C:\Users\dev\.claude\settings.json".into(),
+        added: vec!["SessionEnd".into()],
+        updated: Vec::new(),
+        keeps_backup: true,
+        provider_review_required: false,
+        keeps_own_status_line: true,
+    };
+    assert_eq!(
+        serde_json::to_value(plan).unwrap(),
+        serde_json::json!({
+            "planId": 7,
+            "kind": "repairHooks",
+            "provider": "claude",
+            "file": r"C:\Users\dev\.claude\settings.json",
+            "added": ["SessionEnd"],
+            "updated": [],
+            "keepsBackup": true,
+            "providerReviewRequired": false,
+            "keepsOwnStatusLine": true
+        })
+    );
+}
+
+#[test]
 fn folder_and_trust_errors_carry_only_a_reason() {
     assert_eq!(
         serde_json::to_value(AppError::Folder {
@@ -331,11 +384,25 @@ fn folder_and_trust_errors_carry_only_a_reason() {
         serde_json::json!({ "kind": "folder", "reason": "networkLocation" })
     );
     assert_eq!(
+        serde_json::to_value(AppError::Session {
+            reason: SessionProblem::NoBridge
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "session", "reason": "noBridge" })
+    );
+    assert_eq!(
         serde_json::to_value(AppError::Trust {
             reason: TrustProblem::HealthNotVerified
         })
         .unwrap(),
         serde_json::json!({ "kind": "trust", "reason": "healthNotVerified" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::Setup {
+            reason: SetupProblem::NothingToChange
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "setup", "reason": "nothingToChange" })
     );
     assert_eq!(
         serde_json::to_value(AppError::RateLimited).unwrap(),
@@ -440,9 +507,13 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
     );
     for (value, expected) in [
         (wire(CenterStatus::Dismissed), "dismissed"),
+        (wire(CenterStatus::Earlier), "earlier"),
+        (wire(Retention::Seven), "seven"),
+        (wire(Retention::Thirty), "thirty"),
         (wire(CenterKind::ReadyToReview), "readyToReview"),
         (wire(ChangeAction::MarkUnread), "markUnread"),
         (wire(InputField::Selection), "selection"),
+        (wire(InputField::Name), "name"),
     ] {
         assert_eq!(value, serde_json::json!(expected));
     }
@@ -450,13 +521,102 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
 
 fn popup_sample() -> PopupView {
     PopupView {
-        receipt: Receipt::new(9_007_199_254_740_993).unwrap(),
+        id: PopupId::Notification(Receipt::new(9_007_199_254_740_993).unwrap()),
         priority: PriorityView::P1,
-        kind: CenterKind::Question,
+        kind: PopupKind::Question,
         provider: ProviderView::Claude,
         project: Some("klauvie".to_owned()),
+        limit: None,
         more: 2,
     }
+}
+
+fn limit_popup_sample() -> PopupView {
+    PopupView {
+        id: PopupId::Limit(5),
+        priority: PriorityView::P2,
+        kind: PopupKind::LimitWarning,
+        provider: ProviderView::Codex,
+        project: None,
+        limit: Some(LimitNoticeView {
+            kind: LimitKind::LimitWarning,
+            provider: ProviderView::Codex,
+            account: Some(2),
+            period_minutes: 300,
+            used: 9150,
+            resets_at: Some(Millis::new(1_766_500_000_000).unwrap()),
+        }),
+        more: 0,
+    }
+}
+
+fn usage_sample() -> UsageView {
+    let at = |value| Millis::new(value).unwrap();
+    UsageView {
+        revision: Revision(UNSAFE_IN_JS),
+        notices: true,
+        providers: vec![
+            ProviderUsageView {
+                provider: ProviderView::Claude,
+                accounts: Vec::new(),
+                gap: Some(UsageGap::NotConnected),
+            },
+            ProviderUsageView {
+                provider: ProviderView::Codex,
+                accounts: vec![AccountUsageView {
+                    number: 1,
+                    read_at: at(1_766_490_000_000),
+                    windows: vec![
+                        UsageWindowView {
+                            period_minutes: 300,
+                            used: 8250,
+                            resets_at: Some(at(1_766_500_000_000)),
+                            read_at: at(1_766_490_000_000),
+                        },
+                        UsageWindowView {
+                            period_minutes: 10_080,
+                            used: 3600,
+                            resets_at: None,
+                            read_at: at(1_766_490_000_000),
+                        },
+                    ],
+                }],
+                gap: None,
+            },
+        ],
+    }
+}
+
+#[test]
+fn usage_json_matches_the_shared_samples() {
+    matches_sample("usage", &usage_sample());
+    matches_sample("popup-limit", &limit_popup_sample());
+}
+
+#[test]
+fn a_popup_id_is_a_receipt_or_a_limit_and_nothing_else() {
+    for text in ["12", "limit-5"] {
+        assert_eq!(PopupId::parse(text).unwrap().to_string(), text);
+    }
+    for text in [
+        "",
+        "0",
+        "-1",
+        "05",
+        "limit-",
+        "limit-0",
+        "limit--5",
+        "limit-05",
+        "LIMIT-5",
+        "limit-5 ",
+        "limit-99999999999999999999",
+    ] {
+        assert!(PopupId::parse(text).is_err(), "{text:?}");
+    }
+    assert!(
+        serde_json::from_str::<PopupId>("5").is_err(),
+        "a number is no id"
+    );
 }
 
 #[test]
@@ -476,9 +636,11 @@ fn a_popup_carries_no_provider_content() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["kind", "more", "priority", "project", "provider", "receipt"]
+        [
+            "id", "kind", "limit", "more", "priority", "project", "provider"
+        ]
     );
-    assert_eq!(json["receipt"], "9007199254740993");
+    assert_eq!(json["id"], "9007199254740993");
 }
 
 fn sample_path(name: &str) -> PathBuf {
@@ -661,6 +823,26 @@ fn inputs_deserialize_from_their_wire_names() {
         from_str::<SessionRef>(r#"{ "provider": "codex", "sessionId": "x", "path": "C:\\" }"#)
             .is_err()
     );
+
+    // A forget names one session or the whole finished history, nothing else.
+    assert_eq!(
+        from_str::<ForgetTarget>(
+            r#"{ "kind": "session", "session": { "provider": "claude", "sessionId": "x" } }"#
+        )
+        .unwrap(),
+        ForgetTarget::Session {
+            session: SessionRef {
+                provider: ProviderView::Claude,
+                session_id: "x".into(),
+            }
+        }
+    );
+    assert_eq!(
+        from_str::<ForgetTarget>(r#"{ "kind": "history" }"#).unwrap(),
+        ForgetTarget::History {}
+    );
+    assert!(from_str::<ForgetTarget>(r#"{ "kind": "history", "all": true }"#).is_err());
+    assert!(from_str::<ForgetTarget>(r#"{ "kind": "everything" }"#).is_err());
 }
 
 fn wire<T: serde::Serialize>(value: T) -> serde_json::Value {
@@ -701,6 +883,7 @@ fn every_enum_value_keeps_its_wire_name() {
             wire(AgentStateView::ReadyToReview),
             json!({ "kind": "readyToReview" }),
         ),
+        (wire(AgentStateView::Stopped), json!({ "kind": "stopped" })),
         (wire(LifecycleView::Observed), json!("observed")),
         (wire(LifecycleView::Ended), json!("ended")),
         (wire(FreshnessView::LastKnown), json!("lastKnown")),

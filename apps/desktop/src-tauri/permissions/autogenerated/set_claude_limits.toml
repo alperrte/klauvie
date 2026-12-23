@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-claude-limits"
+description = "Enables the set_claude_limits command without any pre-configured scope."
+commands.allow = ["set_claude_limits"]
+
+[[permission]]
+identifier = "deny-set-claude-limits"
+description = "Denies the set_claude_limits command without any pre-configured scope."
+commands.deny = ["set_claude_limits"]

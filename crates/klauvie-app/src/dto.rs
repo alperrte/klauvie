@@ -10,13 +10,18 @@ use crate::{AppError, InputField};
 
 mod center;
 mod popup;
+mod usage;
 
 pub use center::{
     CENTER_MAX, CENTER_PAGE, CenterCounts, CenterFilterInput, CenterItem, CenterKind,
     CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome,
     ChangeTarget, MAX_SEARCH, MAX_SELECTION, NotificationChange,
 };
-pub use popup::{PopupEvent, PopupView};
+pub use popup::{PopupEvent, PopupId, PopupKind, PopupView};
+pub use usage::{
+    AccountUsageView, LimitKind, LimitNoticeView, ProviderUsageView, UsageGap, UsageView,
+    UsageWindowView,
+};
 
 /// Largest integer a JavaScript number represents exactly: 2^53 - 1.
 pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
@@ -48,22 +53,25 @@ impl Receipt {
 
     /// Accepts only the canonical form the UI received: ASCII digits, no sign, no leading zero.
     pub fn parse(text: &str) -> Result<Self, AppError> {
-        let invalid = AppError::InvalidInput {
-            field: InputField::Receipt,
-        };
-        let canonical = !text.is_empty()
-            && text.len() <= 19
-            && text.bytes().all(|byte| byte.is_ascii_digit())
-            && !text.starts_with('0');
-        if !canonical {
-            return Err(invalid);
-        }
-        text.parse::<i64>().map_err(|_| invalid).and_then(Self::new)
+        positive_decimal(text)
+            .map(Self)
+            .ok_or(AppError::InvalidInput {
+                field: InputField::Receipt,
+            })
     }
 
     pub fn get(self) -> i64 {
         self.0
     }
+}
+
+/// A positive number in canonical form: ASCII digits, no sign, no leading zero.
+fn positive_decimal(text: &str) -> Option<i64> {
+    let canonical = !text.is_empty()
+        && text.len() <= 19
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && !text.starts_with('0');
+    canonical.then(|| text.parse().ok()).flatten()
 }
 
 impl fmt::Display for Receipt {
@@ -160,6 +168,29 @@ pub struct SessionRef {
     pub session_id: String,
 }
 
+/// What a forget removes from the session history.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub enum ForgetTarget {
+    /// One finished session the UI was shown.
+    Session { session: SessionRef },
+    /// Every finished session that is not open now.
+    History {},
+}
+
+/// How long finished history is kept: 7 days (the default) or 30 days.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Retention {
+    Seven,
+    Thirty,
+}
+
 /// The two notification lists of the session drawer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -181,8 +212,12 @@ pub enum AttentionView {
 pub enum AgentStateView {
     Unknown,
     ActivityObserved,
-    NeedsAttention { attention: AttentionView },
+    NeedsAttention {
+        attention: AttentionView,
+    },
     ReadyToReview,
+    /// The main turn was interrupted. A count by state reports it as `Unknown`.
+    Stopped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -219,6 +254,25 @@ pub struct ActivityView {
     pub at: Millis,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AgentKindView {
+    Subagent,
+    Workflow,
+    Teammate,
+    CloudSession,
+}
+
+/// A subagent or other background agent still running under its parent session.
+/// The provider's agent id stays in Rust; the UI gets only what it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunningAgentView {
+    pub kind: AgentKindView,
+    /// The provider's agent type or workflow name, when it sent a valid one.
+    pub name: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SessionView {
@@ -239,6 +293,16 @@ pub struct SessionView {
     pub unread_notifications: u32,
     /// This session's notifications that are not dismissed.
     pub active_notifications: u32,
+    /// Agents the provider still reports in flight under this session.
+    pub agents: Vec<RunningAgentView>,
+    /// Stable number of the session within its project, kept from first sight.
+    pub number: Option<u32>,
+    /// The user's own name for the session. Klauvie never fills it in.
+    pub name: Option<String>,
+    /// What the provider calls the session, shown when the user gave it no name.
+    pub title: Option<String>,
+    /// Groups sessions of one folder; namesake folders elsewhere get their own key.
+    pub project_key: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -512,6 +576,8 @@ pub enum CapabilityView {
     ClaudePermissionRequest,
     ClaudeAskUserQuestion,
     CodexRequestUserInput,
+    Subagents,
+    Interrupt,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -574,9 +640,27 @@ pub struct TrustCandidateView {
     pub directory: String,
     pub health: ConnectionHealthView,
     pub provider_review_may_be_required: bool,
+    /// The check reached Klauvie's local receiver and it answered authenticated.
+    pub receiver_authenticated: bool,
+    /// The hooks work but carry an older, shorter time limit that a repair would renew.
+    pub time_limit_outdated: bool,
     pub capabilities: Vec<CapabilityOptionView>,
     /// A stored approval exists for this configuration.
     pub trusted: bool,
+    /// None where the provider has no status line Klauvie could read limits from.
+    pub status_line: Option<StatusLineView>,
+}
+
+/// Claude's status line, the source of plan limits for terminal sessions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum StatusLineView {
+    NotInstalled,
+    Installed,
+    /// Klauvie's entry names an earlier program path. Installing again repairs it.
+    Outdated,
+    /// The setting could not be read or was edited by hand, so Klauvie leaves it alone.
+    Unreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -585,6 +669,8 @@ pub struct TrustView {
     pub contract_version: u16,
     pub records: Vec<TrustRecordView>,
     pub candidates: Vec<TrustCandidateView>,
+    /// The user lets Klauvie ask their Claude account for its limits.
+    pub claude_limits: bool,
     pub load_failed: bool,
 }
 
@@ -596,6 +682,37 @@ pub struct TrustApproval {
     pub configuration_id: String,
     pub surface: SurfaceView,
     pub capabilities: Vec<CapabilityView>,
+}
+
+/// A change to a provider's settings file that the user can ask for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SetupKind {
+    /// Adds missing Klauvie hooks and replaces outdated ones.
+    RepairHooks,
+    /// Lets Claude's status line report plan limits. The user's own status line keeps working.
+    InstallStatusLine,
+    /// Puts the status line back as it was before Klauvie.
+    RemoveStatusLine,
+}
+
+/// What a prepared change would do, shown before the user confirms it. Nothing has changed yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetupPlanView {
+    /// Confirms exactly this plan, once.
+    pub plan_id: u32,
+    pub kind: SetupKind,
+    pub provider: ProviderView,
+    pub file: String,
+    /// Provider event names, as the provider writes them.
+    pub added: Vec<String>,
+    pub updated: Vec<String>,
+    pub keeps_backup: bool,
+    /// The provider asks the user to trust changed hooks again.
+    pub provider_review_required: bool,
+    /// The user has their own status line, which this change keeps or puts back.
+    pub keeps_own_status_line: bool,
 }
 
 #[cfg(test)]

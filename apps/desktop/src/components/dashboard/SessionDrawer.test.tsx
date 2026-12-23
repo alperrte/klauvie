@@ -53,7 +53,6 @@ function renderDrawer(props: Partial<ComponentProps<typeof SessionDrawer>> = {})
     fallback: current,
     revision: '1',
     now: NOW,
-    surfaceOf: () => undefined,
     ...handlers,
     ...props,
   };
@@ -84,44 +83,109 @@ beforeEach(() => {
 });
 
 describe('SessionDrawer', () => {
-  it('loads the session without marking anything read', async () => {
+  it('loads the session and marks its unread notes read, once per opening', async () => {
     const unread = notification({ sessionId: 's-1', receipt: '7' });
-    invoke.mockResolvedValue(panel({ active: [unread], activeTotal: 1 }));
-    const { container } = renderDrawer();
+    const seen = notification({ sessionId: 's-1', receipt: '8', readAt: NOW - MINUTE });
+    invoke.mockImplementation((command: string) =>
+      command === 'session_notifications'
+        ? Promise.resolve(panel({ active: [unread, seen], activeTotal: 2 }))
+        : Promise.resolve({ affected: 1, complete: true }),
+    );
+    const { container, onChanged, rerender } = renderDrawer();
     expect(await screen.findByText(/P1 · İzin isteği · .* · okunmadı/)).toBeVisible();
     expect(screen.getByRole('heading', { level: 2, name: 'klauvie' })).toHaveFocus();
-    expect(commands()).toEqual(['session_notifications']);
     expect(invoke).toHaveBeenCalledWith('session_notifications', { session: target });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    // Only the unread note, by receipt; reading never answers or dismisses anything.
+    expect(invoke).toHaveBeenCalledWith('change_notifications', {
+      change: { action: 'markRead', target: { kind: 'receipts', receipts: ['7'] } },
+    });
+    expect(commands()).not.toContain('dismiss');
+
+    // A newer revision of the same opening refetches but marks nothing again.
+    rerender({ revision: '2' });
+    await waitFor(() =>
+      expect(commands().filter((name) => name === 'session_notifications').length).toBe(3),
+    );
+    expect(commands().filter((name) => name === 'change_notifications')).toHaveLength(1);
     await expectNoAxeViolations(container);
   });
 
-  it('keeps "Oturuma git" off and explains why', async () => {
-    invoke.mockResolvedValue(panel());
-    renderDrawer();
+  it('says so when the notes could not be marked read, and leaves the dashboard alone', async () => {
+    const unread = notification({ sessionId: 's-1', receipt: '7' });
+    invoke.mockImplementation((command: string) =>
+      command === 'session_notifications'
+        ? Promise.resolve(panel({ active: [unread], activeTotal: 1 }))
+        : Promise.reject({ kind: 'busy' }),
+    );
+    const { onChanged } = renderDrawer();
+    expect(
+      await screen.findByText('Klauvie şu an meşgul. Biraz sonra yeniden dene.'),
+    ).toBeVisible();
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('goes to the session once at a time, by its id, and changes nothing else', async () => {
+    let finish: (value: null) => void = () => undefined;
+    invoke.mockImplementation((command: string) =>
+      command === 'open_session'
+        ? new Promise((resolve) => (finish = resolve))
+        : Promise.resolve(panel()),
+    );
+    const { onChanged } = renderDrawer();
     const go = screen.getByRole('button', { name: 'Oturuma git' });
-    expect(go).toHaveAttribute('aria-disabled', 'true');
-    expect(go).toHaveAccessibleDescription('Oturuma git, doğrulanana kadar kapalı.');
+    const hint = 'Bu sohbeti VS Code penceresinde gösterir. Mesaj göndermez.';
+    expect(go).toHaveAccessibleDescription(hint);
     await userEvent.click(go);
-    expect(commands()).toEqual(['session_notifications']);
-    expect(await screen.findByText('Bu oturum için açık bildirim yok.')).toBeVisible();
+    expect(go).toHaveAccessibleDescription('Sohbet VS Code’da aranıyor…');
+    await userEvent.click(go);
+    expect(invoke).toHaveBeenCalledWith('open_session', { session: target });
+    expect(commands()).toEqual(['session_notifications', 'open_session']);
+    finish(null);
+    await waitFor(() => expect(go).toHaveAccessibleDescription(hint));
+    expect(go).not.toHaveAttribute('aria-disabled');
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('says why the session was not shown until the next try or opening', async () => {
+    let reason = 'ambiguous';
+    invoke.mockImplementation((command: string) =>
+      command === 'open_session'
+        ? Promise.reject({ kind: 'session', reason })
+        : Promise.resolve(panel()),
+    );
+    const { container, rerender } = renderDrawer();
+    const go = () => screen.getByRole('button', { name: 'Oturuma git' });
+    await userEvent.click(go());
+    expect(await screen.findByText(/^Bu proje birden çok pencerede açık\./)).toBeVisible();
+    await expectNoAxeViolations(container);
+    reason = 'noWindow';
+    await userEvent.click(go());
+    expect(await screen.findByText(/^Bu proje VS Code’da açık değil\./)).toBeVisible();
+    rerender({ openCount: 2 });
+    expect(go()).toHaveAccessibleDescription(/Mesaj göndermez/);
   });
 
   it('marks read and dismisses separately, then refreshes the dashboard', async () => {
+    // The backend keeps answering "unread", so the buttons stay usable after the opening's read.
     const unread = notification({ sessionId: 's-1', receipt: '9' });
     invoke.mockImplementation((command: string) =>
       command === 'session_notifications'
         ? Promise.resolve(panel({ active: [unread], activeTotal: 1 }))
-        : Promise.resolve({ changed: true }),
+        : command === 'change_notifications'
+          ? Promise.resolve({ affected: 1, complete: true })
+          : Promise.resolve({ changed: true }),
     );
     const user = userEvent.setup();
     const { onChanged } = renderDrawer();
-    await user.click(await screen.findByRole('button', { name: 'Okundu olarak işaretle' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole('button', { name: 'Okundu olarak işaretle' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(invoke).toHaveBeenCalledWith('mark_read', { receipt: '9' });
     expect(commands()).not.toContain('dismiss');
 
     await user.click(screen.getByRole('button', { name: 'Kapat' }));
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
     expect(invoke).toHaveBeenCalledWith('dismiss', { receipt: '9' });
   });
 
@@ -136,10 +200,12 @@ describe('SessionDrawer', () => {
   });
 
   it('tells a failed mutation and leaves the dashboard alone', async () => {
-    const unread = notification({ sessionId: 's-1' });
-    invoke
-      .mockResolvedValueOnce(panel({ active: [unread], activeTotal: 1 }))
-      .mockRejectedValueOnce({ kind: 'busy' });
+    const read = notification({ sessionId: 's-1', readAt: NOW - MINUTE });
+    invoke.mockImplementation((command: string) =>
+      command === 'session_notifications'
+        ? Promise.resolve(panel({ active: [read], activeTotal: 1 }))
+        : Promise.reject({ kind: 'busy' }),
+    );
     const { onChanged } = renderDrawer();
     await userEvent.click(await screen.findByRole('button', { name: 'Kapat' }));
     expect(
@@ -148,25 +214,21 @@ describe('SessionDrawer', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('focuses the notes heading or the technical details on request', async () => {
+  it('focuses the notes heading on request', async () => {
     invoke.mockResolvedValue(panel());
-    const { rerender } = renderDrawer({ focus: 'notifications' });
+    renderDrawer({ focus: 'notifications' });
     expect(screen.getByRole('heading', { name: /Vie'nin notu/ })).toHaveFocus();
-
-    rerender({ focus: 'tech', openCount: 2 });
-    const tech = screen.getByRole('button', { name: /Teknik ayrıntılar/ });
-    expect(tech).toHaveFocus();
-    expect(tech).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('shows the surface only as a declaration in the technical details', async () => {
+  it('names the provider and the session, never ids, paths or domain states', async () => {
     invoke.mockResolvedValue(panel());
-    renderDrawer({ focus: 'tech', surfaceOf: () => 'vsCodePanel' });
-    const details = screen.getByRole('heading', { level: 3, name: 'Teknik ayrıntılar' })
-      .parentElement as HTMLElement;
-    expect(within(details).getByText(/VS Code paneli \(beyan\)/)).toBeVisible();
-    expect(screen.getByText('Claude Code', { selector: '.dr-sub' })).toBeVisible();
-    expect(screen.queryByText(/VS Code paneli/, { selector: '.dr-sub' })).toBeNull();
+    const { container } = renderDrawer();
+    expect(
+      await screen.findByText('Claude Code · Oturum 1', { selector: '.dr-sub' }),
+    ).toBeVisible();
+    expect(screen.queryByText(/Teknik ayrıntılar/)).toBeNull();
+    expect(container.ownerDocument.body.textContent).not.toMatch(/NeedsAttention|LiveVerified/);
+    expect(container.ownerDocument.body.textContent).not.toContain(target.sessionId);
   });
 
   it('drops a response for a session that is no longer shown', async () => {

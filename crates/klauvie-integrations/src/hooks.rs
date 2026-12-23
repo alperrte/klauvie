@@ -11,12 +11,26 @@ use crate::{Configuration, storage::read_optional};
 const MARKER: &str = "Klauvie managed local hook v1";
 const POWERSHELL_RELATIVE: &str = r"System32\WindowsPowerShell\v1.0\powershell.exe";
 const CODEX_LAUNCH_ARGS: &str = " -NoLogo -NoProfile -NonInteractive -Command \"& '";
+/// Seconds before a provider stops the hook. The hook itself gives up after half a second; the
+/// rest is the shell that starts it.
+const CLAUDE_TIMEOUT: u64 = 2;
+/// Codex gets more: one second of PowerShell on an idle computer is normal, and with
+/// the first limit of two seconds a live `SubagentStop` got lost while Codex waited just that long.
+const CODEX_TIMEOUT: u64 = 10;
+/// The limit Klauvie wrote first. An approved repair renews it.
+const CODEX_SHORT_TIMEOUT: u64 = 2;
+/// Events both providers document. `SubagentStart`, `SubagentStop`, `Interrupt` and
+/// `SessionEnd` were added in KL-014G.3: a Repair adds them next to the existing groups.
 const EVENTS: &[&str] = &[
     "Stop",
     "UserPromptSubmit",
     "PreToolUse",
     "PostToolUse",
     "PermissionRequest",
+    "SubagentStart",
+    "SubagentStop",
+    "Interrupt",
+    "SessionEnd",
 ];
 const CLAUDE_EVENTS: &[&str] = &[
     "Notification",
@@ -73,6 +87,18 @@ impl fmt::Display for HookError {
 
 impl std::error::Error for HookError {}
 
+/// The events a plan touches, so the consent question can name them. Other hooks never appear
+/// here because a plan never changes them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HookChanges {
+    /// Events that get a Klauvie hook they did not have.
+    pub added: Vec<&'static str>,
+    /// Events whose outdated Klauvie hook is replaced.
+    pub updated: Vec<&'static str>,
+    /// Events whose Klauvie hook is removed.
+    pub removed: Vec<&'static str>,
+}
+
 struct Inspection {
     path: PathBuf,
     contents: Option<Vec<u8>>,
@@ -84,6 +110,8 @@ pub struct HookPlan {
     target: Inspection,
     inspected: Vec<Inspection>,
     replacement: Option<Vec<u8>>,
+    changes: HookChanges,
+    renews_only_time_limit: bool,
 }
 
 impl HookPlan {
@@ -105,6 +133,10 @@ impl HookPlan {
             .map_err(|_| HookError::InvalidSettings)?;
         replacement.push(b'\n');
         plan.replacement = Some(replacement);
+        plan.changes = HookChanges {
+            added: vec!["Stop"],
+            ..HookChanges::default()
+        };
         Ok(plan)
     }
 
@@ -129,7 +161,9 @@ impl HookPlan {
             Some(hook_group(configuration, forwarder)?)
         };
         let original = current.clone();
-        edit(&mut current, configuration, action, command.as_ref())?;
+        let changes = edit(&mut current, configuration, action, command.as_ref())?;
+        let renews_only_time_limit =
+            original != current && with_current_time_limit(&original, configuration) == current;
         let replacement = if original == current {
             None
         } else {
@@ -143,6 +177,8 @@ impl HookPlan {
             target: Inspection { path, contents },
             inspected,
             replacement,
+            changes,
+            renews_only_time_limit,
         })
     }
 
@@ -154,6 +190,17 @@ impl HookPlan {
     }
     pub fn changes_file(&self) -> bool {
         self.replacement.is_some()
+    }
+    pub fn changes(&self) -> &HookChanges {
+        &self.changes
+    }
+    /// The installed hooks already work; the plan only gives them the current time limit.
+    pub(crate) fn renews_only_time_limit(&self) -> bool {
+        self.renews_only_time_limit
+    }
+    /// The file exists, so applying the plan keeps a backup of it.
+    pub fn keeps_backup(&self) -> bool {
+        self.target.contents.is_some()
     }
 
     pub fn apply(self, user_approved: bool) -> Result<Change, HookError> {
@@ -180,7 +227,7 @@ impl HookPlan {
     }
 }
 
-fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
+pub(crate) fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
     let value = match bytes {
         Some(bytes) => serde_json::from_slice(bytes).map_err(|_| HookError::InvalidSettings)?,
         None => json!({}),
@@ -265,31 +312,42 @@ fn managed_marker(group: &Value) -> bool {
 }
 
 fn hook_group(config: &Configuration, forwarder: &Path) -> Result<Value, HookError> {
-    let raw = forwarder.to_str().ok_or(HookError::InvalidForwarder)?;
-    if !forwarder.is_absolute()
-        || !forwarder.is_file()
-        || !forwarder
-            .file_name()
-            .and_then(|s| s.to_str())
-            .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
-        || !safe_command_path(raw, config.provider)
-    {
+    let raw = forwarder_path(forwarder)?;
+    if !safe_command_path(raw, config.provider) {
         return Err(HookError::InvalidForwarder);
     }
     let id = config.wire_id();
     let handler = match config.provider {
         Provider::Claude => {
-            json!({"type":"command","command":format!("& '{raw}' claude --configuration {id}"),"shell":"powershell","timeout":2,"onFailure":"continue","statusMessage":MARKER})
+            json!({"type":"command","command":format!("& '{raw}' claude --configuration {id}"),"shell":"powershell","timeout":CLAUDE_TIMEOUT,"onFailure":"continue","statusMessage":MARKER})
         }
         Provider::Codex => {
             let launcher = codex_launcher().ok_or(HookError::InvalidForwarder)?;
-            json!({"type":"command","command":format!("{launcher}{raw}' codex --configuration {id}\""),"timeout":2,"statusMessage":MARKER})
+            json!({"type":"command","command":format!("{launcher}{raw}' codex --configuration {id}\""),"timeout":CODEX_TIMEOUT,"statusMessage":MARKER})
         }
     };
     Ok(json!({"hooks":[handler]}))
 }
 
-fn safe_command_path(path: &str, provider: Provider) -> bool {
+/// The path of an existing Klauvie forwarder.
+pub(crate) fn forwarder_path(forwarder: &Path) -> Result<&str, HookError> {
+    let raw = forwarder.to_str().ok_or(HookError::InvalidForwarder)?;
+    if forwarder.is_file() && is_forwarder(forwarder) {
+        Ok(raw)
+    } else {
+        Err(HookError::InvalidForwarder)
+    }
+}
+
+pub(crate) fn is_forwarder(path: &Path) -> bool {
+    path.is_absolute()
+        && path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("klauvie-hook.exe"))
+}
+
+pub(crate) fn safe_command_path(path: &str, provider: Provider) -> bool {
     !path.chars().any(|c| {
         c.is_control()
             || matches!(
@@ -302,7 +360,7 @@ fn safe_command_path(path: &str, provider: Provider) -> bool {
 
 // An absolute program token works in both Codex shell forms without allowing
 // cmd.exe to resolve a workspace-local powershell.exe.
-fn codex_launcher() -> Option<String> {
+pub(crate) fn codex_launcher() -> Option<String> {
     #[cfg(windows)]
     let system = {
         let path = PathBuf::from(std::env::var_os("SystemRoot")?).join(POWERSHELL_RELATIVE);
@@ -317,6 +375,27 @@ fn codex_launcher() -> Option<String> {
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || b":\\._-".contains(&byte))
         .then(|| format!("{system}{CODEX_LAUNCH_ARGS}"))
+}
+
+/// The same document with the current time limit on Klauvie's own hooks and nothing else changed.
+fn with_current_time_limit(doc: &Value, config: &Configuration) -> Value {
+    let limit = match config.provider {
+        Provider::Claude => CLAUDE_TIMEOUT,
+        Provider::Codex => CODEX_TIMEOUT,
+    };
+    let mut doc = doc.clone();
+    doc.get_mut("hooks")
+        .and_then(Value::as_object_mut)
+        .into_iter()
+        .flat_map(|hooks| hooks.values_mut())
+        .filter_map(Value::as_array_mut)
+        .flatten()
+        .filter(|group| owned_group(group, config))
+        .filter_map(|group| group["hooks"][0].as_object_mut())
+        .for_each(|handler| {
+            handler.insert("timeout".into(), limit.into());
+        });
+    doc
 }
 
 fn owned_group(group: &Value, config: &Configuration) -> bool {
@@ -349,20 +428,20 @@ fn owned_group(group: &Value, config: &Configuration) -> bool {
     };
     map.len() == 1
         && path.is_some_and(|path| {
-            Path::new(path).is_absolute()
-                && Path::new(path)
-                    .file_name()
-                    .and_then(|s| s.to_str())
-                    .is_some_and(|s| s.eq_ignore_ascii_case("klauvie-hook.exe"))
+            is_forwarder(Path::new(path))
                 && handler["type"] == "command"
-                && handler["timeout"] == 2
                 && match config.provider {
                     Provider::Claude => {
                         handler.as_object().is_some_and(|h| h.len() == 6)
+                            && handler["timeout"] == CLAUDE_TIMEOUT
                             && handler["shell"] == "powershell"
                             && handler["onFailure"] == "continue"
                     }
-                    Provider::Codex => handler.as_object().is_some_and(|h| h.len() == 4),
+                    Provider::Codex => {
+                        handler.as_object().is_some_and(|h| h.len() == 4)
+                            && (handler["timeout"] == CODEX_TIMEOUT
+                                || handler["timeout"] == CODEX_SHORT_TIMEOUT)
+                    }
                 }
         })
 }
@@ -372,10 +451,11 @@ fn edit(
     config: &Configuration,
     action: Action,
     desired: Option<&Value>,
-) -> Result<(), HookError> {
+) -> Result<HookChanges, HookError> {
+    let mut changes = HookChanges::default();
     let root = doc.as_object_mut().ok_or(HookError::InvalidSettings)?;
     if desired.is_none() && !root.contains_key("hooks") {
-        return Ok(());
+        return Ok(changes);
     }
     let hooks = root
         .entry("hooks")
@@ -406,6 +486,7 @@ fn edit(
             [] => {
                 if let Some(desired) = desired {
                     groups.push(desired.clone());
+                    changes.added.push(event);
                 }
             }
             [(index, current)] if owned_group(current, config) => {
@@ -413,10 +494,14 @@ fn edit(
                 match (action, desired) {
                     (Action::Uninstall, _) => {
                         groups.remove(index);
+                        changes.removed.push(event);
                         removed = true;
                     }
                     (_, Some(desired)) if *current == desired => {}
-                    (Action::Repair, Some(desired)) => groups[index] = desired.clone(),
+                    (Action::Repair, Some(desired)) => {
+                        groups[index] = desired.clone();
+                        changes.updated.push(event);
+                    }
                     _ => return Err(HookError::ConflictingHook),
                 }
             }
@@ -426,5 +511,5 @@ fn edit(
             hooks.shift_remove(*event);
         }
     }
-    Ok(())
+    Ok(changes)
 }

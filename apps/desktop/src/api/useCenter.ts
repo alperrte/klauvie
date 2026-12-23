@@ -17,7 +17,7 @@ import type {
 interface Loaded {
   /** The controls this view answers. A different object means the view is out of date. */
   filters: CenterFilters;
-  /** The exact filter sent, with the date preset already resolved. A bulk change reuses it. */
+  /** The exact filter sent. A bulk change reuses it. */
   input: CenterFilterInput;
   view: CenterView;
 }
@@ -56,7 +56,7 @@ export function useCenter(filters: CenterFilters, revision: Revision | undefined
 
   useEffect(() => {
     let active = true;
-    const input = toInput(filters, Date.now());
+    const input = toInput(filters);
     api.notificationCenter({ filter: input, limit }).then(
       (view) => {
         if (!active) return;

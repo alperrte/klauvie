@@ -51,6 +51,7 @@ export function trustView(): TrustView {
     contractVersion: 2,
     records: [],
     loadFailed: false,
+    claudeLimits: false,
     candidates: [
       {
         provider: 'claude',
@@ -59,6 +60,9 @@ export function trustView(): TrustView {
         directory: 'C:\\Users\\dev\\.claude',
         health: 'notChecked',
         providerReviewMayBeRequired: false,
+        receiverAuthenticated: false,
+        timeLimitOutdated: false,
+        statusLine: 'notInstalled',
         trusted: false,
         capabilities: [
           { capability: 'stop', vsCodePanel: true, cli: false },
@@ -73,18 +77,21 @@ const LONG_WORD = 'configuration-without-any-break-'.repeat(4);
 
 /**
  * Sessions whose notes carry the longest content the backend keeps: several questions with long
- * text and unbroken words, and a permission summary at its limits (KL-010 layout checks).
+ * text and unbroken words, a permission summary at its limits (KL-010 layout checks) and
+ * provider titles at theirs.
  */
 export function richContent() {
   const asking = session({
     sessionId: 's-ask',
     projectName: 'klauvie',
     state: { kind: 'needsAttention', attention: 'question' },
+    title: LONG_WORD.slice(0, 64),
   });
   const permitting = session({
     provider: 'claude',
     sessionId: 's-permit',
     projectName: 'notlar-api',
+    title: 'Refactor the payment retries and the nightly invoice export job…',
   });
   const long = (n: number) => `${'Should the cache keep entries across restarts '.repeat(n)}?`;
   return dashboard({

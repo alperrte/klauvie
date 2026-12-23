@@ -37,7 +37,15 @@ describe('production CSP', () => {
     expect(directives.get('default-src')).toEqual(["'self'"]);
     expect(directives.get('font-src')).toEqual(["'self'"]);
     expect(directives.get('img-src')).toEqual(["'self'", 'data:']);
-    expect(directives.get('connect-src')).toEqual(['ipc:', 'http://ipc.localhost']);
+    // KL-014G: Vie's model is fetched from the app ('self'); GLTFLoader reads its embedded
+    // textures through blob: URLs it creates itself. Voice lines play from the app ('self').
+    expect(directives.get('connect-src')).toEqual([
+      "'self'",
+      'blob:',
+      'ipc:',
+      'http://ipc.localhost',
+    ]);
+    expect(directives.get('media-src')).toEqual(["'self'"]);
     expect(directives.get('object-src')).toEqual(["'none'"]);
     expect(directives.get('frame-ancestors')).toEqual(["'none'"]);
   });

@@ -1,17 +1,10 @@
 import type { ReactNode } from 'react';
-import { Languages } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 
 import type { ProviderFilter } from '../../api/types';
-import {
-  LANGUAGE_PREFERENCES,
-  setLanguagePreference,
-  useI18n,
-  useLanguagePreference,
-  type LanguagePreference,
-  type Translate,
-} from '../../i18n';
+import { useI18n, type Translate } from '../../i18n';
 import { cn } from '../../lib/cn';
-import { Icon, ProviderMark, Select, type SelectOption } from '../ui';
+import { IconButton, ProviderMark, Select, type SelectOption } from '../ui';
 import type { Chip } from './health';
 
 export interface ProviderPicker {
@@ -28,6 +21,8 @@ export interface HeaderProps {
   compact: boolean;
   /** The notification bell; only on the Sessions screen. */
   bell?: ReactNode;
+  /** Shown on screens reached from elsewhere (Settings): returns to the previous screen. */
+  onBack?: (() => void) | undefined;
   children?: ReactNode;
 }
 
@@ -75,38 +70,11 @@ export function HealthChip({ chip }: { chip: Chip }) {
   );
 }
 
-/**
- * Compact language picker. The settings screen is not built yet; when it is, this moves there.
- * Language names are written in their own language so they stay readable after a wrong pick.
- */
-export function LanguageSelect({ compact }: { compact: boolean }) {
-  const { t } = useI18n();
-  const preference = useLanguagePreference();
-  const names: Record<LanguagePreference, string> = {
-    en: 'English',
-    tr: 'Türkçe',
-    system: t('language.system'),
-  };
-  const options = LANGUAGE_PREFERENCES.map((value): SelectOption<LanguagePreference> => ({
-    value,
-    label: names[value],
-    leading: <Icon icon={Languages} size={18} className="text-ink-muted" />,
-  }));
-  return (
-    <Select
-      label={t('language.label')}
-      options={options}
-      value={preference}
-      onChange={setLanguagePreference}
-      compact={compact}
-    />
-  );
-}
-
-export function Header({ title, chip, provider, compact, bell, children }: HeaderProps) {
+export function Header({ title, chip, provider, compact, bell, onBack, children }: HeaderProps) {
   const { t } = useI18n();
   return (
     <header className="top">
+      {onBack && <IconButton icon={ArrowLeft} label={t('settings.back')} onClick={onBack} />}
       <h1 className="top-title">{title}</h1>
       {children}
       {bell}
@@ -120,7 +88,6 @@ export function Header({ title, chip, provider, compact, bell, children }: Heade
           compact={compact}
         />
       )}
-      <LanguageSelect compact={compact} />
       {chip && <HealthChip chip={chip} />}
     </header>
   );

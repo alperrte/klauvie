@@ -16,12 +16,19 @@ import {
 const setup = (): MockSetup => ({ dashboard: populated(), trust: trustView() });
 
 test.describe('Dashboard', () => {
-  test('lists sessions by section and keeps last-known apart', async ({ page }) => {
+  test('groups open sessions by project and keeps last-known apart', async ({ page }) => {
     await open(page, setup());
     await expect(page.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
-    await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    await expect(page.getByRole('article', { name: 'notlar-api' })).toBeVisible();
-    await expect(page.getByRole('heading', { level: 2, name: /Seni bekleyenler/ })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 2, name: /^Açık oturumlar/ })).toBeVisible();
+    const groups = page.getByRole('group', { name: 'Projelere göre oturumlar' });
+    await expect(groups.getByRole('region', { name: 'klauvie' })).toBeVisible();
+    await expect(groups.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    await expect(groups.getByRole('article', { name: 'notlar-api' })).toBeVisible();
+    // The previous run's sessions wait behind their own heading, folded.
+    await expect(page.getByRole('article', { name: 'eski-proje' })).toBeHidden();
+    const lastKnown = page.getByRole('button', { name: /^Son görülen/ });
+    await expect(lastKnown).toHaveAttribute('aria-expanded', 'false');
+    await lastKnown.click();
     await expect(page.getByRole('article', { name: 'eski-proje' })).toBeVisible();
     await expect(page.getByText('İzleniyor')).toBeVisible();
   });
@@ -50,10 +57,10 @@ test.describe('Dashboard', () => {
       session: { provider: 'claude', sessionId: 's-wait' },
     });
     expect(await commandsOf(page)).not.toContain('mark_read');
-    await expect(drawer.getByRole('button', { name: 'Oturuma git' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
+    await drawer.getByRole('button', { name: 'Oturuma git' }).click();
+    await expect
+      .poll(async () => (await callsOf(page)).find((c) => c.cmd === 'open_session')?.args)
+      .toEqual({ session: { provider: 'claude', sessionId: 's-wait' } });
   });
 
   test('shows the empty desk and the §10.3 empty state without sessions', async ({ page }) => {
@@ -64,10 +71,12 @@ test.describe('Dashboard', () => {
 });
 
 test.describe('Vie desk (post-it selection)', () => {
-  test('one note per session, unread only, most urgent first', async ({ page }) => {
+  test('one note per session, unread or still waiting, most urgent first', async ({ page }) => {
     const a = session({ sessionId: 'a', projectName: 'alfa' });
     const b = session({ sessionId: 'b', projectName: 'beta', state: { kind: 'readyToReview' } });
-    const c = session({ sessionId: 'c', projectName: 'gama' });
+    // Its read note leaves the desk because the session has moved on (a read P1 stays only while
+    // its session still waits).
+    const c = session({ sessionId: 'c', projectName: 'gama', state: { kind: 'activityObserved' } });
     const view = dashboard({
       sections: { waiting: [a, c], review: [b] },
       sessionCounts: counts([a, b, c]),
@@ -158,6 +167,7 @@ test.describe('IPC contract and security', () => {
       'approve_panel_trust',
       'revoke_panel_trust',
       'set_tray_language',
+      'usage_limits',
     ]);
     for (const { cmd } of await callsOf(page)) expect(known.has(cmd)).toBe(true);
   });
@@ -182,6 +192,17 @@ test.describe('Regressions', () => {
   }) => {
     const base = setup();
     base.dashboard.pendingSummary = { count: 2 };
+    // KL-014G.1 §11: the line counts what the bell counts (unread, not dismissed).
+    base.dashboard.notificationCounts = [
+      {
+        provider: 'claude',
+        kind: { kind: 'readyToReview' },
+        priority: 'p2',
+        read: false,
+        dismissed: false,
+        count: 2,
+      },
+    ];
     base.failures = { acknowledge_pending_summary: { kind: 'busy' } };
     await open(page, base);
     await expect(page.getByText('2 bekleyen bildirimin var.')).toBeVisible();
@@ -196,6 +217,30 @@ test.describe('Regressions', () => {
       trust: trustView(),
     });
     await expect(page.getByText('Klauvie başlatılamadı.')).toBeVisible();
+  });
+
+  test('the longest reason a session was not shown fits the narrow panel', async ({ page }) => {
+    const base = setup();
+    base.failures = { open_session: { kind: 'session', reason: 'ambiguous' } };
+    await open(page, base, { width: 800, height: 600 });
+    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
+    const drawer = page.getByRole('complementary', { name: 'klauvie' });
+    const go = drawer.getByRole('button', { name: 'Oturuma git' });
+    await go.click();
+    const reason = drawer.getByText(/^Bu proje birden çok pencerede açık\./);
+    await expect(reason).toBeInViewport({ ratio: 1 });
+    await expect(go).toBeInViewport({ ratio: 1 });
+    expect(await reason.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  });
+
+  test('a long session name never cuts the project name', async ({ page }) => {
+    await open(page, { dashboard: richContent(), trust: trustView() }, { width: 800, height: 600 });
+    for (const name of ['klauvie', 'notlar-api']) {
+      const project = page
+        .getByRole('article', { name })
+        .getByRole('button', { name, exact: true });
+      expect(await project.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
   });
 
   test('a folder error shows a typed toast, not a crash', async ({ page }) => {
@@ -243,8 +288,9 @@ test.describe('Responsive and accessibility', () => {
   }) => {
     await open(page, setup());
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    // Navigation (2), bell, provider filter, language, then the first desk note.
-    for (let i = 0; i < 6; i += 1) await page.keyboard.press('Tab');
+    // Navigation (4, settings included), the bell and the provider filter, then the first desk
+    // note.
+    for (let i = 0; i < 7; i += 1) await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       const s = getComputedStyle(el);
@@ -283,6 +329,9 @@ test.describe('Desk notes beside the detail panel and their hover preview', () =
       const box = await tip.boundingBox();
       expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
       expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(size.width);
+      // The open panel paints above the desk, so the preview ends before it, never under it.
+      const panel = await page.getByRole('complementary', { name: 'klauvie' }).boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(panel?.x ?? 0);
       await noHorizontalOverflow(page);
       // The pointer can travel onto the preview and rest there; Esc then closes it.
       await tip.hover();

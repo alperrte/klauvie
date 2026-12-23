@@ -5,11 +5,14 @@ import { centerHistory, populated, trustView } from './fixtures';
 import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
 import { callsOf, commandsOf, emitEvent, installBackend, type MockSetup } from './tauri-mock';
 
-// The popup window is 372x124 logical pixels (src-tauri/src/popup.rs).
-const WINDOW = { width: 372, height: 124 };
+// KL-014G: the popup window is 556x152 logical pixels (src-tauri/src/popup.rs WIDTH/HEIGHT): the
+// panel keeps its 372x124 in the bottom-right corner and Vie stands in the strip left of and above it.
+const WINDOW = { width: 556, height: 152 };
+const PANEL = { width: 372, height: 124 };
 
 const question: PopupView = {
-  receipt: '11',
+  id: '11',
+  limit: null,
   priority: 'p1',
   kind: 'question',
   provider: 'claude',
@@ -24,8 +27,13 @@ const setup = (popup: PopupView | null): MockSetup => ({
   popup,
 });
 
-async function openPopup(page: Page, popup: PopupView | null) {
+async function openPopup(page: Page, popup: PopupView | null, vie?: { threeD: boolean }) {
   await page.setViewportSize(WINDOW);
+  if (vie) {
+    await page.addInitScript((value) => {
+      window.localStorage.setItem('klauvie.vie.settings', value);
+    }, JSON.stringify(vie));
+  }
   await installBackend(page, setup(popup));
   await page.goto('/popup.html');
 }
@@ -44,8 +52,8 @@ async function expectFits(page: Page) {
   }));
   expect(fit.clippedX).toBeLessThanOrEqual(0);
   expect(fit.clippedY).toBeLessThanOrEqual(0);
-  expect(fit.width).toBeLessThanOrEqual(WINDOW.width);
-  expect(fit.height).toBeLessThanOrEqual(WINDOW.height);
+  expect(fit.width).toBeLessThanOrEqual(PANEL.width);
+  expect(fit.height).toBeLessThanOrEqual(PANEL.height);
 }
 
 test.describe('Desktop popup window', () => {
@@ -67,13 +75,20 @@ test.describe('Desktop popup window', () => {
     // Those texts exist in the stored history behind the main window; the popup never loads them.
     expect(text).not.toContain('which storage');
     expect(text).not.toContain('npm');
-    expect(await commandsOf(page)).toEqual(['popup_current']);
+    // KL-014G.1 §7: besides reading the popup, the window only reports whether Vie has settled, so
+    // the backend can let clicks through its empty corner. That call carries one flag and no text.
+    await expect.poll(() => commandsOf(page)).toContain('popup_settled');
+    expect(new Set(await commandsOf(page))).toEqual(new Set(['popup_current', 'popup_settled']));
+    for (const call of (await callsOf(page)).filter((c) => c.cmd === 'popup_settled')) {
+      expect(Object.keys(call.args ?? {})).toEqual(['settled']);
+      expect(typeof (call.args as { settled: unknown }).settled).toBe('boolean');
+    }
   });
 
   test('a review is a status and never says done', async ({ page }) => {
     await openPopup(page, {
       ...question,
-      receipt: '12',
+      id: '12',
       priority: 'p2',
       kind: 'readyToReview',
       provider: 'codex',
@@ -108,27 +123,76 @@ test.describe('Desktop popup window', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('every title is readable in full, in Turkish and English', async ({ page }) => {
+    // The title is the whole message of a popup: "ready to review" cut to "ready to re…" says
+    // nothing. Every kind, both providers, with the longest second and last line.
+    const reading = {
+      provider: 'claude',
+      account: 2,
+      periodMinutes: 10_080,
+      used: 9_000,
+      resetsAt: Date.now() + 77 * 3_600_000,
+    } as const;
+    const kinds: Pick<PopupView, 'kind' | 'limit'>[] = [
+      { kind: 'question', limit: null },
+      { kind: 'permission', limit: null },
+      { kind: 'otherAttention', limit: null },
+      { kind: 'readyToReview', limit: null },
+      { kind: 'limitWarning', limit: { ...reading, kind: 'limitWarning' } },
+      { kind: 'limitReached', limit: { ...reading, kind: 'limitReached' } },
+      { kind: 'limitRenewed', limit: { ...reading, kind: 'limitRenewed' } },
+    ];
+    await openPopup(page, null, { threeD: false });
+    let id = 100;
+    for (const language of ['tr', 'en']) {
+      await page.evaluate((l) => window.localStorage.setItem('klauvie.language', l), language);
+      await page.reload();
+      await expect.poll(() => commandsOf(page)).toContain('popup_current');
+      for (const { kind, limit } of kinds) {
+        id += 1;
+        await emitEvent(page, 'popup://update', {
+          ...question,
+          id: limit ? `limit-${id}` : String(id),
+          priority: limit ? 'p2' : 'p1',
+          kind,
+          limit,
+          project: limit ? null : 'a-very-long-project-name-for-the-overflow-check',
+          more: 12,
+        });
+        await expect(page.locator(`.pop[data-kind="${kind}"]`)).toBeVisible();
+        const title = page.locator('.pop-title > span').last();
+        const cut = await title.evaluate((el) => ({
+          text: el.textContent,
+          x: Math.max(0, el.scrollWidth - el.clientWidth),
+          y: Math.max(0, el.scrollHeight - el.clientHeight),
+        }));
+        expect(cut, `${language} ${kind}`).toEqual({ text: cut.text, x: 0, y: 0 });
+        await expectFits(page);
+      }
+    }
+  });
+
   test('a pushed update replaces the popup without a reload', async ({ page }) => {
     await openPopup(page, null);
     await expect(card(page)).toHaveCount(0);
     await emitEvent(page, 'popup://update', question);
     await expect(page.getByText('Claude Code bir soru soruyor')).toBeVisible();
-    await emitEvent(page, 'popup://update', { ...question, receipt: '13', kind: 'permission' });
+    await emitEvent(page, 'popup://update', { ...question, id: '13', kind: 'permission' });
     await expect(page.getByText('Claude Code izin istiyor')).toBeVisible();
     // A payload outside the contract is ignored.
     await emitEvent(page, 'popup://update', { ...question, kind: 'done' });
     await expect(page.getByText('Claude Code izin istiyor')).toBeVisible();
   });
 
-  test('buttons send the receipt only; hovering holds the timer', async ({ page }) => {
+  test('buttons send the id only; hovering holds the timer', async ({ page }) => {
     await openPopup(page, question);
     await card(page).hover();
     await page.getByRole('button', { name: "Popup'ı kapat" }).click();
     await page.getByRole('button', { name: 'Bildirimi aç' }).click();
     const calls = (await callsOf(page)).filter((call) => call.cmd.startsWith('popup_'));
-    expect(calls).toContainEqual({ cmd: 'popup_hold', args: { receipt: '11', held: true } });
-    expect(calls).toContainEqual({ cmd: 'popup_close', args: { receipt: '11' } });
-    expect(calls).toContainEqual({ cmd: 'popup_open', args: { receipt: '11' } });
+    expect(calls).toContainEqual({ cmd: 'popup_hold', args: { id: '11', held: true } });
+    expect(calls).toContainEqual({ cmd: 'popup_close', args: { id: '11' } });
+    expect(calls).toContainEqual({ cmd: 'popup_open', args: { id: '11' } });
     // Closing or opening a popup never marks anything in the stored history.
     const all = await commandsOf(page);
     expect(all).not.toContain('mark_read');
@@ -144,9 +208,9 @@ test.describe('Desktop popup window', () => {
     expect(name).toBe('pop-fade');
   });
 
-  test('normal motion: one short slide-in', async ({ page }) => {
+  test('normal motion without 3D: one short slide-in', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await openPopup(page, question);
+    await openPopup(page, question, { threeD: false });
     await expect(card(page)).toBeVisible();
     const style = await card(page).evaluate((el) => {
       const css = getComputedStyle(el);
@@ -156,7 +220,22 @@ test.describe('Desktop popup window', () => {
         count: css.animationIterationCount,
       };
     });
-    expect(style).toEqual({ name: 'pop-in', duration: '0.18s', count: '1' });
+    expect(style).toEqual({ name: 'pop-in', duration: '0.24s', count: '1' });
+  });
+
+  test('normal motion with 3D: Vie pulls a question in, so the panel has no slide of its own', async ({
+    page,
+  }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await openPopup(page, question, { threeD: true });
+    await expect(card(page)).toBeVisible();
+    const usesWebgl = await page.evaluate(
+      () => !!document.createElement('canvas').getContext('webgl2'),
+    );
+    test.skip(!usesWebgl, 'this browser has no WebGL2; the 3D path cannot run here');
+    await expect(page.locator('.pop-stage[data-pull]')).toHaveCount(1);
+    const name = await card(page).evaluate((el) => getComputedStyle(el).animationName);
+    expect(name).toBe('none');
   });
 });
 
@@ -183,19 +262,23 @@ test.describe('Opening a popup in the main window', () => {
     expect(all).not.toContain('change_notifications');
   });
 
-  test('clears filters that would hide the notification', async ({ page }) => {
+  test('switches to the tab that holds the notification and clears the search', async ({
+    page,
+  }) => {
     await open(page, setup(null));
     await page
       .locator('header.top')
       .getByRole('button', { name: /^Bildirimler/ })
       .click();
     await drawer(page)
-      .getByRole('radio', { name: /^Kapatılmış/ })
+      .getByRole('radio', { name: /^Geçmiş/ })
       .click();
+    await page.getByRole('searchbox', { name: 'Bildirimlerde ara' }).fill('yokboyle');
     await expect(rowOf(page, '11')).toHaveCount(0);
     await emitEvent(page, 'popup://open', '11');
     await expect(rowOf(page, '11')).toBeVisible();
-    await expect(drawer(page).getByRole('radio', { name: /^Tümü/ })).toBeChecked();
+    await expect(drawer(page).getByRole('radio', { name: /^Yeni/ })).toBeChecked();
+    await expect(page.getByRole('searchbox', { name: 'Bildirimlerde ara' })).toHaveValue('');
   });
 
   test('takes the panel from an open session and from the Integrations screen', async ({

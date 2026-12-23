@@ -1,0 +1,96 @@
+{
+  "_doc": "Which sound plays at which manifest cue. 'cue' resolves to time_s in assets/vie/anim/manifests/<clip>.json ('nth' picks the n-th cue of that name, 1-based); 'at_s' is an explicit time in the clip; 'offset_s' shifts a resolved cue. 'gain_db' is relative to the file's own level. 'duck_db' lowers the effect while a voice line plays (default -10). 'when' = 'voice_off' plays only when voice lines are disabled. Cues that are not listed are silent on purpose (blinks, idles, holds, small motions). Categories for the future settings: voice, sfx (core), egg (easter eggs and companions), interaction.",
+  "voice_ducking": { "default_duck_db": -10, "attack_ms": 20, "release_ms": 150 },
+  "clips": {
+    "A01_WakeUp": { "category": "sfx", "events": [
+      { "cue": "rub", "sound": "rub" },
+      { "cue": "yawn", "sound": "yawn" },
+      { "cue": "voice", "voice": "A01" } ] },
+    "A02_NotificationPull_In": { "category": "sfx", "events": [
+      { "cue": "pull_start", "sound": "panel_slide" },
+      { "cue": "panel_stop", "sound": "panel_settle" },
+      { "cue": "voice", "voice": "A02" } ] },
+    "A02_NotificationPull_Out": { "category": "sfx", "events": [
+      { "at_s": 0.1, "sound": "window_close" } ] },
+    "A03_Celebration": { "category": "sfx", "events": [
+      { "cue": "hop", "sound": "jelly_pop", "gain_db": -3 },
+      { "cue": "stars", "sound": "stars_sparkle" },
+      { "cue": "land", "sound": "soft_land" },
+      { "cue": "voice", "voice": "A03" } ] },
+    "A04_Thinking_In": { "category": "sfx", "events": [
+      { "at_s": 0.05, "sound": "think_hum", "when": "voice_off" },
+      { "cue": "voice", "voice": "A04" } ] },
+    "A05_Depleted": { "category": "sfx", "events": [
+      { "cue": "voice", "voice": "A05" },
+      { "cue": "voice", "sound": "sigh", "when": "voice_off" } ] },
+    "A06_Sleep_In": { "category": "sfx", "events": [
+      { "cue": "sigh", "sound": "sigh", "gain_db": -4 } ] },
+    "A06_Wake": { "category": "sfx", "events": [
+      { "cue": "startle", "sound": "startle", "gain_db": -4 } ] },
+    "R01_ReadyToReview": { "category": "sfx", "events": [
+      { "at_s": 0.0, "sound": "chime_review" },
+      { "cue": "voice", "voice": "R01" } ] },
+    "E01_Heart": { "category": "egg", "events": [
+      { "cue": "heart_pop", "sound": "heart_pop" },
+      { "cue": "heart_pulse", "sound": "heart_pulse" },
+      { "cue": "heart_fade", "sound": "heart_fade" } ] },
+    "E02_SleepAccident": { "category": "egg", "events": [
+      { "cue": "slide", "sound": "whoosh_short", "gain_db": -8 },
+      { "cue": "startle", "sound": "startle" },
+      { "cue": "lift", "sound": "whoosh_short", "gain_db": -8 },
+      { "cue": "sheepish", "sound": "giggle_c" } ] },
+    "E03_CuriousCursor": { "category": "egg", "events": [
+      { "cue": "fly", "sound": "whoosh_short", "gain_db": -3 },
+      { "cue": "return", "sound": "whoosh_short", "gain_db": -6 } ] },
+    "E04_CatChase": { "category": "egg", "events": [
+      { "cue": "notice", "sound": "meow_a" },
+      { "cue": "giggle", "nth": 1, "sound": "giggle_a" },
+      { "cue": "chase", "sound": "whoosh_long", "gain_db": -3 },
+      { "cue": "giggle", "nth": 2, "sound": "giggle_b" },
+      { "cue": "bye", "sound": "meow_b" } ] },
+    "E05_DogChase": { "category": "egg", "events": [
+      { "cue": "bark_play", "sound": "bark_double" },
+      { "cue": "startle", "sound": "startle", "gain_db": -3 },
+      { "cue": "flee", "sound": "whoosh_short", "gain_db": -3 },
+      { "cue": "giggle", "sound": "giggle_a" },
+      { "cue": "bye", "sound": "bark_single", "gain_db": -3 } ] },
+    "E06_BirdChase": { "category": "egg", "events": [
+      { "cue": "notice", "sound": "chirp_a" },
+      { "cue": "giggle", "sound": "giggle_b" },
+      { "cue": "fly", "sound": "whoosh_short", "gain_db": -3 },
+      { "cue": "chirp", "nth": 1, "sound": "chirp_b" },
+      { "cue": "chirp", "nth": 2, "sound": "chirp_a" },
+      { "cue": "bye", "sound": "chirp_c" } ] },
+    "E07_GhostTrick": { "category": "egg", "events": [
+      { "cue": "fade_out", "sound": "vanish" },
+      { "cue": "fade_in", "sound": "appear" },
+      { "cue": "tada", "sound": "tada_small" } ] },
+    "E08_StarPlay": { "category": "egg", "events": [
+      { "cue": "star_appear", "sound": "star_appear" },
+      { "cue": "toss", "sound": "whoosh_short", "gain_db": -6 },
+      { "cue": "catch", "sound": "catch_star" },
+      { "cue": "pop", "sound": "jelly_pop", "gain_db": -3 } ] },
+    "E09_ClickWave": { "category": "egg", "events": [
+      { "cue": "wave", "sound": "whoosh_short", "gain_db": -10 } ] },
+    "E10_Tickle": { "category": "egg", "events": [
+      { "cue": "giggle", "sound": "giggle_a" },
+      { "at_s": 0.85, "sound": "giggle_b", "gain_db": -3 } ] },
+    "E11_ShortFlight": { "category": "egg", "events": [
+      { "cue": "lift", "sound": "whoosh_long", "gain_db": -3 },
+      { "cue": "land", "sound": "soft_land" } ] },
+    "I01_DragStretch": { "category": "interaction", "events": [
+      { "at_s": 0.0, "sound": "jelly_stretch" } ] },
+    "I02_ReleaseRebound": { "category": "interaction", "events": [
+      { "cue": "boing", "sound": "boing" } ] },
+    "I03_HeadPat": { "category": "interaction", "events": [
+      { "cue": "happy", "sound": "pat_happy" } ] }
+  },
+  "lines": {
+    "A01": { "clip": "A01_WakeUp", "tr": "Hemen işe koyuluyorum, {nickname}!", "en": "Let's get to work, {nickname}!", "tr_noname": "Hemen işe koyuluyorum!", "en_noname": "Let's get to work!", "automatic": true },
+    "A02": { "clip": "A02_NotificationPull_In", "tr": "Heyyy, sana bir soru varr!", "en": "Heyyy, there's a question for you!", "automatic": true },
+    "A03": { "clip": "A03_Celebration", "tr": "Yup yup, bittiii!", "en": "Yup yup, all doneee!", "automatic": false, "note": "A03 stays closed to automatic triggering (KL-014D contract); the audio only exists for explicit, verified use." },
+    "A04": { "clip": "A04_Thinking_In", "tr": "Hmm... Bir onay gerekiyor.", "en": "Hmm... They need your approval.", "automatic": true },
+    "A05": { "clip": "A05_Depleted", "tr": "Pffff...", "en": "Pffff...", "automatic": false, "note": "A05 stays closed to automatic triggering. Procedural breath, identical in both languages." },
+    "R01": { "clip": "R01_ReadyToReview", "tr": "Bir göz atar mısın, {nickname}?", "en": "Take a look, {nickname}?", "tr_noname": "Bir göz atar mısın?", "en_noname": "Take a look?", "automatic": true }
+  }
+}

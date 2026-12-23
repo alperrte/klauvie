@@ -2,10 +2,13 @@ import {
   Activity,
   Bell,
   CircleDashed,
+  CircleEllipsis,
   CircleOff,
+  CircleStop,
   Eye,
   Hand,
   MessageCircleQuestion,
+  Network,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -13,7 +16,16 @@ import type { I18n } from '../i18n';
 
 /** Session status kinds shown in the UI (DASHBOARD §4). */
 export type StatusKind =
-  'permission' | 'question' | 'attention' | 'review' | 'activity' | 'unknown' | 'ended';
+  | 'permission'
+  | 'question'
+  | 'attention'
+  | 'review'
+  | 'agents'
+  | 'activity'
+  | 'stopped'
+  | 'quiet'
+  | 'unknown'
+  | 'ended';
 
 export type StatusTone = 'warning' | 'review' | 'active' | 'secondary';
 
@@ -32,7 +44,10 @@ export const STATUS: Record<StatusKind, StatusSpec> = {
   question: { icon: MessageCircleQuestion, tone: 'warning' },
   attention: { icon: Bell, tone: 'warning' },
   review: { icon: Eye, tone: 'review' },
+  agents: { icon: Network, tone: 'active' },
   activity: { icon: Activity, tone: 'active' },
+  stopped: { icon: CircleStop, tone: 'secondary' },
+  quiet: { icon: CircleEllipsis, tone: 'secondary' },
   unknown: { icon: CircleDashed, tone: 'secondary' },
   ended: { icon: CircleOff, tone: 'secondary' },
 };

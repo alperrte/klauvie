@@ -15,10 +15,10 @@ use klauvie_app::{
     dto::{
         AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
-        ConnectionHealthView, DashboardView, FreshnessView, NotificationChange,
-        NotificationKindView, NotificationList, PopupEvent, PriorityView, ProviderFilter,
-        ProviderView, Receipt, Revision, ScopeView, SectionKind, SectionView, SessionRef,
-        SessionView, SurfaceView, TrustApproval,
+        ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
+        NotificationKindView, NotificationList, PopupEvent, PopupId, PriorityView, ProviderFilter,
+        ProviderView, Receipt, Retention, Revision, ScopeView, SectionKind, SectionView,
+        SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
     },
     local_directory,
 };
@@ -60,6 +60,7 @@ fn event(id: &str, workspace: &str, kind: EventKind, sequence: u64) -> Normalize
         trusted_occurred_at: None,
         trusted_sequence: Some(sequence),
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -127,6 +128,7 @@ fn bulk_at(
                     last_activity: None,
                     last_seen_at: at,
                     state_changed_at: Some(at),
+                    agents: Vec::new(),
                 })?;
             }
             Ok(())
@@ -340,8 +342,8 @@ fn mark_read_and_dismiss_accept_only_receipts_from_the_latest_view() {
 
     assert!(block_on(service.mark_read(receipt)).unwrap().changed);
     assert!(!block_on(service.mark_read(receipt)).unwrap().changed);
-    let changed = revisions.recv_timeout(WAIT).unwrap();
-    assert!(changed > view.revision);
+    // Startup announces its own revision, which may still be queued: wait for the change's.
+    while revisions.recv_timeout(WAIT).unwrap() <= view.revision {}
 
     let after = dashboard(&service);
     assert!(after.revision > view.revision);
@@ -898,6 +900,134 @@ fn workspace_folders_open_only_for_sessions_in_view_and_only_local_directories()
     );
 }
 
+#[test]
+fn only_a_session_in_view_can_be_gone_to() {
+    let (_temp, path) = fixture();
+    bulk(&path, "session-bare", 1, AgentState::ReadyToReview);
+    let (service, _) = service(&path);
+    let target = |id| block_on(service.session_target(claude(id)));
+    assert_eq!(target("session-bare-0").err(), Some(AppError::NotFound));
+    dashboard(&service);
+    assert!(target("session-bare-0").is_ok());
+    assert_eq!(target("not-a-session").err(), Some(AppError::NotFound));
+    assert_eq!(
+        target("").err(),
+        Some(AppError::InvalidInput {
+            field: InputField::Session
+        })
+    );
+}
+
+#[test]
+fn sessions_carry_a_stable_number_and_only_sessions_in_view_can_be_renamed() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    std::fs::create_dir(&workspace).unwrap();
+    seed_workspaces(&path, &workspace);
+    let (service, _) = service(&path);
+    let rename = |id: &str, name: Option<&str>| {
+        block_on(service.rename_session(claude(id), name.map(str::to_owned)))
+    };
+    let label = |view: &DashboardView, id: &str| {
+        let session = only_last_known(view)
+            .sessions
+            .iter()
+            .find(|session| session.session_id == id)
+            .unwrap()
+            .clone();
+        (session.number, session.name, session.project_key.is_some())
+    };
+
+    // Before any view no session is known, so nothing is renamed.
+    assert_eq!(
+        rename("session-local", Some("Ödeme")),
+        Err(AppError::NotFound)
+    );
+    let view = dashboard(&service);
+    assert_eq!(label(&view, "session-local"), (Some(1), None, true));
+    // A different folder counts from one again; without a workspace there is no project.
+    assert_eq!(label(&view, "session-foreign"), (Some(1), None, true));
+    assert_eq!(label(&view, "session-bare-0"), (Some(1), None, false));
+
+    assert!(
+        rename("session-local", Some("  Ödeme akışı  "))
+            .unwrap()
+            .changed
+    );
+    let view = dashboard(&service);
+    assert_eq!(
+        label(&view, "session-local"),
+        (Some(1), Some("Ödeme akışı".to_owned()), true)
+    );
+    for invalid in ["x".repeat(65), "a\u{202E}b".to_owned(), "a\nb".to_owned()] {
+        assert_eq!(
+            rename("session-local", Some(&invalid)),
+            Err(AppError::InvalidInput {
+                field: InputField::Name
+            })
+        );
+    }
+    assert_eq!(rename("not-a-session", Some("x")), Err(AppError::NotFound));
+    // Blank text removes the name, like `None`; the number stays.
+    assert!(rename("session-local", Some("   ")).unwrap().changed);
+    assert_eq!(
+        label(&dashboard(&service), "session-local"),
+        (Some(1), None, true)
+    );
+    assert!(rename("session-local", None).unwrap().changed);
+}
+
+#[test]
+fn hiding_and_forgetting_reach_only_sessions_in_view_and_never_open_work() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    std::fs::create_dir(&workspace).unwrap();
+    seed_workspaces(&path, &workspace);
+    bulk(&path, "session-gone", 2, AgentState::Unknown);
+    let (service, _) = service(&path);
+    let hide = |id: &str| block_on(service.hide_session(claude(id)));
+    let forget = |target: ForgetTarget| block_on(service.forget_sessions(target));
+    let one = |id: &str| ForgetTarget::Session {
+        session: claude(id),
+    };
+
+    // Before any view no session is known.
+    assert_eq!(hide("session-local"), Err(AppError::NotFound));
+    assert_eq!(forget(one("session-gone-0")), Err(AppError::NotFound));
+
+    let view = dashboard(&service);
+    assert_eq!(view.sections.other.total, 2);
+    assert!(hide("session-local").unwrap().changed);
+    let view = dashboard(&service);
+    assert!(!ids(&view.sections.last_known.sessions).contains(&"session-local"));
+
+    // A session that may still be open is not history: nothing is deleted.
+    assert_eq!(
+        forget(one("session-foreign")),
+        Ok(ChangeOutcome {
+            affected: 0,
+            complete: true
+        })
+    );
+    assert_eq!(
+        forget(one("session-gone-0")),
+        Ok(ChangeOutcome {
+            affected: 1,
+            complete: true
+        })
+    );
+    assert_eq!(
+        forget(ForgetTarget::History {}),
+        Ok(ChangeOutcome {
+            affected: 1,
+            complete: true
+        })
+    );
+    let view = dashboard(&service);
+    assert_eq!(view.sections.other.total, 0);
+    assert!(ids(&view.sections.last_known.sessions).contains(&"session-foreign"));
+}
+
 fn reference(provider: ProviderView, configuration_id: &str) -> ConfigurationRef {
     ConfigurationRef {
         provider,
@@ -915,7 +1045,7 @@ fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_
     dashboard(&service);
 
     let view = block_on(service.trust()).unwrap();
-    assert_eq!(view.contract_version, 2);
+    assert_eq!(view.contract_version, 5);
     assert!(view.records.is_empty());
     assert!(!view.load_failed);
     let candidate = view
@@ -926,7 +1056,7 @@ fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_
     assert_eq!(candidate.provider, ProviderView::Claude);
     assert_eq!(candidate.health, ConnectionHealthView::NotChecked);
     assert!(!candidate.trusted);
-    assert_eq!(candidate.capabilities.len(), 4);
+    assert_eq!(candidate.capabilities.len(), 6);
 
     // A verified connection check is required first; nothing is stored.
     let approval = TrustApproval {
@@ -1450,12 +1580,12 @@ fn popup_requests_only_touch_what_is_showing_and_never_a_notification() {
 
     // Nothing is showing: open is refused, close and hold are harmless.
     assert_eq!(
-        block_on(service.popup_open(receipt)),
+        block_on(service.popup_open(PopupId::Notification(receipt))),
         Err(AppError::NotFound)
     );
-    block_on(service.popup_close(receipt)).unwrap();
-    block_on(service.popup_hold(receipt, true)).unwrap();
-    block_on(service.popup_hold(receipt, false)).unwrap();
+    block_on(service.popup_close(PopupId::Notification(receipt))).unwrap();
+    block_on(service.popup_hold(PopupId::Notification(receipt), true)).unwrap();
+    block_on(service.popup_hold(PopupId::Notification(receipt), false)).unwrap();
     block_on(service.popup_suppress(true)).unwrap();
     block_on(service.popup_suppress(false)).unwrap();
 
@@ -1472,9 +1602,74 @@ fn a_service_without_popups_answers_popup_requests_with_nothing() {
     assert_eq!(block_on(service.popup_current()).unwrap(), None);
     let receipt = Receipt::new(1).unwrap();
     assert_eq!(
-        block_on(service.popup_open(receipt)),
+        block_on(service.popup_open(PopupId::Notification(receipt))),
         Err(AppError::NotFound)
     );
-    block_on(service.popup_close(receipt)).unwrap();
+    block_on(service.popup_close(PopupId::Notification(receipt))).unwrap();
     block_on(service.popup_suppress(true)).unwrap();
+}
+
+#[test]
+fn retention_reads_back_what_was_stored_and_refuses_an_unknown_value() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    assert_eq!(block_on(service.retention()), Ok(Retention::Seven));
+    assert_eq!(block_on(service.set_retention(Retention::Thirty)), Ok(()));
+    assert_eq!(block_on(service.retention()), Ok(Retention::Thirty));
+    assert_eq!(block_on(service.set_retention(Retention::Seven)), Ok(()));
+    assert_eq!(block_on(service.retention()), Ok(Retention::Seven));
+    // Dropping the service does not wait for its writer; the file must be closed first.
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(
+        storage.retention_days().unwrap(),
+        klauvie_storage::RetentionDays::Seven
+    );
+    assert!(serde_json::from_str::<Retention>(r#""fourteen""#).is_err());
+}
+
+#[test]
+fn limits_say_why_they_are_missing_and_notices_can_be_switched_off() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    let view = block_on(service.usage()).unwrap();
+    assert!(view.notices, "on until the user says otherwise");
+    assert_eq!(
+        view.providers
+            .iter()
+            .map(|usage| usage.provider)
+            .collect::<Vec<_>>(),
+        [ProviderView::Claude, ProviderView::Codex]
+    );
+    for usage in &view.providers {
+        assert!(usage.accounts.is_empty(), "no value was invented");
+        assert!(usage.gap.is_some());
+    }
+    block_on(service.set_usage_notices(false)).unwrap();
+    assert!(!block_on(service.usage()).unwrap().notices);
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+    let (service, _) = self::service(&path);
+    assert!(!block_on(service.usage()).unwrap().notices, "kept");
+}
+
+#[test]
+fn asking_the_claude_account_is_off_and_needs_an_approved_connection() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    assert!(!block_on(service.trust()).unwrap().claude_limits);
+    assert_eq!(
+        block_on(service.set_claude_limits(true)),
+        Err(AppError::Trust {
+            reason: TrustProblem::NotApproved,
+        })
+    );
+    let view = block_on(service.trust()).unwrap();
+    assert!(!view.claude_limits, "a refused request changes nothing");
+    assert!(
+        !block_on(service.set_claude_limits(false))
+            .unwrap()
+            .claude_limits
+    );
+    let gap = block_on(service.usage()).unwrap().providers[0].gap;
+    assert_eq!(gap, Some(UsageGap::NotConnected));
 }

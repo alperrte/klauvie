@@ -3,7 +3,9 @@ use std::time::UNIX_EPOCH;
 use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
 use klauvie_core::{NotificationKind, RegistryLimits};
 use klauvie_domain::{ActivityCategory, AgentState, AttentionKind, Provider};
-use klauvie_integrations::{EventReceiver, PanelCapability, PanelTrust};
+use klauvie_integrations::{
+    EventReceiver, PanelCapability, PanelSurface, PanelTrust, allowed_capabilities,
+};
 use klauvie_ipc::{Ack, HEALTH_PROBE};
 
 #[test]
@@ -294,4 +296,140 @@ fn codex_panel_question_needs_its_own_approval_and_a_stop_alone_is_p2() {
             Some(NotificationKind::ReadyToReview)
         ]
     );
+}
+
+/// The order a real Codex panel sent on 2026-12-23: two subagents open under the parent session,
+/// both stop, then the main turn stops. Only the main turn is a finish. The capabilities pass
+/// through the production contract, so this also proves that it lets Codex subagents through.
+#[test]
+fn codex_subagents_open_and_close_under_the_production_contract() {
+    let id = configuration_from_argument(&"6".repeat(64)).unwrap();
+    let run = |selected: &[PanelCapability]| {
+        let allowed = allowed_capabilities(Provider::Codex, PanelSurface::VsCodePanel, selected);
+        let trust = PanelTrust::approve(Provider::Codex, id.clone(), allowed, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        let steps = [
+            (
+                "SubagentStart",
+                r#","turn_id":"a1","agent_id":"one","agent_type":"worker""#,
+            ),
+            (
+                "SubagentStart",
+                r#","turn_id":"b1","agent_id":"two","agent_type":"worker""#,
+            ),
+            (
+                "SubagentStop",
+                r#","turn_id":"a1","agent_id":"one","agent_type":"worker""#,
+            ),
+            (
+                "SubagentStop",
+                r#","turn_id":"b1","agent_id":"two","agent_type":"worker""#,
+            ),
+            ("Stop", r#","turn_id":"main""#),
+        ];
+        let mut open = Vec::new();
+        let mut notices = Vec::new();
+        for (name, extra) in steps {
+            let body =
+                format!(r#"{{"hook_event_name":"{name}","session_id":"synthetic-codex"{extra}}}"#);
+            let mut event = parse_hook(Provider::Codex, body.as_bytes()).unwrap();
+            event.configuration = Some(id.clone());
+            let result =
+                receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+            assert_eq!(result.ack, Ack::Accepted);
+            notices.push(result.notification.map(|notice| notice.kind));
+            let session = receiver.registry().sessions().next().unwrap();
+            open.push(session.session.agents.len());
+        }
+        (open, notices)
+    };
+
+    let finish = Some(NotificationKind::ReadyToReview);
+    let (open, notices) = run(&[PanelCapability::Stop, PanelCapability::Subagents]);
+    assert_eq!(open, [1, 2, 1, 0, 0]);
+    assert_eq!(notices, [None, None, None, None, finish]);
+
+    // An older approval without subagents is not widened: they stay invisible.
+    let (open, notices) = run(&[PanelCapability::Stop]);
+    assert_eq!(open, [0; 5]);
+    assert_eq!(notices, [None, None, None, None, finish]);
+}
+
+/// Subagent and interrupt hooks change state only under their own approval. `Stop` alone never
+/// lets a subagent's stop, or an interrupt, through.
+#[test]
+fn subagent_and_interrupt_hooks_are_live_only_under_their_own_approval() {
+    let id = configuration_from_argument(&"5".repeat(64)).unwrap();
+    let run = |capabilities: Vec<PanelCapability>, steps: &[(&str, &str)]| {
+        let trust = PanelTrust::approve(Provider::Claude, id.clone(), capabilities, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        let notices: Vec<_> = steps
+            .iter()
+            .map(|(name, extra)| {
+                let body = format!(
+                    r#"{{"hook_event_name":"{name}","session_id":"synthetic-claude"{extra}}}"#
+                );
+                let mut event = parse_hook(Provider::Claude, body.as_bytes()).unwrap();
+                event.configuration = Some(id.clone());
+                let result =
+                    receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+                assert_eq!(result.ack, Ack::Accepted);
+                result.notification.map(|notice| notice.kind)
+            })
+            .collect();
+        let session = receiver
+            .registry()
+            .sessions()
+            .next()
+            .map(|s| s.session.clone())
+            .unwrap();
+        (notices, session)
+    };
+    let agent = r#","agent_id":"agent-1","agent_type":"Explore""#;
+    let steps = [("SubagentStart", agent), ("SubagentStop", agent)];
+
+    let (notices, session) = run(vec![PanelCapability::Stop], &steps[..1]);
+    assert_eq!(notices, [None]);
+    assert!(session.agents.is_empty());
+    assert_eq!(session.state, AgentState::Unknown);
+
+    let both = vec![PanelCapability::Stop, PanelCapability::Subagents];
+    let (notices, session) = run(both.clone(), &steps[..1]);
+    assert_eq!(notices, [None]);
+    assert_eq!(session.agents.len(), 1);
+    assert_eq!(session.agents[0].id.as_str(), "agent-1");
+    assert_eq!(session.state, AgentState::ActivityObserved);
+
+    let (notices, session) = run(both.clone(), &steps);
+    assert_eq!(
+        notices,
+        [None, None],
+        "a subagent stopping is never a finish"
+    );
+    assert!(session.agents.is_empty());
+    assert_eq!(session.state, AgentState::ActivityObserved);
+
+    // A session that ends with an agent still open closes it, under the same approval only.
+    let ended = [steps[0], ("SessionEnd", r#","reason":"other""#)];
+    let (notices, session) = run(both.clone(), &ended);
+    assert_eq!(notices, [None, None], "a session end is never a finish");
+    assert!(session.agents.is_empty());
+    assert_eq!(session.state, AgentState::Unknown);
+    let finished = [
+        ("Stop", r#","background_tasks":[]"#),
+        ("SessionEnd", r#","reason":"other""#),
+    ];
+    let (_, session) = run(vec![PanelCapability::Stop], &finished);
+    assert_eq!(session.state, AgentState::ReadyToReview);
+
+    let interrupt = [("Interrupt", r#","source":"user","reason":"stop""#)];
+    let (notices, session) = run(both, &interrupt);
+    assert_eq!(notices, [None]);
+    assert_eq!(session.state, AgentState::Unknown);
+    let (notices, session) = run(
+        vec![PanelCapability::Stop, PanelCapability::Interrupt],
+        &interrupt,
+    );
+    assert_eq!(notices, [None], "an interrupt is never a finish");
+    assert_eq!(session.state, AgentState::Stopped);
 }

@@ -1,6 +1,8 @@
 use std::time::SystemTime;
 
-use crate::{Activity, AgentState, ConfigurationId, SessionKey, SessionLifecycle, WorkspaceId};
+use crate::{
+    Activity, AgentState, ConfigurationId, RunningAgent, SessionKey, SessionLifecycle, WorkspaceId,
+};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SessionMetadata {
@@ -20,6 +22,9 @@ pub struct Session {
     pub last_seen_at: SystemTime,
     /// Local receipt time of the event that last changed the agent state.
     pub state_changed_at: Option<SystemTime>,
+    /// Agent work the provider last reported as running beside the main turn. While it is not
+    /// empty, a main-turn `Stop` is a pause and never "ready to review".
+    pub agents: Vec<RunningAgent>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -15,14 +15,15 @@ vi.mock('@tauri-apps/api/event', () => ({
 const { usePopup } = await import('./usePopup');
 
 const FIRST = {
-  receipt: '1',
+  id: '1',
+  limit: null,
   priority: 'p1',
   kind: 'question',
   provider: 'claude',
   project: 'klauvie',
   more: 0,
 };
-const SECOND = { ...FIRST, receipt: '2', kind: 'permission' };
+const SECOND = { ...FIRST, id: '2', kind: 'permission' };
 
 beforeEach(() => {
   invoke.mockReset();

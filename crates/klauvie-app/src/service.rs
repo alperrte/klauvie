@@ -15,31 +15,41 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_domain::{Provider, SessionKey};
+use klauvie_domain::{Provider, SessionKey, SessionName, SessionTitle, UsageReport};
 use klauvie_integrations::{
-    Configuration, Launch, MaintenanceAction, MaintenanceResult, PanelCapability, PipelineError,
-    RuntimeError, RuntimeHost, ShutdownOutcome, SilentPendingSummary,
+    CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult, NoLimits,
+    PanelCapability, PipelineError, ProviderReadError, RuntimeError, RuntimeHost, ShutdownOutcome,
+    SilentPendingSummary,
 };
 use klauvie_storage::{
-    BulkAction, BulkTarget, DashboardSection, MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS,
-    Sections,
+    BulkAction, BulkTarget, DashboardSection, ForgetScope, MAX_OVERVIEW_WINDOW,
+    MAX_SESSION_NOTIFICATIONS, RetentionDays, Sections,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+mod claude_limits;
+mod codex;
+mod limits;
 mod popups;
+mod schedule;
+mod titles;
 
 use crate::{
     AppError, InputField, TrustProblem,
     center::{self, Projects},
     dto::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, DashboardView, HealthView, MAX_SELECTION, MutationOutcome,
-        NotificationChange, NotificationList, PopupEvent, PopupView, ProviderFilter, Receipt,
-        Revision, SectionKind, SessionNotificationsView, SessionRef, TrustApproval, TrustView,
+        ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
+        NotificationChange, NotificationList, PopupEvent, PopupId, PopupView, ProviderFilter,
+        Receipt, Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
+        SetupPlanView, TrustApproval, TrustView, UsageView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
+    setup::Setup,
+    show_session::SessionTarget,
     trust::{self, TrustChecks},
+    usage,
 };
 
 /// Requests beyond this many queued ones are refused with `AppError::Busy`.
@@ -113,6 +123,15 @@ pub struct ServiceConfig {
     pub maintenance_timeout: Duration,
     /// Revision changes within this window produce one change event.
     pub revision_debounce: Duration,
+    /// Ask the installed Codex for its limits and titles. Off by default, so only the desktop
+    /// application ever starts another program.
+    pub read_codex: bool,
+    /// Ask the installed Claude Code for the account's limits once the user has turned that on.
+    /// Off by default, so only the desktop application ever starts another program.
+    pub read_claude_limits: bool,
+    /// Ask an open VS Code window for the names of Claude conversations. Off by default, so
+    /// only the desktop application uses the folder shared with the extension.
+    pub read_claude_titles: bool,
 }
 
 impl Default for ServiceConfig {
@@ -121,6 +140,9 @@ impl Default for ServiceConfig {
             read_timeout: Duration::from_secs(5),
             maintenance_timeout: Duration::from_secs(10),
             revision_debounce: Duration::from_millis(16),
+            read_codex: false,
+            read_claude_limits: false,
+            read_claude_titles: false,
         }
     }
 }
@@ -190,6 +212,47 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         receipt: Receipt,
     ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
+    /// Gives a session in the most recent dashboard view or drawer the user's own name, or
+    /// removes it with `None`. Only the name changes; the session number stays.
+    fn rename_session(
+        &self,
+        session: SessionRef,
+        name: Option<String>,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
+    /// Hides a session in the most recent dashboard view from the dashboard until the
+    /// provider reports it again. Nothing is deleted.
+    fn hide_session(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static;
+    /// Permanently deletes finished history: its events, notifications, number and name. A
+    /// session open in this run is never deleted. `affected` counts deleted sessions.
+    fn forget_sessions(
+        &self,
+        target: ForgetTarget,
+    ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static;
+    /// How long finished history is kept.
+    fn retention(&self) -> impl Future<Output = Result<Retention, AppError>> + Send + 'static;
+    /// Keeps finished history 7 or 30 days. A shorter period also removes routine backups
+    /// that hold older history; the next cleanup applies it.
+    fn set_retention(
+        &self,
+        retention: Retention,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
+    /// The last known plan limits of every provider and why one has none. Reads what is
+    /// stored; it never asks a provider.
+    fn usage(&self) -> impl Future<Output = Result<UsageView, AppError>> + Send + 'static;
+    /// Turns the notices about limits that run low on or off. The limits stay visible.
+    fn set_usage_notices(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
+    /// Whether the user's Claude account may be asked for its limits. Turning it on needs an
+    /// approved connection of that account.
+    fn set_claude_limits(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -200,6 +263,12 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         session: SessionRef,
     ) -> impl Future<Output = Result<LocalDirectory, AppError>> + Send + 'static;
+    /// Looks up a session in the most recent dashboard view or drawer for [`SessionOpener`],
+    /// which works outside the service because it waits for other programs.
+    fn session_target(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<SessionTarget, AppError>> + Send + 'static;
     /// Stored approvals and the provider configurations discovered on this computer.
     fn trust(&self) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
     /// Starts a read-only connection check of one discovered configuration.
@@ -216,6 +285,19 @@ pub trait DashboardBackend: Send + Sync + 'static {
     fn revoke_trust(
         &self,
         configuration: ConfigurationRef,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// Prepares a change to a provider's settings file and says what it would do. Writes
+    /// nothing; a newer plan replaces an unconfirmed one.
+    fn plan_setup(
+        &self,
+        configuration: ConfigurationRef,
+        kind: SetupKind,
+    ) -> impl Future<Output = Result<SetupPlanView, AppError>> + Send + 'static;
+    /// Applies exactly the plan the user confirmed, then checks the connection again. Stored
+    /// approvals do not change.
+    fn apply_setup(
+        &self,
+        plan_id: u32,
     ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
 }
 
@@ -235,17 +317,28 @@ enum Request {
     Change(NotificationChange, Reply<ChangeOutcome>),
     MarkRead(Receipt, Reply<MutationOutcome>),
     Dismiss(Receipt, Reply<MutationOutcome>),
+    Rename(SessionRef, Option<String>, Reply<MutationOutcome>),
+    Hide(SessionRef, Reply<MutationOutcome>),
+    Forget(ForgetTarget, Reply<ChangeOutcome>),
+    Retention(Reply<Retention>),
+    SetRetention(Retention, Reply<()>),
+    Usage(Reply<UsageView>),
+    SetUsageNotices(bool, Reply<()>),
+    SetClaudeLimits(bool, Reply<TrustView>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
+    SessionTarget(SessionRef, Reply<SessionTarget>),
     Trust(Reply<TrustView>),
     CheckTrust(ConfigurationRef, Reply<TrustView>),
     ApproveTrust(TrustApproval, Reply<TrustView>),
     RevokeTrust(ConfigurationRef, Reply<TrustView>),
+    PlanSetup(ConfigurationRef, SetupKind, Reply<SetupPlanView>),
+    ApplySetup(u32, Reply<TrustView>),
     PopupCurrent(Reply<Option<PopupView>>),
-    PopupOpen(Receipt, Reply<()>),
-    PopupClose(Receipt, Reply<()>),
-    PopupHold(Receipt, bool, Reply<()>),
+    PopupOpen(PopupId, Reply<()>),
+    PopupClose(PopupId, Reply<()>),
+    PopupHold(PopupId, bool, Reply<()>),
     PopupSuppress(bool, Reply<()>),
 }
 
@@ -269,7 +362,13 @@ impl Envelope {
             Request::Center(_, reply) => answer(reply, error),
             Request::Change(_, reply) => answer(reply, error),
             Request::MarkRead(_, reply) | Request::Dismiss(_, reply) => answer(reply, error),
-            Request::AcknowledgePendingSummary(reply)
+            Request::Rename(_, _, reply) | Request::Hide(_, reply) => answer(reply, error),
+            Request::Forget(_, reply) => answer(reply, error),
+            Request::Retention(reply) => answer(reply, error),
+            Request::Usage(reply) => answer(reply, error),
+            Request::SetRetention(_, reply)
+            | Request::SetUsageNotices(_, reply)
+            | Request::AcknowledgePendingSummary(reply)
             | Request::Retry(reply)
             | Request::PopupOpen(_, reply)
             | Request::PopupClose(_, reply)
@@ -277,10 +376,14 @@ impl Envelope {
             | Request::PopupSuppress(_, reply) => answer(reply, error),
             Request::PopupCurrent(reply) => answer(reply, error),
             Request::WorkspaceFolder(_, reply) => answer(reply, error),
+            Request::SessionTarget(_, reply) => answer(reply, error),
             Request::Trust(reply)
+            | Request::SetClaudeLimits(_, reply)
             | Request::CheckTrust(_, reply)
             | Request::ApproveTrust(_, reply)
-            | Request::RevokeTrust(_, reply) => answer(reply, error),
+            | Request::RevokeTrust(_, reply)
+            | Request::ApplySetup(_, reply) => answer(reply, error),
+            Request::PlanSetup(_, _, reply) => answer(reply, error),
         }
     }
 }
@@ -382,20 +485,20 @@ impl RuntimeService {
     /// The user opens the visible popup. It closes and that notification is marked read.
     pub fn popup_open(
         &self,
-        receipt: Receipt,
+        id: PopupId,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
-            Request::PopupOpen(receipt, reply)
+            Request::PopupOpen(id, reply)
         })
     }
 
     /// The user closes a popup. The notification stays unread.
     pub fn popup_close(
         &self,
-        receipt: Receipt,
+        id: PopupId,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
-            Request::PopupClose(receipt, reply)
+            Request::PopupClose(id, reply)
         })
     }
 
@@ -413,11 +516,11 @@ impl RuntimeService {
     /// The pointer is on a popup (`held`, renewed while it moves) or left it.
     pub fn popup_hold(
         &self,
-        receipt: Receipt,
+        id: PopupId,
         held: bool,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
-            Request::PopupHold(receipt, held, reply)
+            Request::PopupHold(id, held, reply)
         })
     }
 
@@ -557,6 +660,69 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn rename_session(
+        &self,
+        session: SessionRef,
+        name: Option<String>,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Rename(session, name, reply)
+        })
+    }
+
+    fn hide_session(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<MutationOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Hide(session, reply)
+        })
+    }
+
+    fn forget_sessions(
+        &self,
+        target: ForgetTarget,
+    ) -> impl Future<Output = Result<ChangeOutcome, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::Forget(target, reply)
+        })
+    }
+
+    fn retention(&self) -> impl Future<Output = Result<Retention, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::Retention)
+    }
+
+    fn set_retention(
+        &self,
+        retention: Retention,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::SetRetention(retention, reply)
+        })
+    }
+
+    fn usage(&self) -> impl Future<Output = Result<UsageView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::Usage)
+    }
+
+    fn set_usage_notices(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::SetUsageNotices(enabled, reply)
+        })
+    }
+
+    fn set_claude_limits(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::SetClaudeLimits(enabled, reply)
+        })
+    }
+
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
@@ -573,6 +739,15 @@ impl DashboardBackend for RuntimeService {
     ) -> impl Future<Output = Result<LocalDirectory, AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
             Request::WorkspaceFolder(session, reply)
+        })
+    }
+
+    fn session_target(
+        &self,
+        session: SessionRef,
+    ) -> impl Future<Output = Result<SessionTarget, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, |reply| {
+            Request::SessionTarget(session, reply)
         })
     }
 
@@ -606,6 +781,25 @@ impl DashboardBackend for RuntimeService {
             Request::RevokeTrust(configuration, reply)
         })
     }
+
+    fn plan_setup(
+        &self,
+        configuration: ConfigurationRef,
+        kind: SetupKind,
+    ) -> impl Future<Output = Result<SetupPlanView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PlanSetup(configuration, kind, reply)
+        })
+    }
+
+    fn apply_setup(
+        &self,
+        plan_id: u32,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::ApplySetup(plan_id, reply)
+        })
+    }
 }
 
 impl Drop for RuntimeService {
@@ -626,6 +820,12 @@ enum Event {
     RevisionChanged(bool),
     Flush,
     PopupWake,
+    CodexDue,
+    CodexDone(Result<CodexReading, ProviderReadError>),
+    ClaudeLimitsDue,
+    ClaudeLimitsDone(Result<Result<UsageReport, NoLimits>, ProviderReadError>),
+    ClaudeTitlesDue,
+    ClaudeTitlesDone(Vec<(SessionKey, SessionTitle)>),
 }
 
 struct Actor {
@@ -660,9 +860,15 @@ struct Actor {
     drawer: Option<Drawer>,
     /// Raw workspace values of the sessions in the most recent view and drawer. Untrusted.
     workspaces: HashMap<SessionKey, Option<String>>,
+    /// The sessions of the most recent view in the order they are shown.
+    in_view: Vec<SessionKey>,
     /// When each session's folder was last requested, for `FOLDER_INTERVAL`.
     folder_requests: HashMap<SessionKey, Instant>,
     checks: TrustChecks,
+    setup: Setup,
+    codex: codex::Codex,
+    claude_limits: claude_limits::ClaudeLimits,
+    claude_titles: titles::ClaudeTitles,
 }
 
 /// The session whose drawer was read last and the size of its two lists.
@@ -699,8 +905,13 @@ impl Actor {
             windows: initial_windows(),
             drawer: None,
             workspaces: HashMap::new(),
+            in_view: Vec::new(),
             folder_requests: HashMap::new(),
             checks: TrustChecks::default(),
+            setup: Setup::default(),
+            codex: codex::Codex::default(),
+            claude_limits: claude_limits::ClaudeLimits::default(),
+            claude_titles: titles::ClaudeTitles::default(),
         }
     }
 
@@ -712,11 +923,24 @@ impl Actor {
         self.launch_host();
         let mut backlog = VecDeque::new();
         let mut flush_at: Option<tokio::time::Instant> = None;
+        // Why a provider has no limits is part of what the UI shows, but storage knows nothing
+        // of it: a change counts as a revision of its own.
+        let mut told_problems = self.limits_problems();
         loop {
             if *stop.borrow() {
                 break;
             }
+            if self.limits_problems() != told_problems {
+                told_problems = self.limits_problems();
+                self.revision_offset = self.revision_offset.saturating_add(1);
+                flush_at.get_or_insert_with(|| {
+                    tokio::time::Instant::now() + self.config.revision_debounce
+                });
+            }
             let popup_at = self.popup_wake();
+            let codex_at = self.codex.limits.wake();
+            let claude_at = self.claude_limits.wake();
+            let titles_at = self.claude_titles.wake();
             let event = match backlog.pop_front() {
                 Some(envelope) => Event::Request(envelope),
                 None => {
@@ -725,6 +949,12 @@ impl Actor {
                         _ = stop.changed() => Event::Stop,
                         () = sleep_until(flush_at) => Event::Flush,
                         () = sleep_until(popup_at) => Event::PopupWake,
+                        outcome = self.codex.limits.finished() => Event::CodexDone(outcome),
+                        () = sleep_until(codex_at) => Event::CodexDue,
+                        outcome = self.claude_limits.finished() => Event::ClaudeLimitsDone(outcome),
+                        () = sleep_until(claude_at) => Event::ClaudeLimitsDue,
+                        titles = self.claude_titles.finished() => Event::ClaudeTitlesDone(titles),
+                        () = sleep_until(titles_at) => Event::ClaudeTitlesDue,
                         changed = revision_changed(self.revisions.as_mut()) => {
                             Event::RevisionChanged(changed)
                         }
@@ -737,11 +967,20 @@ impl Actor {
                 Event::Flush => {
                     flush_at = None;
                     self.emit_revision();
+                    self.codex_observe();
+                    self.claude_limits_observe();
+                    self.claude_titles_observe();
                     if interruptible(&mut stop, self.sync_popups()).await.is_none() {
                         break;
                     }
                 }
                 Event::PopupWake => self.popup_tick(),
+                Event::CodexDue => self.codex_start(),
+                Event::CodexDone(outcome) => self.codex_done(outcome),
+                Event::ClaudeLimitsDue => self.claude_limits_start(),
+                Event::ClaudeLimitsDone(outcome) => self.claude_limits_done(outcome),
+                Event::ClaudeTitlesDue => self.claude_titles_start(),
+                Event::ClaudeTitlesDone(titles) => self.claude_titles_done(titles),
                 Event::RevisionChanged(true) => {
                     flush_at.get_or_insert_with(|| {
                         tokio::time::Instant::now() + self.config.revision_debounce
@@ -764,6 +1003,10 @@ impl Actor {
             }
         }
         self.stop(queue, backlog)
+    }
+
+    fn limits_problems(&self) -> [Option<limits::LimitsProblem>; 2] {
+        [self.codex.limits.problem, self.claude_limits.problem]
     }
 
     async fn handle(
@@ -815,6 +1058,31 @@ impl Actor {
             Request::Dismiss(receipt, reply) => {
                 let _ = reply.send(self.mutate(receipt, true, deadline).await);
             }
+            Request::Rename(session, name, reply) => {
+                let _ = reply.send(self.rename(&session, name.as_deref(), deadline).await);
+            }
+            Request::Hide(session, reply) => {
+                let _ = reply.send(self.hide(&session, deadline).await);
+            }
+            Request::Forget(target, reply) => {
+                let _ = reply.send(self.forget(&target, deadline).await);
+            }
+            Request::Retention(reply) => {
+                let _ = reply.send(self.retention(None, deadline).await);
+            }
+            Request::SetRetention(retention, reply) => {
+                let result = self.retention(Some(retention), deadline).await;
+                let _ = reply.send(result.map(|_| ()));
+            }
+            Request::Usage(reply) => {
+                let _ = reply.send(self.usage(deadline).await);
+            }
+            Request::SetUsageNotices(enabled, reply) => {
+                let _ = reply.send(self.set_usage_notices(enabled, deadline).await);
+            }
+            Request::SetClaudeLimits(enabled, reply) => {
+                let _ = reply.send(self.set_claude_limits(enabled, deadline).await);
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -825,8 +1093,12 @@ impl Actor {
             Request::WorkspaceFolder(session, reply) => {
                 let _ = reply.send(self.workspace_folder(&session));
             }
+            Request::SessionTarget(session, reply) => {
+                let _ = reply.send(self.session_target(&session));
+            }
             Request::Trust(reply) => {
                 let discovered = self.discovered();
+                self.verify_approved(&discovered);
                 let _ = reply.send(self.trust_view(&discovered));
             }
             Request::CheckTrust(configuration, reply) => {
@@ -838,18 +1110,24 @@ impl Actor {
             Request::RevokeTrust(configuration, reply) => {
                 let _ = reply.send(self.revoke_trust(&configuration, deadline).await);
             }
+            Request::PlanSetup(configuration, kind, reply) => {
+                let _ = reply.send(self.plan_setup(&configuration, kind));
+            }
+            Request::ApplySetup(plan_id, reply) => {
+                let _ = reply.send(self.apply_setup(plan_id));
+            }
             Request::PopupCurrent(reply) => {
                 let _ = reply.send(Ok(self.popup_current()));
             }
-            Request::PopupOpen(receipt, reply) => {
-                let _ = reply.send(self.popup_open(receipt, deadline).await);
+            Request::PopupOpen(id, reply) => {
+                let _ = reply.send(self.popup_open(id, deadline).await);
             }
-            Request::PopupClose(receipt, reply) => {
-                self.popup_close(receipt);
+            Request::PopupClose(id, reply) => {
+                self.popup_close(id);
                 let _ = reply.send(Ok(()));
             }
-            Request::PopupHold(receipt, held, reply) => {
-                self.popup_hold(receipt, held);
+            Request::PopupHold(id, held, reply) => {
+                self.popup_hold(id, held);
                 let _ = reply.send(Ok(()));
             }
             Request::PopupSuppress(suppressed, reply) => {
@@ -868,6 +1146,13 @@ impl Actor {
                 }
                 self.revisions = Some(host.subscribe());
                 self.host = Some(host);
+                // Approvals survive a restart; their connection checks do not. Check the
+                // approved configurations again now, silently and read-only.
+                let discovered = self.discovered();
+                self.verify_approved(&discovered);
+                self.codex_approval_changed(true);
+                self.claude_limits_changed(true);
+                self.claude_titles_observe();
             }
             Ok(Launch::FocusExistingInstance) => self.unavailable = AppError::AlreadyRunning,
             Err(_) => self.unavailable = AppError::RuntimeUnavailable,
@@ -924,6 +1209,7 @@ impl Actor {
             .collect();
         let sections = &view.sections;
         let mut workspaces = HashMap::new();
+        let mut in_view = Vec::new();
         for section in [
             &sections.waiting,
             &sections.review,
@@ -936,6 +1222,7 @@ impl Actor {
                     provider: session.provider,
                     session_id: session.session_id.clone(),
                 })?;
+                in_view.push(key.clone());
                 workspaces.insert(key, session.workspace.clone());
             }
         }
@@ -948,6 +1235,7 @@ impl Actor {
                 .or_insert_with(|| workspace.clone());
         }
         self.workspaces = workspaces;
+        self.in_view = in_view;
         Ok(view)
     }
 
@@ -1026,6 +1314,157 @@ impl Actor {
             MaintenanceResult::NotificationChanged(changed) => Ok(MutationOutcome { changed }),
             _ => Err(AppError::Internal),
         }
+    }
+
+    /// Blank text removes the name. Only a session the UI was shown can be renamed.
+    async fn rename(
+        &mut self,
+        session: &SessionRef,
+        name: Option<&str>,
+        deadline: Instant,
+    ) -> Result<MutationOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let session = mapping::session_key(session)?;
+        let name = match name.map(str::trim).filter(|name| !name.is_empty()) {
+            None => None,
+            Some(name) => Some(SessionName::new(name).ok_or(AppError::InvalidInput {
+                field: InputField::Name,
+            })?),
+        };
+        if !self.workspaces.contains_key(&session) {
+            return Err(AppError::NotFound);
+        }
+        let result = until_deadline(deadline, || {
+            host.maintenance(MaintenanceAction::RenameSession {
+                session: session.clone(),
+                name: name.clone(),
+            })
+        })
+        .await?;
+        match result {
+            MaintenanceResult::SessionRenamed(changed) => Ok(MutationOutcome { changed }),
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    /// Reads the stored retention, or stores `set` first and answers with it.
+    async fn retention(
+        &mut self,
+        set: Option<Retention>,
+        deadline: Instant,
+    ) -> Result<Retention, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let action = match set {
+            None => MaintenanceAction::ReadRetention,
+            Some(Retention::Seven) => MaintenanceAction::SetRetention(RetentionDays::Seven),
+            Some(Retention::Thirty) => MaintenanceAction::SetRetention(RetentionDays::Thirty),
+        };
+        let result = until_deadline(deadline, || host.maintenance(action.clone())).await?;
+        match (set, result) {
+            (Some(retention), MaintenanceResult::RetentionSet) => Ok(retention),
+            (None, MaintenanceResult::RetentionDays(RetentionDays::Seven)) => Ok(Retention::Seven),
+            (None, MaintenanceResult::RetentionDays(RetentionDays::Thirty)) => {
+                Ok(Retention::Thirty)
+            }
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    async fn usage(&mut self, deadline: Instant) -> Result<UsageView, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let overview = until_deadline(deadline, || host.usage()).await?;
+        let revision = self.revision(overview.revision);
+        usage::view(revision, &overview, |provider, known| match provider {
+            Provider::Claude => self.claude_gap(known),
+            Provider::Codex => self.codex.limits.gap(known),
+        })
+    }
+
+    async fn set_usage_notices(
+        &mut self,
+        enabled: bool,
+        deadline: Instant,
+    ) -> Result<(), AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let action = MaintenanceAction::SetUsageNotices(enabled);
+        match until_deadline(deadline, || host.maintenance(action.clone())).await? {
+            MaintenanceResult::UsageNoticesSet => Ok(()),
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    /// Only a session the UI was shown can be hidden.
+    async fn hide(
+        &mut self,
+        session: &SessionRef,
+        deadline: Instant,
+    ) -> Result<MutationOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let session = mapping::session_key(session)?;
+        if !self.workspaces.contains_key(&session) {
+            return Err(AppError::NotFound);
+        }
+        let result = until_deadline(deadline, || {
+            host.maintenance(MaintenanceAction::HideSession {
+                session: session.clone(),
+            })
+        })
+        .await?;
+        match result {
+            MaintenanceResult::SessionHidden(changed) => Ok(MutationOutcome { changed }),
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    /// Runs in bounded chunks. When the time budget ends after some chunks the outcome says
+    /// it is incomplete; what was deleted stays deleted.
+    async fn forget(
+        &mut self,
+        target: &ForgetTarget,
+        deadline: Instant,
+    ) -> Result<ChangeOutcome, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let mut scope = match target {
+            ForgetTarget::Session { session } => {
+                let session = mapping::session_key(session)?;
+                if !self.workspaces.contains_key(&session) {
+                    return Err(AppError::NotFound);
+                }
+                Some(ForgetScope::Session(session))
+            }
+            ForgetTarget::History {} => None,
+        };
+        let mut affected: u64 = 0;
+        let mut progressed = false;
+        loop {
+            let step = until_deadline(deadline, || {
+                host.maintenance(MaintenanceAction::Forget(scope.clone()))
+            })
+            .await;
+            match step {
+                Ok(MaintenanceResult::Forgotten { scope: next, step }) => {
+                    affected += step.removed_sessions.len() as u64;
+                    progressed = true;
+                    if !step.more {
+                        break;
+                    }
+                    scope = Some(next);
+                }
+                Ok(_) => return Err(AppError::Internal),
+                // Chunks already committed stay committed; say so instead of failing.
+                Err(AppError::Timeout) if progressed => {
+                    return Ok(ChangeOutcome {
+                        affected: mapping::count(affected),
+                        complete: false,
+                    });
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(ChangeOutcome {
+            affected: mapping::count(affected),
+            complete: true,
+        })
     }
 
     /// One read of the centre: the project list first (to resolve names to workspaces), then
@@ -1163,14 +1602,46 @@ impl Actor {
         local_directory(&workspace).map_err(|reason| AppError::Folder { reason })
     }
 
+    fn session_target(&self, session: &SessionRef) -> Result<SessionTarget, AppError> {
+        let key = mapping::session_key(session)?;
+        let workspace = self.workspaces.get(&key).ok_or(AppError::NotFound)?.clone();
+        Ok(SessionTarget {
+            codex_home: match key.provider {
+                Provider::Codex => self.codex_home(),
+                Provider::Claude => None,
+            },
+            key,
+            workspace,
+        })
+    }
+
     /// Configurations of the user and of the workspaces in view, in a stable order.
     fn discovered(&self) -> Vec<Configuration> {
-        let workspaces: BTreeSet<&str> = self
-            .workspaces
-            .values()
-            .filter_map(|workspace| workspace.as_deref())
+        let approved = self
+            .host
+            .as_deref()
+            .map(|host| trust::approved_projects(host.panel_trust_status()))
+            .unwrap_or_default();
+        // Approved projects first, so the discovery limit never drops one.
+        let mut seen = BTreeSet::new();
+        let workspaces: Vec<&str> = approved
+            .iter()
+            .map(String::as_str)
+            .chain(
+                self.workspaces
+                    .values()
+                    .filter_map(|workspace| workspace.as_deref()),
+            )
+            .filter(|workspace| seen.insert(*workspace))
             .collect();
         trust::discover_configurations(workspaces.into_iter())
+    }
+
+    /// Starts the silent re-check of approved configurations that have none yet.
+    fn verify_approved(&mut self, discovered: &[Configuration]) {
+        if let Some(host) = self.host.as_deref() {
+            self.checks.verify_approved(host, discovered);
+        }
     }
 
     fn trust_view(&mut self, discovered: &[Configuration]) -> Result<TrustView, AppError> {
@@ -1180,6 +1651,7 @@ impl Actor {
             host.panel_trust_status(),
             discovered,
             &mut self.checks,
+            host.reads_claude_limits(),
             load_failed,
         )
     }
@@ -1237,6 +1709,10 @@ impl Actor {
         )
         .await
         .map_err(|_| AppError::Timeout)??;
+        self.codex_approval_changed(false);
+        if self.claude_limits.problem == Some(limits::LimitsProblem::NotApproved) {
+            self.claude_limits_changed(false);
+        }
         self.trust_view(&discovered)
     }
 
@@ -1253,10 +1729,39 @@ impl Actor {
             .await
             .map_err(|_| AppError::Timeout)??;
         self.checks.forget(provider, &id);
+        self.codex_approval_changed(false);
+        self.claude_approval_revoked(deadline).await?;
         if !removed {
             return Err(AppError::NotFound);
         }
         let discovered = self.discovered();
+        self.trust_view(&discovered)
+    }
+
+    fn plan_setup(
+        &mut self,
+        reference: &ConfigurationRef,
+        kind: SetupKind,
+    ) -> Result<SetupPlanView, AppError> {
+        let (provider, id) = trust::configuration_id(reference)?;
+        let discovered = self.discovered();
+        let configuration = trust::find(&discovered, provider, &id)?;
+        self.setup.plan(configuration, kind, &discovered)
+    }
+
+    /// The file is changed when this returns, whatever happens to the check that follows: a
+    /// check that cannot start leaves the configuration unchecked for the user to check.
+    fn apply_setup(&mut self, plan_id: u32) -> Result<TrustView, AppError> {
+        if self.host.is_none() {
+            return Err(self.unavailable);
+        }
+        let configuration = self.setup.apply(plan_id)?;
+        let discovered = self.discovered();
+        self.checks
+            .forget(configuration.provider, &configuration.wire_id());
+        if let Some(host) = self.host.as_deref() {
+            let _ = self.checks.start(host, configuration, &discovered);
+        }
         self.trust_view(&discovered)
     }
 

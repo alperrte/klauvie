@@ -148,12 +148,14 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 
 Bir olay ancak üç koşul birlikteyse durum veya bildirim üretir: güven kaydı vardır, yetenek sözleşmede production için izinlidir ve kayıtta seçilidir. Diğer olaylar `ObservedOnly` kalır.
 
-**Production için izinli yetenekler (sözleşme sürümü 2):**
+**Production için izinli yetenekler (sözleşme sürümü 5):**
 
 | Yetenek | Claude CLI | Claude VS Code | Codex CLI | Codex VS Code |
 | --- | --- | --- | --- | --- |
 | `Stop` | Hayır | **Evet** | Hayır | **Evet** |
 | `Write`, `PermissionRequest`, `AskUserQuestion` | Hayır | **Evet** (v2, 10 Aralık 2026 canlı doğrulaması) | Hayır | Hayır. Codex `PermissionRequest` doğrulanmadı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık |
+| `Subagents` (`SubagentStart`/`SubagentStop`) | Hayır | **Evet** (v3, 17 Aralık 2026 canlı doğrulaması) | Hayır | **Evet** (v4, 23 Aralık 2026 canlı olayları) |
+| `Interrupt` | Hayır | **Evet** (v5, canlı olay) | Hayır | **Evet** (v5, canlı olay) |
 
 Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğrulandı. Bu gözlemlerin durum ve bildirime dönüşmesi ise PROVIDER_COMPATIBILITY'de hâlâ PENDING. Sahip kararı (2026-12-06): Bu üç yetenek T2b.1'de gerçek VS Code panelinden gelen olaylarla canlı doğrulanır. Doğrulanan yetenek sözleşmeye eklenir, doğrulanamayan `ObservedOnly` kalır.
 
@@ -177,7 +179,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 - Onay ekranı izinli olmayan yetenekleri seçilebilir göstermez. Bunlar "henüz doğrulanmadı" bilgisiyle listelenir.
 - `HealthCheck=Verified` onay için ön koşuldur, tek başına güven vermez.
 - Yüzey (VS Code paneli / CLI) kullanıcının beyanıdır. Sözleşme satırı bu beyana göre seçilir. UI bunu yalnızca teknik ayrıntılarda "(beyan)" etiketiyle gösterir.
-- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği [HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md) kurallarıyla ve ayrı onayla yapılır.
+- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği ayrı bir eylemdir: `plan_provider_setup` değişikliği gösterir, `apply_provider_setup` kullanıcı onayından sonra uygular ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). İki komut da yalnızca ana pencereye açıktır.
 
 **Yaşam döngüsü:**
 
@@ -193,6 +195,8 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 ### T2c uygulaması (sözleşme sürümü 2)
 
 - Sözleşme `klauvie-integrations::contract` modülündedir: `CAPABILITY_CONTRACT_VERSION = 2`, `production_allowed(provider, surface, capability)`. Sürüm 2, VS Code paneli için Claude'da `Stop`, `Write`, `PermissionRequest` ve `AskUserQuestion`'a, Codex'te `Stop` ve `CodexRequestUserInput`'a izin verir (Codex `PermissionRequest` kapalıdır). CLI yüzeyleri hiçbir şeye izin vermez. Sürüm 1'de kayıtlı onaylar otomatik genişlemez, yeni yetenekler için yeniden onay gerekir.
+- **Sürüm 3 (KL-014G.3, 17 Aralık 2026).** Claude VS Code panelinde `Subagents` açıldı. Kanıt: hook onarımıyla eklenen `SubagentStart` ve `SubagentStop` grupları, bu oturumdan başlatılan gerçek bir alt ajan için ana oturumun kimliği ve ajan kimliğiyle geldi. `SubagentStop`, ana tur sürerken `ObservedOnly` bir `Stop` olarak saklandı, yani yanlış bitiş üretmedi. Sürüm 2 onayları kendiliğinden genişlemez. `Subagents` kullanıcı yeniden onaylayınca etkin olur. Codex `Subagents` ve iki sağlayıcıda `Interrupt` bu sürümde kapalıydı.
+- **Sürüm 4 (KL-014G.3, 23 Aralık 2026).** Codex VS Code panelinde `Subagents` açıldı. Kanıt: sahibin iki gerçek Codex turunda dört alt ajanın başlangıcı ve bitişi, ajan kimliğiyle ve ana oturumun kimliği altında geldi; ana `Stop` ayrı geldi. Sürüm 3 ve öncesi onaylar kendiliğinden genişlemez. `Interrupt` iki sağlayıcıda da kapalı kalır.
 - `RuntimeHost::approve_panel_trust` açık kullanıcı onayı, aynı yapılandırmanın `HealthCheck` sonucunun `Verified` olması ve her yeteneğin sözleşmede izinli olması koşullarını arar. Bir koşul eksikse tipli `TrustRejection` döner ve hiçbir kayıt yazılmaz. Sessiz daraltma yapılmaz. Aynı anahtarın onayı yenilenirse eski kaydın yerini alır.
 - `revoke_panel_trust` önce canlı listeyi daraltır, sonra SQLite'tan siler. Depo hatası olursa güven bu çalışma için geri alınmış kalır ve hata yeniden denenmek üzere döner. Kuyruktaki işler yazıcıda yeniden değerlendirilir. Güven dışı kalan anahtarların oturumları `LastKnown` olur, durumları ve bildirimleri korunur.
 - Başlangıçta her kayıt için bir `PanelTrustStatus` üretilir: `Valid`, dizin artık aynı kimliği vermiyorsa `NeedsReapproval`, bilinmeyen yetenek veya kodlama varsa `Unreadable`. Sözleşmenin artık izin vermediği yetenek `withdrawn` listesinde görünür ve etkisizdir.
@@ -207,11 +211,13 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 - Claude VS Code canlı testi 9 Aralık 2026'da yapıldı: teslim ve bildirim üretimi VERIFIED, durum yaşam döngüsü NOT VERIFIED. Codex VS Code canlı testi 10 Aralık 2026'da yapıldı: `Stop` için teslim, P2 bildirimi ve `ReadyToReview` durumu VERIFIED, Codex P1 doğrulanmadı.
 - **Düzeltme ve ikinci canlı test (10 Aralık 2026).** Sahip iki asgari düzeltmeyi onayladı: (1) `PermissionRequest(AskUserQuestion)` artık yalnızca etkinlik gözlemidir, ikinci P1 üretmez. Bağımsız izin istekleri (diğer araçlar, bilinmeyen veya araçsız) P1 üretmeye devam eder. (2) Claude `prompt_id` değeri opak `TurnId` olarak taşınır. `NeedsAttention`, yalnızca dikkati açan turla aynı turun `Stop` olayıyla kapanır. Tur eksik veya eşleşmiyorsa durum kilitli kalır (güvenli varsayılan). Sırası belirsiz `Stop` koşulsuz temizlemez. Canlı sonuç: izin koşusunda tek `Permission` P1 ve `Stop` sonrası `ReadyToReview`; `AskUserQuestion` koşusunda tek `Question` P1 ve `Stop` sonrası `ReadyToReview`. 0 taşıma hatası. Bu sonuçla sözleşme sürümü 2'ye geçildi.
-- **Bilinen sınırlar:** Onaydan sonra dikkat, turun sonundaki `Stop`'a kadar sürer (tur ortasında kapanmaz). Kullanıcı turu keserse `Stop` çalışmaz ve dikkat kalır. `attention_turn` kalıcıdır (migration 005, `session_attention_turns`); her olayda durum DB'den yeniden kurulsa da aynı turun `Stop`'u dikkati kapatır. Tur bilgisi kaydedilmemiş eski satırlar tahmin edilmez ve kilitli kalır. Dikkatten önce gelen aynı turun `Stop`'u o dikkati kapatmaz (`PermissionRequest` hook'u diyaloğu beklettiği için olası sayılmıyor).
+- **Bilinen sınırlar:** Onaydan sonra dikkat, turun sonundaki `Stop`'a kadar sürer (tur ortasında kapanmaz). Kullanıcı turu keserse `Stop` çalışmaz; `Interrupt` onayı varsa dikkat o anda kapanır ve kart "Durduruldu" der, yoksa sonraki ana turda kapanır (aşağıdaki nota bakın). `attention_turn` kalıcıdır (migration 005, `session_attention_turns`); her olayda durum DB'den yeniden kurulsa da aynı turun `Stop`'u dikkati kapatır. Tur bilgisi kaydedilmemiş eski satırlar tahmin edilmez ve kilitli kalır. Dikkatten önce gelen aynı turun `Stop`'u o dikkati kapatmaz (`PermissionRequest` hook'u diyaloğu beklettiği için olası sayılmıyor).
 - Sentetik ön kontrol: Release forwarder, izole Claude yapılandırma kimliği ve `panel_receiver --trust-claude-panel` ile `UserPromptSubmit`, `PreToolUse(AskUserQuestion)`, `PermissionRequest`, `PostToolUse(Write)` ve `Stop` sırayla gönderildi. 5 kayıt teslim edildi ve beklenen türlere normalize edildi. Bildirimler P1, P1 ve P2 olarak üretildi. Sıfır taşıma hatası vardı. Bu sonuç canlı kanıt değildir.
 - **Çözülmüş çelişki (tarihçe).** Claude olayları güvenilir sağlayıcı sırası taşımaz (`Unsequenced`). Mevcut state machine ve PROVIDER_COMPATIBILITY "Durum ve bildirim sözleşmesi" gereği sırası belirsiz `Stop`, bekleyen müdahaleyi temizlemez. Sırası belirsiz ikinci soru veya izin de ilkinin üzerine yazmaz. Ön kontrolde son durum `ReadyToReview` yerine `NeedsAttention(Question)` kaldı, `ReadyToReview` bildirimi yine üretildi. Bu yetenekler production'a alınırsa izin veya soru görmüş her Claude oturumu cevaplanıp bitse bile kalıcı olarak "Bekleyen" bölümünde kalır. Yukarıdaki T2b.1 beklenti tablosundaki "`Stop` → `ReadyToReview`" satırı bu kuralla çelişir. Canlı test bu çelişkiyi gerçek panelde doğruladı. Sahip, sırası belirsiz `Stop`'un bütün bekleyen müdahaleleri koşulsuz temizlemesini reddetti. Aynı oturum ve tura ait açık çözüm kanıtına dayanan bir düzeltme state machine sözleşmesini değiştirir ve ayrı onay gerektirir.
 
 ### Açık konular (backlog)
+
+Bütün projenin güncel listesi [BACKLOG.md](BACKLOG.md) dosyasındadır. Aşağıdakiler bu bölümün ayrıntı notlarıdır.
 
 - Codex P1 (izin/soru bildirimi) canlı doğrulanmadı. Codex `PermissionRequest` sözleşmede kapalı; Codex soru (`CodexRequestUserInput`) VS Code panelinde açık.
 - Claude CLI yüzeyi doğrulanmadı. Sözleşmede CLI hiçbir yeteneğe izin vermez.
@@ -219,7 +225,8 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 - LastKnown oturumlarının post-it gösteriminde güncellik uyarısı eksik.
 - 005 öncesi takılı kalmış, TurnId bilgisi olmayan oturumların güvenli toparlanması. Tahmin yapılmaz. Aday: saklı tur yokken gelen yeni sırasız dikkatin turunu benimsemek (ayrı onay gerektirir).
 
-- Claude'da izin onayı sonrası dikkatin turun ortasında kapanması ve kesilen turun (hook yok) dikkatinin sonsuza kadar kalması için güvenilir bir çözüm kanıtı yoktur. Hook belgeleri diyalog çözümü için olay sunmuyor.
+- Claude'da izin onayı sonrası dikkat turun ortasında kapanmaz; turun `Stop`'unu bekler. Hook belgeleri diyalog çözümü için olay sunmuyor.
+- Kesilen turun dikkati (23 Aralık 2026, KL-014G.3): başka bir ana turun doğrulanmış sorusu veya izni eskisinin yerini alır. Başka bir ana turun `Stop`'u da, Claude "çalışan iş yok" (`background_tasks` boş) diyorsa eskisini kapatır. Tur bilgisi veya iş listesi yoksa ya da olay bir alt ajandan geliyorsa dikkat açık kalır. Codex iş listesi bildirmediği için orada yalnızca yeni soru kuralı geçerlidir. Kesildikten sonra yeni tur başlamazsa dikkat, sahip `Interrupt` olayını onaylamadığı sürece kalır; onaylıysa kesinti olayı o turun dikkatini kapatır.
 - `attention_turn` migration 005 ile kalıcıdır; dikkat kapanınca veya oturum silinince satırı da silinir. Tur bilgisi olmayan (005 öncesi) dikkat satırları tur eşleşmesi olmadan kapanmaz.
 - `Notification(permission_prompt)` hâlâ yalnızca gözlemdir. Bağımsız izin isteğinin ikinci kez (hem `PermissionRequest` hem `Notification`) bildirilmesi bu yüzden engellenmiştir.
 
@@ -231,9 +238,11 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 **CSP (production):**
 
 ```text
-default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self';
-connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
+default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; media-src 'self';
+connect-src 'self' blob: ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'
 ```
+
+- KL-014G eklemeleri, deneyle bulunmuş en dar hâlidir. `connect-src 'self'`: Vie'nin paketli GLB modeli `fetch` ile okunur. `blob:`: GLTFLoader modelin gömülü dokularını `blob:` URL'leriyle açar; `'self'` tek başına 4 ihlal üretti, `'self' blob:` ile 11 doku ihlalsiz yüklendi (`img-src` değişmedi). `media-src 'self'`: yerel ses satırları. Harici origin, joker, `unsafe-eval` veya `unsafe-inline` eklenmedi; `csp.test.ts` bunu sabitler.
 
 - Uzak URL ve CDN yoktur. Vite HMR gevşekliği yalnızca `devCsp` içindedir. Production CSP'de `localhost`, `unsafe-eval` ve script için `unsafe-inline` bulunmadığı test edilir. CSP, `tauri build` ile üretilen WebView2 derlemesinde ayrıca doğrulanır.
 - `withGlobalTauri: false`, `freezePrototype: true`.
@@ -271,12 +280,13 @@ En küçük boyut 800×600, açılış 1280×800. Kapatma pencereyi tray'e gizle
 Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Klauvie'nin dikkat merkezidir. Oturumlar başlığındaki **zil** düğmesi, sağlayıcı seçiciden bağımsız tüm okunmamış bildirimleri (okunmamış ve kapatılmamış) rozet olarak taşır; ekran okuyucu "Bildirimler, N okunmamış bildirim" okur. Zil geçmişi, ayrıntı çekmecesiyle aynı yuvada bir **çekmece** olarak açar; iki çekmece aynı anda açık olmaz (zil oturum çekmecesini, satırdan oturum açmak geçmişi kapatır). Esc veya × kapatır. Sağlayıcı seçici yalnızca Oturumlar ekranındadır.
 
 - **Liste.** Gerçek geçmiş Bugün, Dün ve daha eski günlere göre gruplanır (yerel gün, `Intl`). Her satır: sağlayıcı işareti, proje, saat, tür simgesi ve adı, durum metni, tek satırlık içerik önizlemesi ve açılır tam içerik (çekmecedeki `NoteContent`, geçmiş zaman, salt okunur). Proje düğmesi mevcut ayrıntı çekmecesini açar.
-- **Filtreler.** Durum sekmeleri (Tümü / Okunmamış / Okunmuş / Kapatılmış, sayaçlarıyla), sağlayıcı, proje, tür ve tarih; proje adı ve içerikte arama (250 ms gecikmeli). Her değişiklik pencereyi 50'ye sıfırlar. "Daha fazla göster" 50'şer artırır, 500'de durur ve bunu söyler.
-- **Seçim ve toplu işlem.** Tekli ve çoklu seçim, gösterilenlerin hepsi (ara durumlu). Filtreyle eşleşen ama yüklenmemiş bildirimler için "Eşleşen N bildirimin hepsini seç" önerilir; seçim filtre değişince sıfırlanır. Seçim çubuğunda okundu / okunmadı / kapat / sil vardır.
-- **Kapsam açıkça yazılır.** Seçim eylemleri yalnızca seçilenlere uygulanır. "Tüm geçmiş işlemleri" menüsü (hepsini okundu işaretle, okunmuşları temizle, tümünü temizle) sekme ve filtrelerden bağımsız olarak **tüm geçmişe** uygulanır ve onay metni bunu söyler. "Okunmuşları temizle" kapatılmış bildirimleri kapsamaz.
+- **Sekmeler ve arama (KL-014G.2 ile değişti).** İki sekme vardır: **Yeni** (okunmamış ve kapatılmamış) ve **Geçmiş** (okunmuş *veya* kapatılmış; `CenterStatus::Earlier` = `ReadFilter::ReadOrDismissed`). Eski Tümü / Okunmamış / Okunmuş / Kapatılmış sekmeleri, sağlayıcı, proje, tür ve tarih filtreleri ile "Tüm geçmiş işlemleri" menüsü kaldırıldı. Proje adı ve içerikte arama kalır (250 ms gecikmeli). Her değişiklik pencereyi 50'ye sıfırlar. "Daha fazla göster" 50'şer artırır, 500'de durur ve bunu söyler.
+- **Seçim ve toplu işlem.** Tekli ve çoklu seçim, gösterilenlerin hepsi (ara durumlu). Aramayla eşleşen ama yüklenmemiş bildirimler için "Eşleşen N bildirimin hepsini seç" önerilir; seçim sekme veya arama değişince sıfırlanır. Seçim çubuğunda okundu / okunmadı / sil vardır. Kapatma (dismiss) satırlardan ve seçim çubuğundan kaldırıldı; komut ve veri modeli korunur.
+- **Kapsam açıkça yazılır.** Seçim eylemleri yalnızca seçilenlere uygulanır. Başlıktaki iki düğme sekmeden bağımsız kapsamını söyler ve onay ister: **Tümünü okundu işaretle** bütün okunmamışları, **Geçmişi temizle** Geçmiş sekmesindeki (okunmuş veya kapatılmış) bütün bildirimleri kalıcı olarak siler.
 - **Onay.** Her silme ve her geçmiş ya da eşleşen kapsamlı eylem, etkilenecek kayıt sayısını ve geri alınamayacağını söyleyen bir onay diyaloğu ister (odak Vazgeç'te açılır, Tab içeride kalır, Esc ve dışarı tıklama vazgeçer, odak geri döner). Açık seçime uygulanan okundu, okunmadı ve kapat anında yapılır ve sonucu bir bildirimle (toast) söyler.
 - **Güncelleme.** Her değişiklikten sonra Dashboard yeniden okunur; rozet, Vie'nin masadaki notları ve sayaçlar birlikte güncellenir. Ekran `dashboard://changed` ile de yeniden okur. Oturumlar ve ajan durumları değişmez.
-- **Boş durumlar** Vie'nin dilindedir (hiç not yok, filtreye uyan yok, hepsi okundu...). Metinlerin hepsi `center.*` anahtarlarıyla TR/EN'dir. Dar pencerede (560 px altı) satır eylemleri metnin altına iner.
+- **Boş durumlar** Vie'nin dilindedir (hiç not yok, aramaya uyan yok, hepsi okundu...). Metinlerin hepsi `center.*` anahtarlarıyla TR/EN'dir. Dar pencerede (560 px altı) satır eylemleri metnin altına iner.
+- KL-014G.2 eklemeleri (otomatik okundu, genişlik ayarı, masa kuralı) aşağıdaki KL-014G.2 bölümündedir.
 
 
 ## Masaüstü popup bildirimleri (KL-012)
@@ -287,7 +297,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Pencere.** Frameless, her zaman üstte, görev çubuğunda görünmez, odak almaz (`focused(false)`, `focusable(false)`: Windows'ta `SW_SHOWNOACTIVATE` ve `WS_EX_NOACTIVATE`). Boyut 372×124 mantıksal piksel, kenar boşluğu 16. Konum imlecin bulunduğu monitörün (yoksa birincil) **çalışma alanının** sağ altıdır; görev çubuğu, ölçek (DPI) ve çoklu monitör bu yüzden hesaba girer. Giriş kısa bir kayma (180 ms); `prefers-reduced-motion` ile 120 ms solma.
 
-**Pencereyi yeniden kullanmak yerine oluştur ve yok et.** Boşta ikinci bir WebView tutmak istenmedi. WebView2 süreci ana pencereyle paylaşıldığı için yeni pencere açmanın maliyeti küçüktür; popup yokken sıfır ek kaynak, sıfır animasyon, sıfır zamanlayıcı vardır ve tray modu performansı etkilenmez. Bedel: çıkış animasyonu yoktur, pencere hemen yok olur.
+**Pencereyi yeniden kullanmak yerine oluştur ve yok et.** Boşta ikinci bir WebView tutmak istenmedi. WebView2 süreci ana pencereyle paylaşıldığı için yeni pencere açmanın maliyeti küçüktür; popup yokken sıfır ek kaynak, sıfır animasyon, sıfır zamanlayıcı vardır ve tray modu performansı etkilenmez. KL-014G ile pencere, çıkış animasyonu için yok edilmeden önce 800 ms bekler (aşağıdaki Vie bölümü).
 
 **Ana pencere görünürken popup yok.** Ana pencere ekrandaysa (görünür ve küçültülmemiş) masaüstü popup'ı oluşturulmaz; uygulama içi bildirimler normal çalışır. Kabuk `CloseRequested`, `Resized`, `Focused`, `show_main` ve başlangıçta durumu `RuntimeService::popup_suppress` ile servise bildirir. Bastırma başlayınca açık popup ve bekleyen kuyruk kapanır; ana pencere yeniden gizlenince eski popup'lar **tekrar gösterilmez** (bastırılırken gelen bildirimler yalnızca görülmüş sayılır). Hiçbir bildirim kaydı silinmez. Tepsi ya da küçültülmüş durumda popup'lar çalışır. Küçültme algısı Tauri `Resized` olayına dayanır ve gerçek Windows'ta doğrulanmalıdır.
 
@@ -297,6 +307,205 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Bilinen sınırlar.**
 - Popup odak almadığı için klavyeyle (Tab, Esc) ulaşılamaz; fare ile kapatılır ya da açılır. Süre dolunca (P1 10 sn, P2 8 sn) kendiliğinden kapanır.
-- Çıkış animasyonu yok.
+- Çıkış animasyonu KL-014G ile eklendi (aşağıdaki Vie bölümüne bakın).
 - Tam ekran uygulama / Odak Yardımı algılaması ve ses yoktur.
 - Pencere davranışı (odak çalmama, çalışma alanı, çoklu monitör, karışık DPI) otomatik testlerle değil, gerçek Windows'ta doğrulanmalıdır; bkz. test durumu raporu.
+
+## Vie entegrasyonu (KL-014G, kabul edildi)
+
+**Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 hiçbir zaman kendiliğinden oynamaz; A05 yalnızca plan limiti gerçekten dolduğunda oynar (KL-014G.3). Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
+
+**Popup başlığı kesilmez.** Başlık popup'ın asıl mesajıdır; sığmazsa ikinci satıra geçer (KL-014G.4). `e2e/popup.spec.ts` bütün türleri iki dilde ölçer.
+
+**Kapanış.** Popup kapanırken kabuk önce `popup://closing` olayını yollar ve pencerenin fare girdisini kapatır, 800 ms sonra pencereyi yok eder. Bu sürede Vie çıkış klibini oynar ve panel solar. Yeni bir popup gelirse sayaç (`GENERATION`) eski kapatmayı iptal eder. Pencere görünmüyorsa veya olay gönderilemiyorsa hemen kapatılır.
+
+**Ses.** Yalnızca soru, izin ve incelemeye hazır bildirimleri seslendirilir; ana ses %35. Bir makbuz bir kez seslendirilir (pencereler arası `localStorage` kaydı); aynı anda iki satır çalmaz. Takma ad hiçbir zaman seslendirilmez. Ses kayıtları (`src/assets/vie/voice-local/`) git'e girmez ve yalnızca yerel geliştirme içindir; lisans doğrulanmadan dağıtılamaz. `check:dist`, `dist` içinde ses dosyası veya ses yolu bulursa hata verir. Yerel kayıtlar varken üretilen bir derleme bu yüzden bilerek başarısız sayılır.
+
+**Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta sesin otomatik başlaması gerçek uygulamada doğrulanmalıdır.
+
+## KL-014G.1 kararlılık ve arayüz düzeltmeleri (kabul edildi)
+
+**Popup'ın saydam alanı tıklamayı geçirir.** CSS `pointer-events` yalnızca pencerenin zaten aldığı tıklamaya ne olacağını seçer; Windows saydam pencerenin her pikselini pencereye sayar. Çözüm yereldir: Vie yerine oturunca sayfa `popup_settled` komutunu çağırır ve kabuk pencereye bir *pencere bölgesi* (`SetWindowRgn`) verir: yuvarlak köşeli panel (`.pop` ile aynı 8 px) ile Vie'nin durduğu köşe. Bölgenin dışındaki tıklamalar alttaki uygulamaya gider. Vie gelirken ve giderken pencere tüm alanını korur ki yolu kırpılmasın. Şekil `popup.rs::settled_shape` içinde, ölçek (DPI) çarpanıyla fiziksel piksele çevrilerek hesaplanır ve birim testlidir. `popup_settled` yalnızca `popup` yeteneğindedir; ana pencereye verilmez.
+
+**`unsafe` istisnası (sahip onayı, 2026-12-15).** Bölge Win32 GDI/User32 çağrısı gerektirir. `klauvie-desktop` crate'i `#![deny(unsafe_code)]` ile kalır; tek istisna `src-tauri/src/region.rs` içindeki Windows'a özel `native` modülüdür (`#[allow(unsafe_code)]`). Her `unsafe` bloğu bir `SAFETY:` notu taşır. Bölge tutamağı bir `Drop` sahibinde tutulur, `SetWindowRgn` başarılı olunca sahiplik sisteme geçer. Bütün hatalar `RegionError` olarak döner ve pencere eski şeklini korur. Yeni bağımlılık eklenmedi. Diğer sistemlerde modül hiçbir şey yapmaz.
+
+**Vie poz düzeltmeleri (çalışma anında).** GLB dosyaları değişmez. `src/vie/poseCorrection.ts`, mikser her güncellendikten sonra pati kemiklerinin kendi ekseni etrafındaki dönüşünü 100°'de sınırlar. A02'de patinin "çubuk ve top" gibi incelmesi bu yüzden görünmez; nötr V5 anatomisi aynıdır. E10 gıdıklamada yarı kapalı Happy göz biçimi parıltısız, donuk bir göz veriyordu. Bu klipte Happy ağırlığı yumuşak bir eşikle (0,35–0,65) ya açık ya mutlu göze yuvarlanır (`snapHappy`). Bilerek kısmi Happy kullanan diğer klipler etkilenmez.
+
+**Masa notları.** Görünen notlar aynı genişlikte, üstleri aynı hizada ve aynı yükseklikte. Metin üç satırla kesilir, tamamı ayrıntı panelindedir. Renk tür veya sağlayıcı bildirmez: her not makbuzundan kendi tonunu alır. Masada aynı tonu taşıyan daha önceki bir not varsa sıradaki boş tonu alır (`lib/paper.ts::deskTones`). Masa, oturum kartı ve ayrıntı paneli bu eşlemeyi `PaperTonesContext` ile paylaşır. Bir not, yalnızca çakıştığı not masadan ayrılınca renk değiştirebilir.
+
+**Bekleyen bildirim şeridi ve zil aynı sayıyı söyler.** `SilentPendingSummary` açılışta bir kez alınır ve kapatılmamış bütün bildirimleri sayar; okunmuşlar da dahildir. Zil ise canlı olarak okunmamış ve kapatılmamış olanları sayar. Böylece şerit 20, zil 19 diyebiliyordu. Şerit artık çalıştırma başına bir kez görünme kararını özetten alır; sayısını ise zil ile aynı görünümdeki `unreadTotal` verir. Okunmamış kalmayınca şerit gizlenir. Okundu, kapatıldı ve çözüm anlamları değişmedi.
+
+**Bağlantı denetimi yeniden başlatmadan sonra.** Onaylar kalıcıdır, bağlantı denetimleri değildir. Çalışma zamanı açılınca ve Entegrasyonlar okununca servis, geçerli onayı olup yakın zamanda denetlenmemiş yapılandırmaları sessizce ve salt okunur biçimde yeniden denetler (`TrustChecks::verify_approved`). Onaylı proje klasörleri, o projenin oturumu görünmeden de keşfedilir. Hiçbir onay genişletilmez. Codex `PermissionRequest` ve CLI kapalı kalır.
+
+**Her geçici klipten sonra gerçek REST pozu.** Düşünme, gıdıklama, imleç takibi ve egg ifadeleri kalıcı değildir. Her geçici klip (`A01`–`A07`, `R01`, `E01`–`E11`, `I01`–`I03`) çıkış parçasını oynar ve `toBase` ile V5 `REST` klibine döner. Son kare hiçbir zaman boşta poz olarak kullanılmaz. Masa yönetmeni (`src/vie/deskDirector.ts`) bekleyen bir müdahalede Vie'yi artık sürekli `thinkHold` pozunda tutmaz. Bunun yerine aralıklı bir A04 jesti oynatır (`thinkIn` → 2,5 sn `thinkHold` → `thinkOut` → `REST`). Jest bekleme sürdükçe en fazla 90 sn'de bir tekrarlanır (`PENDING_THINK_EVERY_MS`); boşta bakış aralıklarının her birinde düşünmez. Azaltılmış harekette yalnız `REST` ya da uykuda `sleepHold` gösterilir. Gerçek arayüzde 22 önizlemenin her birinden sonra kemik ve morph farkı başlangıç REST'ine göre sıfır çıktı. Ekran görüntüleri piksel olarak aynıdır.
+
+**Ekran dışındaki pencere çizim yapmaz.** WebView2, ana pencere küçültülünce ya da tray'e gizlenince sayfaya `document.hidden` bildirmez. Bu yüzden Vie küçültülmüş pencerede uyku nefesini çizmeye devam ediyordu (yaklaşık 25 sn'de 237 kare) ve GPU bağlamı bırakılmıyordu. Ayrıca ana sayfa, popup'ın seslendirdiği bir bildirimi kendisi de seslendirebilirdi. Kabuk artık ana pencere ekrandan çıkınca WebView denetleyicisini gizler, geri gelince gösterir (`window.rs::sync_on_screen`; Tauri `Webview::hide/show`). Sayfa böylece gizli olduğunu görür; mevcut görünürlük yolu çizimi durdurur, bir süre sonra GPU bağlamını bırakır ve sesi popup'a bırakır. Gerçek uygulamada küçültülmüş ve tray'deki pencerede 0 kare çizildi.
+
+**Çelişki giderildi.** `design/screens/DASHBOARD.md` §14.2 artık sahibin KL-014G.1 talimatıyla uyumludur: Vie kalıcı düşünme pozunda beklemez; A04 geçici bir jesttir ve bitince REST'e dönülür.
+
+**Egg alanı.** Otomatik egg'ler katı sığma kuralını (`fits`) kullanır: Vie'nin yolu ve varsa hayvan ya da kuş, sahnenin içinde kalmalı ve not ya da baloncuğun üstüne binmemelidir. Ayarlar çekmecesi açıkken masa daralır. "Animasyonları dene" önizlemesi bu yüzden daha gevşek bir kural kullanır (`previewSide`): Vie'nin yolunun en az %80'i ve eşlikçinin en az %30'u görünür olmalıdır, eşlikçi ise dikey olarak sahnede kalmalıdır. Sahne notların altına boyanır ve tıklama almaz, bu yüzden önizlemede notlar engel sayılmaz. E06 kuşu Vie'nin kökünden 2,1 m yukarı uçar. 760 px'ten yüksek pencerelerde masa yüksekliği `--desk-vie-h × 2,15 + 30px` olur (`dashboard.css`). Daha kısa pencerelerde kuş otomatik oynamaz ve bir sonraki egg aralığını bekler.
+
+## KL-014G.2 ajan zekâsı, arayüz yenilemesi ve kararlılık (kabul edildi)
+
+Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. KL-014G, 23 Aralık 2026'da proje sahibinin kabul testleri ve Vie tasarım onayıyla kapandı. Açık kalan işler [BACKLOG.md](BACKLOG.md) içindedir.
+
+### Ajan yaşam döngüsü ve alt ajanlar
+
+- Claude `Stop` ve `SubagentStop` yükleri, görev kaydına ulaşılabildiğinde `background_tasks` dizisini taşır. Devam eden `subagent`, `workflow`, `teammate` ve bulut oturumu girişleri ana oturumu **meşgul** tutar: ana ajan durmuş olsa bile "incelemeye hazır" bildirimi ve sesi gelmez, kart "çalışıyor" der. Kabuk, monitör ve MCP görevleri ile zamanlanmış görevler (`session_crons`) beklemez. Dizi yoksa kapsam bilinmez ve eski kural (`Stop` → incelemeye hazır) geçerlidir.
+- Sağlayıcının bildirdiği devam eden ajanlar oturum başına en çok 8 kayıtla `session_agents` tablosunda tutulur (migration 007). Kart üzerindeki "Ajanlar" düğmesi bunları açar. Bu, "yalnızca doğrulanmış durum" kuralının tek istisnasıdır: kart "çalışıyor" diyebilir, çünkü bu bilgi sağlayıcının kendi raporudur.
+- `StopFailure` (rate_limit, billing_error, server_error ...) bir PanelCapability değildir. Bu yüzden yalnızca gözlenir (`ObservedOnly`), durum değiştirmez ve kırmızı hata ya da limit durumu üretmez.
+- Codex'te arka plan alanı ve `StopFailure` yoktur; Codex alt ajan hook'ları ana oturum kimliğini kullanır. SubagentStart/Stop, SessionEnd ve Interrupt hook'ları KL-014G.3 ile her iki sağlayıcıda kuruludur; Codex tarafı Codex'in kendi hook güvenini bekler.
+- Hook olayları sağlayıcı sıra numarası taşımaz. Sırasız bir `SessionEnd` oturumu kalıcı olarak kapatmaz (aynı oturum sürdürülebilir), ama açık kalmış alt ajanları kapatır ve "çalışıyor" durumunu "bilinmiyor"a çevirir. Biten ve durdurulan tur yerinde kalır. Açık bir soru ya da izin de "bilinmiyor"a döner, çünkü diyaloğu gösteren süreç kapanmıştır. Kayıp bir `SubagentStop` böyle düzelir. Bu etki `Subagents` onayına bağlıdır.
+- **Durdurulan tur (KL-014G.4).** Doğrulanmış bir `Interrupt`, kendi turunun sorusunu ya da iznini kapatır ve oturumu `Stopped` yapar ("Durduruldu"). Bildirim, ses ve kutlama üretmez; önceki bildirimler geçmişte kalır. Başka bir turun `Interrupt`i açık soruya dokunmaz. Bir alt ajanın içinden gelen `Interrupt` ana oturumu durdurmaz. Çalışan alt ajanlar bitmiş sayılmaz, son bildirilen hâliyle listelenir. Durdurulan turun geç gelen `Stop`u bitiş, geç gelen sorusu da bekleyen soru sayılmaz. Durum migration 012 ile yeniden başlatmada korunur.
+- **Sessiz oturum (KL-014G.4).** Çalışıyor görünen bir oturumdan 30 dakika hiç olay gelmezse kart "Bir süredir sinyal yok" der. Bu yalnızca gösterimdir: bitti sayılmaz, bildirim üretmez, saklanan durum değişmez ve ilk yeni olayda kart yeniden "çalışıyor" olur. Eşik gerçek kayıtlardan seçildi: 17.114 Claude aralığında turun içindeki en uzun sessizlik 24,5 dakikaydı, Codex'te 2 dakika. Bekleyen soru ve izinler bu kurala girmez, çünkü kullanıcı gerçekten uzun süre yanıtlamayabilir.
+- Klauvie'nin hiç tanımadığı bir oturumun sırasız `SessionEnd` olayı hiçbir şey kaydetmez. Claude'un VS Code eklentisi pencere açılırken hiç kullanılmayan arka plan oturumları açıp kapatır; bunlar eskiden boş kart olarak birikiyordu.
+- Yinelenen ve sırası bozuk olaylar, bağlantı kopması ve yeniden başlatma fixture'lı Rust testleriyle korunur. Canlı sağlayıcı testleri kullanıcı katılımı gerektirir ve DOĞRULANMADI olarak işaretlidir.
+
+### Proje ve oturum kimliği
+
+- Bir oturumun projesi **ilk** çalışma klasörüdür. Oturum sırasında cwd değişse de proje değişmez (DEC-025).
+- Proje anahtarı Windows yoluna göre normalleştirilir: `/` → `\`, sondaki ayırıcı atılır, küçük harfe çevrilir. Aynı adlı iki farklı proje farklı anahtar alır ve kartlarda numaralanır. Türkçe karakterler korunur.
+- Her oturum, projesi içinde kalıcı bir sıra numarası alır ("Claude · Oturum 3"). Kullanıcı oturuma ad verebilir (en çok 64 karakter, Rust'ta doğrulanır). İkisi de migration 008 `session_labels` tablosundadır; mevcut oturumlar migration sırasında numaralanır. Gösterilen adın önceliği: kullanıcının verdiği ad > sağlayıcının sohbet başlığı > "Oturum N" (KL-014G.3).
+  - Claude başlığı, açık bir VS Code penceresindeki Klauvie Bridge eklentisinden (Agent SDK `getSessionInfo` → yalnızca `customTitle`) ya da terminal oturumunda statusLine `session_name` alanından gelir. Codex başlığı App Server `thread/read` → `name` alanıdır.
+  - İstem özeti ve ilk istem (`summary`, `firstPrompt`, `preview`) okunur okunmaz atılır; saklanmaz ve Klauvie'ye gönderilmez. Başlık en çok 64 karaktere indirilir, denetim karakterleri ve gizli değere benzeyen kelimeler temizlenir.
+  - Başlık bulunamazsa numaralı ad kalır; hiçbir ad uydurulmaz.
+
+### Oturumlar ekranı ve geçmiş
+
+- Açık oturumlar (bu süreçte doğrulanmış, bitmemiş) proje gruplarında gösterilir. Gruplar katlanabilir ve aciliyete göre sıralanır (bekleyen > incelemeye hazır > etkinlik > durduruldu > sinyal yok). Eski kategori sekmeleri kaldırıldı. Rust bölümleri (`DashboardSection`) değişmedi; gruplama yalnızca arayüzdedir.
+- Son bilinen (`lastKnown`) oturumlar katlanmış bir **Son görülen** grubunda durur.
+- **Geçmiş ekranı:** açık olmayan bütün oturumlar. Arama, proje grupları ve onaylı tek tek ya da toplu silme vardır.
+- **Gizle ve unut ayrıdır.**
+  - Kart menüsündeki "Oturumu temizle" (`hide_session`) yalnızca gizler ve hiçbir şey silmez. Oturumun bir sonraki olayı onu yeniden gösterir.
+  - `forget_sessions` (`Session` ya da `History`) bitmiş oturumları kalıcı siler. Açık oturumlara dokunmaz.
+- Yeni komutlar: `rename_session`, `hide_session`, `forget_sessions`, `retention`, `set_retention`. Yalnızca ana pencere yetkisindedirler.
+- Kart menüsünden teknik ayrıntılar ve kimlik kopyalama kaldırıldı. Yeniden adlandırma ortak `Modal` kabuğunu kullanan bir diyalogdur.
+
+### Bildirim merkezi eklemeleri
+
+- **Otomatik okundu:**
+  - Bildirimi aç: popup'tan açmak, o makbuzu okundu yapar.
+  - Oturum çekmecesi: açıldığında, o oturumun okunmamış notlarını açılış başına bir kez okundu yapar. Kart, masa notu ve merkez satırı aynı yolu kullanır.
+  - Bir işlem sürerken gelen yeni bildirim bu okumaya girmez.
+- **Masa:** en çok 3 not, oturum başına bir not, önce P1. Okunmuş bir P1, oturum hâlâ bekliyorsa masada kalır. Post-it ancak bekleme bitince masadan ayrılır.
+- **Genişlik:** merkez çekmecesi sol kenarından yeniden boyutlandırılır. Bu, fareyle ve klavyeyle (ok tuşları) yapılır ve ayırıcının erişilebilir değerleri vardır. Genişlik 360–720 px arasında kalır ve `localStorage` `klauvie.centerWidth` anahtarıyla yeniden başlatmadan sonra da korunur.
+- Zil ve bekleyen şerit aynı `unreadTotal` sayısını gösterir.
+
+### Ayarlar ekranı
+
+Ayarlar ayrı bir ekrandır: kenar çubuğunun altındaki "Ayarlar" ile açılır, başlıktaki Geri düğmesi önceki ekrana döner. Gruplar:
+
+- **Genel:** dil. Dil seçicisi başlıktan buraya taşındı.
+- **Vie:** takma ad, etkinlik düzeyi, 3D.
+- **Ses ve bildirimler:** ses, düzey, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır.
+- **Animasyonlar:** egg'ler, imleç takibi ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
+- **Geçmiş ve depolama:** 7 ya da 30 gün. Değer `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek onay ister.
+- **Erişilebilirlik:** azaltılmış hareket.
+
+Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
+
+### Hareket
+
+- Yan çekmeceler sağdan, merkez çekmecesi zilden aşağı 220 ms'de girer. Giriş mikro animasyonları en az 180 ms sürer, çıkışlar bilerek 100 ms'dir.
+- Popup paneli sağdan kayar (32 px, 240 ms). Kayma `settled_shape` kutusunun içinde kalır, bu yüzden pencere bölgesi kırpılmaz. Bölge mantığı ve `unsafe` istisnası değişmedi.
+- Azaltılmış harekette süreler 0,01 ms'ye iner ve çekmece animasyonu kapanır.
+- Yan çekmece girerken sayfa 16 px genişliyordu (yatay kaydırma). `.drawer-layout` artık `overflow-x: clip` kullanıyor.
+
+### Vie davranışı
+
+- **İmleç kademeleri:** yalnızca pencere içindedir. İmleç konumu saklanmaz ve gönderilmez.
+  - Gözler yaklaşık 200 ms'de döner.
+  - 180 px yakında kök en çok 0,35 rad döner (400 ms).
+  - İmleç Vie'nin yakınında 3 sn **sabit** kalırsa en çok 80 px meraklı bir yaklaşım yapılır (450 / 500 / 400 ms). Hareket sayacı sıfırlar. Yaklaşım yalnızca yeni kutu sahneye, pencereye ve engellere sığıyorsa olur.
+  - Yaklaşımdan sonra 20 sn bekleme süresi vardır. Sabit duran imleç ikinci bir yaklaşım başlatmaz; önce yeni bir hareket gerekir.
+  - Sakin modda yaklaşım ve otomatik egg yoktur; göz takibi, göz kırpma ve hafif nefes sürer.
+  - Uykuda imleç izlenmez, yalnızca tıklama uyandırır.
+- **Boşta saatleri:** göz kırpma 3–7 sn, çift kırpma 20–40 sn, nefes 8–15 sn, süzülme 15–30 sn, baş eğme 30–60 sn. Rastgele bakış kaldırıldı.
+- **Egg aralığı:** dengeli modda 60–120 sn, oyuncu modda 30–60 sn, sakin modda hiç. E03 yalnızca önizlemede oynar.
+- **Öncelik:** bildirim > bekleyen > uyanma > sürükleme > imleç > egg > boşta. İmleç Vie'nin yanındayken egg beklemeye alınır.
+
+### Limitler ve oturuma git
+
+- **Kullanım limitleri:** KL-014G.3 ile geldi. Panodaki "Plan limitleri" alanı her sağlayıcı için kalan yüzdeyi, sıfırlanmaya kalan süreyi ve okunma zamanını gösterir.
+  - Kaynaklar: Claude için kullanıcının Entegrasyonlar ekranından açtığı hesap sorgusu (bütün sohbetler) ya da statusLine (yalnızca terminal oturumları), Codex için Klauvie'nin kendi açtığı kısa ömürlü, salt okunur App Server süreci.
+  - `usage_limits` yalnızca saklanan son değeri okur; ekranın açılması sağlayıcıya istek göndermez. Pano revizyonu değişince yeniden okunur, ayrı bir yoklama yoktur.
+  - Değer yoksa yüzde yerine nedeni yazar. Eski değer "son bilinen" olarak işaretlenir. Sıfırlanma zamanı geçince limit dolu ya da yenilenmiş sayılmaz, yeni okuma beklenir.
+  - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.
+  - %75, %90, %100 ve doğrulanmış yenilenme, hesap ve dönem başına birer kez duyurulur (`usage://notice` olayı, popup ve masadaki Vie). Aynı okumada birden çok eşik aşılırsa yalnızca en yükseği duyurulur. Ayarlardan kapatılabilir (`set_usage_notices`).
+  - %100'de Vie A05'i oynar, süren bir oturum bildirimini kesmez. Yeni ses kaydı yoktur.
+- **Oturuma git (KL-015):** KL-014G.3 ile etkin. VS Code'da yerel **Klauvie Bridge** eklentisini (`apps/vscode-bridge`) gerektirir.
+  1. Klauvie, oturumun projesini açmış pencereleri eklentinin durum kayıtlarından bulur ve her birine sohbetin orada olup olmadığını sorar.
+  2. Claude için eklenti, sohbetin o klasörde var olduğunu Agent SDK ile, nerede çalıştığını süreç bilgisiyle doğrular. Codex için sohbetin varlığını Klauvie App Server'a sorar.
+  3. Tek bir pencere kesinleşirse Klauvie onu öne getirir. Eklenti, pencere gerçekten odağı aldıktan sonra sağlayıcının kendi bağlantısını açar: `vscode://anthropic.claude-code/open?session=<kimlik>` ya da `vscode://openai.chatgpt/local/<kimlik>`. Açık bir Codex editör sekmesi varsa o öne gelir.
+  - Doğru sohbet kesin değilse hiçbir şey açılmaz ve nedeni yazar: eklenti yok, proje açık değil, sohbet başka yerde çalışıyor, birden çok pencere uygun, sohbet bulunamadı, pencere öne gelmedi.
+  - İstem parametresi hiç kullanılmaz; mesaj gönderilmez.
+  - Claude bağlantısı [belgelidir](https://code.claude.com/docs/en/vs-code-settings.md). Codex bağlantısı için resmi bir belge sayfası bulunamadı; kurulu eklentinin (`openai.chatgpt-26.1215.61830`) incelenmesine dayanır ve bir güncellemeyle değişebilir.
+  - Sınırlar: bir pencerenin yalnızca ilk klasörü aranır. Panelde başlayıp sonra terminalde sürdürülen bir Codex sohbeti hâlâ editörde sayılır.
+- **Bağlı onayı güncelleme:** sözleşme yeni bir olaya izin verdiğinde bağlı yapılandırmanın kartı izlenmeyen olayları adıyla yazar. "Onayı güncelle…" düğmesi, Klauvie açıldıktan sonra o panelde bir yanıt bitip bağlantı yeniden kontrol edilince çıkar. Yeni olay formda hiçbir zaman önceden işaretli gelmez.
+
+### Ölçümler (gerçek uygulama, 2026-12-17, 144 Hz ekran, 16 çekirdek)
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Vie çizimi, REST'te | 0 kare/sn |
+| Vie çizimi, boşta jestlerde | en çok 30 kare/sn (30 sn ortalaması yaklaşık 11) |
+| Vie çizimi, imleç hareketinde | 29 kare/sn |
+| Gizli pencere | 0 kare, `visibilitychange` 'hidden', CPU %0,01–0,02 |
+| Görünür CPU, Oturumlar | %0,29 |
+| Görünür CPU, Entegrasyonlar | %0,01 |
+| Bellek, gizli pencere (özel MB) | uygulama 7,6; GPU 128,9; renderer 76,3; tarayıcı 35,8 |
+| Vie 3D'nin JS yığını maliyeti | +2,5 MB |
+| Vie 3D'nin GPU maliyeti | GPU sürecinin gürültüsü içinde (yaklaşık 40 MB salınım) |
+
+- Önceki "148 kare/sn" ölçümü, 144 Hz ekrandaki rAF çağrılarıydı; çizilen kare değildi.
+- Ölçüm tuzağı: Playwright `connectOverCDP` gizli bir sayfayı yeniden 'visible' gösterir. Gizli ölçümler bu yüzden CDP bağlanmadan yapıldı.
+- Düşük donanım, çoklu monitör ve uzun süreli testler yapılmadı.
+
+**KL-014G.3 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 16 çekirdek)**
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Vie çizimi, imleç hareketinde | 31 kare/sn |
+| Vie çizimi, Oyuncu modunda boşta (60 sn ortalaması, jestler dahil) | 18 kare/sn |
+| Görünür CPU, 3D açık / kapalı | %0,26 / %0,07 |
+| CPU, küçültülmüş / tray | %0,02 / %0,00 |
+| Özel bellek, 3D kapalı → açık | GPU 145,5 → 168,2 MB; renderer 59,0 → 65,2 MB (toplam yaklaşık +29 MB) |
+
+- GPU sürecinin belleği aynı durumda bile 113–208 MB arasında oynadı; 3D farkı bu yüzden yaklaşıktır.
+- Ölçüm tuzağı: pencere küçültülünce .NET `MainWindowHandle` Klauvie'nin yardımcı bir penceresini verir. Ana pencere sınıf ve başlıkla (`Tauri Window`, `Klauvie`) bulunmalıdır.
+
+**KL-014G.4 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 240 Hz ekran)**
+
+| Ölçüm (50 sn) | Önce | Sonra |
+| --- | --- | --- |
+| Uyanıkken çizim ortalaması | 17,2 kare/sn | 19,0 kare/sn (bu pencereye iki sürpriz animasyon denk geldi) |
+| Animasyonlar arasında çizim ve rAF | 0 ve 0 | 0 ve 0 (en uzun duruş 3,4 sn) |
+| rAF çağrısı, çizilen kare başına | 7,8 | 4,1 |
+| Sürekli animasyonda rAF | 240/sn | 125/sn |
+| Sürekli animasyonda CPU (bir çekirdeğin yüzdesi) | GPU süreci 5,5; renderer 5,1 | GPU süreci 4,6; renderer 4,3 |
+| Küçültülmüş pencere, 12 sn | 0 kare | 0 kare, 0 rAF |
+
+- Boştaki 18,4 kare/sn ortalaması sürekli çizim değildi. Oyuncu modunda göz kırpma, nefes, eğilme ve süzülme jestleri zamanın yaklaşık üçte ikisini 30 kare/sn ile doldurur; aralarda hiçbir şey çizilmez. Ortalama, pencereye düşen jest ve sürprizlere göre değişir.
+- Gereksiz olan iki şey giderildi. Döngü çizimler arasında her ekran karesinde uyanıyordu, artık zamanlayıcıyla uyuyup tek rAF ister. Zaten duruş pozunda biten jestlerden sonra aynı poza yapılan 0,25 sn'lik geçiş (yaklaşık 8 kare) kaldırıldı.
+- Jest sıklığı bir tasarım kararıdır ve değiştirilmedi. Dengeli mod daha az çizer.
+
+**Popup, gerçek uygulamada (KL-014G.4, test oturumlarına gönderilen sentetik olaylarla)**
+
+| Davranış | Ölçüm |
+| --- | --- |
+| Kendiliğinden kapanma | P2 7,9 sn; P1, P2'nin yerini aldıktan 10,0 sn sonra |
+| Hover | 8 sn üzerinde tutulan P1 kapanmadı; imleç ayrılınca kalan 5,6 sn'yi kullandı |
+| Kapat düğmesi | Tıklamadan sonra solma, 0,8 sn'de pencere yok oldu; bildirim okunmamış kaldı |
+| Öncelik | Bekleyen P1, P2'yi en az süresi dolunca kapattı ve yerine geçti |
+| Yerleşim | İmlecin monitöründe, sağ alttan 16 px içeride (iki monitörde ölçüldü) |
+| Tıklama geçirgenliği | Vie yerleşince boş alana yapılan tıklama alttaki pencereye gider; panel ve Vie'nin köşesi tıklamayı almaya devam eder. Vie panele tutunup çekerken pencere tüm alanını korur |
+| Odak | Popup odağı almadı |
+
+### Yayın engelleri
+
+- Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
+- Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
+- Codex alt ajanları sahip kararıyla ertelendi (23 Aralık 2026). Kalan canlı doğrulamalar [BACKLOG.md §2](BACKLOG.md) içindedir.
+- Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisans incelendi: paket tescillidir ve dağıtımı engeller. Ayrıntılar ve diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir. Eklenti yalnızca yerel kurulumdur.
+- KL-014G'nin kabulü (23 Aralık 2026) dağıtım onayı değildir.
+

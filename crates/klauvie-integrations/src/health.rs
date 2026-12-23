@@ -38,6 +38,9 @@ pub struct HealthReport {
     pub status: ConnectionHealth,
     pub receiver: ReceiverHealth,
     pub provider_review_may_be_required: bool,
+    /// The hooks work but carry the shorter time limit Klauvie wrote first. An approved repair
+    /// renews it; the connection stays healthy without one.
+    pub time_limit_outdated: bool,
     /// The checked configuration's identity; None before a result.
     pub(crate) configuration: Option<blake3::Hash>,
 }
@@ -177,6 +180,7 @@ fn report(status: ConnectionHealth) -> HealthReport {
         status,
         receiver: ReceiverHealth::Unknown,
         provider_review_may_be_required: true,
+        time_limit_outdated: false,
         configuration: None,
     }
 }
@@ -195,12 +199,13 @@ fn inspect(
         Err(_) => return report(ConnectionHealth::NeedsRepair),
     };
     match HookPlan::prepare(config, Action::Repair, forwarder, overlapping) {
-        Ok(plan) if !plan.changes_file() => {
+        Ok(plan) if !plan.changes_file() || plan.renews_only_time_limit() => {
             let verified = evidence.is_some_and(|proof| {
                 proof.path == path && proof.fingerprint == blake3::hash(&before)
             }) && matches!(read_optional(&path), Ok(Some(after)) if after == before);
             HealthReport {
                 provider_review_may_be_required: !verified,
+                time_limit_outdated: plan.renews_only_time_limit(),
                 ..report(ConnectionHealth::Configured)
             }
         }

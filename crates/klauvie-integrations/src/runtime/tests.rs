@@ -68,6 +68,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         trusted_occurred_at: None,
         trusted_sequence: sequence,
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -303,6 +304,134 @@ fn deleting_notifications_leaves_sessions_and_drops_the_live_alert() {
         assert_eq!(after.notifications.records.len(), 1);
         let projects = host.notification_projects().await.unwrap();
         assert!(projects.is_empty() || projects.iter().all(|p| p.notifications <= 1));
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
+fn renaming_a_session_refreshes_views_and_survives_new_events() {
+    let (_temp, path) = fixture();
+    let mut host = host(&path);
+    executor().block_on(async {
+        submit(
+            &host,
+            event(
+                "a",
+                EventKind::Attention(AttentionKind::Permission),
+                Some(1),
+            ),
+            SignalEvidence::LiveVerified,
+        )
+        .result()
+        .await
+        .unwrap();
+        let before = host.snapshot(None, None, None).await.unwrap();
+        let label = &session(&before, "a").label;
+        assert_eq!((label.ordinal, label.name.as_ref()), (Some(1), None));
+
+        let key = session(&before, "a").key.clone();
+        let name = klauvie_domain::SessionName::new("Ödeme akışı").unwrap();
+        let rename = |name: Option<klauvie_domain::SessionName>, session: SessionKey| {
+            host.maintenance(MaintenanceAction::RenameSession { session, name })
+        };
+        assert_eq!(
+            rename(Some(name.clone()), key.clone()).await.unwrap(),
+            MaintenanceResult::SessionRenamed(true)
+        );
+        let mut missing = key.clone();
+        missing.session_id = SessionId::new("missing").unwrap();
+        assert_eq!(
+            rename(Some(name.clone()), missing).await.unwrap(),
+            MaintenanceResult::SessionRenamed(false)
+        );
+        let after = host.snapshot(None, None, None).await.unwrap();
+        assert!(after.revision > before.revision, "views must refresh");
+
+        // A newer provider event rewrites the session but never the user's name.
+        submit(
+            &host,
+            event("a", EventKind::Stop, Some(2)),
+            SignalEvidence::LiveVerified,
+        )
+        .result()
+        .await
+        .unwrap();
+        let later = host.snapshot(None, None, None).await.unwrap();
+        assert_eq!(session(&later, "a").label.name.as_ref(), Some(&name));
+        assert_eq!(session(&later, "a").label.ordinal, Some(1));
+    });
+    host.shutdown().unwrap();
+}
+
+#[test]
+fn hiding_keeps_data_and_forgetting_history_spares_live_sessions() {
+    let (_temp, path) = fixture();
+    let mut host = host(&path);
+    executor().block_on(async {
+        submit(
+            &host,
+            event("live", EventKind::Stop, Some(1)),
+            SignalEvidence::LiveVerified,
+        )
+        .result()
+        .await
+        .unwrap();
+        // Not verified: its state stays unknown, so it belongs to the history list.
+        submit(
+            &host,
+            event("past", EventKind::Stop, Some(1)),
+            SignalEvidence::ObservedOnly,
+        )
+        .result()
+        .await
+        .unwrap();
+        let before = committed(&host, &["live", "past"]).await;
+        let live = session(&before, "live").key.clone();
+        let past = session(&before, "past").key.clone();
+
+        assert_eq!(
+            host.maintenance(MaintenanceAction::HideSession {
+                session: live.clone()
+            })
+            .await
+            .unwrap(),
+            MaintenanceResult::SessionHidden(true)
+        );
+        let hidden = host.snapshot(None, None, None).await.unwrap();
+        assert!(hidden.revision > before.revision, "views must refresh");
+
+        // A live session is never forgotten, even when named directly.
+        let MaintenanceResult::Forgotten { step, .. } = host
+            .maintenance(MaintenanceAction::Forget(Some(
+                klauvie_storage::ForgetScope::Session(live.clone()),
+            )))
+            .await
+            .unwrap()
+        else {
+            panic!("forget result");
+        };
+        assert!(step.removed_sessions.is_empty());
+
+        let mut scope = None;
+        let mut removed = Vec::new();
+        loop {
+            let MaintenanceResult::Forgotten { scope: next, step } = host
+                .maintenance(MaintenanceAction::Forget(scope.take()))
+                .await
+                .unwrap()
+            else {
+                panic!("forget result");
+            };
+            removed.extend(step.removed_sessions);
+            if !step.more {
+                break;
+            }
+            scope = Some(next);
+        }
+        assert_eq!(removed, std::slice::from_ref(&past));
+        let after = host.snapshot(None, None, None).await.unwrap();
+        assert!(after.sessions.records.iter().any(|item| item.key == live));
+        assert!(!after.sessions.records.iter().any(|item| item.key == past));
     });
     host.shutdown().unwrap();
 }
@@ -808,6 +937,7 @@ fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
                     last_activity: None,
                     last_seen_at: at,
                     state_changed_at: Some(at),
+                    agents: Vec::new(),
                 })?;
             }
             Ok(())
@@ -1010,6 +1140,7 @@ fn verified(configuration: &Configuration) -> HealthReport {
         status: ConnectionHealth::Verified,
         receiver: ReceiverHealth::Authenticated,
         provider_review_may_be_required: false,
+        time_limit_outdated: false,
         configuration: crate::health::identity(configuration),
     }
 }
@@ -1520,7 +1651,8 @@ fn approvals_survive_restart_and_moved_or_unknown_records_never_apply() {
     // one with a capability bit this version does not know.
     let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
     let directory = narrowed.directory.to_str().unwrap();
-    for (provider, id, capabilities) in [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 64)]
+    for (provider, id, capabilities) in
+        [(2, narrowed_id.as_str(), 3), (1, unknown_id.as_str(), 256)]
     {
         raw.execute(
             "INSERT INTO panel_trust VALUES (?4, ?1, 1, 1, ?2, 2, 0, ?3)",
@@ -1612,4 +1744,29 @@ fn unreadable_approvals_start_without_trust_and_report_the_error() {
         Ack::Queued
     );
     host.shutdown().unwrap();
+}
+
+#[test]
+fn asking_the_claude_account_survives_a_restart_and_only_its_own_call_changes_it() {
+    let (_temp, path) = fixture();
+    let executor = executor();
+    let mut host = bare_host(&path);
+    assert!(
+        !host.reads_claude_limits(),
+        "off until the user turns it on"
+    );
+    let sneaky = executor.block_on(host.maintenance(MaintenanceAction::SetClaudeLimits(true)));
+    assert!(sneaky.is_err());
+    assert!(!host.reads_claude_limits());
+    executor.block_on(host.set_claude_limits(true)).unwrap();
+    assert!(host.reads_claude_limits());
+    host.shutdown().unwrap();
+    drop(host);
+
+    let mut host = bare_host(&path);
+    assert!(host.reads_claude_limits());
+    executor.block_on(host.set_claude_limits(false)).unwrap();
+    host.shutdown().unwrap();
+    drop(host);
+    assert!(!bare_host(&path).reads_claude_limits());
 }

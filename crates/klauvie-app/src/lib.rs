@@ -10,9 +10,12 @@ mod mapping;
 mod popup;
 mod project_name;
 mod service;
+mod setup;
+mod show_session;
 mod trust;
+mod usage;
 
-pub use error::{AppError, InputField, TrustProblem};
+pub use error::{AppError, InputField, SetupProblem, TrustProblem};
 #[cfg(windows)]
 pub use folder::WindowsExplorer;
 pub use folder::{FolderOpener, FolderProblem, LocalDirectory, NoFolderOpener, local_directory};
@@ -22,6 +25,7 @@ pub use service::{
     PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
     WindowPolicy, section_window,
 };
+pub use show_session::{SessionOpener, SessionProblem, SessionTarget, prepare_session_bridge};
 
 // Tauri keeps managed state behind `Send + Sync` and moves command results across threads.
 // These fail to compile if a later change breaks that.
@@ -34,6 +38,10 @@ const _: fn() = || {
     assert_thread_safe::<dto::NotificationChange>();
     assert_thread_safe::<dto::HealthView>();
     assert_thread_safe::<dto::TrustView>();
+    assert_thread_safe::<dto::SetupPlanView>();
+    assert_thread_safe::<dto::UsageView>();
     assert_thread_safe::<LocalDirectory>();
+    assert_thread_safe::<SessionOpener>();
+    assert_thread_safe::<SessionTarget>();
     assert_thread_safe::<AppError>();
 };

@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DashboardView, TrustView } from './api/types';
+import type { DashboardView, NotificationItem, TrustView } from './api/types';
 import { LANGUAGE_STORAGE_KEY, setLanguagePreference } from './i18n';
 import { expectNoAxeViolations } from './test/axe';
 import { counts, dashboard, health, notification, session } from './test/factories';
@@ -19,6 +19,7 @@ const EMPTY_TRUST: TrustView = {
   records: [],
   candidates: [],
   loadFailed: false,
+  claudeLimits: false,
 };
 
 type Responses = Partial<Record<string, (args: unknown) => unknown>>;
@@ -82,27 +83,84 @@ describe('App shell', () => {
     await expectNoAxeViolations(container);
   });
 
-  it('opens the detail panel from a desk note and closes it when leaving the screen', async () => {
+  it('opens the detail panel from a desk note, reads the note, and closes when leaving the screen', async () => {
     const user = userEvent.setup();
-    backend(populated());
+    const view = populated();
+    const note = view.notifications[0] as NotificationItem;
+    backend(view, {
+      session_notifications: () => ({
+        revision: view.revision,
+        provider: 'claude',
+        sessionId: 's-wait',
+        session: waiting,
+        active: [note],
+        activeTotal: 1,
+        moreActive: false,
+        dismissed: [],
+        dismissedTotal: 0,
+        moreDismissed: false,
+      }),
+      change_notifications: () => ({ affected: 1, complete: true }),
+    });
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /^klauvie .*Ayrıntıyı aç$/ }));
     expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
     expect(invoke).toHaveBeenCalledWith('session_notifications', {
       session: { provider: 'claude', sessionId: 's-wait' },
     });
-    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('mark_read');
+    // Opening is reading: the note is marked read, never answered or dismissed.
+    await waitFor(() =>
+      expect(invoke).toHaveBeenCalledWith('change_notifications', {
+        change: { action: 'markRead', target: { kind: 'receipts', receipts: [note.receipt] } },
+      }),
+    );
+    expect(invoke.mock.calls.map((call) => call[0])).not.toContain('dismiss');
 
     await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
-    expect(await screen.findByText('Henüz onaylı bağlantı yok.')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
+  });
+
+  it('moves finished sessions to the history screen in the sidebar', async () => {
+    const user = userEvent.setup();
+    const ended = session({
+      sessionId: 's-end',
+      projectName: 'eski-proje',
+      projectKey: 'c:\\work\\eski-proje',
+      lifecycle: 'ended',
+    });
+    backend(
+      dashboard({
+        sections: { waiting: [waiting], other: [ended] },
+        sessionCounts: counts([waiting, ended]),
+      }),
+    );
+    render(<App />);
+    expect(await screen.findByRole('article', { name: 'klauvie' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'eski-proje' })).toBeNull();
+
+    const nav = screen.getByRole('navigation', { name: 'Ana gezinme' });
+    await user.click(within(nav).getByRole('button', { name: 'Geçmiş oturumlar' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Geçmiş oturumlar' })).toBeVisible();
+    expect(screen.getByRole('article', { name: 'eski-proje' })).toBeVisible();
+    expect(screen.queryByRole('article', { name: 'klauvie' })).toBeNull();
   });
 
   it('hides the pending summary once acknowledged and restores it on failure', async () => {
     const user = userEvent.setup();
     let fail = true;
-    backend(populated({ pendingSummary: { count: 2 } }), {
+    const twoUnread = [
+      {
+        provider: 'claude' as const,
+        kind: { kind: 'readyToReview' as const },
+        priority: 'p2' as const,
+        read: false,
+        dismissed: false,
+        count: 2,
+      },
+    ];
+    backend(populated({ pendingSummary: { count: 2 }, notificationCounts: twoUnread }), {
       acknowledge_pending_summary: () => {
         if (fail) throw { kind: 'busy' };
         return null;
@@ -149,23 +207,55 @@ describe('Language', () => {
 
   it('switches the whole screen at once, remembers the choice and tells the tray', async () => {
     const user = userEvent.setup();
-    backend(populated());
+    backend(populated(), { retention: () => 'thirty' });
     const { container } = render(<App />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
 
+    await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Ayarlar' })).toBeVisible();
     await choose(user, 'Dil', 'English');
-    expect(screen.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     expect(screen.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
     expect(screen.getByText('Monitoring')).toBeVisible();
     expect(document.documentElement.lang).toBe('en');
     expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en');
     expect(invoke).toHaveBeenCalledWith('set_tray_language', { language: 'en' });
+    await screen.findByRole('radio', { name: /30 days/, checked: true });
     await expectNoAxeViolations(container);
 
     await choose(user, 'Language', 'Türkçe');
-    expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Ayarlar' })).toBeVisible();
     expect(document.documentElement.lang).toBe('tr');
     expect(invoke).toHaveBeenLastCalledWith('set_tray_language', { language: 'tr' });
+
+    // Back returns to the screen Settings was opened from.
+    await user.click(screen.getByRole('button', { name: 'Geri' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Geri' })).not.toBeInTheDocument();
+  });
+
+  it('opens Settings from the bottom of the sidebar and returns to the screen it came from', async () => {
+    const user = userEvent.setup();
+    backend(populated(), { retention: () => 'seven' });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Geçmiş oturumlar' }));
+    await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
+    expect(screen.getByRole('button', { name: 'Ayarlar' })).toHaveAttribute('aria-current', 'page');
+    // Settings has no provider filter and no bell.
+    expect(screen.queryByRole('button', { name: /^Sağlayıcı / })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Bildirimler/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Geri' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Geçmiş oturumlar' })).toBeVisible();
+  });
+
+  it('plays the animation previews on the Sessions screen, next to the desk Vie', async () => {
+    const user = userEvent.setup();
+    backend(populated(), { retention: () => 'thirty' });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Ayarlar' }));
+    await user.click(screen.getByRole('button', { name: 'Animasyonları dene' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(screen.getByRole('complementary', { name: 'Animasyonları dene' })).toBeVisible();
   });
 
   it('starts in the stored language and keeps working when the tray call fails', async () => {
@@ -198,8 +288,9 @@ describe('Language', () => {
     backend(populated());
     const { container } = render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Integrations' }));
-    expect(await screen.findByText('No approved connections yet.')).toBeVisible();
-    expect(screen.getByText('Configurations found')).toBeVisible();
+    expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Codex' })).toBeVisible();
+    expect(screen.getAllByText('Not connected').length).toBeGreaterThan(0);
     await expectNoAxeViolations(container);
   });
 
@@ -208,7 +299,9 @@ describe('Language', () => {
     backend(populated(), { dashboard: () => Promise.reject({ kind: 'timeout' }) });
     render(<App />);
     expect(await screen.findByText('Panel verileri alınamadı.')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
     await choose(user, 'Dil', 'English');
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByText("Dashboard data couldn't be loaded.")).toBeVisible();
   });
 });
@@ -326,6 +419,7 @@ describe('Notification centre in the shell', () => {
       'approve_panel_trust',
       'revoke_panel_trust',
       'open_workspace_folder',
+      'open_session',
       'retry_runtime',
     ]) {
       expect(commands).not.toContain(forbidden);

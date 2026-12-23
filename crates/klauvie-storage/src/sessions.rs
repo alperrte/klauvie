@@ -1,6 +1,7 @@
 use klauvie_domain::{
-    Activity, ActivityObservation, AgentState, ConfigurationId, Session, SessionId, SessionKey,
-    SessionLifecycle, SessionMetadata, WorkspaceId,
+    Activity, ActivityObservation, AgentId, AgentName, AgentState, ConfigurationId,
+    MAX_RUNNING_AGENTS, RunningAgent, Session, SessionId, SessionKey, SessionLabel,
+    SessionLifecycle, SessionMetadata, SessionName, SessionTitle, WorkspaceId, project_key,
 };
 use rusqlite::{Connection, Row, params};
 
@@ -16,6 +17,8 @@ pub(crate) const COLUMN_COUNT: usize = 12;
 pub struct LastKnownSession {
     pub id: i64,
     pub session: Session,
+    /// The user's label: never part of a provider snapshot.
+    pub label: SessionLabel,
 }
 
 impl Storage {
@@ -37,6 +40,9 @@ impl Storage {
         while let Some(row) = rows.next()? {
             result.push(decode(row)?);
         }
+        for saved in &mut result {
+            attach(&self.connection, saved)?;
+        }
         Ok(result)
     }
 }
@@ -49,14 +55,87 @@ pub(crate) fn last_known(
         "SELECT {COLUMNS} FROM sessions WHERE provider = ?1 AND provider_session_id = ?2"
     ))?;
     let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
-    rows.next()?.map(decode).transpose()
+    let Some(mut saved) = rows.next()?.map(decode).transpose()? else {
+        return Ok(None);
+    };
+    attach(connection, &mut saved)?;
+    Ok(Some(saved))
+}
+
+/// Adds what is stored beside the session row: a stopped turn, its running agents and its label.
+pub(crate) fn attach(connection: &Connection, saved: &mut LastKnownSession) -> Result<()> {
+    if saved.session.state == AgentState::Unknown && stopped(connection, &saved.session.key)? {
+        saved.session.state = AgentState::Stopped;
+    }
+    saved.session.agents = agents(connection, &saved.session.key)?;
+    saved.label = label(connection, &saved.session.key)?;
+    Ok(())
+}
+
+fn stopped(connection: &Connection, key: &SessionKey) -> Result<bool> {
+    let mut query = connection.prepare_cached(
+        "SELECT 1 FROM session_stops WHERE provider = ?1 AND provider_session_id = ?2",
+    )?;
+    Ok(query.exists(params![provider(key.provider), key.session_id.as_str()])?)
+}
+
+fn label(connection: &Connection, key: &SessionKey) -> Result<SessionLabel> {
+    let mut query = connection.prepare_cached(
+        "SELECT l.ordinal, l.name, t.title FROM session_labels l
+         LEFT JOIN session_titles t USING (provider, provider_session_id)
+         WHERE l.provider = ?1 AND l.provider_session_id = ?2",
+    )?;
+    let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
+    let Some(row) = rows.next()? else {
+        return Ok(SessionLabel::default());
+    };
+    Ok(SessionLabel {
+        ordinal: Some(
+            u32::try_from(row.get::<_, i64>(0)?).map_err(|_| StorageError::InvalidSchema)?,
+        ),
+        name: row
+            .get::<_, Option<String>>(1)?
+            .map(|name| SessionName::new(&name).ok_or(StorageError::InvalidSchema))
+            .transpose()?,
+        // Cleaned again on every read, so a rule added later also covers stored titles.
+        title: row
+            .get::<_, Option<String>>(2)?
+            .and_then(|title| SessionTitle::new(&title)),
+    })
+}
+
+/// The running agents saved with a session, in the order the provider reported them.
+pub(crate) fn agents(connection: &Connection, key: &SessionKey) -> Result<Vec<RunningAgent>> {
+    let mut query = connection.prepare_cached(
+        "SELECT agent_id, kind, name FROM session_agents
+         WHERE provider = ?1 AND provider_session_id = ?2 ORDER BY position",
+    )?;
+    let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        result.push(RunningAgent {
+            id: AgentId::new(
+                row.get_ref(0)?
+                    .as_str()
+                    .map_err(|_| StorageError::InvalidSchema)?,
+            )
+            .ok_or(StorageError::InvalidSchema)?,
+            kind: decode_agent_kind(row.get(1)?)?,
+            name: row
+                .get::<_, Option<String>>(2)?
+                .map(|name| AgentName::new(&name).ok_or(StorageError::InvalidSchema))
+                .transpose()?,
+        });
+    }
+    Ok(result)
 }
 
 impl WriteTransaction<'_> {
     /// Saves an authoritative core snapshot. An older last-seen timestamp cannot replace it.
     pub fn save_session(&self, session: &Session) -> Result<()> {
         let (state, detail) = match session.state {
-            AgentState::Unknown => (0, None),
+            // A stopped turn is a mark beside the row: see migration 012.
+            AgentState::Unknown | AgentState::Stopped => (0, None),
             AgentState::ActivityObserved => (1, None),
             AgentState::NeedsAttention(kind) => (2, Some(attention(kind))),
             AgentState::ReadyToReview => (3, None),
@@ -78,7 +157,10 @@ impl WriteTransaction<'_> {
         {
             return Err(StorageError::InvalidInput("session timestamp order"));
         }
-        self.connection.execute(
+        if session.agents.len() > MAX_RUNNING_AGENTS {
+            return Err(StorageError::InvalidInput("running agents"));
+        }
+        let saved = self.connection.execute(
             "INSERT INTO sessions (provider, provider_session_id, configuration_id, workspace_id,
                  state, attention, lifecycle, last_seen_utc, state_changed_utc,
                  last_activity_category, last_activity_utc)
@@ -99,10 +181,111 @@ impl WriteTransaction<'_> {
                 activity_time,
             ],
         )?;
+        // An older snapshot did not replace the row, so it must not replace its agents either.
+        if saved == 0 {
+            return Ok(());
+        }
+        let key = params![
+            provider(session.key.provider),
+            session.key.session_id.as_str()
+        ];
+        self.connection.execute(
+            "DELETE FROM session_agents WHERE provider = ?1 AND provider_session_id = ?2",
+            key,
+        )?;
+        self.connection.execute(
+            "DELETE FROM session_stops WHERE provider = ?1 AND provider_session_id = ?2",
+            key,
+        )?;
+        if session.state == AgentState::Stopped {
+            self.connection
+                .execute("INSERT INTO session_stops VALUES (?1, ?2)", key)?;
+        }
+        // The session's number within its project is given once, in first-seen order. It moves
+        // only if the project itself was not known yet when the number was given.
+        self.connection.execute(
+            "INSERT INTO session_labels (provider, provider_session_id, project_key, ordinal)
+             SELECT ?1, ?2, ?3, coalesce(max(ordinal), 0) + 1 FROM session_labels
+             WHERE project_key IS ?3
+             ON CONFLICT (provider, provider_session_id) DO UPDATE SET
+                 project_key = excluded.project_key, ordinal = excluded.ordinal
+             WHERE session_labels.project_key IS NOT excluded.project_key",
+            params![
+                provider(session.key.provider),
+                session.key.session_id.as_str(),
+                session.metadata.workspace.as_ref().map(project_key),
+            ],
+        )?;
+        let mut insert = self
+            .connection
+            .prepare_cached("INSERT INTO session_agents VALUES (?1, ?2, ?3, ?4, ?5, ?6)")?;
+        for (position, agent) in session.agents.iter().enumerate() {
+            insert.execute(params![
+                provider(session.key.provider),
+                session.key.session_id.as_str(),
+                position as i64,
+                agent.id.as_str(),
+                agent_kind(agent.kind),
+                agent.name.as_ref().map(AgentName::as_str),
+            ])?;
+        }
         Ok(())
+    }
+
+    /// Sets or clears the user's name for a session. Provider events never change it. False
+    /// when the session is not stored.
+    pub fn rename_session(&self, key: &SessionKey, name: Option<&SessionName>) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE session_labels SET name = ?3 WHERE provider = ?1 AND provider_session_id = ?2",
+            params![
+                provider(key.provider),
+                key.session_id.as_str(),
+                name.map(SessionName::as_str),
+            ],
+        )?;
+        Ok(changed == 1)
+    }
+
+    /// Stores the title the provider shows for a session, or removes it. The user's own name
+    /// and the number stay. False when nothing changed or the session is not stored.
+    pub fn set_session_title(
+        &self,
+        key: &SessionKey,
+        title: Option<&SessionTitle>,
+    ) -> Result<bool> {
+        let (owner, id) = (provider(key.provider), key.session_id.as_str());
+        let changed = match title {
+            Some(title) => self.connection.execute(
+                "INSERT INTO session_titles
+                 SELECT provider, provider_session_id, ?3 FROM sessions
+                 WHERE provider = ?1 AND provider_session_id = ?2
+                 ON CONFLICT (provider, provider_session_id) DO UPDATE SET title = excluded.title
+                 WHERE session_titles.title <> excluded.title",
+                params![owner, id, title.as_str()],
+            )?,
+            None => self.connection.execute(
+                "DELETE FROM session_titles WHERE provider = ?1 AND provider_session_id = ?2",
+                params![owner, id],
+            )?,
+        };
+        Ok(changed == 1)
+    }
+
+    /// Hides a session from the dashboard as it was last seen. It is not deleted: any later
+    /// event shows it again. False when the session is not stored.
+    pub fn hide_session(&self, key: &SessionKey) -> Result<bool> {
+        let changed = self.connection.execute(
+            "UPDATE session_labels SET hidden_utc = (
+                 SELECT last_seen_utc FROM sessions
+                 WHERE provider = ?1 AND provider_session_id = ?2)
+             WHERE provider = ?1 AND provider_session_id = ?2",
+            params![provider(key.provider), key.session_id.as_str()],
+        )?;
+        Ok(changed == 1)
     }
 }
 
+/// The state in the session row itself. A stopped turn reads as `Unknown` until [`attach`].
 pub(crate) fn decode_state(state: i64, attention: Option<i64>) -> Result<AgentState> {
     Ok(match (state, attention) {
         (0, None) => AgentState::Unknown,
@@ -154,6 +337,8 @@ pub(crate) fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
             last_activity,
             last_seen_at: from_utc(row.get(8)?)?,
             state_changed_at: row.get::<_, Option<i64>>(9)?.map(from_utc).transpose()?,
+            agents: Vec::new(),
         },
+        label: SessionLabel::default(),
     })
 }

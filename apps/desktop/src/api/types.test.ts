@@ -5,8 +5,11 @@ import { describe, expect, it } from 'vitest';
 import centerSample from '../../../../crates/klauvie-app/tests/contract/center.sample.json';
 import dashboardSample from '../../../../crates/klauvie-app/tests/contract/dashboard.sample.json';
 import notificationsSample from '../../../../crates/klauvie-app/tests/contract/session-notifications.sample.json';
+import popupLimitSample from '../../../../crates/klauvie-app/tests/contract/popup-limit.sample.json';
 import popupSample from '../../../../crates/klauvie-app/tests/contract/popup.sample.json';
+import usageSample from '../../../../crates/klauvie-app/tests/contract/usage.sample.json';
 import trustSample from '../../../../crates/klauvie-app/tests/contract/trust.sample.json';
+import { isPopupView } from './client';
 import type {
   ActivityView,
   CapabilityOption,
@@ -25,10 +28,16 @@ import type {
   SectionView,
   SessionCountView,
   SessionNotificationsView,
+  RunningAgentView,
   SessionView,
   TrustCandidateView,
   TrustRecordView,
   TrustView,
+  AccountUsageView,
+  LimitNoticeView,
+  ProviderUsageView,
+  UsageView,
+  UsageWindowView,
 } from './types';
 
 type Keys<T> = Record<keyof T, true>;
@@ -73,7 +82,13 @@ const SESSION = keys<SessionView>({
   freshness: true,
   unreadNotifications: true,
   activeNotifications: true,
+  agents: true,
+  number: true,
+  name: true,
+  title: true,
+  projectKey: true,
 });
+const AGENT = keys<RunningAgentView>({ kind: true, name: true });
 const ACTIVITY = keys<ActivityView>({ category: true, toolName: true, at: true });
 const NOTIFICATION = keys<NotificationItem>({
   receipt: true,
@@ -129,12 +144,30 @@ const CENTER = keys<CenterView>({
 });
 const CENTER_ITEM = keys<CenterItem>({ notification: true, projectName: true });
 const POPUP = keys<PopupView>({
-  receipt: true,
+  id: true,
   priority: true,
   kind: true,
   provider: true,
   project: true,
+  limit: true,
   more: true,
+});
+const LIMIT_NOTICE = keys<LimitNoticeView>({
+  kind: true,
+  provider: true,
+  account: true,
+  periodMinutes: true,
+  used: true,
+  resetsAt: true,
+});
+const USAGE = keys<UsageView>({ revision: true, notices: true, providers: true });
+const PROVIDER_USAGE = keys<ProviderUsageView>({ provider: true, accounts: true, gap: true });
+const ACCOUNT_USAGE = keys<AccountUsageView>({ number: true, readAt: true, windows: true });
+const USAGE_WINDOW = keys<UsageWindowView>({
+  periodMinutes: true,
+  used: true,
+  resetsAt: true,
+  readAt: true,
 });
 const CENTER_COUNTS = keys<CenterCounts>({ unread: true, read: true, dismissed: true });
 const CENTER_PROJECT = keys<CenterProject>({ name: true, count: true });
@@ -155,6 +188,7 @@ const TRUST = keys<TrustView>({
   records: true,
   candidates: true,
   loadFailed: true,
+  claudeLimits: true,
 });
 const TRUST_RECORD = keys<TrustRecordView>({
   provider: true,
@@ -176,8 +210,11 @@ const TRUST_CANDIDATE = keys<TrustCandidateView>({
   directory: true,
   health: true,
   providerReviewMayBeRequired: true,
+  receiverAuthenticated: true,
+  timeLimitOutdated: true,
   capabilities: true,
   trusted: true,
+  statusLine: true,
 });
 const CAPABILITY = keys<CapabilityOption>({ capability: true, vsCodePanel: true, cli: true });
 
@@ -218,6 +255,7 @@ describe('contract samples match the TypeScript types', () => {
     for (const session of sessions) {
       expect(fieldsOf(session)).toEqual(SESSION);
       if (session.lastActivity) expect(fieldsOf(session.lastActivity)).toEqual(ACTIVITY);
+      for (const agent of session.agents) expect(fieldsOf(agent)).toEqual(AGENT);
     }
     for (const row of view.sessionCounts) expect(fieldsOf(row)).toEqual(SESSION_COUNT);
     for (const row of view.notificationCounts) expect(fieldsOf(row)).toEqual(NOTIFICATION_COUNT);
@@ -262,7 +300,29 @@ describe('contract samples match the TypeScript types', () => {
   it('desktop popup', () => {
     const view = popupSample as unknown as PopupView;
     expect(fieldsOf(view)).toEqual(POPUP);
-    expect(view.receipt).toMatch(DECIMAL);
+    expect(view.id).toMatch(DECIMAL);
+    expect(isPopupView(view)).toBe(true);
+  });
+
+  it('plan limit popup', () => {
+    const view = popupLimitSample as unknown as PopupView;
+    expect(fieldsOf(view)).toEqual(POPUP);
+    expect(fieldsOf(view.limit!)).toEqual(LIMIT_NOTICE);
+    expect(isPopupView(view)).toBe(true);
+  });
+
+  it('plan limits', () => {
+    const view = usageSample as unknown as UsageView;
+    expect(fieldsOf(view)).toEqual(USAGE);
+    expect(view.revision).toMatch(DECIMAL);
+    expect(view.providers.map((entry) => entry.provider)).toEqual(['claude', 'codex']);
+    for (const entry of view.providers) {
+      expect(fieldsOf(entry)).toEqual(PROVIDER_USAGE);
+      for (const account of entry.accounts) {
+        expect(fieldsOf(account)).toEqual(ACCOUNT_USAGE);
+        for (const window of account.windows) expect(fieldsOf(window)).toEqual(USAGE_WINDOW);
+      }
+    }
   });
 
   it('panel trust', () => {

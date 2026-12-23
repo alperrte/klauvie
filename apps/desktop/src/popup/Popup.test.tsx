@@ -9,7 +9,8 @@ import { Popup } from './Popup';
 
 function view(overrides: Partial<PopupView> = {}): PopupView {
   return {
-    receipt: '12',
+    id: '12',
+    limit: null,
     priority: 'p1',
     kind: 'question',
     provider: 'claude',
@@ -53,6 +54,40 @@ describe('Popup', () => {
     const { container } = setup(view({ kind: 'readyToReview', priority: 'p2' }));
     expect(container.textContent ?? '').toContain('incelemeye hazır');
     expect(container.textContent ?? '').not.toMatch(/tamamland|bitti|başarı/i);
+  });
+
+  it('shows a plan limit with what is left and when it resets, and only opens the app', async () => {
+    const limit = {
+      kind: 'limitWarning',
+      provider: 'codex',
+      account: null,
+      periodMinutes: 300,
+      used: 9150,
+      resetsAt: Date.now() + 84 * 60_000,
+    } as const;
+    const popup = view({
+      id: 'limit-5',
+      priority: 'p2',
+      kind: 'limitWarning',
+      provider: 'codex',
+      project: null,
+      limit,
+    });
+    const { container, unmount } = setup(popup);
+    expect(screen.getByRole('status')).toHaveTextContent('Codex limiti azalıyor');
+    expect(screen.getByText('5 saatlik limit: %8 kaldı')).toBeInTheDocument();
+    expect(screen.getByText('1 sa 24 dk sonra yenilenir')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: "Klauvie'yi aç" })).toBeInTheDocument();
+    await expectNoAxeViolations(container);
+    unmount();
+    setLanguagePreference('en');
+    setup({
+      ...popup,
+      kind: 'limitReached',
+      limit: { ...limit, kind: 'limitReached', used: 10_000 },
+    });
+    expect(screen.getByText('Codex limit is used up')).toBeInTheDocument();
+    expect(screen.getByText('5-hour limit: 0% left')).toBeInTheDocument();
   });
 
   it('renders no project line without a project', () => {

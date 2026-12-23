@@ -11,14 +11,15 @@ use klauvie_domain::{ConfigurationId, Provider, Session, SessionKey};
 use klauvie_storage::{
     BulkAction, BulkOutcome, BulkTarget, CenterFilter, DeleteConsent, DismissalFilter,
     HistoryFilter, NotificationCursor, NotificationHistoryFilter, PanelTrustRecord, ProjectCount,
-    RuntimeLease, Sections, SessionCursor, Storage, StorageError, WaitingNotification,
+    RaisedUsageNotice, RuntimeLease, Sections, SessionCursor, Storage, StorageError,
+    WaitingNotification,
 };
 use tokio::sync::watch;
 
 use crate::{
     Configuration, EventCoordinator, HealthReport, MaintenanceAction, MaintenanceResult,
     PanelCapability, PanelDelivery, PanelTrust, PanelTrustChange, PersistentEventReceiver,
-    PipelineError, PipelineStatus, ProviderHealth, StorageHealth,
+    PipelineError, PipelineStatus, ProviderHealth, ProviderReport, StorageHealth, UsageOverview,
     contract::{
         CAPABILITY_CONTRACT_VERSION, PanelSurface, encode_capabilities, encode_scope,
         encode_surface, production_allowed,
@@ -140,6 +141,7 @@ pub struct RuntimeHost {
     panel_trust: Vec<PanelTrust>,
     trust_status: Vec<PanelTrustStatus>,
     trust_error: Option<StorageError>,
+    claude_limits: bool,
     running: Option<Running>,
     startup_error: Option<RuntimeError>,
     revision: watch::Sender<u64>,
@@ -208,6 +210,7 @@ impl RuntimeHost {
             panel_trust,
             trust_status: Vec::new(),
             trust_error: None,
+            claude_limits: false,
             running: None,
             startup_error: None,
             revision: watch::channel(0).0,
@@ -230,6 +233,7 @@ impl RuntimeHost {
             Ok(records) => (records.iter().map(trust::status).collect(), None),
             Err(error) => (Vec::new(), Some(error)),
         };
+        self.claude_limits = storage.reads_claude_account()?;
         let data = storage.history_snapshot(None, None, &pending_filter())?;
         snapshot::read_data(
             data.sessions,
@@ -431,10 +435,47 @@ impl RuntimeHost {
         }
     }
 
+    /// The last known limits of every account. They may be old; each says when it was read.
+    pub async fn usage(&self) -> Result<UsageOverview, RuntimeError> {
+        match self.maintenance(MaintenanceAction::ReadUsage).await? {
+            MaintenanceResult::Usage(usage) => Ok(usage),
+            _ => unreachable!("usage request returned another result"),
+        }
+    }
+
+    /// Queues what a provider reported outside its event stream.
+    pub fn submit_report(&self, report: ProviderReport) -> Result<(), RuntimeError> {
+        let running = self.running.as_ref().ok_or(RuntimeError::NotRunning)?;
+        Ok(running.receiver.coordinator().submit_report(report)?)
+    }
+
+    pub fn next_usage_notice(&self) -> Option<RaisedUsageNotice> {
+        self.running
+            .as_ref()?
+            .receiver
+            .coordinator()
+            .next_usage_notice()
+    }
+
     /// The live session, as the registry knows it now. None when the runtime is not running or
     /// the session is unknown.
     pub fn live_session(&self, key: &SessionKey) -> Option<Session> {
         self.running.as_ref()?.receiver.coordinator().session(key)
+    }
+
+    /// Known sessions of a provider, the most recently seen first. Empty when the runtime is
+    /// not running.
+    pub fn recent_sessions(
+        &self,
+        provider: Provider,
+        limit: usize,
+    ) -> Vec<(SessionKey, SystemTime)> {
+        self.running.as_ref().map_or_else(Vec::new, |running| {
+            running
+                .receiver
+                .coordinator()
+                .recent_sessions(provider, limit)
+        })
     }
 
     /// One bounded, atomic step of a bulk notification change. Repeat a matching target while
@@ -453,12 +494,32 @@ impl RuntimeHost {
         }
     }
 
-    /// Trust changes go through `approve_panel_trust` and `revoke_panel_trust` only.
+    /// Whether the user let Klauvie ask their Claude account for its limits.
+    pub fn reads_claude_limits(&self) -> bool {
+        self.claude_limits
+    }
+
+    /// Only the user's own choice turns this on. Turned off it holds for this run even when
+    /// storing it fails; the error is returned for a retry.
+    pub async fn set_claude_limits(&mut self, enabled: bool) -> Result<(), RuntimeError> {
+        self.claude_limits &= enabled;
+        self.run_maintenance(MaintenanceAction::SetClaudeLimits(enabled))
+            .await?;
+        self.claude_limits = enabled;
+        self.revision
+            .send_modify(|revision| *revision = revision.saturating_add(1));
+        Ok(())
+    }
+
+    /// Trust and the Claude limits choice change through their own functions only.
     pub async fn maintenance(
         &self,
         action: MaintenanceAction,
     ) -> Result<MaintenanceResult, RuntimeError> {
-        if matches!(action, MaintenanceAction::PanelTrust(_)) {
+        if matches!(
+            action,
+            MaintenanceAction::PanelTrust(_) | MaintenanceAction::SetClaudeLimits(_)
+        ) {
             return Err(StorageError::ApprovalRequired.into());
         }
         self.run_maintenance(action).await
@@ -684,6 +745,7 @@ impl RuntimeHost {
         self.quarantined = 0;
         self.trust_status.clear();
         self.trust_error = None;
+        self.claude_limits = false;
         self.startup_error = None;
         self.last_shutdown = PipelineStatus::default();
         self.revision

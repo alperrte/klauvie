@@ -10,10 +10,12 @@ const {
   api,
   CommandError,
   errorMessage,
+  isLimitPopup,
   isPopupView,
   onDashboardChanged,
   onPopupOpen,
   onPopupUpdate,
+  onUsageNotice,
   toAppError,
 } = await import('./client');
 
@@ -45,6 +47,32 @@ describe('api', () => {
     );
   });
 
+  it('has a message for every reason a session was not shown', async () => {
+    const reasons = [
+      'noBridge',
+      'noWindow',
+      'elsewhere',
+      'ambiguous',
+      'noAnswer',
+      'notFound',
+      'notFocused',
+      'notOpened',
+      'unsupported',
+    ];
+    for (const language of ['tr', 'en'] as const) {
+      const messages = new Set<string>();
+      for (const reason of reasons) {
+        invoke.mockRejectedValue({ kind: 'session', reason });
+        const error = await api
+          .openSession({ provider: 'claude', sessionId: 's' })
+          .catch((thrown: unknown) => thrown);
+        messages.add(errorMessage(i18nFor(language), toAppError(error)));
+      }
+      expect(messages.size).toBe(reasons.length);
+      expect([...messages].join()).not.toMatch(/error\.session/);
+    }
+  });
+
   it('maps anything unknown to internal', async () => {
     invoke.mockRejectedValue('IPC broke at C:\\secret\\path');
     const error = await api.dashboard().catch((thrown: unknown) => thrown);
@@ -71,23 +99,43 @@ describe('onDashboardChanged', () => {
 });
 
 const POPUP = {
-  receipt: '9007199254740993',
+  id: '9007199254740993',
   priority: 'p1',
   kind: 'question',
   provider: 'claude',
   project: 'klauvie',
+  limit: null,
   more: 2,
+};
+const LIMIT = {
+  kind: 'limitWarning',
+  provider: 'codex',
+  account: null,
+  periodMinutes: 300,
+  used: 9150,
+  resetsAt: null,
+};
+const LIMIT_POPUP = {
+  id: 'limit-5',
+  priority: 'p2',
+  kind: 'limitWarning',
+  provider: 'codex',
+  project: null,
+  limit: LIMIT,
+  more: 0,
 };
 
 describe('popup api', () => {
-  it('sends the receipt only, with camelCase arguments', async () => {
+  it('sends the id only, with camelCase arguments', async () => {
     invoke.mockResolvedValue(null);
     await api.popupOpen('7');
-    expect(invoke).toHaveBeenLastCalledWith('popup_open', { receipt: '7' });
+    expect(invoke).toHaveBeenLastCalledWith('popup_open', { id: '7' });
     await api.popupClose('7');
-    expect(invoke).toHaveBeenLastCalledWith('popup_close', { receipt: '7' });
+    expect(invoke).toHaveBeenLastCalledWith('popup_close', { id: '7' });
     await api.popupHold('7', true);
-    expect(invoke).toHaveBeenLastCalledWith('popup_hold', { receipt: '7', held: true });
+    expect(invoke).toHaveBeenLastCalledWith('popup_hold', { id: '7', held: true });
+    await api.popupSettled(true);
+    expect(invoke).toHaveBeenLastCalledWith('popup_settled', { settled: true });
   });
 
   it('accepts only a complete, well-formed popup', () => {
@@ -97,9 +145,9 @@ describe('popup api', () => {
       null,
       'x',
       {},
-      { ...POPUP, receipt: '0' },
-      { ...POPUP, receipt: 7 },
-      { ...POPUP, receipt: '1'.repeat(20) },
+      { ...POPUP, id: '0' },
+      { ...POPUP, id: 7 },
+      { ...POPUP, id: '1'.repeat(20) },
       { ...POPUP, priority: 'p3' },
       { ...POPUP, kind: 'done' },
       { ...POPUP, provider: 'other' },
@@ -120,15 +168,55 @@ describe('popup api', () => {
     const views: unknown[] = [];
     const opened: string[] = [];
     await onPopupUpdate((view) => views.push(view));
-    await onPopupOpen((receipt) => opened.push(receipt));
+    await onPopupOpen((id) => opened.push(id));
     for (const payload of [POPUP, { ...POPUP, kind: 'done' }, null, 'x']) {
       handlers.get('popup://update')?.({ payload });
     }
-    for (const payload of ['42', 42, '-1', 'abc', '0', null]) {
+    for (const payload of ['42', 'limit-5', 42, '-1', 'abc', '0', 'limit-0', 'limit-', null]) {
       handlers.get('popup://open')?.({ payload });
     }
     expect(views).toEqual([POPUP]);
-    expect(opened).toEqual(['42']);
+    expect(opened).toEqual(['42', 'limit-5']);
+  });
+});
+
+describe('usage api', () => {
+  it('reads the limits and changes the notice setting', async () => {
+    invoke.mockResolvedValue(null);
+    await api.usageLimits();
+    expect(invoke.mock.lastCall?.[0]).toBe('usage_limits');
+    await api.setUsageNotices(false);
+    expect(invoke).toHaveBeenLastCalledWith('set_usage_notices', { enabled: false });
+  });
+
+  it('accepts a limit popup only when its limit belongs to it', () => {
+    expect(isLimitPopup('limit-5')).toBe(true);
+    expect(isLimitPopup('5')).toBe(false);
+    expect(isPopupView(LIMIT_POPUP)).toBe(true);
+    for (const bad of [
+      { ...LIMIT_POPUP, limit: null },
+      { ...LIMIT_POPUP, id: '5' },
+      { ...LIMIT_POPUP, limit: { ...LIMIT, used: 10_001 } },
+      { ...LIMIT_POPUP, limit: { ...LIMIT, periodMinutes: 0 } },
+      { ...LIMIT_POPUP, limit: { ...LIMIT, kind: 'limitReached' } },
+      { ...LIMIT_POPUP, limit: { ...LIMIT, provider: 'claude' } },
+      { ...POPUP, limit: LIMIT },
+      { ...POPUP, id: 'limit-5' },
+    ]) {
+      expect(isPopupView(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('onUsageNotice ignores anything that is not a limit notice', async () => {
+    let handler: ((event: { payload: unknown }) => void) | undefined;
+    listen.mockImplementation((_name: string, callback: typeof handler) => {
+      handler = callback;
+      return Promise.resolve(() => {});
+    });
+    const seen: unknown[] = [];
+    await onUsageNotice((notice) => seen.push(notice));
+    for (const payload of [LIMIT, { ...LIMIT, used: -1 }, null, 'x', POPUP]) handler?.({ payload });
+    expect(seen).toEqual([LIMIT]);
   });
 });
 

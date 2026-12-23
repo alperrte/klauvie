@@ -30,6 +30,7 @@ fn stop(provider: Provider, session: Option<&str>, received: u64) -> NormalizedE
         trusted_occurred_at: None,
         trusted_sequence: None,
         turn: None,
+        agents: Default::default(),
     }
 }
 

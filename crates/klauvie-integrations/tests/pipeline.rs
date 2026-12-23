@@ -7,12 +7,12 @@ use klauvie_adapters::{configuration_from_argument, encode_observation, parse_ho
 use klauvie_core::{NotificationKind, NotificationPriority, RegistryLimits, SignalEvidence};
 use klauvie_domain::{
     Activity, ActivityCategory, AgentState, AttentionKind, EventIdentity, EventKind,
-    NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle, TurnId,
-    WorkspaceId,
+    NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle,
+    SessionTitle, TurnId, WorkspaceId,
 };
 use klauvie_integrations::{
     EventCoordinator, NORMAL_FLUSH, PanelCapability, PanelTrust, PersistentEventReceiver,
-    PipelineError, PipelineStatus, Submission,
+    PipelineError, PipelineStatus, ProviderReport, Submission,
 };
 use klauvie_ipc::{Ack, HEALTH_PROBE};
 use klauvie_storage::{NotificationView, Storage, StorageError};
@@ -32,6 +32,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         trusted_occurred_at: None,
         trusted_sequence: sequence,
         turn: None,
+        agents: Default::default(),
     }
 }
 
@@ -756,6 +757,32 @@ fn durable_attention_stays_locked_for_another_turn_until_its_own_stop() {
 }
 
 #[test]
+fn a_newer_turn_closes_an_interrupted_dialog_after_a_restart() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    pipeline.shutdown().unwrap();
+
+    // The user interrupted turn a. Turn b asks again, and its turn is stored in place of a's.
+    let pipeline = start(&path);
+    submit(&pipeline, turned(QUESTION, 2, Some("turn-b"))).unwrap();
+    pipeline.shutdown().unwrap();
+    assert_eq!(stored_turns(&path), ["turn-b"]);
+
+    // Turn b is interrupted too. Turn c ends with nothing in flight, so no dialog is open.
+    let pipeline = start(&path);
+    let mut stop = turned(EventKind::Stop, 3, Some("turn-c"));
+    stop.agents.background = Some(Vec::new());
+    submit(&pipeline, stop).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+    assert!(stored_turns(&path).is_empty());
+}
+
+#[test]
 fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
     let (_temp, path, pipeline) = fixture();
     let key = turned(QUESTION, 1, None).session_key().unwrap();
@@ -776,4 +803,305 @@ fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
     );
     pipeline.shutdown().unwrap();
     assert!(stored_turns(&path).is_empty());
+}
+
+/// A stopped turn that asked something stays stopped after a restart, and its own late `Stop` is
+/// still no finish. The question stays in the notification history.
+#[test]
+fn a_stopped_turn_survives_a_restart_and_keeps_its_notification() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    // Queued, not durable: the shutdown commits it.
+    submit(&pipeline, turned(EventKind::Interrupted, 2, None)).unwrap();
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(&path).unwrap();
+    let saved = storage.last_known_session(&key).unwrap().unwrap().session;
+    assert_eq!(saved.state, AgentState::Stopped);
+    assert_eq!(notices(&storage), 1);
+    drop(storage);
+
+    let pipeline = start(&path);
+    submit(&pipeline, turned(EventKind::Stop, 3, Some("turn-a"))).unwrap();
+    assert_eq!(pipeline.session(&key).unwrap().state, AgentState::Stopped);
+    submit(&pipeline, turned(EventKind::Stop, 4, Some("turn-b"))).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+    assert_eq!(notices(&Storage::open(&path).unwrap()), 2);
+}
+
+fn notices(storage: &Storage) -> usize {
+    storage
+        .notifications_after(NotificationView::History, None, 10)
+        .unwrap()
+        .len()
+}
+
+fn subagent(id: &str) -> klauvie_domain::RunningAgent {
+    klauvie_domain::RunningAgent {
+        id: klauvie_domain::AgentId::new(id).unwrap(),
+        kind: klauvie_domain::AgentKind::Subagent,
+        name: klauvie_domain::AgentName::new("Explore"),
+    }
+}
+
+/// Hook events carry no provider order. A session that ends with an agent open must not show it
+/// as running after the next start either.
+#[test]
+fn an_unsequenced_session_end_closes_open_agents_for_the_next_start_too() {
+    let (_temp, path, pipeline) = fixture();
+    let mut parked = event("synthetic-ending", EventKind::Stop, None);
+    let key = parked.session_key().unwrap();
+    parked.agents.background = Some(vec![subagent("agent-1")]);
+    submit(&pipeline, parked).unwrap();
+    submit(
+        &pipeline,
+        event("synthetic-ending", EventKind::SessionEnd, None),
+    )
+    .unwrap();
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(&path).unwrap();
+    let saved = storage.last_known_session(&key).unwrap().unwrap().session;
+    assert!(saved.agents.is_empty());
+    assert_eq!(saved.state, AgentState::Unknown);
+    drop(storage);
+
+    // The same session goes on after a resume.
+    let pipeline = start(&path);
+    let mut resumed = event("synthetic-ending", EventKind::Stop, None);
+    resumed.agents.background = Some(vec![subagent("agent-2")]);
+    submit(&pipeline, resumed).unwrap();
+    let busy = pipeline.session(&key).unwrap();
+    assert_eq!(busy.state, AgentState::ActivityObserved);
+    assert_eq!(busy.agents, [subagent("agent-2")]);
+}
+
+/// Claude's editor extension opens and closes a session of its own with every window, without a
+/// single prompt. Its end is the only event Klauvie gets, and an end alone is not a session. The
+/// same holds for a session the user deleted from the history and closes afterwards.
+#[test]
+fn the_end_of_an_unknown_session_stores_nothing() {
+    let (_temp, path, pipeline) = fixture();
+    let ghost = event("synthetic-never-used", EventKind::SessionEnd, None);
+    let key = ghost.session_key().unwrap();
+    submit(&pipeline, ghost).unwrap();
+    let used = event("synthetic-used", EventKind::Stop, None);
+    let used_key = used.session_key().unwrap();
+    submit(&pipeline, used).unwrap();
+    submit(
+        &pipeline,
+        event("synthetic-used", EventKind::SessionEnd, None),
+    )
+    .unwrap();
+    assert!(pipeline.session(&key).is_none());
+    let status = pipeline.shutdown().unwrap();
+    assert_eq!(status.last_error, None);
+
+    let storage = Storage::open(&path).unwrap();
+    assert!(storage.last_known_session(&key).unwrap().is_none());
+    assert!(storage.last_known_session(&used_key).unwrap().is_some());
+    drop(storage);
+    let raw = rusqlite::Connection::open(path.join("klauvie.db")).unwrap();
+    let events: i64 = raw
+        .query_row("SELECT count(*) FROM session_events", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(events, 2, "only the used session's events are kept");
+}
+
+#[test]
+fn a_stop_with_subagents_in_flight_is_silent_until_the_real_finish() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(EventKind::Stop, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(WORKING, 1, None)).unwrap();
+
+    // The main turn parks while a subagent still runs: no notice, so no popup, sound or R01.
+    let mut parked = turned(EventKind::Stop, 2, None);
+    parked.agents.background = Some(vec![subagent("agent-1")]);
+    assert_eq!(submit(&pipeline, parked), Ok(Ack::Durable));
+    let busy = pipeline.session(&key).unwrap();
+    assert_eq!(busy.state, AgentState::ActivityObserved);
+    assert_eq!(busy.agents, [subagent("agent-1")]);
+    assert!(pipeline.next_notification().is_none());
+
+    // The subagent's own stop is never a finish either.
+    let mut inner = turned(EventKind::Stop, 3, None);
+    inner.agents.within = Some(subagent("agent-1"));
+    submit(&pipeline, inner).unwrap();
+    assert!(pipeline.next_notification().is_none());
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ActivityObserved
+    );
+
+    // The agents survive a restart.
+    pipeline.shutdown().unwrap();
+    let pipeline = start(&path);
+    let mut parked_again = turned(EventKind::Stop, 4, None);
+    parked_again.agents.background = Some(vec![subagent("agent-2")]);
+    submit(&pipeline, parked_again).unwrap();
+    pipeline.shutdown().unwrap();
+    let storage = Storage::open(&path).unwrap();
+    let saved = storage.last_known_session(&key).unwrap().unwrap().session;
+    assert_eq!(saved.agents, [subagent("agent-2")]);
+    assert!(
+        storage
+            .notifications_after(NotificationView::Active, None, 20)
+            .unwrap()
+            .is_empty()
+    );
+    drop(storage);
+
+    // The main Stop that reports nothing in flight is the one verified finish.
+    let pipeline = start(&path);
+    let mut finished = turned(EventKind::Stop, 5, None);
+    finished.agents.background = Some(Vec::new());
+    submit(&pipeline, finished).unwrap();
+    let notice = pipeline.next_notification().unwrap();
+    assert_eq!(notice.kind, NotificationKind::ReadyToReview);
+    assert!(pipeline.session(&key).unwrap().agents.is_empty());
+}
+
+fn status(configuration: &str, session: &str, used: f64, resets: u64) -> Vec<u8> {
+    let mut report = klauvie_adapters::parse_status_line(
+        format!(
+            r#"{{"session_id":"{session}","session_name":"Fix the parser","rate_limits":{{
+                "five_hour":{{"used_percentage":{used},"resets_at":{resets}}}}}}}"#
+        )
+        .as_bytes(),
+    )
+    .unwrap();
+    report.configuration = configuration_from_argument(configuration);
+    klauvie_adapters::encode_status(&report).unwrap()
+}
+
+#[test]
+fn a_status_report_reaches_storage_only_for_an_approved_claude_configuration() {
+    use klauvie_domain::{UsageLevel, UsageNotice};
+
+    let (_temp, path, writer) = fixture();
+    submit(&writer, event("s", EventKind::Stop, Some(1))).unwrap();
+    let id = "a".repeat(64);
+    let approve = |provider, id: &str| {
+        let configuration = configuration_from_argument(id).unwrap();
+        PanelTrust::approve(provider, configuration, vec![PanelCapability::Stop], true).unwrap()
+    };
+    let other = "b".repeat(64);
+    let receiver = PersistentEventReceiver::new(
+        writer,
+        vec![
+            approve(Provider::Claude, &id),
+            approve(Provider::Codex, &other),
+        ],
+    );
+    let runtime = Builder::new_current_thread().build().unwrap();
+    let now = UNIX_EPOCH + Duration::from_secs(1_800_000_000);
+    let send = |body: &[u8], at| {
+        runtime
+            .block_on(receiver.accept_authenticated(body, at))
+            .unwrap()
+            .0
+    };
+    let resets = 1_800_003_600;
+    // Unknown, belonging to another provider, or not naming a configuration at all.
+    for wrong in [&"c".repeat(64), &other, &String::new()] {
+        assert_eq!(send(&status(wrong, "s", 91.0, resets), now), Ack::Rejected);
+    }
+    let revision = |expected: u32| {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let storage = Storage::open(&path).unwrap();
+            let usage = storage.usage().unwrap();
+            let share = usage.first().map_or(0, |account| {
+                u32::from(account.windows[0].window.used.hundredths())
+            });
+            if share == expected {
+                return usage;
+            }
+            assert!(Instant::now() < deadline, "{share} is not {expected}");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    assert!(revision(0).is_empty());
+    assert_eq!(send(&status(&id, "s", 91.0, resets), now), Ack::Queued);
+    let usage = revision(9_100);
+    assert_eq!(usage[0].account.as_str(), id);
+    let coordinator = receiver.coordinator();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let notice = loop {
+        if let Some(notice) = coordinator.next_usage_notice() {
+            break notice;
+        }
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    };
+    assert_eq!(notice.notice, UsageNotice::Reached(UsageLevel::Ninety));
+    // An older copy from another session changes nothing; a later value does, without a new notice.
+    assert_eq!(send(&status(&id, "t", 80.0, resets), now), Ack::Queued);
+    assert_eq!(send(&status(&id, "s", 92.0, resets), now), Ack::Queued);
+    revision(9_200);
+    // Neither report touched a session, an event or a notification.
+    let mut coordinator = receiver.into_coordinator();
+    assert_eq!(coordinator.status().last_committed_receipt, Some(1));
+    assert!(coordinator.next_usage_notice().is_none());
+    coordinator.shutdown().unwrap();
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(storage.events_after(None, None, 10).unwrap().len(), 1);
+    drop(storage);
+
+    // After a restart the stored level is not announced again.
+    coordinator = start(&path);
+    let receiver = PersistentEventReceiver::new(coordinator, vec![approve(Provider::Claude, &id)]);
+    let ack = runtime.block_on(receiver.accept_authenticated(&status(&id, "s", 93.0, resets), now));
+    assert_eq!(ack.unwrap().0, Ack::Queued);
+    revision(9_300);
+    assert!(receiver.coordinator().next_usage_notice().is_none());
+}
+
+#[test]
+fn every_title_of_one_reading_is_stored_and_unknown_sessions_are_skipped() {
+    let (_temp, path, pipeline) = fixture();
+    let key = |number: usize| SessionKey {
+        provider: Provider::Claude,
+        session_id: SessionId::new(&format!("s{number}")).unwrap(),
+    };
+    for number in 0..24 {
+        let input = event(
+            &format!("s{number}"),
+            EventKind::Stop,
+            Some(number as u64 + 1),
+        );
+        submit(&pipeline, input).unwrap();
+    }
+    let title = |number: usize| SessionTitle::new(&format!("Title {number}")).unwrap();
+    // The first one was never seen. It must not cost the others their title.
+    let titles = std::iter::once(99)
+        .chain(0..24)
+        .map(|number| (key(number), title(number)))
+        .collect();
+    pipeline
+        .submit_report(ProviderReport {
+            titles,
+            usage: None,
+        })
+        .unwrap();
+    let stored = |number| {
+        let storage = Storage::open(&path).unwrap();
+        let session = storage.last_known_session(&key(number)).unwrap();
+        session.and_then(|session| session.label.title)
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stored(0).is_none() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    // One transaction: once the first is there, all of them are.
+    for number in 0..24 {
+        assert_eq!(stored(number), Some(title(number)));
+    }
+    assert_eq!(stored(99), None);
 }

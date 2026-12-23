@@ -1,0 +1,31 @@
+{
+  "clip": "A06_Sleep_In",
+  "frames": 60,
+  "fps": 30,
+  "duration_s": 1.967,
+  "loop": false,
+  "kind": "entry",
+  "start_pose": "REST",
+  "end_pose": "SLEEP",
+  "root_motion_m": {
+    "start": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "end": [
+      0.0,
+      0.0,
+      -0.01
+    ]
+  },
+  "interrupt": "safe at any frame: fade to REST (or to the next clip) over 0.2-0.3 s; critical notifications may cut idles at once",
+  "cues": [
+    {
+      "frame": 42,
+      "time_s": 1.367,
+      "cue": "sigh"
+    }
+  ],
+  "audio": "none (timing markers only)"
+}

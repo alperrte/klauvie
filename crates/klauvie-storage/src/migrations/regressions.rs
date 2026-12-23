@@ -219,14 +219,20 @@ fn v2_to_v3_rolls_back_after_full_and_read_only_errors() {
 
 #[test]
 fn unsupported_or_damaged_latest_schema_is_left_intact() {
+    let future = format!("PRAGMA user_version = {};", SCHEMA_VERSION + 1);
     for sql in [
-        "PRAGMA user_version = 7;",
+        future.as_str(),
         "DELETE FROM schema_migrations WHERE version = 2;",
         "PRAGMA application_id = 1;",
         "DROP INDEX events_history_provider;",
         "DROP TABLE panel_trust;",
         "DROP TABLE session_attention_turns;",
         "DROP TABLE notification_question_options;",
+        "DROP TABLE session_agents;",
+        "DROP TABLE session_labels;",
+        "DROP TABLE usage_notices;",
+        "DROP TABLE session_titles;",
+        "DROP TABLE usage_sources;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -234,7 +240,9 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         let before = fs::read(&path).unwrap();
         let result = Storage::open(path.parent().unwrap());
         if sql.contains("user_version") {
-            assert!(matches!(result, Err(StorageError::UnsupportedSchema(7))));
+            assert!(
+                matches!(result, Err(StorageError::UnsupportedSchema(v)) if v == SCHEMA_VERSION + 1)
+            );
         } else {
             assert!(matches!(result, Err(StorageError::InvalidSchema)));
         }
@@ -352,7 +360,10 @@ fn v5_to_v6_upgrade_keeps_data_and_adds_empty_content_tables() {
     old.execute_batch(PENDING).unwrap();
     drop(old);
     let store = Storage::open(path.parent().unwrap()).unwrap();
-    assert_eq!(validate(&store.connection, MIGRATIONS).unwrap(), 6);
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
     for table in [
         "notification_content",
         "notification_questions",
@@ -525,5 +536,310 @@ fn abrupt_exit_rolls_back_before_commit_and_recovers_all_artifacts_after_commit(
             assert_eq!(count(&store.connection, table), expected);
         }
         zero_foreign_key_errors(&store.connection);
+    }
+}
+
+#[test]
+fn v6_to_v7_upgrade_keeps_data_and_adds_an_empty_agent_table() {
+    let (_root, path, old) = fixture(6);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    assert_eq!(count(&store.connection, "session_agents"), 0);
+    for (table, expected) in [("sessions", 2), ("session_events", 3), ("notifications", 2)] {
+        assert_eq!(count(&store.connection, table), expected);
+    }
+    // Sessions saved before the upgrade have no running agents.
+    let saved = store
+        .last_known_session(&key(Provider::Claude, "shared-fixture"))
+        .unwrap()
+        .unwrap();
+    assert!(saved.session.agents.is_empty());
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 6);
+    assert!(backup.prepare("SELECT 1 FROM session_agents").is_err());
+}
+
+#[test]
+fn session_agents_are_bounded_and_deleted_with_their_session() {
+    let (_root, _path, connection) = fixture(7);
+    connection.execute_batch(BASE).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO session_agents VALUES (1, 'shared-fixture', 0, 'a1', 1, 'Explore');",
+        )
+        .unwrap();
+    for invalid in [
+        "INSERT INTO session_agents VALUES (1, 'shared-fixture', 8, 'a2', 1, NULL)".to_owned(),
+        "INSERT INTO session_agents VALUES (1, 'shared-fixture', 1, 'a1', 1, NULL)".to_owned(),
+        "INSERT INTO session_agents VALUES (1, 'shared-fixture', 1, 'a3', 5, NULL)".to_owned(),
+        format!(
+            "INSERT INTO session_agents VALUES (1, 'shared-fixture', 1, '{}', 1, NULL)",
+            "x".repeat(129)
+        ),
+        "INSERT INTO session_agents VALUES (1, 'missing', 0, 'a1', 1, NULL)".to_owned(),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute(
+            "DELETE FROM sessions WHERE provider = 1 AND provider_session_id = 'shared-fixture'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_agents"), 0);
+}
+
+#[test]
+fn v7_to_v8_upgrade_numbers_existing_sessions_per_project_in_first_seen_order() {
+    let (_root, path, old) = fixture(7);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(
+        r"INSERT INTO sessions(provider, provider_session_id, workspace_id, state, lifecycle, last_seen_utc)
+          VALUES (1, 'app-first', 'C:/Work/App/', 1, 0, 10002),
+                 (2, 'app-second', 'c:\work\app', 1, 0, 10003),
+                 (1, 'namesake', 'D:\Clients\App', 1, 0, 10004),
+                 (1, 'nowhere', NULL, 0, 0, 10005);",
+    )
+    .unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    let label = |provider, id: &str| {
+        store
+            .last_known_session(&key(provider, id))
+            .unwrap()
+            .unwrap()
+            .label
+    };
+    assert_eq!(label(Provider::Claude, "shared-fixture").ordinal, Some(1));
+    assert_eq!(label(Provider::Codex, "shared-fixture").ordinal, Some(2));
+    // One folder written two ways is one project; a folder with the same last name is another.
+    assert_eq!(label(Provider::Claude, "app-first").ordinal, Some(1));
+    assert_eq!(label(Provider::Codex, "app-second").ordinal, Some(2));
+    assert_eq!(label(Provider::Claude, "namesake").ordinal, Some(1));
+    assert_eq!(label(Provider::Claude, "nowhere").ordinal, Some(1));
+    assert!(label(Provider::Claude, "app-first").name.is_none());
+    // The SQL backfill and the Rust key agree, so a later save does not renumber anything.
+    let stored: String = store
+        .connection
+        .query_row(
+            "SELECT project_key FROM session_labels WHERE provider_session_id = 'app-first'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let workspace = klauvie_domain::WorkspaceId::new("C:/Work/App/").unwrap();
+    assert_eq!(stored, klauvie_domain::project_key(&workspace));
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 7);
+    assert!(backup.prepare("SELECT 1 FROM session_labels").is_err());
+}
+
+#[test]
+fn session_labels_are_bounded_and_deleted_with_their_session() {
+    let (_root, _path, connection) = fixture(8);
+    connection.execute_batch(BASE).unwrap();
+    connection
+        .execute_batch(
+            "INSERT INTO session_labels VALUES (1, 'shared-fixture', 'k', 1, 'Refactor', NULL);",
+        )
+        .unwrap();
+    for invalid in [
+        "INSERT INTO session_labels VALUES (2, 'shared-fixture', 'k', 0, NULL, NULL)".to_owned(),
+        "INSERT INTO session_labels VALUES (1, 'shared-fixture', 'k', 2, NULL, NULL)".to_owned(),
+        "INSERT INTO session_labels VALUES (2, 'shared-fixture', 'k', 2, '', NULL)".to_owned(),
+        format!(
+            "INSERT INTO session_labels VALUES (2, 'shared-fixture', 'k', 2, '{}', NULL)",
+            "ş".repeat(65)
+        ),
+        "INSERT INTO session_labels VALUES (1, 'missing', 'k', 1, NULL, NULL)".to_owned(),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute(
+            "DELETE FROM sessions WHERE provider = 1 AND provider_session_id = 'shared-fixture'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_labels"), 0);
+}
+
+#[test]
+fn v8_to_v9_upgrade_adds_limits_and_titles_without_touching_sessions() {
+    let (_root, path, old) = fixture(8);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(
+        "INSERT INTO session_labels VALUES (1, 'shared-fixture', 'k', 1, 'Refactor', NULL);",
+    )
+    .unwrap();
+    drop(old);
+    let mut store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    assert!(store.usage().unwrap().is_empty(), "no invented values");
+    assert!(store.usage_notices_enabled().unwrap());
+    let session = key(Provider::Claude, "shared-fixture");
+    let title = klauvie_domain::SessionTitle::new("Fix the login").unwrap();
+    let set = |store: &mut Storage, key: &klauvie_domain::SessionKey, title| {
+        store
+            .transaction(|tx| tx.set_session_title(key, title))
+            .unwrap()
+    };
+    assert!(set(&mut store, &session, Some(&title)));
+    assert!(!set(&mut store, &session, Some(&title)), "nothing changed");
+    assert!(!set(
+        &mut store,
+        &key(Provider::Claude, "missing"),
+        Some(&title)
+    ));
+    let label = store.last_known_session(&session).unwrap().unwrap().label;
+    assert_eq!(label.name.unwrap().as_str(), "Refactor");
+    assert_eq!(label.title.as_ref(), Some(&title));
+    assert!(set(&mut store, &session, None));
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 8);
+    assert!(backup.prepare("SELECT 1 FROM usage_windows").is_err());
+}
+
+#[test]
+fn v9_to_v10_upgrade_removes_only_sessions_that_never_did_anything() {
+    let (_root, path, old) = fixture(9);
+    old.execute_batch(BASE).unwrap();
+    // One row per session: its only stored event is an end, unless noted otherwise.
+    for (id, state, changed) in [
+        ("ghost", 0, "NULL"),
+        ("finished", 3, "10002"), // Its earlier events were removed by retention.
+        ("stopped", 0, "10002"),  // Was working when it ended.
+        ("named", 0, "NULL"),
+        ("titled", 0, "NULL"),
+        ("sequenced", 0, "NULL"),
+        ("used", 0, "NULL"),
+    ] {
+        old.execute_batch(&format!(
+            "INSERT INTO sessions(provider, provider_session_id, state, lifecycle, last_seen_utc, state_changed_utc)
+             VALUES (1, '{id}', {state}, 0, 10005, {changed});
+             INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc)
+             VALUES (1, '{id}', 5, 0, 10005);
+             INSERT INTO session_labels VALUES (1, '{id}', 'k', 1, NULL, NULL);"
+        ))
+        .unwrap();
+    }
+    old.execute_batch(
+        "INSERT INTO session_events(provider, provider_session_id, kind, evidence, received_utc)
+         VALUES (1, 'used', 1, 0, 10004);
+         INSERT INTO session_sequence_watermarks VALUES (1, 'sequenced', 7);
+         INSERT INTO session_titles VALUES (1, 'titled', 'Fix the login');
+         UPDATE session_labels SET name = 'Mine' WHERE provider_session_id = 'named';
+         INSERT INTO sessions(provider, provider_session_id, state, lifecycle, last_seen_utc)
+         VALUES (1, 'no-events-left', 0, 0, 10005);",
+    )
+    .unwrap();
+    let before = count(&old, "sessions");
+    let events = count(&old, "session_events");
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    let gone = store
+        .last_known_session(&key(Provider::Claude, "ghost"))
+        .unwrap();
+    assert!(gone.is_none());
+    assert_eq!(count(&store.connection, "sessions"), before - 1);
+    assert_eq!(count(&store.connection, "session_events"), events - 1);
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 9);
+    assert_eq!(count(&backup, "sessions"), before);
+}
+
+#[test]
+fn v11_to_v12_upgrade_keeps_every_session_and_marks_none_as_stopped() {
+    let (_root, path, old) = fixture(11);
+    old.execute_batch(BASE).unwrap();
+    let before = count(&old, "sessions");
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    assert_eq!(count(&store.connection, "sessions"), before);
+    assert_eq!(count(&store.connection, "session_stops"), 0);
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 11);
+}
+
+#[test]
+fn limits_and_titles_are_bounded_by_the_schema() {
+    let (_root, _path, connection) = fixture(9);
+    connection.execute_batch(BASE).unwrap();
+    let account = "a".repeat(64);
+    connection
+        .execute_batch(&format!(
+            "INSERT INTO usage_accounts VALUES (1, '{account}', 1, 0);
+             INSERT INTO usage_windows VALUES (1, '{account}', 300, 10000, NULL, 0);
+             INSERT INTO usage_notices VALUES (1, 1, '{account}', 300, 90, NULL, 0);
+             INSERT INTO session_titles VALUES (1, 'shared-fixture', 'Fix');"
+        ))
+        .unwrap();
+    for invalid in [
+        "INSERT INTO usage_accounts VALUES (1, 'someone@example.com', 2, 0)".to_owned(),
+        format!("INSERT INTO usage_accounts VALUES (3, '{account}', 2, 0)"),
+        format!("INSERT INTO usage_windows VALUES (1, '{account}', 0, 1, NULL, 0)"),
+        format!("INSERT INTO usage_windows VALUES (1, '{account}', 60, 10001, NULL, 0)"),
+        format!("INSERT INTO usage_windows VALUES (2, '{account}', 60, 1, NULL, 0)"),
+        format!("INSERT INTO usage_notices VALUES (2, 1, '{account}', 300, 80, NULL, 0)"),
+        "INSERT INTO usage_settings VALUES (2, 1)".to_owned(),
+        "INSERT INTO session_titles VALUES (1, 'missing', 'x')".to_owned(),
+        format!(
+            "INSERT INTO session_titles VALUES (2, 'shared-fixture', '{}')",
+            "x".repeat(65)
+        ),
+    ] {
+        assert!(connection.execute(&invalid, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute_batch("DELETE FROM usage_accounts; DELETE FROM sessions WHERE provider = 1;")
+        .unwrap();
+    for table in ["usage_windows", "usage_notices", "session_titles"] {
+        assert_eq!(count(&connection, table), 0, "{table}");
+    }
+}
+
+#[test]
+fn asking_the_claude_account_stays_off_until_the_user_turns_it_on() {
+    let (_root, path, old) = fixture(10);
+    drop(old);
+    let mut store = Storage::open(path.parent().unwrap()).unwrap();
+    assert!(!store.reads_claude_account().unwrap());
+    store
+        .transaction(|tx| tx.set_reads_claude_account(true))
+        .unwrap();
+    drop(store);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert!(store.reads_claude_account().unwrap());
+    for invalid in [
+        "INSERT INTO usage_sources VALUES (2, 0)",
+        "UPDATE usage_sources SET claude_account = 2",
+    ] {
+        assert!(store.connection.execute(invalid, []).is_err(), "{invalid}");
     }
 }

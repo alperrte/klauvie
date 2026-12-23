@@ -1,10 +1,9 @@
 import { useEffect, useId, useState } from 'react';
 
-import { vieHeroSrc } from '../../assets/provisional';
 import type { DashboardView, NotificationItem, SessionView } from '../../api/types';
 import { useI18n } from '../../i18n';
 import { contentPreview, contentTense, moreQuestions } from '../../lib/content';
-import { paperToneFor } from '../../lib/paper';
+import { usePaperTone } from '../../lib/paperTones';
 import { useMediaQuery } from '../../lib/useMediaQuery';
 import {
   deskNotes,
@@ -18,6 +17,8 @@ import {
 } from '../../lib/sessions';
 import { cn } from '../../lib/cn';
 import { PROVIDER_NAME, PaperNote, type PaperNoteProps } from '../ui';
+import { DeskVie } from '../../vie/DeskVie';
+import { useVieSettings } from '../../vie/settings';
 import { NoteContent } from './NoteContent';
 import type { OpenSession } from './types';
 
@@ -57,11 +58,23 @@ function Summary({ waiting, review }: { waiting: number; review: number }) {
   );
 }
 
-/** Width of `.note-preview`, so a preview that would leave the window can end at the note's edge. */
+/** Width of `.note-preview`, so a preview that would leave its room can move left to fit. */
 const PREVIEW_WIDTH = 300;
 
-function endsOutsideWindow(left: number): boolean {
-  return left + PREVIEW_WIDTH > window.innerWidth - 12;
+/**
+ * How far (px, zero or less) a preview under a note starting at `left` moves left so it ends 12px
+ * before its room: the window's edge, or an open drawer's left edge, since a drawer paints above
+ * the desk (it overlays the desk in a narrow window). It never starts closer than 16px to the
+ * window's left edge.
+ */
+function previewShift(left: number): number {
+  let right = window.innerWidth;
+  for (const drawer of document.querySelectorAll('aside.drawer')) {
+    const edge = drawer.getBoundingClientRect().left;
+    if (edge > left) right = Math.min(right, edge);
+  }
+  const overflow = left + PREVIEW_WIDTH - (right - 12);
+  return overflow > 0 ? -Math.min(overflow, Math.max(0, left - 16)) : 0;
 }
 
 function isKeyboardFocus(target: HTMLElement): boolean {
@@ -94,16 +107,16 @@ interface DeskNoteProps {
 function DeskNote({ note, session, onOpen, ...text }: DeskNoteProps) {
   const previewId = useId();
   const [visible, setVisible] = useState(false);
-  const [alignEnd, setAlignEnd] = useState(false);
+  const [shift, setShift] = useState(0);
   /** Left edge of the note while the pointer rests on it, `null` otherwise. */
   const [pointerAt, setPointerAt] = useState<number | null>(null);
   const content = note.content;
-  const tone = paperToneFor(note.receipt);
+  const tone = usePaperTone()(note.receipt);
 
   useEffect(() => {
     if (pointerAt === null) return;
     const timer = window.setTimeout(() => {
-      setAlignEnd(endsOutsideWindow(pointerAt));
+      setShift(previewShift(pointerAt));
       setVisible(true);
     }, PREVIEW_DELAY_MS);
     return () => window.clearTimeout(timer);
@@ -154,7 +167,7 @@ function DeskNote({ note, session, onOpen, ...text }: DeskNoteProps) {
         onFocus: (event) => {
           // Only keyboard focus opens it: a click focuses the button and opens the drawer instead.
           if (isKeyboardFocus(event.target)) {
-            setAlignEnd(endsOutsideWindow(event.currentTarget.getBoundingClientRect().left));
+            setShift(previewShift(event.currentTarget.getBoundingClientRect().left));
             setVisible(true);
           }
         },
@@ -187,7 +200,8 @@ function DeskNote({ note, session, onOpen, ...text }: DeskNoteProps) {
         <div
           id={previewId}
           role="tooltip"
-          className={cn('note-preview', `paper-${tone}`, alignEnd && 'note-preview-end')}
+          className={cn('note-preview', `paper-${tone}`)}
+          style={shift ? { left: shift } : undefined}
           onPointerEnter={keepOpen}
           onPointerLeave={hideSoon}
         >
@@ -199,8 +213,9 @@ function DeskNote({ note, session, onOpen, ...text }: DeskNoteProps) {
 }
 
 /**
- * Vie's desk (D.4, D.3 §5 Dengeli). Notes come from unread notifications: one per session, P1
- * first, at most three. Vie's sentence is voice only; every fact is also in the list below.
+ * Vie's desk (D.4, D.3 §5 Dengeli). Notes come from unread notifications, and from read P1 notes
+ * whose session still waits: one per session, P1 first, at most three, then "+N". Vie's sentence
+ * is voice only; every fact is also in the list below.
  */
 export function Desk({ view, sessions, now, onOpen }: DeskProps) {
   const i18n = useI18n();
@@ -210,12 +225,16 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
   // accessible name always contains exactly the visible text.
   const sentenceHidden = useMediaQuery('(max-width: 899.98px) and (max-height: 640px)');
   const desk = deskNotes(view.notifications, view.moreNotifications, sessions);
+  const { nickname } = useVieSettings();
+  const vie = (
+    <DeskVie notifications={view.notifications} sessions={[...sessions.values()]} now={now} />
+  );
 
   if (desk.notes.length === 0) {
     return (
       <section aria-labelledby={headingId} className="desk desk-empty">
-        <img src={vieHeroSrc} alt="" aria-hidden="true" className="desk-vie" />
-        <div className="desk-say">
+        {vie}
+        <div className="desk-say" data-vie-obstacle>
           <h2 id={headingId}>{t('desk.empty')}</h2>
         </div>
       </section>
@@ -224,12 +243,17 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
 
   return (
     <section aria-labelledby={headingId} className="desk">
-      <img src={vieHeroSrc} alt="" aria-hidden="true" className="desk-vie" />
-      <div className="desk-say">
-        <h2 id={headingId}>{t('desk.greeting')}</h2>
+      {vie}
+      <div className="desk-say" data-vie-obstacle>
+        <h2 id={headingId}>{t('desk.greeting', { nickname })}</h2>
         <Summary waiting={view.sections.waiting.total} review={view.sections.review.total} />
       </div>
-      <ul className="desk-notes" aria-label={t('desk.notes')}>
+      <ul
+        className="desk-notes"
+        aria-label={t('desk.notes')}
+        data-notes={desk.notes.length}
+        data-more={desk.rest > 0 ? '' : undefined}
+      >
         {desk.notes.map((note, index) => {
           const session = sessions.get(sessionKey(note));
           const title = projectTitle(i18n, session);

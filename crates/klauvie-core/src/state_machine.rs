@@ -1,8 +1,8 @@
 use std::{fmt, time::SystemTime};
 
 use klauvie_domain::{
-    ActivityObservation, AgentState, EventKind, NormalizedEvent, Session, SessionKey,
-    SessionLifecycle, SessionMetadata, TurnId,
+    ActivityObservation, AgentState, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent, Provider,
+    Session, SessionKey, SessionLifecycle, SessionMetadata, TurnId,
 };
 
 use crate::NotificationKind;
@@ -39,10 +39,15 @@ impl std::error::Error for SessionMismatch {}
 pub struct SessionStateMachine {
     session: Session,
     latest_sequence: Option<u64>,
-    /// The turn of the attention that set `NeedsAttention`. A `Stop` of the same turn is the only
-    /// evidence that resolves it. Not persisted: after a restart attention stays until a sequenced
-    /// event replaces it.
-    attention_turn: Option<TurnId>,
+    /// The turn that set `NeedsAttention` or `Stopped`. A `Stop` of the same turn resolves its
+    /// attention; a stopped turn can no longer ask or finish. A newer main turn ends either
+    /// state: see [`Self::is_other_turn`]. Storage keeps it, so the rules survive a restart.
+    state_turn: Option<TurnId>,
+}
+
+/// Whether a state belongs to one known turn.
+fn keeps_turn(state: AgentState) -> bool {
+    matches!(state, AgentState::NeedsAttention(_) | AgentState::Stopped)
 }
 
 impl SessionStateMachine {
@@ -56,9 +61,10 @@ impl SessionStateMachine {
                 last_activity: None,
                 last_seen_at: received_at,
                 state_changed_at: None,
+                agents: Vec::new(),
             },
             latest_sequence: None,
-            attention_turn: None,
+            state_turn: None,
         }
     }
 
@@ -66,26 +72,42 @@ impl SessionStateMachine {
         &self.session
     }
 
-    /// Rebuilds a machine from stored state. The attention turn only matters while the session
-    /// still needs attention; any other state drops it, so a stale value can never linger.
+    /// Rebuilds a machine from stored state. The turn only matters while the session needs
+    /// attention or is stopped; any other state drops it, so a stale value can never linger.
     pub fn restore(
         session: Session,
         latest_sequence: Option<u64>,
-        attention_turn: Option<TurnId>,
+        state_turn: Option<TurnId>,
     ) -> Self {
-        let attention_turn =
-            attention_turn.filter(|_| matches!(session.state, AgentState::NeedsAttention(_)));
+        let state_turn = state_turn.filter(|_| keeps_turn(session.state));
         Self {
             session,
             latest_sequence,
-            attention_turn,
+            state_turn,
         }
     }
 
-    /// The turn that raised the current attention, if known. Persisted so a `Stop` of the same
-    /// turn can still resolve it after the machine is rebuilt from storage.
-    pub fn attention_turn(&self) -> Option<&TurnId> {
-        self.attention_turn.as_ref()
+    /// The turn that raised the current attention or was stopped, if known. Persisted so later
+    /// events of the same turn are still recognised after the machine is rebuilt from storage.
+    pub fn state_turn(&self) -> Option<&TurnId> {
+        self.state_turn.as_ref()
+    }
+
+    /// Whether `event` came from the main turn that is known to have been stopped.
+    fn is_stopped_turn(&self, event: &NormalizedEvent) -> bool {
+        self.session.state == AgentState::Stopped
+            && event.agents.within.is_none()
+            && event.turn.is_some()
+            && event.turn == self.state_turn
+    }
+
+    /// Whether the main turn that sent `event` is known not to be the one that asked. An open
+    /// dialog blocks its main turn, and the provider waits for each hook, so another main turn
+    /// can only report after the dialog is gone. A turn missing on either side proves nothing,
+    /// and neither does a hook from within a subagent, which may outlive the turn that started it.
+    fn is_other_turn(&self, event: &NormalizedEvent) -> bool {
+        event.agents.within.is_none()
+            && matches!((&event.turn, &self.state_turn), (Some(new), Some(old)) if new != old)
     }
 
     pub fn latest_trusted_sequence(&self) -> Option<u64> {
@@ -138,8 +160,13 @@ impl SessionStateMachine {
         if let Some(configuration) = &event.metadata.configuration {
             self.session.metadata.configuration = Some(configuration.clone());
         }
-        if let Some(workspace) = &event.metadata.workspace {
-            self.session.metadata.workspace = Some(workspace.clone());
+        // The workspace is the first working directory the session reported. Hook `cwd` follows
+        // the agent (`cd`), so a later value is a subfolder move, not a different project, and
+        // letting it win made the project name flap. This is the single place where a more
+        // reliable, provider-verified project root could later be ranked above the first `cwd`;
+        // none is verified today (`CLAUDE_PROJECT_DIR` is the launch directory, Codex has none).
+        if self.session.metadata.workspace.is_none() {
+            self.session.metadata.workspace = event.metadata.workspace.clone();
         }
 
         if evidence != SignalEvidence::LiveVerified {
@@ -152,21 +179,71 @@ impl SessionStateMachine {
             return Ok((order, None));
         }
         let mut next = self.session.state;
+        let agents_before = self.session.agents.clone();
+        let mut new_wait = false;
         let notice = match event.kind {
+            // A hook that fired inside a subagent ends or advances that subagent only. Its stop
+            // is never the end of the main turn, and the last subagent stopping is not a finish.
+            EventKind::Stop if event.agents.within.is_some() => {
+                if let Some(within) = &event.agents.within {
+                    self.session.agents.retain(|agent| agent.id != within.id);
+                }
+                None
+            }
+            // The user stopped this turn, so a hook of it that arrives late is not a finish. The
+            // agents it reports in flight are still the truth about them.
+            EventKind::Stop if self.is_stopped_turn(event) => {
+                if let Some(background) = &event.agents.background {
+                    self.session.agents = background.clone();
+                }
+                None
+            }
             EventKind::Stop => {
                 // A turn can end only after its blocking dialog was resolved, so a `Stop` that names
-                // the attention's own turn resolves it. A `Stop` without a turn, or of another turn,
-                // proves nothing about an unsequenced attention.
-                let resolves_attention = event.turn.is_some() && event.turn == self.attention_turn;
-                if !matches!(next, AgentState::NeedsAttention(_))
+                // the attention's own turn resolves it. Another turn resolves it only when the
+                // provider also says that nothing is in flight: a background agent may be the one
+                // that asked. A `Stop` without a turn proves nothing about the attention.
+                let nothing_in_flight = event.agents.background.as_ref().is_some_and(Vec::is_empty);
+                let resolves_attention = (event.turn.is_some() && event.turn == self.state_turn)
+                    || (nothing_in_flight && self.is_other_turn(event));
+                let may_replace = !matches!(next, AgentState::NeedsAttention(_))
                     || order == EventOrder::InOrder
-                    || resolves_attention
-                {
-                    next = AgentState::ReadyToReview;
+                    || resolves_attention;
+                // The provider's in-flight list replaces the old one. Claude reports one when it
+                // can; without it the old list is dropped, as keeping it would show agents nobody
+                // vouches for any more. Codex never reports a list: its subagents are opened and
+                // closed only by their own `SubagentStart` and `SubagentStop`, so the ones still
+                // open stay, and the main turn pausing for them is not a finish.
+                match &event.agents.background {
+                    Some(background) => self.session.agents = background.clone(),
+                    None if event.provider == Provider::Codex => {}
+                    None => self.session.agents.clear(),
                 }
-                Some(NotificationKind::ReadyToReview)
+                if self.session.agents.is_empty() {
+                    if may_replace {
+                        next = AgentState::ReadyToReview;
+                    }
+                    Some(NotificationKind::ReadyToReview)
+                } else {
+                    // The main turn paused while agent work runs; the agents wake it again. This
+                    // is neither a finish nor a notification.
+                    if may_replace {
+                        next = AgentState::ActivityObserved;
+                    }
+                    None
+                }
             }
             EventKind::Activity(activity) => {
+                if let Some(within) = &event.agents.within
+                    && !self
+                        .session
+                        .agents
+                        .iter()
+                        .any(|agent| agent.id == within.id)
+                    && self.session.agents.len() < MAX_RUNNING_AGENTS
+                {
+                    self.session.agents.push(within.clone());
+                }
                 if self
                     .session
                     .last_activity
@@ -178,30 +255,74 @@ impl SessionStateMachine {
                     });
                 }
                 if next == AgentState::Unknown
+                    || (next == AgentState::Stopped && self.is_other_turn(event))
                     || (next == AgentState::ReadyToReview && order == EventOrder::InOrder)
                 {
                     next = AgentState::ActivityObserved;
                 }
                 None
             }
+            // Its dialog closed together with the turn.
+            EventKind::Attention(_) if self.is_stopped_turn(event) => None,
             EventKind::Attention(kind) => {
-                if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
+                // Attention of another main turn replaces one its interrupted turn left behind.
+                let replaces = self.is_other_turn(event);
+                if !matches!(next, AgentState::NeedsAttention(_))
+                    || order == EventOrder::InOrder
+                    || replaces
+                {
+                    new_wait = replaces;
                     next = AgentState::NeedsAttention(kind);
-                    self.attention_turn = event.turn.clone();
+                    self.state_turn = event.turn.clone();
                 }
                 Some(NotificationKind::NeedsAttention(kind))
             }
+            // Interrupting one agent says nothing about the main turn.
+            EventKind::Interrupted if event.agents.within.is_some() => None,
+            // The user, a denied permission or a rewind ended the main turn. Nothing finished, so
+            // nothing notifies. Like a `Stop`, it resolves the attention of its own turn, and of
+            // any turn when it names none: an interrupt closes the open dialog with the turn.
+            // Agents may outlive the turn, so they stay listed until they report their own end.
+            EventKind::Interrupted => {
+                let resolves_attention = event.turn.is_none() || event.turn == self.state_turn;
+                if !matches!(next, AgentState::NeedsAttention(_))
+                    || order == EventOrder::InOrder
+                    || resolves_attention
+                {
+                    next = AgentState::Stopped;
+                    if event.turn.is_some() {
+                        self.state_turn = event.turn.clone();
+                    }
+                }
+                None
+            }
             EventKind::SessionEnd if order == EventOrder::InOrder => {
                 self.session.lifecycle = SessionLifecycle::Ended;
+                self.session.agents.clear();
                 next = AgentState::Unknown;
+                None
+            }
+            // Hook events carry no provider order, and a closed session can be resumed under the
+            // same id, so an unsequenced end never closes the session for good. It does prove that
+            // no agent of it is still running and that nothing is being worked on: this is also
+            // what recovers a lost `SubagentStop`. An open dialog went away with the session, so
+            // it no longer waits either. A finished or stopped turn stays what it was.
+            EventKind::SessionEnd => {
+                self.session.agents.clear();
+                if matches!(
+                    next,
+                    AgentState::ActivityObserved | AgentState::NeedsAttention(_)
+                ) {
+                    next = AgentState::Unknown;
+                }
                 None
             }
             _ => None,
         };
-        if !matches!(next, AgentState::NeedsAttention(_)) {
-            self.attention_turn = None;
+        if !keeps_turn(next) {
+            self.state_turn = None;
         }
-        if next != self.session.state {
+        if new_wait || next != self.session.state || agents_before != self.session.agents {
             self.session.state = next;
             self.session.state_changed_at = Some(event.received_at);
         }

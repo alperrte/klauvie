@@ -1,7 +1,7 @@
 //! PanelTrust for the desktop: discovering configurations, live connection checks and the
 //! conversions to the UI contract. Approval and revocation go through `RuntimeHost` only;
 //! this crate never writes the trust table itself. Nothing here installs, repairs or changes
-//! a hook.
+//! a hook: that is `setup`, after its own question to the user.
 
 use std::{
     collections::HashMap,
@@ -13,15 +13,15 @@ use klauvie_domain::{ConfigurationId, Provider};
 use klauvie_integrations::{
     CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth,
     DiscoveryInput, HealthCheck, HealthReport, PanelCapability, PanelSurface, PanelTrustStatus,
-    PanelTrustValidity, RuntimeHost, Scope, UnixMillis, discover, probe_receiver,
-    production_allowed,
+    PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, StatusLineState, UnixMillis, discover,
+    probe_receiver, production_allowed,
 };
 
 use crate::{
     AppError, InputField, TrustProblem,
     dto::{
         CapabilityOptionView, CapabilityView, ConfigurationRef, ConnectionHealthView, Millis,
-        ProviderView, ScopeView, SurfaceView, TrustCandidateView, TrustRecordView,
+        ProviderView, ScopeView, StatusLineView, SurfaceView, TrustCandidateView, TrustRecordView,
         TrustValidityView, TrustView,
     },
     folder::local_directory,
@@ -37,12 +37,14 @@ const MAX_PROJECTS: usize = 32;
 /// The forwarder hooks call, installed next to the desktop executable.
 const FORWARDER: &str = "klauvie-hook.exe";
 
-const CAPABILITIES: [PanelCapability; 5] = [
+const CAPABILITIES: [PanelCapability; 7] = [
     PanelCapability::Stop,
     PanelCapability::ClaudeWrite,
     PanelCapability::ClaudePermissionRequest,
     PanelCapability::ClaudeAskUserQuestion,
     PanelCapability::CodexRequestUserInput,
+    PanelCapability::Subagents,
+    PanelCapability::Interrupt,
 ];
 
 struct Check {
@@ -112,12 +114,59 @@ impl TrustChecks {
         .then_some(report)
     }
 
+    /// Starts a silent check of every discovered configuration that has a valid stored
+    /// approval and no recent check, so a restart shows the connection again without the user
+    /// asking. Read-only like `start`; it approves nothing and never widens an approval.
+    /// A refused start (too many checks) leaves that configuration unchecked: the user can
+    /// still check it by hand.
+    pub fn verify_approved(&mut self, host: &RuntimeHost, discovered: &[Configuration]) -> usize {
+        let approved: Vec<Configuration> = discovered
+            .iter()
+            .filter(|config| {
+                self.checks
+                    .get(&(config.provider, config.wire_id()))
+                    .is_none_or(|check| check.started.elapsed() >= CHECK_VALIDITY)
+                    && approved(host.panel_trust_status(), config)
+            })
+            .cloned()
+            .collect();
+        approved
+            .into_iter()
+            .filter(|config| self.start(host, config.clone(), discovered).is_ok())
+            .count()
+    }
+
     pub fn forget(&mut self, provider: Provider, configuration_id: &str) {
         self.checks.remove(&(provider, configuration_id.to_owned()));
     }
 }
 
-fn forwarder() -> PathBuf {
+/// A valid stored approval of exactly this configuration.
+fn approved(statuses: &[PanelTrustStatus], config: &Configuration) -> bool {
+    statuses.iter().any(|status| {
+        status.provider == config.provider
+            && status.configuration.as_str() == config.wire_id()
+            && status.validity == PanelTrustValidity::Valid
+    })
+}
+
+/// Project folders of stored project approvals, so a restart finds them again before a
+/// session of that project is in view. The stored directory is the provider folder inside
+/// the project; its parent is the project.
+pub fn approved_projects(statuses: &[PanelTrustStatus]) -> Vec<String> {
+    statuses
+        .iter()
+        .filter(|status| status.scope == Some(Scope::Project))
+        .filter_map(|status| {
+            std::path::Path::new(&status.directory)
+                .parent()
+                .and_then(|root| root.to_str())
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+pub fn forwarder() -> PathBuf {
     std::env::current_exe()
         .map(|exe| exe.with_file_name(FORWARDER))
         .unwrap_or_else(|_| PathBuf::from(FORWARDER))
@@ -140,18 +189,23 @@ pub fn discover_configurations<'a>(
             }
         }
     }
-    let env_dir = |name| {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .filter(|path| path.is_absolute())
-    };
     discover(&DiscoveryInput {
-        home: env_dir("USERPROFILE").or_else(|| env_dir("HOME")),
+        home: user_home(),
         claude_config_dir: env_dir("CLAUDE_CONFIG_DIR"),
         codex_home: env_dir("CODEX_HOME"),
         explicit: Vec::new(),
         projects,
     })
+}
+
+fn env_dir(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+}
+
+pub fn user_home() -> Option<PathBuf> {
+    env_dir("USERPROFILE").or_else(|| env_dir("HOME"))
 }
 
 /// A configuration id from the UI: the 64-character lowercase hex `wire_id`.
@@ -194,12 +248,14 @@ pub fn view(
     statuses: &[PanelTrustStatus],
     discovered: &[Configuration],
     checks: &mut TrustChecks,
+    claude_limits: bool,
     load_failed: bool,
 ) -> Result<TrustView, AppError> {
     let records = statuses
         .iter()
         .map(record_view)
         .collect::<Result<Vec<_>, _>>()?;
+    let forwarder = forwarder();
     let candidates = discovered
         .iter()
         .map(|config| {
@@ -218,7 +274,11 @@ pub fn view(
                 }),
                 provider_review_may_be_required: report
                     .is_some_and(|report| report.provider_review_may_be_required),
+                receiver_authenticated: report
+                    .is_some_and(|report| report.receiver == ReceiverHealth::Authenticated),
+                time_limit_outdated: report.is_some_and(|report| report.time_limit_outdated),
                 capabilities: options(config.provider),
+                status_line: StatusLineState::read(config, &forwarder).map(status_line_view),
             }
         })
         .collect();
@@ -226,6 +286,7 @@ pub fn view(
         contract_version: CAPABILITY_CONTRACT_VERSION,
         records,
         candidates,
+        claude_limits,
         load_failed,
     })
 }
@@ -235,13 +296,20 @@ fn options(provider: Provider) -> Vec<CapabilityOptionView> {
     CAPABILITIES
         .into_iter()
         .filter(|capability| match capability {
-            PanelCapability::Stop => true,
+            PanelCapability::Stop | PanelCapability::Subagents | PanelCapability::Interrupt => true,
             PanelCapability::ClaudeWrite
             | PanelCapability::ClaudePermissionRequest
             | PanelCapability::ClaudeAskUserQuestion => provider == Provider::Claude,
             PanelCapability::CodexRequestUserInput => provider == Provider::Codex,
             // Never offered: the contract keeps Codex `PermissionRequest` closed.
             PanelCapability::CodexPermissionRequest => false,
+        })
+        // A capability the contract allows on no surface is not offered at all: it opens only
+        // with a new contract version, after a live test.
+        .filter(|capability| {
+            [PanelSurface::VsCodePanel, PanelSurface::Cli]
+                .into_iter()
+                .any(|surface| production_allowed(provider, surface, *capability))
         })
         .filter_map(|capability| {
             Some(CapabilityOptionView {
@@ -281,7 +349,7 @@ fn record_view(status: &PanelTrustStatus) -> Result<TrustRecordView, AppError> {
 /// The directory as the user knows it. Discovery stores canonical Windows paths, which carry
 /// the `\\?\` verbatim prefix; it is display noise, so a local path loses it and a share
 /// goes back to `\\server\share`. Text only: identity is the configuration id.
-fn shown_directory(directory: &str) -> String {
+pub fn shown_directory(directory: &str) -> String {
     if let Some(share) = directory.strip_prefix("\\\\?\\UNC\\") {
         return format!("\\\\{share}");
     }
@@ -299,6 +367,26 @@ fn health_view(health: ConnectionHealth) -> ConnectionHealthView {
         ConnectionHealth::NeedsRepair => ConnectionHealthView::NeedsRepair,
         ConnectionHealth::Unknown => ConnectionHealthView::Unknown,
         ConnectionHealth::Disconnected => ConnectionHealthView::Disconnected,
+    }
+}
+
+/// Whether any of these configurations sends Claude's plan limits to Klauvie.
+pub fn sends_limits(discovered: &[Configuration]) -> bool {
+    let forwarder = forwarder();
+    discovered.iter().any(|config| {
+        matches!(
+            StatusLineState::read(config, &forwarder),
+            Some(StatusLineState::Installed { .. } | StatusLineState::Outdated)
+        )
+    })
+}
+
+fn status_line_view(state: StatusLineState) -> StatusLineView {
+    match state {
+        StatusLineState::NotInstalled { .. } => StatusLineView::NotInstalled,
+        StatusLineState::Installed { .. } => StatusLineView::Installed,
+        StatusLineState::Outdated => StatusLineView::Outdated,
+        StatusLineState::Unreadable => StatusLineView::Unreadable,
     }
 }
 
@@ -330,6 +418,8 @@ pub fn capability(capability: CapabilityView) -> PanelCapability {
         CapabilityView::ClaudePermissionRequest => PanelCapability::ClaudePermissionRequest,
         CapabilityView::ClaudeAskUserQuestion => PanelCapability::ClaudeAskUserQuestion,
         CapabilityView::CodexRequestUserInput => PanelCapability::CodexRequestUserInput,
+        CapabilityView::Subagents => PanelCapability::Subagents,
+        CapabilityView::Interrupt => PanelCapability::Interrupt,
     }
 }
 
@@ -341,6 +431,8 @@ fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
         PanelCapability::ClaudePermissionRequest => CapabilityView::ClaudePermissionRequest,
         PanelCapability::ClaudeAskUserQuestion => CapabilityView::ClaudeAskUserQuestion,
         PanelCapability::CodexRequestUserInput => CapabilityView::CodexRequestUserInput,
+        PanelCapability::Subagents => CapabilityView::Subagents,
+        PanelCapability::Interrupt => CapabilityView::Interrupt,
         PanelCapability::CodexPermissionRequest => return None,
     })
 }
@@ -349,9 +441,9 @@ fn capability_view(capability: PanelCapability) -> Option<CapabilityView> {
 mod tests {
     use super::*;
 
-    /// Codex offers `Stop` and the question capability; `PermissionRequest` stays closed.
+    /// Codex offers everything but `PermissionRequest`, which stays closed.
     #[test]
-    fn codex_offers_stop_and_questions_but_never_permission_requests() {
+    fn codex_offers_every_signal_but_never_permission_requests() {
         let codex: Vec<_> = options(Provider::Codex)
             .into_iter()
             .map(|option| (option.capability, option.vs_code_panel, option.cli))
@@ -361,6 +453,8 @@ mod tests {
             [
                 (CapabilityView::Stop, true, false),
                 (CapabilityView::CodexRequestUserInput, true, false),
+                (CapabilityView::Subagents, true, false),
+                (CapabilityView::Interrupt, true, false),
             ]
         );
         let claude = options(Provider::Claude);
@@ -369,6 +463,66 @@ mod tests {
                 .iter()
                 .all(|option| option.capability != CapabilityView::CodexRequestUserInput)
         );
+    }
+
+    fn status(
+        scope: Option<Scope>,
+        directory: &str,
+        validity: PanelTrustValidity,
+    ) -> PanelTrustStatus {
+        PanelTrustStatus {
+            provider: Provider::Claude,
+            configuration: ConfigurationId::new(&"a".repeat(64)).unwrap(),
+            scope,
+            surface: Some(PanelSurface::VsCodePanel),
+            directory: directory.into(),
+            approved_at: std::time::SystemTime::UNIX_EPOCH,
+            contract_version: CAPABILITY_CONTRACT_VERSION,
+            validity,
+            selected: vec![PanelCapability::Stop],
+            active: vec![PanelCapability::Stop],
+            withdrawn_by_contract: Vec::new(),
+        }
+    }
+
+    /// A restart rediscovers approved project folders; user-scope approvals need no folder.
+    #[test]
+    fn approved_projects_are_the_parents_of_project_approvals_only() {
+        // Stored directories are paths of the computer Klauvie runs on.
+        let (project, directory) = if cfg!(windows) {
+            (r"C:\work\app", r"C:\work\app\.claude")
+        } else {
+            ("/work/app", "/work/app/.claude")
+        };
+        let statuses = [
+            status(Some(Scope::Project), directory, PanelTrustValidity::Valid),
+            status(
+                Some(Scope::User),
+                r"C:\Users\me\.claude",
+                PanelTrustValidity::Valid,
+            ),
+            status(None, r"C:\odd\.claude", PanelTrustValidity::Unreadable),
+        ];
+        assert_eq!(approved_projects(&statuses), [project]);
+    }
+
+    /// Only a valid approval of this exact configuration starts a silent re-check.
+    #[test]
+    fn silent_recheck_needs_a_valid_approval_of_the_same_configuration() {
+        let dir = std::env::temp_dir().join("klauvie-trust-approved");
+        std::fs::create_dir_all(&dir).unwrap();
+        let config = Configuration::from_directory(Provider::Claude, Scope::User, &dir).unwrap();
+        let mut valid = status(Some(Scope::User), "x", PanelTrustValidity::Valid);
+        valid.configuration = ConfigurationId::new(&config.wire_id()).unwrap();
+        assert!(approved(std::slice::from_ref(&valid), &config));
+        let mut stale = valid.clone();
+        stale.validity = PanelTrustValidity::NeedsReapproval;
+        assert!(!approved(&[stale], &config));
+        let other = status(Some(Scope::User), "x", PanelTrustValidity::Valid);
+        assert!(!approved(&[other], &config));
+        let mut codex = valid;
+        codex.provider = Provider::Codex;
+        assert!(!approved(&[codex], &config));
     }
 
     fn reference(id: &str) -> ConfigurationRef {
@@ -402,7 +556,9 @@ mod tests {
     #[test]
     fn options_follow_the_capability_contract() {
         let claude = options(Provider::Claude);
-        assert_eq!(claude.len(), 4);
+        assert_eq!(claude.len(), 6);
+        assert_eq!(claude[4].capability, CapabilityView::Subagents);
+        assert_eq!(claude[5].capability, CapabilityView::Interrupt);
         assert!(
             claude
                 .iter()
@@ -412,7 +568,12 @@ mod tests {
         let shown: Vec<_> = codex.iter().map(|option| option.capability).collect();
         assert_eq!(
             shown,
-            [CapabilityView::Stop, CapabilityView::CodexRequestUserInput]
+            [
+                CapabilityView::Stop,
+                CapabilityView::CodexRequestUserInput,
+                CapabilityView::Subagents,
+                CapabilityView::Interrupt
+            ]
         );
         assert!(
             codex

@@ -102,3 +102,36 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
 - `WriteTransaction::change_notifications` dört eylem yapar: `MarkRead`, `MarkUnread`, `Dismiss`, `Delete`. Hedef bir makbuz listesidir (en çok `MAX_BULK_RECEIPTS = 500`, tek işlem) ya da `through` ile sınırlı bir filtredir (her çağrı en çok `BULK_CHUNK = 500` satır, `more` döner).
 - **Silme kalıcıdır ve okundu/kapatıldı'dan bağımsızdır.** Satır `notifications` tablosundan silinir; migration 006'daki üç içerik tablosu `ON DELETE CASCADE` ile aynı işlemde temizlenir. Oturum anlık görüntüleri, ajan durumları, PanelTrust ve hook ayarları bu işlemlerin dışındadır.
 - Okundu ve kapatma yalnızca henüz o durumda olmayan satırları değiştirir ve zamanı korur. "Kapatmayı geri al" yoktur.
+
+
+## Migration 007 ve 008 (KL-014G.2)
+
+- **007 `session_agents`:** sağlayıcının bildirdiği devam eden alt ajanlar.
+  - Oturum başına en çok 8 kayıt (`position` 0–7).
+  - `agent_id` 1–128 bayttır; `kind` 1–4 aralığındadır (subagent, workflow, teammate, bulut oturumu). Ad isteğe bağlıdır ve en çok 64 bayttır.
+  - Bir oturumun her yeni raporu, o oturumun eski listesinin yerine geçer.
+  - Oturum silinince satırlar `ON DELETE CASCADE` ile silinir.
+- **008 `session_labels`:**
+  - Her oturum, proje anahtarı içinde kalıcı bir sıra numarası alır (`ordinal`).
+  - Kullanıcının verdiği ad isteğe bağlıdır ve en çok 64 karakterdir.
+  - `hidden_utc` "Oturumu temizle" ile gizlemeyi tutar. Gizlemede hiçbir şey silinmez; oturumun bir sonraki olayı onu yeniden gösterir.
+  - Proje anahtarı ilk çalışma klasöründen türetilir: `/` → `\`, sondaki ayırıcı atılır, küçük harfe çevrilir.
+  - Migration, mevcut oturumları proje başına satır sırasıyla numaralar. Yükseltme ve sınır regresyon testleri vardır.
+- **Unutma (`forget_sessions`):** bitmiş oturumları kalıcı siler. Bağlı bildirimler, içerikleri, ajanlar ve etiketler aynı işlemde cascade ile silinir. Açık oturumlar hiçbir zaman silinmez.
+- **Saklama süresi:** 7 ya da 30 gün olarak Ayarlar ekranından okunur (`ReadRetention`, salt okunur) ve yazılır (`set_retention`). Mevcut temizlik kuralı değişmedi.
+- **Bildirim merkezi Geçmiş sekmesi:** `ReadFilter::ReadOrDismissed` (`read_at_utc IS NOT NULL OR dismissed_at_utc IS NOT NULL`) ile okunur. Veri migration'ı gerekmedi; eski kapatılmış bildirimler Geçmiş'te görünür.
+
+## Migration 009, 010 ve 011 (KL-014G.3)
+
+- **009 plan limitleri ve sohbet başlıkları:**
+  - `usage_accounts` hesabı 64 haneli opak bir anahtarla (özet ya da yapılandırma kimliği) ve bir sıra numarasıyla tutar. E-posta, ad ve jeton saklanmaz.
+  - `usage_windows` hesap ve dönem başına son okunan değeri, sıfırlanma zamanını ve okunma zamanını tutar. Eksik sıfırlanma zamanı `NULL` kalır.
+  - `usage_notices` hangi eşiğin (75, 90, 100) ve hangi yenilenmenin duyurulduğunu tutar; aynı duyuru iki kez çıkmaz. `usage_settings` duyuru tercihidir.
+  - `session_titles` sağlayıcının sohbet başlığını tutar (1–64 karakter). Oturum silinince cascade ile silinir.
+- **010 oturumu olmayan bitişler:** yalnızca sırasız `SessionEnd` olayından oluşmuş, durumu ve etkinliği hiç olmamış oturumları siler. Kullanıcının adlandırdığı, sağlayıcı başlığı olan, başka bir olayı ya da güvenilir sırası bulunan oturumlar kalır. Koordinatör artık böyle kayıt oluşturmaz.
+- **011 Claude hesap sorgusu:** `usage_sources` tek satırdır ve kullanıcının Claude hesabına limit sorulmasına izin verip vermediğini tutar. Varsayılan kapalıdır.
+
+## Migration 012 (KL-014G.4)
+
+- **`session_stops`:** kullanıcının durdurduğu oturumları işaretler. `sessions.state` sütunu yeni bir değer almaz: durdurulan oturum 0 (bilinmiyor) olarak saklanır ve bu tablodaki satır onu "durduruldu" yapar. Eski satırlar bu yüzden anlamını korur. Durum değişince satır aynı işlemde silinir; oturum silinince cascade ile gider.
+- Durdurulan turun kimliği, varsa, `session_attention_turns` tablosunda tutulur. Böylece yeniden başlatmadan sonra da o turun geç gelen `Stop`u tanınır.

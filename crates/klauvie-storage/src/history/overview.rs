@@ -33,7 +33,7 @@ pub enum DashboardSection {
     /// Unfinished with a known state but not verified this run; NeedsAttention first, then
     /// the latest seen first.
     LastKnown,
-    /// Ended or Unknown; the latest seen first.
+    /// Ended, Unknown or Stopped; the latest seen first.
     Other,
 }
 
@@ -46,10 +46,12 @@ impl DashboardSection {
         Self::Other,
     ];
 
-    /// The rules apply in this order: Ended, Unknown, not live, then the state.
+    /// The rules apply in this order: Ended, Unknown or Stopped, not live, then the state.
     pub fn of(state: AgentState, lifecycle: SessionLifecycle, live: bool) -> Self {
         match (lifecycle, state, live) {
-            (SessionLifecycle::Ended, ..) | (_, AgentState::Unknown, _) => Self::Other,
+            (SessionLifecycle::Ended, ..) | (_, AgentState::Unknown | AgentState::Stopped, _) => {
+                Self::Other
+            }
             (_, _, false) => Self::LastKnown,
             (_, AgentState::NeedsAttention(_), true) => Self::Waiting,
             (_, AgentState::ReadyToReview, true) => Self::Review,
@@ -299,7 +301,7 @@ impl Storage {
 
 /// Resolves the live keys to session row IDs, bound as one JSON array of integers. The SQL
 /// text then stays the same for every live set, so its prepared statements are reused.
-fn live_ids(connection: &Connection, keys: &[SessionKey]) -> Result<Value> {
+pub(crate) fn live_ids(connection: &Connection, keys: &[SessionKey]) -> Result<Value> {
     let mut lookup = connection.prepare_cached(
         "SELECT id FROM sessions WHERE provider = ?1 AND provider_session_id = ?2",
     )?;
@@ -322,6 +324,11 @@ fn live_ids(connection: &Connection, keys: &[SessionKey]) -> Result<Value> {
 /// `live_ids` holds the row IDs of the live sessions. Its one parameter comes first.
 const WITH_LIVE: &str = "WITH live_ids(id) AS (SELECT value FROM json_each(?))";
 
+/// A session the user hid stays out of the dashboard until it is seen again after the hide.
+pub(crate) const VISIBLE: &str = "NOT EXISTS (SELECT 1 FROM session_labels AS l
+    WHERE l.provider = sessions.provider AND l.provider_session_id = sessions.provider_session_id
+      AND l.hidden_utc IS NOT NULL AND sessions.last_seen_utc <= l.hidden_utc)";
+
 /// The window of one section. Notification counts run only for the rows of the window.
 pub(super) fn section_sql(section: DashboardSection, provider: bool) -> String {
     let columns = sessions::COLUMNS;
@@ -338,7 +345,7 @@ pub(super) fn section_sql(section: DashboardSection, provider: bool) -> String {
                AND n.dismissed_at_utc IS NULL)
          FROM (
             SELECT {columns}, id IN (SELECT id FROM live_ids) AS live FROM sessions
-            WHERE {filter}{provider} ORDER BY {order} LIMIT ?
+            WHERE ({filter}) AND {VISIBLE}{provider} ORDER BY {order} LIMIT ?
          ) AS page ORDER BY {order}"
     )
 }
@@ -360,8 +367,10 @@ fn section_page(
     while let Some(row) = rows.next()? {
         // Columns: the session, then live, unread, active.
         let width = sessions::COLUMN_COUNT;
+        let mut record = sessions::decode(row)?;
+        sessions::attach(connection, &mut record)?;
         records.push(OverviewSession {
-            record: sessions::decode(row)?,
+            record,
             live: row.get(width)?,
             unread: row.get(width + 1)?,
             active: row.get(width + 2)?,
@@ -374,7 +383,7 @@ pub(super) fn session_counts_sql() -> String {
     format!(
         "{WITH_LIVE} SELECT provider, state, attention, lifecycle,
             id IN (SELECT id FROM live_ids) AS live, count(*)
-         FROM sessions GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"
+         FROM sessions WHERE {VISIBLE} GROUP BY 1, 2, 3, 4, 5 ORDER BY 1, 2, 3, 4, 5"
     )
 }
 

@@ -1,6 +1,7 @@
 // Health → header chip and system strip (DASHBOARD §9). Pure functions: the components only draw.
 import type { DashboardView, HealthView } from '../../api/types';
 import type { Translate } from '../../i18n';
+import { unreadTotal } from '../../lib/center';
 import { sectionTotal } from '../../lib/sessions';
 
 export type HealthTone = 'secondary' | 'error' | 'warning' | 'active';
@@ -117,7 +118,11 @@ export function stripItems(
       actions: ['integrations'],
     });
   }
-  const pending = view.pendingSummary?.count ?? 0;
+  // KL-014G.1 §11: the summary is taken once at startup and counted every notification that was
+  // not dismissed, read ones too, so its number drifted from the bell's. It still decides whether
+  // the line shows (once per run), but the number is the bell's: unread and not dismissed, from
+  // the same view. When nothing is unread any more the line has nothing to say and stays hidden.
+  const pending = view.pendingSummary ? unreadTotal(view.notificationCounts) : 0;
   if (pending > 0 && !pendingAcknowledged) {
     items.push({
       id: 'pending',

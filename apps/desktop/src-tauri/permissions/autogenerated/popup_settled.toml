@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-popup-settled"
+description = "Enables the popup_settled command without any pre-configured scope."
+commands.allow = ["popup_settled"]
+
+[[permission]]
+identifier = "deny-popup-settled"
+description = "Denies the popup_settled command without any pre-configured scope."
+commands.deny = ["popup_settled"]

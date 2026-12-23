@@ -22,7 +22,17 @@
     },
     "freshness": "liveVerified",
     "unreadNotifications": 1,
-    "activeNotifications": 1
+    "activeNotifications": 1,
+    "agents": [
+      {
+        "kind": "subagent",
+        "name": "Explore"
+      }
+    ],
+    "number": 2,
+    "name": "Ödeme akışı",
+    "title": null,
+    "projectKey": "c:\\work\\demo-repo"
   },
   "active": [
     {
