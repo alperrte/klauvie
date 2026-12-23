@@ -135,6 +135,8 @@ export const api = {
   usageLimits: () => call<UsageView>('usage_limits'),
   /** Turns the notices about plan limits on or off. The limits themselves stay visible. */
   setUsageNotices: (enabled: boolean) => call<null>('set_usage_notices', { enabled }),
+  /** Lets Klauvie ask the user's Claude account for its plan limits, or stops it. */
+  setClaudeLimits: (enabled: boolean) => call<TrustView>('set_claude_limits', { enabled }),
   acknowledgePendingSummary: () => call<null>('acknowledge_pending_summary'),
   retryRuntime: () => call<null>('retry_runtime'),
   openWorkspaceFolder: (session: SessionRef) => call<null>('open_workspace_folder', { session }),

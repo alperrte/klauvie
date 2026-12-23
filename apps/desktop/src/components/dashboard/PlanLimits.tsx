@@ -20,12 +20,12 @@ import { absolute, relative } from '../../lib/time';
 import { Button, PROVIDER_NAME, ProviderMark } from '../ui';
 
 /** Reasons the user can do something about on the integrations screen. */
-const FIXABLE: ReadonlySet<UsageGap> = new Set(['notConnected', 'notApproved', 'notInstalled']);
-
-function gapKey(usage: ProviderUsageView, gap: UsageGap) {
-  if (gap !== 'waiting') return `limits.gap.${gap}` as const;
-  return usage.provider === 'claude' ? 'limits.gap.waitingClaude' : 'limits.gap.waitingCodex';
-}
+const FIXABLE: ReadonlySet<UsageGap> = new Set([
+  'waitingTerminal',
+  'notConnected',
+  'notApproved',
+  'notInstalled',
+]);
 
 /**
  * A provider the user does not use (not approved, not found) and that has nothing to show stays
@@ -144,7 +144,7 @@ export function PlanLimits({ usage, provider, now, onIntegrations }: PlanLimitsP
               ))}
               {entry.gap !== null && (
                 <p className="limits-gap">
-                  {t(gapKey(entry, entry.gap))}
+                  {t(`limits.gap.${entry.gap}`, { provider: PROVIDER_NAME[entry.provider] })}
                   {FIXABLE.has(entry.gap) && (
                     <Button size="sm" variant="ghost" onClick={onIntegrations}>
                       {t('limits.openIntegrations')}

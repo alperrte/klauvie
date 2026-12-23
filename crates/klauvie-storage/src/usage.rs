@@ -76,9 +76,29 @@ impl Storage {
     pub fn usage_notices_enabled(&self) -> Result<bool> {
         notices_enabled(&self.connection)
     }
+
+    /// Whether the user let Klauvie ask their Claude account for its limits. Off at first.
+    pub fn reads_claude_account(&self) -> Result<bool> {
+        Ok(self.connection.query_row(
+            "SELECT claude_account FROM usage_sources WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )?)
+    }
 }
 
 impl WriteTransaction<'_> {
+    pub fn set_reads_claude_account(&self, enabled: bool) -> Result<()> {
+        if self.connection.execute(
+            "UPDATE usage_sources SET claude_account = ?1 WHERE id = 1",
+            [enabled],
+        )? != 1
+        {
+            return Err(StorageError::InvalidSchema);
+        }
+        Ok(())
+    }
+
     pub fn set_usage_notices(&self, enabled: bool) -> Result<()> {
         if self.connection.execute(
             "UPDATE usage_settings SET notices = ?1 WHERE id = 1",

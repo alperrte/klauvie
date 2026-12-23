@@ -18,6 +18,7 @@ import type {
   Scope,
   SetupKind,
   SetupPlanView,
+  StatusLine,
   Surface,
   TrustCandidateView,
   TrustRecordView,
@@ -295,32 +296,110 @@ function SetupDialog({
 }
 
 /**
- * Plan limits of Claude (KL-014G.3): Claude reports them only to its status line, and only in
- * the terminal. Offered for an approved configuration; removal stays possible without approval.
+ * Plan limits of Claude (KL-014G.3), from two sources. Asking the account covers every
+ * conversation and belongs to the user's own approved configuration. The status line reports
+ * from terminal sessions only; it stays available, and its removal needs no approval.
  */
 function PlanLimits({
   candidate,
   approved,
+  reading,
   disabled,
+  run,
   onSetup,
 }: {
   candidate: TrustCandidateView;
+  approved: boolean;
+  /** Whether Klauvie asks the Claude account. */
+  reading: boolean;
+  disabled: boolean;
+  run: Run;
+  onSetup: (kind: SetupKind) => void;
+}) {
+  const { t } = useI18n();
+  const [asking, setAsking] = useState(false);
+  const state = candidate.statusLine;
+  const installed = state === 'installed' || state === 'outdated';
+  const own = candidate.scope === 'user';
+  const account = own && (approved || reading);
+  // With the account as the source, the terminal adds nothing worth offering.
+  const terminal = installed || (approved && !(own && reading));
+  if (state === null || (!account && !terminal)) return null;
+  return (
+    <section className="intg-limits" aria-label={t('integrations.limits.title')}>
+      {account && (
+        <>
+          <p className="intg-note">
+            <b>{t('integrations.limits.title')}</b>{' '}
+            {t(reading ? 'integrations.limits.accountOn' : 'integrations.limits.accountOff')}
+          </p>
+          <div className="intg-acts">
+            {reading ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={disabled}
+                onClick={() => run(() => api.setClaudeLimits(false), 'toast.limitsOff')}
+              >
+                {t('integrations.limits.accountStop')}
+              </Button>
+            ) : (
+              <Button size="sm" disabled={disabled} onClick={() => setAsking(true)}>
+                {t('integrations.limits.accountStart')}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
+      {asking && (
+        <ConfirmDialog
+          title={t('integrations.limits.accountTitle')}
+          confirmLabel={t('integrations.limits.accountConfirm')}
+          busy={disabled}
+          onConfirm={() => {
+            setAsking(false);
+            run(() => api.setClaudeLimits(true), 'toast.limitsOn');
+          }}
+          onCancel={() => setAsking(false)}
+        >
+          <p>{t('integrations.limits.accountHow')}</p>
+          <p>{t('integrations.limits.accountWhen')}</p>
+          <p>{t('integrations.limits.accountExperimental')}</p>
+        </ConfirmDialog>
+      )}
+      {terminal && (
+        <TerminalLimits state={state} approved={approved} disabled={disabled} onSetup={onSetup} />
+      )}
+    </section>
+  );
+}
+
+function TerminalLimits({
+  state,
+  approved,
+  disabled,
+  onSetup,
+}: {
+  state: StatusLine;
   approved: boolean;
   disabled: boolean;
   onSetup: (kind: SetupKind) => void;
 }) {
   const { t } = useI18n();
-  const state = candidate.statusLine;
   const installed = state === 'installed' || state === 'outdated';
-  if (state === null || (!approved && !installed)) return null;
   return (
-    <section className="intg-limits" aria-label={t('integrations.limits.title')}>
+    <>
       <p className="intg-note">
-        <b>{t('integrations.limits.title')}</b> {t(`integrations.limits.${state}`)}
+        <b>{t('integrations.limits.terminal')}</b> {t(`integrations.limits.${state}`)}
       </p>
       <div className="intg-acts">
         {approved && (state === 'notInstalled' || state === 'outdated') && (
-          <Button size="sm" disabled={disabled} onClick={() => onSetup('installStatusLine')}>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={disabled}
+            onClick={() => onSetup('installStatusLine')}
+          >
             {t(state === 'outdated' ? 'integrations.limits.repair' : 'integrations.limits.install')}
           </Button>
         )}
@@ -335,18 +414,20 @@ function PlanLimits({
           </Button>
         )}
       </div>
-    </section>
+    </>
   );
 }
 
 /** Status line, actions, approval form and removal confirmation of one configuration. */
 function EntryBody({
   entry,
+  claudeLimits,
   busy,
   run,
   compact = false,
 }: {
   entry: Entry;
+  claudeLimits: boolean;
   busy: boolean;
   run: Run;
   compact?: boolean;
@@ -496,7 +577,9 @@ function EntryBody({
         <PlanLimits
           candidate={candidate}
           approved={record?.validity === 'valid'}
+          reading={claudeLimits}
           disabled={busy || planning}
+          run={run}
           onSetup={prepareSetup}
         />
       )}
@@ -597,7 +680,17 @@ function Advanced({ entry }: { entry: Entry }) {
   );
 }
 
-function OtherConfigurations({ others, busy, run }: { others: Entry[]; busy: boolean; run: Run }) {
+function OtherConfigurations({
+  others,
+  claudeLimits,
+  busy,
+  run,
+}: {
+  others: Entry[];
+  claudeLimits: boolean;
+  busy: boolean;
+  run: Run;
+}) {
   const { t } = useI18n();
   if (others.length === 0) return null;
   return (
@@ -615,7 +708,7 @@ function OtherConfigurations({ others, busy, run }: { others: Entry[]; busy: boo
               </p>
               <StatePill state={entry.state} />
             </div>
-            <EntryBody entry={entry} busy={busy} run={run} compact />
+            <EntryBody entry={entry} claudeLimits={claudeLimits} busy={busy} run={run} compact />
             <Advanced entry={entry} />
           </li>
         ))}
@@ -628,12 +721,14 @@ function ProviderCard({
   provider,
   main,
   others,
+  claudeLimits,
   busy,
   run,
 }: {
   provider: ProviderId;
   main: Entry | null;
   others: Entry[];
+  claudeLimits: boolean;
   busy: boolean;
   run: Run;
 }) {
@@ -658,8 +753,14 @@ function ProviderCard({
       </header>
       {main ? (
         <>
-          <EntryBody key={main.configurationId} entry={main} busy={busy} run={run} />
-          <OtherConfigurations others={others} busy={busy} run={run} />
+          <EntryBody
+            key={main.configurationId}
+            entry={main}
+            claudeLimits={claudeLimits}
+            busy={busy}
+            run={run}
+          />
+          <OtherConfigurations others={others} claudeLimits={claudeLimits} busy={busy} run={run} />
           <Advanced entry={main} />
         </>
       ) : (
@@ -727,7 +828,7 @@ export function Integrations({ state }: { state: TrustState }) {
       <ul className="intg-providers">
         {providerGroups(trust).map((group) => (
           <li key={group.provider}>
-            <ProviderCard {...group} busy={busy} run={run} />
+            <ProviderCard {...group} claudeLimits={trust.claudeLimits} busy={busy} run={run} />
           </li>
         ))}
       </ul>

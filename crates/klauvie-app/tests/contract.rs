@@ -276,6 +276,7 @@ fn trust_sample() -> TrustView {
     };
     TrustView {
         contract_version: 2,
+        claude_limits: true,
         records: vec![TrustRecordView {
             provider: ProviderView::Claude,
             configuration_id: CONFIGURATION_ID.into(),

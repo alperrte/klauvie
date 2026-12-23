@@ -342,7 +342,7 @@ export interface TrustCandidateView {
   statusLine: StatusLine | null;
 }
 
-/** Claude's status line, the source of plan limits for terminal sessions. */
+/** Claude's status line, a source of plan limits for terminal sessions only. */
 export type StatusLine = 'notInstalled' | 'installed' | 'outdated' | 'unreadable';
 
 export interface TrustView {
@@ -350,6 +350,8 @@ export interface TrustView {
   records: TrustRecordView[];
   candidates: TrustCandidateView[];
   loadFailed: boolean;
+  /** Whether Klauvie asks the user's Claude account for its plan limits; off until turned on. */
+  claudeLimits: boolean;
 }
 
 export interface TrustApproval {
@@ -481,7 +483,13 @@ export interface ProviderUsageView {
 }
 
 export type UsageGap =
-  'waiting' | 'notConnected' | 'notApproved' | 'notInstalled' | 'noPlan' | 'failed';
+  | 'waiting'
+  | 'waitingTerminal'
+  | 'notConnected'
+  | 'notApproved'
+  | 'notInstalled'
+  | 'noPlan'
+  | 'failed';
 
 /** An account has a number only, never a name or an address. */
 export interface AccountUsageView {

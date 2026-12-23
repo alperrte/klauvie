@@ -50,7 +50,9 @@ pub struct UsageWindowView {
 pub enum UsageGap {
     /// Everything is connected; the provider has not reported anything yet.
     Waiting,
-    /// Claude Code does not send its limits to Klauvie: the status line is not set up.
+    /// Only terminal conversations are connected, and none has reported anything yet.
+    WaitingTerminal,
+    /// Neither way to get Claude's limits is set up.
     NotConnected,
     /// The user has not approved this provider's connection.
     NotApproved,

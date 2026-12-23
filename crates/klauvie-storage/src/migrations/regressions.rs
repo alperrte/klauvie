@@ -232,6 +232,7 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         "DROP TABLE session_labels;",
         "DROP TABLE usage_notices;",
         "DROP TABLE session_titles;",
+        "DROP TABLE usage_sources;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -802,5 +803,25 @@ fn limits_and_titles_are_bounded_by_the_schema() {
         .unwrap();
     for table in ["usage_windows", "usage_notices", "session_titles"] {
         assert_eq!(count(&connection, table), 0, "{table}");
+    }
+}
+
+#[test]
+fn asking_the_claude_account_stays_off_until_the_user_turns_it_on() {
+    let (_root, path, old) = fixture(10);
+    drop(old);
+    let mut store = Storage::open(path.parent().unwrap()).unwrap();
+    assert!(!store.reads_claude_account().unwrap());
+    store
+        .transaction(|tx| tx.set_reads_claude_account(true))
+        .unwrap();
+    drop(store);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert!(store.reads_claude_account().unwrap());
+    for invalid in [
+        "INSERT INTO usage_sources VALUES (2, 0)",
+        "UPDATE usage_sources SET claude_account = 2",
+    ] {
+        assert!(store.connection.execute(invalid, []).is_err(), "{invalid}");
     }
 }

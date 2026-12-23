@@ -203,13 +203,13 @@ export const en = {
   'limits.ended': 'Period over, waiting for the new value',
   'limits.readAt': 'Read {when}',
   'limits.lastKnown': 'Last known, {when}',
-  'limits.gap.waitingClaude':
-    'No values yet. Claude Code reports them from terminal sessions only.',
-  'limits.gap.waitingCodex': 'No values yet. Klauvie reads them after Codex activity.',
-  'limits.gap.notConnected': "Claude Code isn't set up to send its limits to Klauvie yet.",
+  'limits.gap.waiting': 'No values yet. Klauvie reads them after {provider} activity.',
+  'limits.gap.waitingTerminal':
+    'No values yet. Klauvie only gets them from terminal sessions right now.',
+  'limits.gap.notConnected': "Klauvie isn't reading your {provider} limits yet.",
   'limits.gap.notApproved': "This connection isn't approved in Klauvie yet.",
-  'limits.gap.notInstalled': "The Codex program wasn't found on this computer.",
-  'limits.gap.noPlan': 'Codex is signed in with an account that has no plan limits.',
+  'limits.gap.notInstalled': "The {provider} program wasn't found on this computer.",
+  'limits.gap.noPlan': '{provider} is signed in with an account that has no plan limits.',
   'limits.gap.failed': "The last reading didn't work. Klauvie will try again after new activity.",
   'limits.openIntegrations': 'Open integrations',
   'limits.notice.warning': '{provider} limit is running low',
@@ -402,21 +402,36 @@ export const en = {
   'integrations.setup.approvals': 'The approvals you gave in Klauvie stay as they are.',
   'integrations.setup.confirm': 'Update file',
   'integrations.limits.title': 'Plan limits.',
+  'integrations.limits.accountOff':
+    'Klauvie can show how much of your Claude plan is left, whether you chat in VS Code or in the terminal.',
+  'integrations.limits.accountOn':
+    'Klauvie asks your Claude account how much is left while Claude is in use, at most every 5 minutes.',
+  'integrations.limits.accountStart': 'Read limits…',
+  'integrations.limits.accountStop': 'Stop reading limits',
+  'integrations.limits.accountTitle': 'Read Claude plan limits',
+  'integrations.limits.accountConfirm': 'Start reading',
+  'integrations.limits.accountHow':
+    "Klauvie briefly opens the Claude program you already have and asks it only for your limits. It sends no message to Claude and doesn't touch your chats. Claude's own program uses your sign-in; Klauvie never sees it.",
+  'integrations.limits.accountWhen':
+    'It asks once now, then only while Claude is in use, at most every 5 minutes. You can stop it here at any time.',
+  'integrations.limits.accountExperimental':
+    'Claude calls this query experimental. If it changes, limits may stop showing up until Klauvie is updated.',
+  'integrations.limits.terminal': 'From the terminal only.',
   'integrations.limits.notInstalled':
-    'Klauvie can show how much of your Claude plan is left. Claude reports this only in terminal sessions, so chats in the VS Code panel do not update it. Reading it uses no tokens.',
+    "Claude's status line can also report limits, but only in terminal sessions.",
   'integrations.limits.installed':
-    'Klauvie reads them from your Claude terminal sessions. Chats in the VS Code panel do not update them.',
+    'Klauvie gets limits from the status line of your Claude terminal sessions.',
   'integrations.limits.outdated':
     'Klauvie has moved since this was set up, so limits no longer arrive. Repair it to read them again.',
   'integrations.limits.unreadable':
     "Claude's status line setting was edited by hand or can't be read, so Klauvie leaves it alone.",
-  'integrations.limits.install': 'Read limits…',
-  'integrations.limits.repair': 'Repair limits…',
-  'integrations.limits.remove': 'Stop reading limits…',
-  'integrations.limits.installTitle': 'Read plan limits',
+  'integrations.limits.install': 'Set up for the terminal…',
+  'integrations.limits.repair': 'Repair for the terminal…',
+  'integrations.limits.remove': 'Remove from the terminal…',
+  'integrations.limits.installTitle': 'Read plan limits from the terminal',
   'integrations.limits.installBody':
     "Claude's status line will pass your remaining plan limits and the session name to Klauvie on this computer.",
-  'integrations.limits.removeTitle': 'Stop reading plan limits',
+  'integrations.limits.removeTitle': 'Stop reading plan limits from the terminal',
   'integrations.limits.removeBody': "Klauvie's part of Claude's status line will be removed.",
   'integrations.limits.ownKept': 'Your own status line keeps working and looks the same.',
   'integrations.limits.ownRestored': 'Your own status line is put back exactly as it was.',

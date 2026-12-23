@@ -1,127 +1,33 @@
 //! Asking Codex for its plan limits and conversation titles. A reading starts a short process,
-//! so it follows Codex activity (see [`Schedule`]).
+//! so it follows Codex activity (see [`super::schedule::Schedule`]).
 
 use std::{
     path::PathBuf,
-    time::{Duration, Instant, SystemTime},
+    time::{Duration, Instant},
 };
 
-use klauvie_domain::{Provider, UsageReport};
+use klauvie_domain::Provider;
 use klauvie_integrations::{
-    CodexRead, CodexReadError, CodexReading, MAX_CODEX_TITLES, NoCodexLimits, PanelTrustStatus,
-    PanelTrustValidity, ProviderReport, Scope, find_codex_program,
+    CodexRead, CodexReading, MAX_CODEX_TITLES, ProviderReadError, find_codex_program,
 };
 
 use super::{
     Actor,
-    schedule::Schedule,
+    limits::{FIRST_DELAY, LimitsProblem, Reader, approved},
     titles::{Turns, submit_titles},
 };
-use crate::{dto::UsageGap, trust};
+use crate::trust;
 
-/// Startup work and the first dashboard come before the first reading.
-const FIRST_DELAY: Duration = Duration::from_secs(15);
-/// Between two readings, however busy Codex is.
-const INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// The provider gets this long after a reset before it is asked about the new period.
-const RENEWAL_DELAY: Duration = Duration::from_secs(60);
-
-/// Why there are no current Codex limits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum CodexProblem {
-    /// The user has not approved the Codex connection of their own account.
-    NotApproved,
-    /// No Codex extension with a program for this computer.
-    NotInstalled,
-    NoPlan,
-    Failed,
-}
-
-/// When the limits are read again although nobody uses Codex: `left` until a limit the user was
-/// warned about starts again.
-fn renewal_at(left: Option<Duration>, now: Instant) -> Option<Instant> {
-    now.checked_add(left? + RENEWAL_DELAY)
-}
-
-/// The nearest reset among the limits that have reached a level worth a notice.
-fn renewal(usage: &UsageReport, now: SystemTime) -> Option<Duration> {
-    usage
-        .windows()
-        .iter()
-        .filter(|window| window.used.level().is_some())
-        .filter_map(|window| window.resets_at?.duration_since(now).ok())
-        .min()
-}
-
-/// The Codex folder of the user's own approved connection. A project's approval says nothing
-/// about the account, so it does not count.
-fn approved_home(approvals: &[PanelTrustStatus]) -> Option<PathBuf> {
-    approvals
-        .iter()
-        .filter(|status| {
-            status.provider == Provider::Codex
-                && status.scope == Some(Scope::User)
-                && status.validity == PanelTrustValidity::Valid
-        })
-        .max_by_key(|status| status.approved_at)
-        .map(|status| PathBuf::from(trust::shown_directory(&status.directory)))
-}
-
-/// The reading in progress, the plan for the next one and why the last one brought no limits.
+#[derive(Default)]
 pub(super) struct Codex {
-    schedule: Schedule,
+    pub(super) limits: Reader<CodexReading>,
     turns: Turns,
-    reading: Option<CodexRead>,
-    problem: Option<CodexProblem>,
-}
-
-impl Default for Codex {
-    fn default() -> Self {
-        Self {
-            schedule: Schedule::new(INTERVAL),
-            turns: Turns::default(),
-            reading: None,
-            problem: None,
-        }
-    }
-}
-
-impl Codex {
-    pub(super) fn problem(&self) -> Option<CodexProblem> {
-        self.problem
-    }
-
-    /// What the UI says about missing or old limits. `known`: some limits are stored.
-    pub(super) fn gap(&self, known: bool) -> Option<UsageGap> {
-        match self.problem {
-            Some(CodexProblem::NotApproved) => Some(UsageGap::NotApproved),
-            Some(CodexProblem::NotInstalled) => Some(UsageGap::NotInstalled),
-            Some(CodexProblem::NoPlan) => Some(UsageGap::NoPlan),
-            Some(CodexProblem::Failed) => Some(UsageGap::Failed),
-            None => (!known).then_some(UsageGap::Waiting),
-        }
-    }
-
-    /// None while nothing is planned or a reading is in progress.
-    pub(super) fn wake(&self) -> Option<tokio::time::Instant> {
-        if self.reading.is_some() {
-            return None;
-        }
-        self.schedule.due().map(tokio::time::Instant::from_std)
-    }
-
-    /// Waits forever while there is no reading.
-    pub(super) async fn finished(&mut self) -> Result<CodexReading, CodexReadError> {
-        match self.reading.as_mut() {
-            Some(reading) => reading.finished().await,
-            None => std::future::pending().await,
-        }
-    }
 }
 
 impl Actor {
     pub(super) fn codex_home(&self) -> Option<PathBuf> {
-        approved_home(self.host.as_deref()?.panel_trust_status())
+        approved(self.host.as_deref()?.panel_trust_status(), Provider::Codex)
+            .map(|status| PathBuf::from(trust::shown_directory(&status.directory)))
     }
 
     /// After a launch and after every change of an approval.
@@ -129,166 +35,57 @@ impl Actor {
         if !self.config.read_codex {
             return;
         }
+        let limits = &self.codex.limits;
         if self.codex_home().is_none() {
-            // Dropping a reading in progress stops it.
             self.codex = Codex {
-                problem: Some(CodexProblem::NotApproved),
+                limits: Reader::not_approved(),
                 ..Codex::default()
             };
-        } else if self.codex.problem == Some(CodexProblem::NotApproved) || delay {
-            self.codex.problem = None;
+        } else if limits.problem == Some(LimitsProblem::NotApproved) || delay {
             let delay = if delay { FIRST_DELAY } else { Duration::ZERO };
-            self.codex.schedule.propose(Instant::now() + delay);
+            let limits = &mut self.codex.limits;
+            limits.problem = None;
+            limits.schedule.propose(Instant::now() + delay);
         }
     }
 
     /// Called when stored data changed, which every Codex event does.
     pub(super) fn codex_observe(&mut self) {
-        if self.config.read_codex
-            && self.codex.reading.is_none()
-            && self.codex.problem != Some(CodexProblem::NotApproved)
-        {
+        if self.config.read_codex {
             let newest = self.newest_activity(Provider::Codex);
-            self.codex.schedule.observe(newest, Instant::now());
+            self.codex.limits.observe(newest);
         }
     }
 
     pub(super) fn codex_start(&mut self) {
         let newest = self.newest_activity(Provider::Codex);
-        self.codex.schedule.started(newest);
+        self.codex.limits.schedule.started(newest);
         let Some(home) = self.codex_home() else {
-            self.codex.problem = Some(CodexProblem::NotApproved);
+            self.codex.limits.problem = Some(LimitsProblem::NotApproved);
             return;
         };
         let Some(program) = trust::user_home().and_then(|home| find_codex_program(&home)) else {
-            self.codex.problem = Some(CodexProblem::NotInstalled);
-            self.codex.schedule.succeeded(Instant::now());
-            return;
+            return self.codex.limits.not_installed();
         };
         let sessions = self.titled_sessions(Provider::Codex, MAX_CODEX_TITLES);
         let sessions = self.codex.turns.next(sessions, MAX_CODEX_TITLES);
         match CodexRead::start(&program, &home, sessions) {
-            Ok(reading) => self.codex.reading = Some(reading),
-            Err(_) => self.codex_failed(),
+            Ok(reading) => self.codex.limits.reading = Some(reading),
+            Err(_) => self.codex.limits.failed(),
         }
     }
 
-    pub(super) fn codex_done(&mut self, outcome: Result<CodexReading, CodexReadError>) {
-        self.codex.reading = None;
+    pub(super) fn codex_done(&mut self, outcome: Result<CodexReading, ProviderReadError>) {
+        self.codex.limits.reading = None;
         let Ok(reading) = outcome else {
-            return self.codex_failed();
+            return self.codex.limits.failed();
         };
         let Some(host) = self.host.as_deref() else {
             return;
         };
         submit_titles(host, reading.titles);
-        match reading.usage {
-            Ok(usage) => {
-                let renewal = renewal(&usage, SystemTime::now());
-                let stored = host.submit_report(ProviderReport {
-                    titles: Vec::new(),
-                    usage: Some(usage),
-                });
-                if stored.is_err() {
-                    return self.codex_failed();
-                }
-                self.codex.problem = None;
-                let now = Instant::now();
-                self.codex.schedule.succeeded(now);
-                if let Some(at) = renewal_at(renewal, now) {
-                    self.codex.schedule.propose(at);
-                }
-            }
-            Err(NoCodexLimits::NoPlan) => {
-                self.codex.problem = Some(CodexProblem::NoPlan);
-                self.codex.schedule.succeeded(Instant::now());
-            }
-            Err(NoCodexLimits::Unavailable) => return self.codex_failed(),
-        }
+        self.codex.limits.take_limits(host, reading.usage);
         // What happened while Codex was answering is not in this reading.
         self.codex_observe();
-    }
-
-    fn codex_failed(&mut self) {
-        self.codex.problem = Some(CodexProblem::Failed);
-        self.codex.schedule.failed(Instant::now());
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use klauvie_domain::UsedShare;
-    use klauvie_domain::{ConfigurationId, UsageAccount, UsagePeriod, UsageSource, UsageWindow};
-
-    use super::*;
-
-    const HOUR: Duration = Duration::from_secs(3600);
-
-    #[test]
-    fn a_limit_worth_a_notice_is_read_again_after_its_reset() {
-        let read_at = SystemTime::now();
-        let report = |percent| {
-            let window = |period: UsagePeriod, used, left| {
-                UsageWindow::new(
-                    period,
-                    UsedShare::from_percent(used).unwrap(),
-                    Some(read_at + left),
-                    read_at,
-                )
-                .unwrap()
-            };
-            UsageReport::new(
-                Provider::Codex,
-                UsageAccount::new(&"a".repeat(64)).unwrap(),
-                UsageSource::Account,
-                read_at,
-                vec![
-                    window(UsagePeriod::FIVE_HOURS, 10.0, HOUR),
-                    window(UsagePeriod::WEEK, percent, 48 * HOUR),
-                ],
-            )
-            .unwrap()
-        };
-        assert_eq!(renewal(&report(40.0), read_at), None);
-        assert_eq!(renewal(&report(91.0), read_at), Some(48 * HOUR));
-
-        let now = Instant::now();
-        let mut schedule = Schedule::new(INTERVAL);
-        schedule.succeeded(now);
-        assert_eq!(renewal_at(None, now), None);
-        schedule.propose(renewal_at(Some(HOUR), now).unwrap());
-        assert_eq!(schedule.due(), Some(now + HOUR + RENEWAL_DELAY));
-        // Activity before that still gets its own, earlier reading.
-        schedule.observe(Some(SystemTime::now()), now);
-        assert_eq!(schedule.due(), Some(now + INTERVAL));
-    }
-
-    #[test]
-    fn only_a_valid_approval_of_the_users_own_codex_counts() {
-        let status = |provider, scope, validity| PanelTrustStatus {
-            provider,
-            configuration: ConfigurationId::new("c").unwrap(),
-            scope,
-            surface: None,
-            directory: r"\\?\C:\Users\someone\.codex".into(),
-            approved_at: SystemTime::UNIX_EPOCH,
-            contract_version: 3,
-            validity,
-            selected: Vec::new(),
-            active: Vec::new(),
-            withdrawn_by_contract: Vec::new(),
-        };
-        use PanelTrustValidity::{NeedsReapproval, Valid};
-        let refused = [
-            status(Provider::Claude, Some(Scope::User), Valid),
-            status(Provider::Codex, Some(Scope::Project), Valid),
-            status(Provider::Codex, None, Valid),
-            status(Provider::Codex, Some(Scope::User), NeedsReapproval),
-        ];
-        assert_eq!(approved_home(&refused), None);
-        assert_eq!(
-            approved_home(&[status(Provider::Codex, Some(Scope::User), Valid)]),
-            Some(PathBuf::from(r"C:\Users\someone\.codex"))
-        );
     }
 }

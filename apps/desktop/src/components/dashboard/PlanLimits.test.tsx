@@ -74,7 +74,7 @@ describe('PlanLimits', () => {
 
   it('gives the reason instead of a value, and a way to fix it', async () => {
     const { onIntegrations } = show([provider('claude', { gap: 'notConnected' })]);
-    expect(screen.getByText(/henüz limitlerini Klauvie’ye/)).toBeInTheDocument();
+    expect(screen.getByText('Klauvie henüz Claude Code limitlerini okumuyor.')).toBeInTheDocument();
     expect(screen.queryByRole('listitem')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Entegrasyonları aç' }));
     expect(onIntegrations).toHaveBeenCalledTimes(1);
@@ -103,11 +103,22 @@ describe('PlanLimits', () => {
     expect(screen.queryByRole('group', { name: 'Claude Code limitleri' })).toBeNull();
   });
 
+  it('names the provider the reason is about', () => {
+    show([provider('claude', { accounts: [account()], gap: 'noPlan' })]);
+    expect(screen.getByText(/^Claude Code şu an plan limiti olmayan/)).toBeInTheDocument();
+  });
+
+  it('says when only the terminal can report limits, and where to change it', () => {
+    show([provider('claude', { gap: 'waitingTerminal' })]);
+    expect(screen.getByText(/yalnızca terminal oturumlarından/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Entegrasyonları aç' })).toBeEnabled();
+  });
+
   it('says the same in English', () => {
     setLanguagePreference('en');
     show([provider('claude', { gap: 'waiting' }), provider('codex', { accounts: [account()] })]);
     expect(screen.getByRole('region', { name: 'Plan limits' })).toBeInTheDocument();
-    expect(screen.getByText(/from terminal sessions only/)).toBeInTheDocument();
+    expect(screen.getByText(/reads them after Claude Code activity/)).toBeInTheDocument();
     expect(rows()[0]).toBe('5-hourResets in 1h 24m82% left');
   });
 });

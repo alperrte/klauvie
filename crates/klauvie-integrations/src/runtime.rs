@@ -141,6 +141,7 @@ pub struct RuntimeHost {
     panel_trust: Vec<PanelTrust>,
     trust_status: Vec<PanelTrustStatus>,
     trust_error: Option<StorageError>,
+    claude_limits: bool,
     running: Option<Running>,
     startup_error: Option<RuntimeError>,
     revision: watch::Sender<u64>,
@@ -209,6 +210,7 @@ impl RuntimeHost {
             panel_trust,
             trust_status: Vec::new(),
             trust_error: None,
+            claude_limits: false,
             running: None,
             startup_error: None,
             revision: watch::channel(0).0,
@@ -231,6 +233,7 @@ impl RuntimeHost {
             Ok(records) => (records.iter().map(trust::status).collect(), None),
             Err(error) => (Vec::new(), Some(error)),
         };
+        self.claude_limits = storage.reads_claude_account()?;
         let data = storage.history_snapshot(None, None, &pending_filter())?;
         snapshot::read_data(
             data.sessions,
@@ -491,12 +494,32 @@ impl RuntimeHost {
         }
     }
 
-    /// Trust changes go through `approve_panel_trust` and `revoke_panel_trust` only.
+    /// Whether the user let Klauvie ask their Claude account for its limits.
+    pub fn reads_claude_limits(&self) -> bool {
+        self.claude_limits
+    }
+
+    /// Only the user's own choice turns this on. Turned off it holds for this run even when
+    /// storing it fails; the error is returned for a retry.
+    pub async fn set_claude_limits(&mut self, enabled: bool) -> Result<(), RuntimeError> {
+        self.claude_limits &= enabled;
+        self.run_maintenance(MaintenanceAction::SetClaudeLimits(enabled))
+            .await?;
+        self.claude_limits = enabled;
+        self.revision
+            .send_modify(|revision| *revision = revision.saturating_add(1));
+        Ok(())
+    }
+
+    /// Trust and the Claude limits choice change through their own functions only.
     pub async fn maintenance(
         &self,
         action: MaintenanceAction,
     ) -> Result<MaintenanceResult, RuntimeError> {
-        if matches!(action, MaintenanceAction::PanelTrust(_)) {
+        if matches!(
+            action,
+            MaintenanceAction::PanelTrust(_) | MaintenanceAction::SetClaudeLimits(_)
+        ) {
             return Err(StorageError::ApprovalRequired.into());
         }
         self.run_maintenance(action).await
@@ -722,6 +745,7 @@ impl RuntimeHost {
         self.quarantined = 0;
         self.trust_status.clear();
         self.trust_error = None;
+        self.claude_limits = false;
         self.startup_error = None;
         self.last_shutdown = PipelineStatus::default();
         self.revision

@@ -303,6 +303,10 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         };
         return null;
       },
+      set_claude_limits: ({ enabled }) => {
+        state.trust.claudeLimits = enabled;
+        return state.trust;
+      },
       retry_runtime: () => null,
       set_tray_language: () => null,
       popup_current: () => state.popup ?? null,

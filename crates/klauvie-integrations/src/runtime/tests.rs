@@ -1744,3 +1744,28 @@ fn unreadable_approvals_start_without_trust_and_report_the_error() {
     );
     host.shutdown().unwrap();
 }
+
+#[test]
+fn asking_the_claude_account_survives_a_restart_and_only_its_own_call_changes_it() {
+    let (_temp, path) = fixture();
+    let executor = executor();
+    let mut host = bare_host(&path);
+    assert!(
+        !host.reads_claude_limits(),
+        "off until the user turns it on"
+    );
+    let sneaky = executor.block_on(host.maintenance(MaintenanceAction::SetClaudeLimits(true)));
+    assert!(sneaky.is_err());
+    assert!(!host.reads_claude_limits());
+    executor.block_on(host.set_claude_limits(true)).unwrap();
+    assert!(host.reads_claude_limits());
+    host.shutdown().unwrap();
+    drop(host);
+
+    let mut host = bare_host(&path);
+    assert!(host.reads_claude_limits());
+    executor.block_on(host.set_claude_limits(false)).unwrap();
+    host.shutdown().unwrap();
+    drop(host);
+    assert!(!bare_host(&path).reads_claude_limits());
+}

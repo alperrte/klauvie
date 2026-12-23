@@ -61,6 +61,8 @@ pub enum MaintenanceAction {
     ReadUsage,
     /// Whether new limit notices are raised. The limits themselves are kept either way.
     SetUsageNotices(bool),
+    /// Whether the user's Claude account may be asked for its limits.
+    SetClaudeLimits(bool),
     /// One bounded, atomic step of a bulk change. Matching targets need `through` and are
     /// repeated until the outcome has no more work. Only notifications change: sessions,
     /// events, agent states, trust records and hook settings stay as they are.
@@ -137,6 +139,7 @@ pub enum MaintenanceResult {
     WaitingNotifications(Vec<WaitingNotification>),
     Usage(UsageOverview),
     UsageNoticesSet,
+    ClaudeLimitsSet,
     NotificationsChanged(BulkOutcome),
     /// False when the session is not stored.
     SessionRenamed(bool),
@@ -282,6 +285,7 @@ fn execute(
         MaintenanceAction::Retention(_)
             | MaintenanceAction::SetRetention(_)
             | MaintenanceAction::SetUsageNotices(_)
+            | MaintenanceAction::SetClaudeLimits(_)
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
@@ -467,6 +471,10 @@ fn perform(
         MaintenanceAction::SetUsageNotices(enabled) => {
             storage.transaction(|tx| tx.set_usage_notices(enabled))?;
             MaintenanceResult::UsageNoticesSet
+        }
+        MaintenanceAction::SetClaudeLimits(enabled) => {
+            storage.transaction(|tx| tx.set_reads_claude_account(enabled))?;
+            MaintenanceResult::ClaudeLimitsSet
         }
         MaintenanceAction::ChangeNotifications { action, target } => {
             MaintenanceResult::NotificationsChanged(storage.transaction(|tx| {

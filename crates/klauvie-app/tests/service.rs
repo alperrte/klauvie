@@ -18,7 +18,7 @@ use klauvie_app::{
         ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
         NotificationKindView, NotificationList, PopupEvent, PopupId, PriorityView, ProviderFilter,
         ProviderView, Receipt, Retention, Revision, ScopeView, SectionKind, SectionView,
-        SessionRef, SessionView, SurfaceView, TrustApproval,
+        SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
     },
     local_directory,
 };
@@ -1649,4 +1649,26 @@ fn limits_say_why_they_are_missing_and_notices_can_be_switched_off() {
     assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
     let (service, _) = self::service(&path);
     assert!(!block_on(service.usage()).unwrap().notices, "kept");
+}
+
+#[test]
+fn asking_the_claude_account_is_off_and_needs_an_approved_connection() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    assert!(!block_on(service.trust()).unwrap().claude_limits);
+    assert_eq!(
+        block_on(service.set_claude_limits(true)),
+        Err(AppError::Trust {
+            reason: TrustProblem::NotApproved,
+        })
+    );
+    let view = block_on(service.trust()).unwrap();
+    assert!(!view.claude_limits, "a refused request changes nothing");
+    assert!(
+        !block_on(service.set_claude_limits(false))
+            .unwrap()
+            .claude_limits
+    );
+    let gap = block_on(service.usage()).unwrap().providers[0].gap;
+    assert_eq!(gap, Some(UsageGap::NotConnected));
 }

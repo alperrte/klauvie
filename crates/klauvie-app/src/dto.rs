@@ -663,6 +663,8 @@ pub struct TrustView {
     pub contract_version: u16,
     pub records: Vec<TrustRecordView>,
     pub candidates: Vec<TrustCandidateView>,
+    /// The user lets Klauvie ask their Claude account for its limits.
+    pub claude_limits: bool,
     pub load_failed: bool,
 }
 

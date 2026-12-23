@@ -47,6 +47,7 @@ pub fn run() -> tauri::Result<()> {
                 },
                 ServiceConfig {
                     read_codex: true,
+                    read_claude_limits: true,
                     read_claude_titles: true,
                     ..ServiceConfig::default()
                 },
@@ -80,6 +81,7 @@ pub fn run() -> tauri::Result<()> {
             commands::set_retention,
             commands::usage_limits,
             commands::set_usage_notices,
+            commands::set_claude_limits,
             commands::notification_center,
             commands::change_notifications,
             commands::acknowledge_pending_summary,

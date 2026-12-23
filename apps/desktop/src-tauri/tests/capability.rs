@@ -35,6 +35,7 @@ fn main_capability_matches_snapshot() {
             "allow-set-retention",
             "allow-usage-limits",
             "allow-set-usage-notices",
+            "allow-set-claude-limits",
             "allow-notification-center",
             "allow-change-notifications",
             "allow-acknowledge-pending-summary",

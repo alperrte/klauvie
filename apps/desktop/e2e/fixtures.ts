@@ -51,6 +51,7 @@ export function trustView(): TrustView {
     contractVersion: 2,
     records: [],
     loadFailed: false,
+    claudeLimits: false,
     candidates: [
       {
         provider: 'claude',

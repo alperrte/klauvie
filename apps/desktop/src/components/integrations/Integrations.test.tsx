@@ -64,6 +64,7 @@ function trust(overrides: Partial<TrustView> = {}): TrustView {
     records: [],
     candidates: [candidate()],
     loadFailed: false,
+    claudeLimits: false,
     ...overrides,
   };
 }
@@ -269,13 +270,55 @@ describe('Integrations', () => {
     expect(screen.queryByRole('button', { name: 'Onar…' })).toBeNull();
   });
 
-  it('reads plan limits only for an approved configuration and after confirmation', async () => {
+  it('asks the Claude account for limits only after the user confirmed what that means', async () => {
+    const user = userEvent.setup();
+    const approved = (claudeLimits: boolean) =>
+      trust({
+        records: [record()],
+        candidates: [candidate({ trusted: true, statusLine: 'notInstalled' })],
+        claudeLimits,
+      });
+    const { baseElement } = renderScreen(approved(false));
+    const limits = await screen.findByRole('region', { name: 'Plan limitleri.' });
+    const before = invoke.mock.calls.length;
+    await user.click(within(limits).getByRole('button', { name: 'Limitleri oku…' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Claude plan limitlerini oku' });
+    expect(dialog).toHaveTextContent('Claude’a mesaj göndermez');
+    expect(dialog).toHaveTextContent('en sık 5 dakikada bir');
+    expect(dialog).toHaveTextContent('deneysel');
+    await expectNoAxeViolations(baseElement as HTMLElement);
+    expect(invoke.mock.calls.length, 'opening the dialog asks nothing').toBe(before);
+
+    invoke.mockResolvedValueOnce(approved(true));
+    await user.click(within(dialog).getByRole('button', { name: 'Okumaya başla' }));
+    expect(invoke).toHaveBeenLastCalledWith('set_claude_limits', { enabled: true });
+    expect(await screen.findByText('Klauvie artık plan limitlerini okuyor.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Terminal için kur…' })).toBeNull();
+
+    invoke.mockResolvedValueOnce(approved(false));
+    await user.click(screen.getByRole('button', { name: 'Limitleri okumayı bırak' }));
+    expect(invoke).toHaveBeenLastCalledWith('set_claude_limits', { enabled: false });
+    expect(await screen.findByRole('button', { name: 'Limitleri oku…' })).toBeEnabled();
+  });
+
+  it('offers the account only for the approved configuration of the user', async () => {
+    renderScreen(
+      trust({
+        records: [record({ scope: 'project' })],
+        candidates: [candidate({ trusted: true, scope: 'project', statusLine: 'notInstalled' })],
+      }),
+    );
+    expect(await screen.findByRole('button', { name: 'Terminal için kur…' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Limitleri oku…' })).toBeNull();
+  });
+
+  it('changes the status line only for an approved configuration and after confirmation', async () => {
     const user = userEvent.setup();
     const approved = (statusLine: TrustCandidateView['statusLine']) =>
       trust({ records: [record()], candidates: [candidate({ trusted: true, statusLine })] });
     const { baseElement } = renderScreen(approved('notInstalled'));
     const limits = await screen.findByRole('region', { name: 'Plan limitleri.' });
-    expect(limits).toHaveTextContent('VS Code panelindeki sohbetler bu değeri güncellemez');
+    expect(limits).toHaveTextContent('yalnızca terminal oturumlarında');
     invoke.mockResolvedValueOnce({
       ...PLAN,
       kind: 'installStatusLine',
@@ -283,8 +326,10 @@ describe('Integrations', () => {
       updated: [],
       keepsOwnStatusLine: true,
     });
-    await user.click(within(limits).getByRole('button', { name: 'Limitleri oku…' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Plan limitlerini oku' });
+    await user.click(within(limits).getByRole('button', { name: 'Terminal için kur…' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Plan limitlerini terminalden oku',
+    });
     expect(invoke).toHaveBeenLastCalledWith('plan_provider_setup', {
       configuration: { provider: 'claude', configurationId: 'cfg-user' },
       kind: 'installStatusLine',
@@ -295,8 +340,8 @@ describe('Integrations', () => {
     invoke.mockResolvedValueOnce(approved('installed'));
     await user.click(within(dialog).getByRole('button', { name: 'Dosyayı güncelle' }));
     expect(await screen.findByText('Klauvie artık plan limitlerini okuyor.')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Limitleri oku…' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Limitleri okumayı bırak…' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Terminal için kur…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Terminalden kaldır…' })).toBeEnabled();
   });
 
   it('offers removal but no installation without a valid approval', async () => {
@@ -305,8 +350,8 @@ describe('Integrations', () => {
     expect(screen.queryByRole('region', { name: 'Plan limitleri.' })).toBeNull();
     first.unmount();
     renderScreen(trust({ candidates: [candidate({ statusLine: 'outdated' })] }));
-    expect(await screen.findByRole('button', { name: 'Limitleri okumayı bırak…' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Limit okumayı onar…' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Terminalden kaldır…' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Terminal için onar…' })).toBeNull();
   });
 
   it('explains a refused repair and asks again with a new plan', async () => {

@@ -41,6 +41,7 @@ const view = (candidates: TrustCandidateView[], records: TrustRecordView[]): Tru
   candidates,
   records,
   loadFailed: false,
+  claudeLimits: false,
 });
 
 describe('connectionState', () => {

@@ -42,5 +42,6 @@
       "statusLine": "notInstalled"
     }
   ],
+  "claudeLimits": true,
   "loadFailed": false
 }

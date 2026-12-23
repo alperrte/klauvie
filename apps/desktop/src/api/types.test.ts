@@ -188,6 +188,7 @@ const TRUST = keys<TrustView>({
   records: true,
   candidates: true,
   loadFailed: true,
+  claudeLimits: true,
 });
 const TRUST_RECORD = keys<TrustRecordView>({
   provider: true,

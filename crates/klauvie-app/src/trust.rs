@@ -248,6 +248,7 @@ pub fn view(
     statuses: &[PanelTrustStatus],
     discovered: &[Configuration],
     checks: &mut TrustChecks,
+    claude_limits: bool,
     load_failed: bool,
 ) -> Result<TrustView, AppError> {
     let records = statuses
@@ -284,6 +285,7 @@ pub fn view(
         contract_version: CAPABILITY_CONTRACT_VERSION,
         records,
         candidates,
+        claude_limits,
         load_failed,
     })
 }

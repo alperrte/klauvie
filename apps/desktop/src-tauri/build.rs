@@ -18,6 +18,7 @@ const COMMANDS: &[&str] = &[
     "set_retention",
     "usage_limits",
     "set_usage_notices",
+    "set_claude_limits",
     "notification_center",
     "change_notifications",
     "acknowledge_pending_summary",

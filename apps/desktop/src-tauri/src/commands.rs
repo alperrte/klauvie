@@ -130,6 +130,13 @@ pub async fn set_usage_notices(service: Service<'_>, enabled: bool) -> Result<()
     service.set_usage_notices(enabled).await
 }
 
+/// Lets Klauvie ask the user's Claude account for its plan limits, or stops it. Needs an
+/// approved Claude connection.
+#[tauri::command]
+pub async fn set_claude_limits(service: Service<'_>, enabled: bool) -> Result<TrustView, AppError> {
+    service.set_claude_limits(enabled).await
+}
+
 /// A window of the notification history with filters. The UI sends a project name, never a path.
 #[tauri::command]
 pub async fn notification_center(

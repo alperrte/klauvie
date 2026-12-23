@@ -201,14 +201,13 @@ export const tr: Record<MessageKey, Message> = {
   'limits.ended': 'Dönem bitti, yeni değer bekleniyor',
   'limits.readAt': '{when} okundu',
   'limits.lastKnown': 'Son bilinen, {when}',
-  'limits.gap.waitingClaude':
-    'Henüz değer yok. Claude Code bunları yalnızca terminal oturumlarında bildirir.',
-  'limits.gap.waitingCodex': 'Henüz değer yok. Klauvie bunları Codex etkinliğinden sonra okur.',
-  'limits.gap.notConnected':
-    'Claude Code henüz limitlerini Klauvie’ye gönderecek şekilde ayarlı değil.',
+  'limits.gap.waiting': 'Henüz değer yok. Klauvie bunları {provider} etkinliğinden sonra okur.',
+  'limits.gap.waitingTerminal':
+    'Henüz değer yok. Klauvie şu an bunları yalnızca terminal oturumlarından alıyor.',
+  'limits.gap.notConnected': 'Klauvie henüz {provider} limitlerini okumuyor.',
   'limits.gap.notApproved': 'Bu bağlantı Klauvie’de henüz onaylı değil.',
-  'limits.gap.notInstalled': 'Codex programı bu bilgisayarda bulunamadı.',
-  'limits.gap.noPlan': 'Codex şu an plan limiti olmayan bir hesapla açık.',
+  'limits.gap.notInstalled': '{provider} programı bu bilgisayarda bulunamadı.',
+  'limits.gap.noPlan': '{provider} şu an plan limiti olmayan bir hesapla açık.',
   'limits.gap.failed': 'Son okuma başarısız oldu. Klauvie yeni etkinlikten sonra tekrar dener.',
   'limits.openIntegrations': 'Entegrasyonları aç',
   'limits.notice.warning': '{provider} limiti azalıyor',
@@ -398,21 +397,36 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.setup.approvals': 'Klauvie’de verdiğin onaylar değişmez.',
   'integrations.setup.confirm': 'Dosyayı güncelle',
   'integrations.limits.title': 'Plan limitleri.',
+  'integrations.limits.accountOff':
+    'Klauvie, Claude planından ne kadar kaldığını gösterebilir. VS Code’da ya da terminalde sohbet etmen fark etmez.',
+  'integrations.limits.accountOn':
+    'Klauvie, Claude kullanıldıkça ne kadar limitin kaldığını hesabına soruyor; en sık 5 dakikada bir.',
+  'integrations.limits.accountStart': 'Limitleri oku…',
+  'integrations.limits.accountStop': 'Limitleri okumayı bırak',
+  'integrations.limits.accountTitle': 'Claude plan limitlerini oku',
+  'integrations.limits.accountConfirm': 'Okumaya başla',
+  'integrations.limits.accountHow':
+    'Klauvie, bilgisayarındaki Claude programını kısa süreliğine açar ve yalnızca limitlerini sorar. Claude’a mesaj göndermez, sohbetlerine dokunmaz. Oturum bilgilerini Claude’un kendi programı kullanır, Klauvie görmez.',
+  'integrations.limits.accountWhen':
+    'Şimdi bir kez, sonra yalnızca Claude kullanıldıkça ve en sık 5 dakikada bir sorar. İstediğin an buradan durdurabilirsin.',
+  'integrations.limits.accountExperimental':
+    'Claude bu sorguyu deneysel sayıyor. Değişirse Klauvie güncellenene kadar limitler görünmeyebilir.',
+  'integrations.limits.terminal': 'Yalnızca terminalden.',
   'integrations.limits.notInstalled':
-    'Klauvie, Claude planından ne kadar kaldığını gösterebilir. Claude bunu yalnızca terminal oturumlarında bildirir; VS Code panelindeki sohbetler bu değeri güncellemez. Okumak token harcamaz.',
+    'Claude’un durum satırı da limitleri bildirebilir, ama yalnızca terminal oturumlarında.',
   'integrations.limits.installed':
-    'Klauvie bunları terminaldeki Claude oturumlarından okuyor. VS Code panelindeki sohbetler değerleri güncellemez.',
+    'Klauvie limitleri terminaldeki Claude oturumlarının durum satırından alıyor.',
   'integrations.limits.outdated':
     'Kurulumdan sonra Klauvie’nin yeri değişmiş, bu yüzden limitler gelmiyor. Yeniden okumak için onar.',
   'integrations.limits.unreadable':
     'Claude’un durum satırı ayarı elle değiştirilmiş ya da okunamıyor. Klauvie ona dokunmaz.',
-  'integrations.limits.install': 'Limitleri oku…',
-  'integrations.limits.repair': 'Limit okumayı onar…',
-  'integrations.limits.remove': 'Limitleri okumayı bırak…',
-  'integrations.limits.installTitle': 'Plan limitlerini oku',
+  'integrations.limits.install': 'Terminal için kur…',
+  'integrations.limits.repair': 'Terminal için onar…',
+  'integrations.limits.remove': 'Terminalden kaldır…',
+  'integrations.limits.installTitle': 'Plan limitlerini terminalden oku',
   'integrations.limits.installBody':
     'Claude’un durum satırı, kalan plan limitini ve oturum adını bu bilgisayardaki Klauvie’ye iletecek.',
-  'integrations.limits.removeTitle': 'Plan limitlerini okumayı bırak',
+  'integrations.limits.removeTitle': 'Plan limitlerini terminalden okumayı bırak',
   'integrations.limits.removeBody':
     'Claude’un durum satırından Klauvie’nin eklediği bölüm kaldırılacak.',
   'integrations.limits.ownKept': 'Kendi durum satırın çalışmaya devam eder ve aynı görünür.',

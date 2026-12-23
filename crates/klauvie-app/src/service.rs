@@ -15,10 +15,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_domain::{Provider, SessionKey, SessionName, SessionTitle};
+use klauvie_domain::{Provider, SessionKey, SessionName, SessionTitle, UsageReport};
 use klauvie_integrations::{
-    CodexReadError, CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult,
-    PanelCapability, PipelineError, RuntimeError, RuntimeHost, ShutdownOutcome,
+    CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult, NoLimits,
+    PanelCapability, PipelineError, ProviderReadError, RuntimeError, RuntimeHost, ShutdownOutcome,
     SilentPendingSummary,
 };
 use klauvie_storage::{
@@ -27,7 +27,9 @@ use klauvie_storage::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+mod claude_limits;
 mod codex;
+mod limits;
 mod popups;
 mod schedule;
 mod titles;
@@ -40,7 +42,7 @@ use crate::{
         ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
         NotificationChange, NotificationList, PopupEvent, PopupId, PopupView, ProviderFilter,
         Receipt, Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
-        SetupPlanView, TrustApproval, TrustView, UsageGap, UsageView,
+        SetupPlanView, TrustApproval, TrustView, UsageView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
@@ -124,6 +126,9 @@ pub struct ServiceConfig {
     /// Ask the installed Codex for its limits and titles. Off by default, so only the desktop
     /// application ever starts another program.
     pub read_codex: bool,
+    /// Ask the installed Claude Code for the account's limits once the user has turned that on.
+    /// Off by default, so only the desktop application ever starts another program.
+    pub read_claude_limits: bool,
     /// Ask an open VS Code window for the names of Claude conversations. Off by default, so
     /// only the desktop application uses the folder shared with the extension.
     pub read_claude_titles: bool,
@@ -136,6 +141,7 @@ impl Default for ServiceConfig {
             maintenance_timeout: Duration::from_secs(10),
             revision_debounce: Duration::from_millis(16),
             read_codex: false,
+            read_claude_limits: false,
             read_claude_titles: false,
         }
     }
@@ -241,6 +247,12 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         enabled: bool,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
+    /// Whether the user's Claude account may be asked for its limits. Turning it on needs an
+    /// approved connection of that account.
+    fn set_claude_limits(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -312,6 +324,7 @@ enum Request {
     SetRetention(Retention, Reply<()>),
     Usage(Reply<UsageView>),
     SetUsageNotices(bool, Reply<()>),
+    SetClaudeLimits(bool, Reply<TrustView>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
@@ -365,6 +378,7 @@ impl Envelope {
             Request::WorkspaceFolder(_, reply) => answer(reply, error),
             Request::SessionTarget(_, reply) => answer(reply, error),
             Request::Trust(reply)
+            | Request::SetClaudeLimits(_, reply)
             | Request::CheckTrust(_, reply)
             | Request::ApproveTrust(_, reply)
             | Request::RevokeTrust(_, reply)
@@ -700,6 +714,15 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn set_claude_limits(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::SetClaudeLimits(enabled, reply)
+        })
+    }
+
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
@@ -798,7 +821,9 @@ enum Event {
     Flush,
     PopupWake,
     CodexDue,
-    CodexDone(Result<CodexReading, CodexReadError>),
+    CodexDone(Result<CodexReading, ProviderReadError>),
+    ClaudeLimitsDue,
+    ClaudeLimitsDone(Result<Result<UsageReport, NoLimits>, ProviderReadError>),
     ClaudeTitlesDue,
     ClaudeTitlesDone(Vec<(SessionKey, SessionTitle)>),
 }
@@ -842,6 +867,7 @@ struct Actor {
     checks: TrustChecks,
     setup: Setup,
     codex: codex::Codex,
+    claude_limits: claude_limits::ClaudeLimits,
     claude_titles: titles::ClaudeTitles,
 }
 
@@ -884,6 +910,7 @@ impl Actor {
             checks: TrustChecks::default(),
             setup: Setup::default(),
             codex: codex::Codex::default(),
+            claude_limits: claude_limits::ClaudeLimits::default(),
             claude_titles: titles::ClaudeTitles::default(),
         }
     }
@@ -896,22 +923,23 @@ impl Actor {
         self.launch_host();
         let mut backlog = VecDeque::new();
         let mut flush_at: Option<tokio::time::Instant> = None;
-        // Why Codex has no limits is part of what the UI shows, but storage knows nothing of
-        // it: a change counts as a revision of its own.
-        let mut told_problem = self.codex.problem();
+        // Why a provider has no limits is part of what the UI shows, but storage knows nothing
+        // of it: a change counts as a revision of its own.
+        let mut told_problems = self.limits_problems();
         loop {
             if *stop.borrow() {
                 break;
             }
-            if self.codex.problem() != told_problem {
-                told_problem = self.codex.problem();
+            if self.limits_problems() != told_problems {
+                told_problems = self.limits_problems();
                 self.revision_offset = self.revision_offset.saturating_add(1);
                 flush_at.get_or_insert_with(|| {
                     tokio::time::Instant::now() + self.config.revision_debounce
                 });
             }
             let popup_at = self.popup_wake();
-            let codex_at = self.codex.wake();
+            let codex_at = self.codex.limits.wake();
+            let claude_at = self.claude_limits.wake();
             let titles_at = self.claude_titles.wake();
             let event = match backlog.pop_front() {
                 Some(envelope) => Event::Request(envelope),
@@ -921,8 +949,10 @@ impl Actor {
                         _ = stop.changed() => Event::Stop,
                         () = sleep_until(flush_at) => Event::Flush,
                         () = sleep_until(popup_at) => Event::PopupWake,
-                        outcome = self.codex.finished() => Event::CodexDone(outcome),
+                        outcome = self.codex.limits.finished() => Event::CodexDone(outcome),
                         () = sleep_until(codex_at) => Event::CodexDue,
+                        outcome = self.claude_limits.finished() => Event::ClaudeLimitsDone(outcome),
+                        () = sleep_until(claude_at) => Event::ClaudeLimitsDue,
                         titles = self.claude_titles.finished() => Event::ClaudeTitlesDone(titles),
                         () = sleep_until(titles_at) => Event::ClaudeTitlesDue,
                         changed = revision_changed(self.revisions.as_mut()) => {
@@ -938,6 +968,7 @@ impl Actor {
                     flush_at = None;
                     self.emit_revision();
                     self.codex_observe();
+                    self.claude_limits_observe();
                     self.claude_titles_observe();
                     if interruptible(&mut stop, self.sync_popups()).await.is_none() {
                         break;
@@ -946,6 +977,8 @@ impl Actor {
                 Event::PopupWake => self.popup_tick(),
                 Event::CodexDue => self.codex_start(),
                 Event::CodexDone(outcome) => self.codex_done(outcome),
+                Event::ClaudeLimitsDue => self.claude_limits_start(),
+                Event::ClaudeLimitsDone(outcome) => self.claude_limits_done(outcome),
                 Event::ClaudeTitlesDue => self.claude_titles_start(),
                 Event::ClaudeTitlesDone(titles) => self.claude_titles_done(titles),
                 Event::RevisionChanged(true) => {
@@ -970,6 +1003,10 @@ impl Actor {
             }
         }
         self.stop(queue, backlog)
+    }
+
+    fn limits_problems(&self) -> [Option<limits::LimitsProblem>; 2] {
+        [self.codex.limits.problem, self.claude_limits.problem]
     }
 
     async fn handle(
@@ -1043,6 +1080,9 @@ impl Actor {
             Request::SetUsageNotices(enabled, reply) => {
                 let _ = reply.send(self.set_usage_notices(enabled, deadline).await);
             }
+            Request::SetClaudeLimits(enabled, reply) => {
+                let _ = reply.send(self.set_claude_limits(enabled, deadline).await);
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -1111,6 +1151,7 @@ impl Actor {
                 let discovered = self.discovered();
                 self.verify_approved(&discovered);
                 self.codex_approval_changed(true);
+                self.claude_limits_changed(true);
                 self.claude_titles_observe();
             }
             Ok(Launch::FocusExistingInstance) => self.unavailable = AppError::AlreadyRunning,
@@ -1334,19 +1375,9 @@ impl Actor {
         let overview = until_deadline(deadline, || host.usage()).await?;
         let revision = self.revision(overview.revision);
         usage::view(revision, &overview, |provider, known| match provider {
-            // Which settings file is connected matters only while there is nothing to show.
-            Provider::Claude => (!known).then(|| self.claude_gap()),
-            Provider::Codex => self.codex.gap(known),
+            Provider::Claude => self.claude_gap(known),
+            Provider::Codex => self.codex.limits.gap(known),
         })
-    }
-
-    /// Claude Code reports its limits only through a connected status line.
-    fn claude_gap(&self) -> UsageGap {
-        if trust::sends_limits(&self.discovered()) {
-            UsageGap::Waiting
-        } else {
-            UsageGap::NotConnected
-        }
     }
 
     async fn set_usage_notices(
@@ -1620,6 +1651,7 @@ impl Actor {
             host.panel_trust_status(),
             discovered,
             &mut self.checks,
+            host.reads_claude_limits(),
             load_failed,
         )
     }
@@ -1678,6 +1710,9 @@ impl Actor {
         .await
         .map_err(|_| AppError::Timeout)??;
         self.codex_approval_changed(false);
+        if self.claude_limits.problem == Some(limits::LimitsProblem::NotApproved) {
+            self.claude_limits_changed(false);
+        }
         self.trust_view(&discovered)
     }
 
@@ -1695,6 +1730,7 @@ impl Actor {
             .map_err(|_| AppError::Timeout)??;
         self.checks.forget(provider, &id);
         self.codex_approval_changed(false);
+        self.claude_approval_revoked(deadline).await?;
         if !removed {
             return Err(AppError::NotFound);
         }
