@@ -161,7 +161,7 @@ fn any_doubt_opens_nothing() {
             reason => refused(reason),
         });
         bridge
-            .candidates(&session(Provider::Claude), None)
+            .candidates(&session(Provider::Claude), Some(r"C:\work"))
             .unwrap()
             .ask()
             .map(|proven| proven.window().id.clone())
@@ -175,6 +175,30 @@ fn any_doubt_opens_nothing() {
     assert_eq!(ask(&["ready", "unverified"]), Err(ShowError::NoAnswer));
     assert_eq!(ask(&["ready", "nonsense"]), Err(ShowError::NoAnswer));
     assert_eq!(ask(&["notFound", "noExtension"]), Err(ShowError::NotFound));
+}
+
+#[test]
+fn a_conversation_is_gone_only_when_its_own_project_was_searched() {
+    let ask = |folders: &[&str], workspace| {
+        let (_home, bridge) = bridge();
+        publish(&bridge, 1, &record(1, &[r"D:\other"]));
+        publish(&bridge, 2, &record(2, folders));
+        let _windows = Windows::play(&bridge, |_, _, _| refused("notFound"));
+        bridge
+            .candidates(&session(Provider::Claude), Some(workspace))
+            .unwrap()
+            .ask()
+            .map(|proven| proven.window().id.clone())
+    };
+    let work = r"\\?\C:\Work\";
+    assert_eq!(ask(&["c:/work"], work), Err(ShowError::NotFound));
+    assert_eq!(ask(&[r"C:\else"], work), Err(ShowError::NoWindow));
+    // A window looks in its first folder only, and in no folder above or below it.
+    assert_eq!(
+        ask(&[r"C:\else", r"C:\work"], work),
+        Err(ShowError::NoWindow)
+    );
+    assert_eq!(ask(&[r"C:\work"], r"C:\work\app"), Err(ShowError::NoWindow));
 }
 
 #[test]

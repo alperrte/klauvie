@@ -68,7 +68,7 @@ pub enum ShowError {
     Ambiguous,
     /// A window did not answer, so it is unknown which one is right.
     NoAnswer,
-    /// The provider no longer has this conversation.
+    /// The conversation's project is open, but the provider has no such conversation there.
     NotFound,
     /// The right window did not come to the front.
     NotFocused,
@@ -154,6 +154,7 @@ impl VsCodeBridge {
         Ok(Candidates {
             bridge: self,
             session: session.clone(),
+            workspace: workspace.map(parts),
             windows,
         })
     }
@@ -334,6 +335,8 @@ impl ClaudeTitleRead {
 pub struct Candidates<'a> {
     bridge: &'a VsCodeBridge,
     session: SessionKey,
+    /// Where the conversation works, as path parts.
+    workspace: Option<Vec<String>>,
     windows: Vec<EditorWindow>,
 }
 
@@ -392,7 +395,7 @@ impl<'a> Candidates<'a> {
             }
             open.push((window, answer));
         }
-        let window = decide(open)?;
+        let window = decide(open, self.workspace.as_deref())?;
         Ok(ProvenWindow {
             bridge: self.bridge,
             request,
@@ -507,15 +510,24 @@ impl Answer {
 }
 
 /// Exactly one window, or the reason why there is none. A doubt about any window counts.
-fn decide(answers: Vec<(EditorWindow, Option<Answer>)>) -> Result<EditorWindow, ShowError> {
+///
+/// A window looks for a conversation in its first folder only. So the conversation is gone when
+/// the window with its own project did not find it; other windows only show that it is not theirs.
+fn decide(
+    answers: Vec<(EditorWindow, Option<Answer>)>,
+    workspace: Option<&[String]>,
+) -> Result<EditorWindow, ShowError> {
     let (mut held, mut ready) = (Vec::new(), Vec::new());
-    let (mut elsewhere, mut unknown) = (false, false);
+    let (mut elsewhere, mut unknown, mut searched) = (false, false, false);
     for (window, answer) in answers {
         match answer {
             Some(Answer::Ready { held: true }) => held.push(window),
             Some(Answer::Ready { held: false }) => ready.push(window),
             Some(Answer::Refused(ShowError::Elsewhere)) => elsewhere = true,
-            Some(Answer::Refused(ShowError::NotFound)) => {}
+            Some(Answer::Refused(ShowError::NotFound)) => {
+                let folder = window.folders.first().map(|folder| parts(folder));
+                searched |= folder.is_some() && folder.as_deref() == workspace;
+            }
             _ => unknown = true,
         }
     }
@@ -531,7 +543,8 @@ fn decide(answers: Vec<(EditorWindow, Option<Answer>)>) -> Result<EditorWindow, 
     match (possible.pop(), possible.is_empty()) {
         (Some(window), true) => Ok(window),
         (Some(_), false) => Err(ShowError::Ambiguous),
-        (None, _) => Err(ShowError::NotFound),
+        (None, _) if searched => Err(ShowError::NotFound),
+        (None, _) => Err(ShowError::NoWindow),
     }
 }
 
