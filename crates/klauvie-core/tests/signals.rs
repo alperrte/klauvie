@@ -250,22 +250,32 @@ mod turns {
     }
 
     #[test]
-    fn unsequenced_second_attention_keeps_the_first_turn() {
+    fn attention_of_a_newer_turn_replaces_one_left_by_an_interrupted_turn() {
         let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
         state_after(&mut registry, QUESTION, Some("a"));
-        // The ambiguous second attention does not replace the first, nor its turn.
+        // The user interrupted turn a: no Stop of it will ever come. Turn b can only ask once
+        // the dialog of turn a is gone.
         assert_eq!(
             state_after(&mut registry, PERMISSION, Some("b")).0,
-            AgentState::NeedsAttention(AttentionKind::Question)
+            AgentState::NeedsAttention(AttentionKind::Permission)
         );
         assert_eq!(
             state_after(&mut registry, EventKind::Stop, Some("b")).0,
-            AgentState::NeedsAttention(AttentionKind::Question)
-        );
-        assert_eq!(
-            state_after(&mut registry, EventKind::Stop, Some("a")).0,
             AgentState::ReadyToReview
         );
+    }
+
+    #[test]
+    fn attention_without_a_known_newer_turn_keeps_the_first() {
+        for (first, second) in [(Some("a"), Some("a")), (Some("a"), None), (None, Some("b"))] {
+            let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+            state_after(&mut registry, QUESTION, first);
+            assert_eq!(
+                state_after(&mut registry, PERMISSION, second).0,
+                AgentState::NeedsAttention(AttentionKind::Question),
+                "{first:?} then {second:?}"
+            );
+        }
     }
 
     #[test]

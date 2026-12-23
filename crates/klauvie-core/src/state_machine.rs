@@ -39,9 +39,9 @@ impl std::error::Error for SessionMismatch {}
 pub struct SessionStateMachine {
     session: Session,
     latest_sequence: Option<u64>,
-    /// The turn of the attention that set `NeedsAttention`. A `Stop` of the same turn is the only
-    /// evidence that resolves it. Not persisted: after a restart attention stays until a sequenced
-    /// event replaces it.
+    /// The turn of the attention that set `NeedsAttention`. A `Stop` of the same turn resolves it.
+    /// A turn the user interrupts sends no `Stop`, so a newer main turn can close it as well: see
+    /// [`Self::is_other_turn`]. Storage keeps it, so both rules survive a restart.
     attention_turn: Option<TurnId>,
 }
 
@@ -87,6 +87,15 @@ impl SessionStateMachine {
     /// turn can still resolve it after the machine is rebuilt from storage.
     pub fn attention_turn(&self) -> Option<&TurnId> {
         self.attention_turn.as_ref()
+    }
+
+    /// Whether the main turn that sent `event` is known not to be the one that asked. An open
+    /// dialog blocks its main turn, and the provider waits for each hook, so another main turn
+    /// can only report after the dialog is gone. A turn missing on either side proves nothing,
+    /// and neither does a hook from within a subagent, which may outlive the turn that started it.
+    fn is_other_turn(&self, event: &NormalizedEvent) -> bool {
+        event.agents.within.is_none()
+            && matches!((&event.turn, &self.attention_turn), (Some(new), Some(old)) if new != old)
     }
 
     pub fn latest_trusted_sequence(&self) -> Option<u64> {
@@ -159,6 +168,7 @@ impl SessionStateMachine {
         }
         let mut next = self.session.state;
         let agents_before = self.session.agents.clone();
+        let mut new_wait = false;
         let notice = match event.kind {
             // A hook that fired inside a subagent ends or advances that subagent only. Its stop
             // is never the end of the main turn, and the last subagent stopping is not a finish.
@@ -170,9 +180,13 @@ impl SessionStateMachine {
             }
             EventKind::Stop => {
                 // A turn can end only after its blocking dialog was resolved, so a `Stop` that names
-                // the attention's own turn resolves it. A `Stop` without a turn, or of another turn,
-                // proves nothing about an unsequenced attention.
-                let resolves_attention = event.turn.is_some() && event.turn == self.attention_turn;
+                // the attention's own turn resolves it. Another turn resolves it only when the
+                // provider also says that nothing is in flight: a background agent may be the one
+                // that asked. A `Stop` without a turn proves nothing about the attention.
+                let nothing_in_flight = event.agents.background.as_ref().is_some_and(Vec::is_empty);
+                let resolves_attention = (event.turn.is_some()
+                    && event.turn == self.attention_turn)
+                    || (nothing_in_flight && self.is_other_turn(event));
                 let may_replace = !matches!(next, AgentState::NeedsAttention(_))
                     || order == EventOrder::InOrder
                     || resolves_attention;
@@ -229,7 +243,13 @@ impl SessionStateMachine {
                 None
             }
             EventKind::Attention(kind) => {
-                if !matches!(next, AgentState::NeedsAttention(_)) || order == EventOrder::InOrder {
+                // Attention of another main turn replaces one its interrupted turn left behind.
+                let replaces = self.is_other_turn(event);
+                if !matches!(next, AgentState::NeedsAttention(_))
+                    || order == EventOrder::InOrder
+                    || replaces
+                {
+                    new_wait = replaces;
                     next = AgentState::NeedsAttention(kind);
                     self.attention_turn = event.turn.clone();
                 }
@@ -274,7 +294,7 @@ impl SessionStateMachine {
         if !matches!(next, AgentState::NeedsAttention(_)) {
             self.attention_turn = None;
         }
-        if next != self.session.state || agents_before != self.session.agents {
+        if new_wait || next != self.session.state || agents_before != self.session.agents {
             self.session.state = next;
             self.session.state_changed_at = Some(event.received_at);
         }

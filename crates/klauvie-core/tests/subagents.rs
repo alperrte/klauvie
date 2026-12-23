@@ -355,3 +355,82 @@ fn an_interrupt_of_another_turn_leaves_the_dialog_and_running_agents_keep_workin
     assert_eq!(fixture.state(), AgentState::ActivityObserved);
     assert_eq!(fixture.agent_ids(), ["a1"]);
 }
+
+fn in_turn(mut event: NormalizedEvent, turn: &str) -> NormalizedEvent {
+    event.turn = Some(TurnId::new(turn).unwrap());
+    event
+}
+
+const PERMISSION: EventKind = EventKind::Attention(AttentionKind::Permission);
+
+#[test]
+fn a_newer_turn_that_ends_with_nothing_running_closes_an_interrupted_dialog() {
+    let mut fixture = Fixture::new();
+    // Turn 1 asks and is interrupted, so its own Stop never comes.
+    fixture.ingest(event(PERMISSION, 1, AgentReport::default()));
+    assert_eq!(
+        fixture.ingest(in_turn(stop(9, Some(Vec::new())), "turn-2")),
+        Some(NotificationKind::ReadyToReview)
+    );
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+}
+
+#[test]
+fn a_newer_turn_keeps_the_dialog_when_it_cannot_prove_that_it_is_gone() {
+    let mut without_turn = stop(2, Some(Vec::new()));
+    without_turn.turn = None;
+    for ending in [
+        // Work is still in flight, so a background agent may be the one that asked.
+        in_turn(stop(2, Some(vec![agent("a1", None)])), "turn-2"),
+        // Claude did not say what is in flight.
+        in_turn(stop(2, None), "turn-2"),
+        without_turn,
+        // The end of an agent is not the end of a main turn.
+        in_turn(subagent_stop(2, "a1"), "turn-2"),
+    ] {
+        let mut fixture = Fixture::new();
+        fixture.ingest(event(PERMISSION, 1, AgentReport::default()));
+        fixture.ingest(ending.clone());
+        assert_eq!(
+            fixture.state(),
+            AgentState::NeedsAttention(AttentionKind::Permission),
+            "{ending:?}"
+        );
+    }
+}
+
+#[test]
+fn a_question_from_within_an_agent_does_not_replace_the_open_one() {
+    let mut fixture = Fixture::new();
+    fixture.ingest(event(PERMISSION, 1, AgentReport::default()));
+    let within = AgentReport {
+        within: Some(agent("a1", None)),
+        background: None,
+    };
+    let question = EventKind::Attention(AttentionKind::Question);
+    fixture.ingest(in_turn(event(question, 2, within), "turn-2"));
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Permission)
+    );
+}
+
+#[test]
+fn a_replaced_dialog_waits_from_its_own_time() {
+    let mut fixture = Fixture::new();
+    let changed = |fixture: &Fixture| {
+        let session = fixture.registry.get(&fixture.key).unwrap().session;
+        session.state_changed_at
+    };
+    let at = |second| Some(UNIX_EPOCH + Duration::from_secs(second));
+    fixture.ingest(event(PERMISSION, 1, AgentReport::default()));
+    // A second permission of the same turn is the same wait.
+    fixture.ingest(event(PERMISSION, 2, AgentReport::default()));
+    assert_eq!(changed(&fixture), at(1));
+    // The same kind in a newer turn is a new wait.
+    fixture.ingest(in_turn(
+        event(PERMISSION, 50, AgentReport::default()),
+        "turn-2",
+    ));
+    assert_eq!(changed(&fixture), at(50));
+}

@@ -294,6 +294,7 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 
 **IMPLEMENTED, AWAITING OWNER ACCEPTANCE (2026-12-23, KL-014G.3):**
 - **Subagents:** hooks for SubagentStart/Stop, SessionEnd and Interrupt are installed with the owner's consent. Contract version 3 opens Claude `Subagents` for the VS Code panel; the stored approval is not widened, so the owner still approves it. Codex `Subagents` and `Interrupt` stay closed until live evidence exists.
+- **Interrupted questions (approved 2026-12-23):** an interrupted turn sends no `Stop`, so its question or permission used to wait forever. Now another main turn closes it, because an open dialog blocks its turn: a verified question or permission of another known turn replaces it, and a verified `Stop` of another known turn resolves it when Claude also reports that nothing is in flight. A missing turn, a missing in-flight list or a hook from within a subagent proves nothing and leaves it open. Codex reports no in-flight list, so there only a new question replaces the old one. No approval was widened: both rules use capabilities the user already trusts.
 - **Plan limits:** real sources only. Claude answers a `get_usage` control request of the user's own Claude program (every conversation, off until the user turns it on) or reports through the status line (terminal sessions, installed on request); Codex uses its read-only App Server in a short-lived process of Klauvie's own.
 - **Go to session (KL-015):** the owner approved a local VS Code extension. It proves the window and the conversation before anything opens; when that is not possible, nothing opens and the reason is shown.
 - **Session names:** user name, then provider title, then number. Prompt text is never kept.
@@ -309,7 +310,7 @@ Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
 - Before distribution: whether Anthropic's terms allow a third-party app to start the user's Claude program for a `get_usage` request ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). The request is experimental and its answer may change.
-- A question or permission that is left open when the user interrupts the turn stays "waiting", because only a `Stop` of the same turn closes it. Proposal: a verified attention of a newer turn replaces the older one, and `Interrupt` closes its own turn once it is verified live. This changes the state machine and needs separate approval.
+- `Interrupt` stays closed in the contract. Once it is verified live and approved, it closes its own turn's question or permission at once instead of at the next turn. A real VS Code panel interrupt on 2026-12-20 was followed 0.6 s later by one event, but the audit log stores interrupts as unclassified, so this does not prove its type.
 - Distribution of the VS Code bridge: the licence of the bundled `@anthropic-ai/claude-agent-sdk` must be reviewed first.
 - Licensed voice recordings for distribution (the local ElevenLabs recordings are dev-only).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.

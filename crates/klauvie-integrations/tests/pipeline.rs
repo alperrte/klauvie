@@ -757,6 +757,32 @@ fn durable_attention_stays_locked_for_another_turn_until_its_own_stop() {
 }
 
 #[test]
+fn a_newer_turn_closes_an_interrupted_dialog_after_a_restart() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    pipeline.shutdown().unwrap();
+
+    // The user interrupted turn a. Turn b asks again, and its turn is stored in place of a's.
+    let pipeline = start(&path);
+    submit(&pipeline, turned(QUESTION, 2, Some("turn-b"))).unwrap();
+    pipeline.shutdown().unwrap();
+    assert_eq!(stored_turns(&path), ["turn-b"]);
+
+    // Turn b is interrupted too. Turn c ends with nothing in flight, so no dialog is open.
+    let pipeline = start(&path);
+    let mut stop = turned(EventKind::Stop, 3, Some("turn-c"));
+    stop.agents.background = Some(Vec::new());
+    submit(&pipeline, stop).unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+    assert!(stored_turns(&path).is_empty());
+}
+
+#[test]
 fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
     let (_temp, path, pipeline) = fixture();
     let key = turned(QUESTION, 1, None).session_key().unwrap();
