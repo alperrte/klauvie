@@ -116,6 +116,20 @@ impl Drop for Denied {
     }
 }
 
+/// Holds a folder so that nobody else can list it, whatever rights the account has.
+#[cfg(windows)]
+fn lock_folder(path: &Path) -> fs::File {
+    use std::os::windows::fs::OpenOptionsExt;
+    /// Without this flag Windows opens files only.
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(path)
+        .unwrap()
+}
+
 #[cfg(windows)]
 fn icacls(path: &Path, arguments: &[&str]) {
     let output = std::process::Command::new("icacls")
@@ -325,7 +339,11 @@ fn a_folder_nobody_may_read_is_never_reported_as_not_installed() {
     let computer = Computer::new();
     computer.vs_code();
     computer.extension(CLAUDE_EXTENSION);
-    let _denied = Denied::new(computer.at("home/.vscode/extensions"));
+    let extensions = computer.at("home/.vscode/extensions");
+    // An account with the right to make backups may list a folder it is denied.
+    #[cfg(windows)]
+    let _locked = lock_folder(&extensions);
+    let _denied = Denied::new(extensions);
     let found = computer.detect();
     assert_eq!(found.claude_code_extension, Undetermined);
     assert_eq!(found.codex_extension, Undetermined);
