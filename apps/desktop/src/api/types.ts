@@ -438,6 +438,66 @@ export type SetupProblem =
   | 'unsafeLocation'
   | 'fileAccess';
 
+export type OnboardingStep =
+  | 'welcome'
+  | 'preferences'
+  | 'providers'
+  | 'connections'
+  | 'providerApproval'
+  | 'verification'
+  | 'celebration';
+
+/**
+ * `interrupted`: left unfinished before Klauvie was last closed. `notRequired`: Klauvie was already
+ * in use before the first setup existed.
+ */
+export type OnboardingStatus =
+  'notStarted' | 'inProgress' | 'interrupted' | 'completed' | 'skipped' | 'notRequired';
+
+export interface OnboardingView {
+  status: OnboardingStatus;
+  step: OnboardingStep;
+  skipped: OnboardingStep[];
+  /** This Klauvie has a newer setup than the one the user finished or skipped. */
+  newerAvailable: boolean;
+}
+
+/** `from` is the step on screen, so a late or doubled click is refused in Rust. */
+export type OnboardingChange =
+  | { kind: 'start' }
+  | { kind: 'advance'; from: OnboardingStep }
+  | { kind: 'skipStep'; from: OnboardingStep }
+  | { kind: 'skipAll' }
+  | { kind: 'complete' }
+  | { kind: 'restart' };
+
+/** `undetermined` must never be shown as "not installed". */
+export type Presence = 'found' | 'notFound' | 'undetermined';
+
+export type BridgePresence = 'current' | 'outdated' | 'missing' | 'undetermined';
+
+export type HookPresence = 'absent' | 'installed' | 'broken' | 'unreadable';
+
+export interface FoundConfigurationView {
+  provider: ProviderId;
+  configurationId: string;
+  scope: Scope;
+  hooks: HookPresence;
+}
+
+/** What is installed. Says nothing about approval or a working connection. */
+export interface EnvironmentView {
+  claudeCode: Presence;
+  claudeCodeExtension: Presence;
+  codex: Presence;
+  codexExtension: Presence;
+  vsCode: Presence;
+  bridge: BridgePresence;
+  configurations: FoundConfigurationView[];
+  /** Providers with a configuration folder that could not be read. */
+  unreadable: ProviderId[];
+}
+
 export type AppError =
   | { kind: 'busy' }
   | { kind: 'timeout' }
@@ -451,6 +511,7 @@ export type AppError =
   | { kind: 'session'; reason: SessionProblem }
   | { kind: 'trust'; reason: TrustProblem }
   | { kind: 'setup'; reason: SetupProblem }
+  | { kind: 'onboardingMoved' }
   | { kind: 'storage' }
   | { kind: 'internal' };
 

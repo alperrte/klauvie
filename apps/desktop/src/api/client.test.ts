@@ -180,6 +180,20 @@ describe('popup api', () => {
   });
 });
 
+describe('first setup api', () => {
+  it('reads and changes the progress and asks what is installed', async () => {
+    invoke.mockResolvedValue(null);
+    await api.onboarding();
+    expect(invoke.mock.lastCall?.[0]).toBe('onboarding');
+    await api.changeOnboarding({ kind: 'advance', from: 'welcome' });
+    expect(invoke).toHaveBeenLastCalledWith('change_onboarding', {
+      change: { kind: 'advance', from: 'welcome' },
+    });
+    await api.environment();
+    expect(invoke.mock.lastCall?.[0]).toBe('environment');
+  });
+});
+
 describe('usage api', () => {
   it('reads the limits and changes the notice setting', async () => {
     invoke.mockResolvedValue(null);
@@ -231,6 +245,7 @@ describe('errorMessage', () => {
       { kind: 'invalidInput', field: 'receipt' },
       { kind: 'notFound' },
       { kind: 'rateLimited' },
+      { kind: 'onboardingMoved' },
       { kind: 'storage' },
       { kind: 'internal' },
       { kind: 'trust', reason: 'healthNotVerified' },

@@ -5,6 +5,7 @@
 mod center;
 mod connection;
 pub mod dto;
+mod environment;
 mod error;
 mod folder;
 mod mapping;
@@ -41,6 +42,8 @@ const _: fn() = || {
     assert_thread_safe::<dto::TrustView>();
     assert_thread_safe::<dto::SetupPlanView>();
     assert_thread_safe::<dto::UsageView>();
+    assert_thread_safe::<dto::OnboardingView>();
+    assert_thread_safe::<dto::EnvironmentView>();
     assert_thread_safe::<LocalDirectory>();
     assert_thread_safe::<SessionOpener>();
     assert_thread_safe::<SessionTarget>();

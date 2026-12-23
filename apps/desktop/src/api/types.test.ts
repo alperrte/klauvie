@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest';
 
 import centerSample from '../../../../crates/klauvie-app/tests/contract/center.sample.json';
 import dashboardSample from '../../../../crates/klauvie-app/tests/contract/dashboard.sample.json';
+import environmentSample from '../../../../crates/klauvie-app/tests/contract/environment.sample.json';
 import notificationsSample from '../../../../crates/klauvie-app/tests/contract/session-notifications.sample.json';
+import onboardingSample from '../../../../crates/klauvie-app/tests/contract/onboarding.sample.json';
 import popupLimitSample from '../../../../crates/klauvie-app/tests/contract/popup-limit.sample.json';
 import popupSample from '../../../../crates/klauvie-app/tests/contract/popup.sample.json';
 import usageSample from '../../../../crates/klauvie-app/tests/contract/usage.sample.json';
@@ -19,10 +21,13 @@ import type {
   CenterView,
   PopupView,
   DashboardView,
+  EnvironmentView,
+  FoundConfigurationView,
   HealthView,
   NotificationContent,
   NotificationCountView,
   NotificationItem,
+  OnboardingView,
   QuestionOption,
   QuestionView,
   SectionView,
@@ -183,6 +188,28 @@ const SESSION_NOTIFICATIONS = keys<SessionNotificationsView>({
   dismissedTotal: true,
   moreDismissed: true,
 });
+const ONBOARDING = keys<OnboardingView>({
+  status: true,
+  step: true,
+  skipped: true,
+  newerAvailable: true,
+});
+const ENVIRONMENT = keys<EnvironmentView>({
+  claudeCode: true,
+  claudeCodeExtension: true,
+  codex: true,
+  codexExtension: true,
+  vsCode: true,
+  bridge: true,
+  configurations: true,
+  unreadable: true,
+});
+const FOUND_CONFIGURATION = keys<FoundConfigurationView>({
+  provider: true,
+  configurationId: true,
+  scope: true,
+  hooks: true,
+});
 const TRUST = keys<TrustView>({
   contractVersion: true,
   records: true,
@@ -327,6 +354,16 @@ describe('contract samples match the TypeScript types', () => {
         for (const window of account.windows) expect(fieldsOf(window)).toEqual(USAGE_WINDOW);
       }
     }
+  });
+
+  it('first setup', () => {
+    const progress = onboardingSample as unknown as OnboardingView;
+    expect(fieldsOf(progress)).toEqual(ONBOARDING);
+    const found = environmentSample as unknown as EnvironmentView;
+    expect(fieldsOf(found)).toEqual(ENVIRONMENT);
+    expect(found.configurations.length).toBeGreaterThan(0);
+    for (const config of found.configurations)
+      expect(fieldsOf(config)).toEqual(FOUND_CONFIGURATION);
   });
 
   it('panel trust', () => {

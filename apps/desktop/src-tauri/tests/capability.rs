@@ -48,6 +48,9 @@ fn main_capability_matches_snapshot() {
             "allow-revoke-panel-trust",
             "allow-plan-provider-setup",
             "allow-apply-provider-setup",
+            "allow-onboarding",
+            "allow-change-onboarding",
+            "allow-environment",
             "allow-set-tray-language"
         ])
     );

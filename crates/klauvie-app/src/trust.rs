@@ -192,7 +192,7 @@ pub fn discover_configurations<'a>(workspaces: impl Iterator<Item = &'a str>) ->
     })
 }
 
-fn env_dir(name: &str) -> Option<PathBuf> {
+pub fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -413,7 +413,7 @@ fn status_line_view(state: StatusLineState) -> StatusLineView {
     }
 }
 
-fn scope_view(scope: Scope) -> ScopeView {
+pub fn scope_view(scope: Scope) -> ScopeView {
     match scope {
         Scope::User => ScopeView::User,
         Scope::Project => ScopeView::Project,

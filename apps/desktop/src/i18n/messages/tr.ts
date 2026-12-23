@@ -654,6 +654,7 @@ export const tr: Record<MessageKey, Message> = {
     'En fazla 64 karakter kullan; satır sonu ya da gizli kontrol karakteri olmasın.',
   'error.notFound': 'Bu öğe artık listede değil. Liste yenilendi.',
   'error.rateLimited': 'Biraz bekleyip yeniden dene.',
+  'error.onboardingMoved': 'Kurulum bu arada ilerledi. Güncel adımı görmek için yeniden dene.',
   'error.storage': 'Yerel kayıt okunamadı ya da yazılamadı.',
   'error.internal': "Klauvie'de beklenmeyen bir hata oldu. Yeniden dene.",
   'error.folder.noWorkspace': 'Bu oturumun çalışma alanı bilinmiyor.',

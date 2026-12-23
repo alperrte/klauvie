@@ -4,10 +4,11 @@
 use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener,
     dto::{
-        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
-        HealthView, MutationOutcome, NotificationChange, NotificationList, PopupId, PopupView,
-        ProviderFilter, Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef,
-        SetupKind, SetupPlanView, TrustApproval, TrustView, UsageView,
+        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, EnvironmentView,
+        ForgetTarget, HealthView, MutationOutcome, NotificationChange, NotificationList,
+        OnboardingChange, OnboardingView, PopupId, PopupView, ProviderFilter, Receipt, Retention,
+        SectionKind, SessionNotificationsView, SessionRef, SetupKind, SetupPlanView, TrustApproval,
+        TrustView, UsageView,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
@@ -135,6 +136,27 @@ pub async fn set_usage_notices(service: Service<'_>, enabled: bool) -> Result<()
 #[tauri::command]
 pub async fn set_claude_limits(service: Service<'_>, enabled: bool) -> Result<TrustView, AppError> {
     service.set_claude_limits(enabled).await
+}
+
+/// How far the first setup is. Reading it changes nothing.
+#[tauri::command]
+pub async fn onboarding(service: Service<'_>) -> Result<OnboardingView, AppError> {
+    service.onboarding().await
+}
+
+/// One step of the first setup. An action that does not fit the stored progress is refused.
+#[tauri::command]
+pub async fn change_onboarding(
+    service: Service<'_>,
+    change: OnboardingChange,
+) -> Result<OnboardingView, AppError> {
+    service.change_onboarding(change).await
+}
+
+/// What is installed on this computer. Read-only, starts no program and returns no path.
+#[tauri::command]
+pub async fn environment(service: Service<'_>) -> Result<EnvironmentView, AppError> {
+    service.environment().await
 }
 
 /// A window of the notification history with filters. The UI sends a project name, never a path.

@@ -8,19 +8,22 @@ use klauvie_app::{
     AppError, FolderProblem, InputField, SessionProblem, SetupProblem, TrustProblem,
     dto::{
         AccountUsageView, ActivityCategoryView, ActivityView, AgentKindView, AgentStateView,
-        AttentionView, CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput,
-        CenterItem, CenterKind, CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction,
-        ChangeOutcome, ChangeTarget, ConfigurationRef, ConnectionHealthView, ConnectionStatusView,
-        DashboardView, ForgetTarget, FreshnessView, HealthView, IpcHealthView, LifecycleView,
+        AttentionView, BridgeView, CapabilityOptionView, CapabilityView, CenterCounts,
+        CenterFilterInput, CenterItem, CenterKind, CenterProject, CenterQuery, CenterStatus,
+        CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
+        ConnectionHealthView, ConnectionStatusView, DashboardView, EnvironmentView, ForgetTarget,
+        FoundConfigurationView, FreshnessView, HealthView, HookView, IpcHealthView, LifecycleView,
         LimitKind, LimitNoticeView, Millis, MutationOutcome, NotificationChange,
         NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
-        NotificationList, PendingSummaryView, PermissionOperationView, PhaseView, PopupId,
-        PopupKind, PopupView, PriorityView, ProviderFilter, ProviderHealthView, ProviderUsageView,
-        ProviderView, QuestionOptionView, QuestionView, Receipt, Retention, Revision,
-        RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
-        SessionNotificationsView, SessionRef, SessionView, SetupKind, SetupPlanView,
-        StatusLineView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
-        TrustRecordView, TrustValidityView, TrustView, UsageGap, UsageView, UsageWindowView,
+        NotificationList, OnboardingChange, OnboardingStatusView, OnboardingStepView,
+        OnboardingView, PendingSummaryView, PermissionOperationView, PhaseView, PopupId, PopupKind,
+        PopupView, PresenceView, PriorityView, ProviderFilter, ProviderHealthView,
+        ProviderUsageView, ProviderView, QuestionOptionView, QuestionView, Receipt, Retention,
+        Revision, RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView,
+        SessionCountView, SessionNotificationsView, SessionRef, SessionView, SetupKind,
+        SetupPlanView, StatusLineView, StorageHealthView, SurfaceView, TrustApproval,
+        TrustCandidateView, TrustRecordView, TrustValidityView, TrustView, UsageGap, UsageView,
+        UsageWindowView,
     },
 };
 
@@ -675,6 +678,102 @@ fn matches_sample(name: &str, value: &impl serde::Serialize) {
     assert_eq!(
         stored, json,
         "DTO shape changed; regenerate and review the sample"
+    );
+}
+
+#[test]
+fn first_setup_matches_the_shared_samples() {
+    matches_sample(
+        "onboarding",
+        &OnboardingView {
+            status: OnboardingStatusView::Interrupted,
+            step: OnboardingStepView::Verification,
+            skipped: vec![OnboardingStepView::Preferences],
+            newer_available: false,
+        },
+    );
+    matches_sample(
+        "environment",
+        &EnvironmentView {
+            claude_code: PresenceView::Found,
+            claude_code_extension: PresenceView::Found,
+            codex: PresenceView::NotFound,
+            codex_extension: PresenceView::Undetermined,
+            vs_code: PresenceView::Found,
+            bridge: BridgeView::Outdated,
+            configurations: vec![FoundConfigurationView {
+                provider: ProviderView::Claude,
+                configuration_id: "a".repeat(64),
+                scope: ScopeView::User,
+                hooks: HookView::Installed,
+            }],
+            unreadable: vec![ProviderView::Codex],
+        },
+    );
+}
+
+#[test]
+fn first_setup_values_keep_their_wire_names() {
+    use serde_json::{from_str, json};
+    for (step, name) in [
+        (OnboardingStepView::Welcome, "welcome"),
+        (OnboardingStepView::Preferences, "preferences"),
+        (OnboardingStepView::Providers, "providers"),
+        (OnboardingStepView::Connections, "connections"),
+        (OnboardingStepView::ProviderApproval, "providerApproval"),
+        (OnboardingStepView::Verification, "verification"),
+        (OnboardingStepView::Celebration, "celebration"),
+    ] {
+        assert_eq!(wire(step), json!(name));
+        let advance = format!(r#"{{ "kind": "advance", "from": "{name}" }}"#);
+        assert_eq!(
+            from_str::<OnboardingChange>(&advance).unwrap(),
+            OnboardingChange::Advance { from: step }
+        );
+        let skip = format!(r#"{{ "kind": "skipStep", "from": "{name}" }}"#);
+        assert_eq!(
+            from_str::<OnboardingChange>(&skip).unwrap(),
+            OnboardingChange::SkipStep { from: step }
+        );
+    }
+    for (kind, change) in [
+        ("start", OnboardingChange::Start {}),
+        ("skipAll", OnboardingChange::SkipAll {}),
+        ("complete", OnboardingChange::Complete {}),
+        ("restart", OnboardingChange::Restart {}),
+    ] {
+        let text = format!(r#"{{ "kind": "{kind}" }}"#);
+        assert_eq!(from_str::<OnboardingChange>(&text).unwrap(), change);
+        let more = format!(r#"{{ "kind": "{kind}", "from": "welcome" }}"#);
+        assert!(from_str::<OnboardingChange>(&more).is_err());
+    }
+    assert!(from_str::<OnboardingChange>(r#"{ "kind": "advance" }"#).is_err());
+    assert!(from_str::<OnboardingChange>(r#"{ "kind": "advance", "from": "done" }"#).is_err());
+
+    for (value, expected) in [
+        (wire(OnboardingStatusView::NotStarted), "notStarted"),
+        (wire(OnboardingStatusView::InProgress), "inProgress"),
+        (wire(OnboardingStatusView::Interrupted), "interrupted"),
+        (wire(OnboardingStatusView::Completed), "completed"),
+        (wire(OnboardingStatusView::Skipped), "skipped"),
+        (wire(OnboardingStatusView::NotRequired), "notRequired"),
+        (wire(PresenceView::Found), "found"),
+        (wire(PresenceView::NotFound), "notFound"),
+        (wire(PresenceView::Undetermined), "undetermined"),
+        (wire(BridgeView::Current), "current"),
+        (wire(BridgeView::Outdated), "outdated"),
+        (wire(BridgeView::Missing), "missing"),
+        (wire(BridgeView::Undetermined), "undetermined"),
+        (wire(HookView::Absent), "absent"),
+        (wire(HookView::Installed), "installed"),
+        (wire(HookView::Broken), "broken"),
+        (wire(HookView::Unreadable), "unreadable"),
+    ] {
+        assert_eq!(value, json!(expected));
+    }
+    assert_eq!(
+        wire(AppError::OnboardingMoved),
+        json!({ "kind": "onboardingMoved" })
     );
 }
 

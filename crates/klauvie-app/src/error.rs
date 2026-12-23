@@ -102,6 +102,9 @@ pub enum AppError {
     Setup {
         reason: SetupProblem,
     },
+    /// The first setup is at another step than the action expected, for example after a repeated
+    /// click. Nothing changed; the UI reads the progress again.
+    OnboardingMoved,
     /// Stored data could not be read or written.
     Storage,
     /// An invariant inside Klauvie was violated.
@@ -123,6 +126,7 @@ impl fmt::Display for AppError {
             Self::Session { .. } => "the session was not shown",
             Self::Trust { .. } => "the trust change was refused",
             Self::Setup { .. } => "the provider settings were not changed",
+            Self::OnboardingMoved => "the first setup is at another step",
             Self::Storage => "local storage failed",
             Self::Internal => "internal error",
         })

@@ -661,6 +661,7 @@ export const en = {
   'error.invalidName': 'Use up to 64 characters, without line breaks or hidden control characters.',
   'error.notFound': 'This item is no longer in the list. The list was refreshed.',
   'error.rateLimited': 'Wait a moment and try again.',
+  'error.onboardingMoved': 'The setup has already moved on. Try again to see the current step.',
   'error.storage': "The local record couldn't be read or written.",
   'error.internal': 'Klauvie ran into an unexpected error. Try again.',
   'error.folder.noWorkspace': "This session's workspace is unknown.",

@@ -1,6 +1,9 @@
 use std::time::{Duration, Instant, SystemTime};
 
-use klauvie_domain::{ConfigurationId, Provider, SessionKey, SessionName};
+use klauvie_domain::{
+    ConfigurationId, InvalidOnboardingAction, Onboarding, OnboardingAction, Provider, SessionKey,
+    SessionName,
+};
 use klauvie_storage::{
     ActivityClear, BackupOutcome, BulkAction, BulkOutcome, BulkTarget, CLEANUP_CHUNK, CenterFilter,
     Checkpoint, CleanupStep, DAILY_INTERVAL, ForgetScope, NotificationCursor,
@@ -63,6 +66,14 @@ pub enum MaintenanceAction {
     SetUsageNotices(bool),
     /// Whether the user's Claude account may be asked for its limits.
     SetClaudeLimits(bool),
+    /// Read-only: how far the first setup came.
+    ReadOnboarding,
+    /// One step of the first setup. An action that does not fit the stored progress changes
+    /// nothing; the answer says so, because nothing is wrong with the database then.
+    ChangeOnboarding {
+        action: OnboardingAction,
+        at: SystemTime,
+    },
     /// One bounded, atomic step of a bulk change. Matching targets need `through` and are
     /// repeated until the outcome has no more work. Only notifications change: sessions,
     /// events, agent states, trust records and hook settings stay as they are.
@@ -140,6 +151,8 @@ pub enum MaintenanceResult {
     Usage(UsageOverview),
     UsageNoticesSet,
     ClaudeLimitsSet,
+    Onboarding(Onboarding),
+    OnboardingChanged(Result<Onboarding, InvalidOnboardingAction>),
     NotificationsChanged(BulkOutcome),
     /// False when the session is not stored.
     SessionRenamed(bool),
@@ -286,6 +299,7 @@ fn execute(
             | MaintenanceAction::SetRetention(_)
             | MaintenanceAction::SetUsageNotices(_)
             | MaintenanceAction::SetClaudeLimits(_)
+            | MaintenanceAction::ChangeOnboarding { .. }
             | MaintenanceAction::ClearActivity(_)
             | MaintenanceAction::MarkRead { .. }
             | MaintenanceAction::Dismiss { .. }
@@ -476,6 +490,10 @@ fn perform(
             storage.transaction(|tx| tx.set_reads_claude_account(enabled))?;
             MaintenanceResult::ClaudeLimitsSet
         }
+        MaintenanceAction::ReadOnboarding => MaintenanceResult::Onboarding(storage.onboarding()?),
+        MaintenanceAction::ChangeOnboarding { action, at } => MaintenanceResult::OnboardingChanged(
+            storage.transaction(|tx| tx.change_onboarding(action, at))?,
+        ),
         MaintenanceAction::ChangeNotifications { action, target } => {
             MaintenanceResult::NotificationsChanged(storage.transaction(|tx| {
                 tx.change_notifications(action, &target, klauvie_storage::BULK_CHUNK)

@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 use crate::{AppError, InputField};
 
 mod center;
+mod onboarding;
 mod popup;
 mod usage;
 
@@ -16,6 +17,10 @@ pub use center::{
     CENTER_MAX, CENTER_PAGE, CenterCounts, CenterFilterInput, CenterItem, CenterKind,
     CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome,
     ChangeTarget, MAX_SEARCH, MAX_SELECTION, NotificationChange,
+};
+pub use onboarding::{
+    BridgeView, EnvironmentView, FoundConfigurationView, HookView, OnboardingChange,
+    OnboardingStatusView, OnboardingStepView, OnboardingView, PresenceView,
 };
 pub use popup::{PopupEvent, PopupId, PopupKind, PopupView};
 pub use usage::{
