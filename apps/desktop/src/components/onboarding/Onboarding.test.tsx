@@ -244,6 +244,32 @@ describe('Providers', () => {
     expectSent('skipStep', 'providers');
   });
 
+  it.each([
+    ['what was found', {}, '["claude","codex"]', ['Claude Code hook’u', 'Codex hook’u']],
+    ['the only tool found', NO_CODEX, '["claude"]', ['Claude Code hook’u']],
+    ['nothing after an empty scan', { ...NO_CLAUDE, ...NO_CODEX }, null, []],
+    ['nothing after a failed scan', { kind: 'timeout' } as AppError, null, []],
+  ])('when skipped, both later steps go by the same choice: %s', async (_, scan, kept, hooks) => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    environment = scan;
+    const skipped = await open('providers', 'connections');
+    await press('Şimdilik geç');
+    expectSent('skipStep', 'providers');
+    expect(choice()).toBe(kept);
+    // The next step finds both tools, so it would show them if it did not go by the choice.
+    skipped.unmount();
+    environment = {};
+    const connections = await open('connections');
+    const names = screen.queryAllByRole('heading', { level: 3, name: /hook’u$/ });
+    expect(names.map((name) => name.textContent).sort()).toEqual(hooks);
+    expect(screen.queryAllByText('Henüz bir araç seçmedin')).toHaveLength(hooks.length ? 0 : 1);
+    connections.unmount();
+    await open('providerApproval');
+    expect(screen.queryAllByRole('definition')).toHaveLength(hooks.length);
+    expect(screen.queryAllByText('Henüz bir araç seçmedin')).toHaveLength(hooks.length ? 0 : 1);
+    log.mockRestore();
+  });
+
   it('never calls something it could not look at "not found"', async () => {
     environment = {
       claudeCode: 'undetermined',
@@ -352,6 +378,7 @@ describe('Connections', () => {
 
   it('says why the check failed and can try again', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
     environment = { kind: 'timeout' };
     await open('connections');
     log.mockRestore();

@@ -48,9 +48,10 @@ export function Providers({ flow, vie }: StepProps) {
 
   const toggle = (provider: ProviderId) =>
     setProviderChoice(PROVIDERS.filter((item) => (item === provider) !== chosen.includes(item)));
-  const next = () => {
-    setProviderChoice(chosen);
-    flow.next();
+  // Skipped or not, the later steps go by what is ticked here. An empty board stays "not picked yet".
+  const keepAnd = (leave: () => void) => () => {
+    if (chosen.length > 0) setProviderChoice(chosen);
+    leave();
   };
 
   return (
@@ -96,7 +97,7 @@ export function Providers({ flow, vie }: StepProps) {
       </div>
       <div className="onb-floor onb-footer">
         <StepActions
-          flow={{ ...flow, next }}
+          flow={{ ...flow, next: keepAnd(flow.next), skipStep: keepAnd(flow.skipStep) }}
           nextLabel={t('onboarding.next')}
           skippable
           unfinished={chosen.length === 0}

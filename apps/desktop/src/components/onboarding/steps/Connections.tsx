@@ -5,7 +5,6 @@ import { errorMessage } from '../../../api/client';
 import { Clover } from '../../../assets/provisional/Clover';
 import { useI18n, type I18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
-import { PROVIDERS } from '../../integrations/connection';
 import {
   Button,
   Disclosure,
@@ -16,7 +15,6 @@ import {
   ProviderMark,
 } from '../../ui';
 import { connectionParts, type ConnectionPart, type ConnectionParts } from '../connectionParts';
-import { isFound } from '../findings';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { useProviderChoice } from '../providerChoice';
@@ -36,13 +34,10 @@ export function Connections({ flow, vie }: StepProps) {
   const { phase, director } = vie;
   const look = useEnvironment();
   const { environment, error, scanning } = look;
-  const stored = useProviderChoice();
-  const chosen =
-    stored ?? (environment ? PROVIDERS.filter((item) => isFound(environment, item)) : null);
-  const none = chosen?.length === 0;
-  const parts = environment && chosen ? connectionParts(environment, chosen) : null;
-  const complete =
-    !none && !error && parts !== null && !parts.missing.length && !parts.unknown.length;
+  const chosen = useProviderChoice() ?? [];
+  const none = chosen.length === 0;
+  const parts = environment && !none ? connectionParts(environment, chosen) : null;
+  const complete = !error && parts !== null && !parts.missing.length && !parts.unknown.length;
   const looked = environment !== null;
 
   // Vie holds its list up once there is something to show on it.
@@ -60,7 +55,9 @@ export function Connections({ flow, vie }: StepProps) {
       </div>
       <div className="onb-aside" aria-live="polite">
         <PaperSlip tone="lavender">
-          <PaperSays>{note(i18n, look, none ? null : parts)}</PaperSays>
+          <PaperSays>
+            {none ? t('onboarding.connections.waiting') : note(i18n, look, parts)}
+          </PaperSays>
         </PaperSlip>
       </div>
       <div className="onb-list" aria-busy={scanning}>
