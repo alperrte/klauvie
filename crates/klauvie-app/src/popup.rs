@@ -5,7 +5,7 @@
 //!
 //! Rules: one popup at a time; P1 (the user is needed) goes before P2 (ready to review) and
 //! each priority keeps its arrival order; at most `QUEUE_LIMIT` wait, the rest only count; the
-//! same receipt never shows twice; a popup that closes or times out changes no notification.
+//! same notice never shows twice; a popup that closes or times out changes no notification.
 //! A hold (pointer over the popup) is a lease, not a switch: it pauses the countdown only for
 //! `HOLD_LEASE`, and every sign of life from the pointer renews it. A lost "pointer left" message
 //! can therefore never keep a popup on screen.
@@ -19,12 +19,14 @@ use std::{
 
 use klauvie_domain::SessionKey;
 
-use crate::dto::{CenterKind, PopupView, PriorityView, ProviderView, Receipt};
+use crate::dto::{
+    LimitNoticeView, PopupId, PopupKind, PopupView, PriorityView, ProviderView, Receipt,
+};
 
 /// Most notifications waiting behind the visible one. Further arrivals evict older ones or are
 /// counted, never queued: the queue is bounded, the notification centre keeps everything.
 pub const QUEUE_LIMIT: usize = 8;
-/// Receipts remembered after they were queued, so a repeat never shows again.
+/// Notices remembered after they were queued, so a repeat never shows again.
 pub const SEEN_LIMIT: usize = 128;
 /// A P1 popup (question, permission) stays long enough to notice and decide where to go.
 pub const P1_VISIBLE: Duration = Duration::from_secs(10);
@@ -40,15 +42,22 @@ pub const RESUME_MIN: Duration = Duration::from_secs(3);
 /// closes a popup whose "pointer left" message never arrived.
 pub const HOLD_LEASE: Duration = Duration::from_secs(12);
 
+/// Where a popup comes from, which decides when it is no longer worth showing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PopupSource {
+    Session(SessionKey),
+    Limit(LimitNoticeView),
+}
+
 /// One live notification that may become a popup. It holds no provider content.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PopupNotice {
-    pub receipt: Receipt,
+    pub id: PopupId,
     pub priority: PriorityView,
-    pub kind: CenterKind,
+    pub kind: PopupKind,
     pub provider: ProviderView,
     pub project: Option<String>,
-    pub session: SessionKey,
+    pub source: PopupSource,
 }
 
 impl PopupNotice {
@@ -101,7 +110,7 @@ impl Shown {
 pub struct PopupDirector {
     waiting: VecDeque<PopupNotice>,
     current: Option<Shown>,
-    seen: VecDeque<i64>,
+    seen: VecDeque<PopupId>,
     /// Notices that did not fit since the queue was last idle. They only add to `more`.
     overflowed: u32,
     /// The next popup may not show before this.
@@ -117,14 +126,13 @@ impl PopupDirector {
 
     /// Adds a live notice. Call `tick` afterwards.
     pub fn push(&mut self, notice: PopupNotice, now: Instant) -> Pushed {
-        let receipt = notice.receipt.get();
-        if self.seen.contains(&receipt) {
+        if self.seen.contains(&notice.id) {
             return Pushed::Duplicate;
         }
         if self.seen.len() == SEEN_LIMIT {
             self.seen.pop_front();
         }
-        self.seen.push_back(receipt);
+        self.seen.push_back(notice.id);
         if self.suppressed {
             // Remembered as seen, never shown: the main window shows it in the app.
             return Pushed::Dropped;
@@ -195,13 +203,9 @@ impl PopupDirector {
         self.view() != before
     }
 
-    /// The user closed this popup. A receipt that is not the visible one changes nothing.
-    pub fn close(&mut self, receipt: Receipt, now: Instant) -> bool {
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|shown| shown.notice.receipt == receipt)
-        {
+    /// The user closed this popup. One that is not the visible one changes nothing.
+    pub fn close(&mut self, id: PopupId, now: Instant) -> bool {
+        if self.is_showing(id) {
             self.current = None;
             self.ready_at = Some(now + GAP);
             self.tick(now);
@@ -213,12 +217,8 @@ impl PopupDirector {
 
     /// The pointer entered or moved over (`held`) or left the visible popup. A held popup does
     /// not expire for `HOLD_LEASE`; each repeated hold renews the lease.
-    pub fn hold(&mut self, receipt: Receipt, held: bool, now: Instant) -> bool {
-        let Some(shown) = self
-            .current
-            .as_mut()
-            .filter(|shown| shown.notice.receipt == receipt)
-        else {
+    pub fn hold(&mut self, id: PopupId, held: bool, now: Instant) -> bool {
+        let Some(shown) = self.current.as_mut().filter(|shown| shown.notice.id == id) else {
             return false;
         };
         match (held, shown.deadline) {
@@ -289,28 +289,33 @@ impl PopupDirector {
             .unwrap_or(u32::MAX)
             .saturating_add(self.overflowed);
         Some(PopupView {
-            receipt: notice.receipt,
+            id: notice.id,
             priority: notice.priority,
             kind: notice.kind,
             provider: notice.provider,
             project: notice.project.clone(),
+            limit: match &notice.source {
+                PopupSource::Session(_) => None,
+                PopupSource::Limit(limit) => Some(limit.clone()),
+            },
             more,
         })
     }
 
-    pub fn is_showing(&self, receipt: Receipt) -> bool {
+    pub fn is_showing(&self, id: PopupId) -> bool {
         self.current
             .as_ref()
-            .is_some_and(|shown| shown.notice.receipt == receipt)
+            .is_some_and(|shown| shown.notice.id == id)
     }
 
-    /// Receipts of the visible and the waiting notices.
+    /// Receipts of the visible and the waiting notifications. A limit notice has none.
     pub fn receipts(&self) -> Vec<i64> {
         self.current
             .iter()
             .map(|shown| &shown.notice)
             .chain(&self.waiting)
-            .map(|notice| notice.receipt.get())
+            .filter_map(|notice| notice.id.receipt())
+            .map(Receipt::get)
             .collect()
     }
 
@@ -350,21 +355,25 @@ mod tests {
 
     use super::*;
 
+    fn id(receipt: i64) -> PopupId {
+        PopupId::Notification(Receipt::new(receipt).expect("positive receipt"))
+    }
+
     fn notice(receipt: i64, priority: PriorityView) -> PopupNotice {
         PopupNotice {
-            receipt: Receipt::new(receipt).expect("positive receipt"),
+            id: id(receipt),
             priority,
             kind: if priority == PriorityView::P1 {
-                CenterKind::Question
+                PopupKind::Question
             } else {
-                CenterKind::ReadyToReview
+                PopupKind::ReadyToReview
             },
             provider: ProviderView::Claude,
             project: Some("klauvie".into()),
-            session: SessionKey {
+            source: PopupSource::Session(SessionKey {
                 provider: Provider::Claude,
                 session_id: SessionId::new("s1").expect("id"),
-            },
+            }),
         }
     }
 
@@ -375,7 +384,7 @@ mod tests {
         notice(receipt, PriorityView::P2)
     }
     fn shown(director: &PopupDirector) -> Option<i64> {
-        director.view().map(|view| view.receipt.get())
+        director.view()?.id.receipt().map(Receipt::get)
     }
     fn secs(value: u64) -> Duration {
         Duration::from_secs(value)
@@ -399,7 +408,7 @@ mod tests {
         assert_eq!(director.push(p1(7), start), Pushed::Duplicate);
         director.tick(start);
         assert_eq!(shown(&director), Some(7));
-        assert!(director.close(Receipt::new(7).unwrap(), start + secs(1)));
+        assert!(director.close(id(7), start + secs(1)));
         assert_eq!(director.push(p1(7), start + secs(2)), Pushed::Duplicate);
         director.tick(start + secs(3));
         assert!(director.is_idle());
@@ -559,7 +568,7 @@ mod tests {
         let start = Instant::now();
         director.push(p2(1), start);
         director.tick(start);
-        let receipt = Receipt::new(1).unwrap();
+        let receipt = id(1);
         assert!(director.hold(receipt, true, start + secs(7)));
         // Only the lease can end the pause; the countdown itself no longer ends it.
         assert_eq!(
@@ -576,7 +585,7 @@ mod tests {
         assert!(director.tick(released + RESUME_MIN));
         assert_eq!(shown(&director), None);
         // A hold for another receipt changes nothing.
-        assert!(!director.hold(Receipt::new(9).unwrap(), true, released));
+        assert!(!director.hold(id(9), true, released));
     }
 
     #[test]
@@ -585,7 +594,7 @@ mod tests {
         let start = Instant::now();
         director.push(p1(1), start);
         director.tick(start);
-        let receipt = Receipt::new(1).unwrap();
+        let receipt = id(1);
         director.hold(receipt, true, start + secs(2));
         director.hold(receipt, false, start + secs(4));
         // 8 s were left when the hold began and the pause did not use them up.
@@ -598,7 +607,7 @@ mod tests {
         let start = Instant::now();
         director.push(p1(1), start);
         director.tick(start);
-        let receipt = Receipt::new(1).unwrap();
+        let receipt = id(1);
         // The pointer entered at 3 s and "left" was never delivered.
         let entered = start + secs(3);
         assert!(director.hold(receipt, true, entered));
@@ -620,7 +629,7 @@ mod tests {
         let start = Instant::now();
         director.push(p1(1), start);
         director.tick(start);
-        let receipt = Receipt::new(1).unwrap();
+        let receipt = id(1);
         director.hold(receipt, true, start + secs(1));
         director.hold(receipt, true, start + secs(10));
         assert_eq!(
@@ -638,7 +647,7 @@ mod tests {
         director.push(p1(1), start);
         director.push(p1(2), start);
         director.tick(start);
-        let receipt = Receipt::new(1).unwrap();
+        let receipt = id(1);
         director.hold(receipt, true, start + secs(1));
         assert!(director.close(receipt, start + secs(2)));
         director.tick(start + secs(2) + GAP);
@@ -700,11 +709,8 @@ mod tests {
         director.push(p1(1), start);
         director.push(p1(2), start);
         director.tick(start);
-        assert!(
-            !director.close(Receipt::new(2).unwrap(), start),
-            "not the visible one"
-        );
-        assert!(director.close(Receipt::new(1).unwrap(), start + secs(3)));
+        assert!(!director.close(id(2), start), "not the visible one");
+        assert!(director.close(id(1), start + secs(3)));
         assert_eq!(shown(&director), None);
         director.tick(start + secs(3) + GAP);
         assert_eq!(shown(&director), Some(2));
@@ -719,7 +725,7 @@ mod tests {
         director.push(p1(2), start);
         director.push(p2(3), start);
         director.tick(start);
-        director.retain_waiting(|notice| notice.receipt.get() != 2);
+        director.retain_waiting(|notice| notice.id != id(2));
         assert_eq!(director.receipts(), [1, 3]);
         assert_eq!(shown(&director), Some(1));
         assert_eq!(director.view().unwrap().more, 1);
@@ -733,7 +739,7 @@ mod tests {
         director.push(p1(2), start);
         director.tick(start);
         let now = start + secs(2);
-        director.retain_all(|notice| notice.receipt.get() != 1, now);
+        director.retain_all(|notice| notice.id != id(1), now);
         assert_eq!(shown(&director), None);
         director.tick(now + GAP);
         assert_eq!(shown(&director), Some(2));

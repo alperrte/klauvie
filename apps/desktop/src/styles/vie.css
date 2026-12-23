@@ -196,6 +196,10 @@
   background: var(--background);
   transform: translateX(14px);
 }
+.vset-switch input:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
 .vset-switch input:focus-visible {
   outline: 2px solid var(--sel-frame);
   outline-offset: 2px;

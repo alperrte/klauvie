@@ -11,7 +11,8 @@ const WINDOW = { width: 556, height: 152 };
 const PANEL = { width: 372, height: 124 };
 
 const question: PopupView = {
-  receipt: '11',
+  id: '11',
+  limit: null,
   priority: 'p1',
   kind: 'question',
   provider: 'claude',
@@ -87,7 +88,7 @@ test.describe('Desktop popup window', () => {
   test('a review is a status and never says done', async ({ page }) => {
     await openPopup(page, {
       ...question,
-      receipt: '12',
+      id: '12',
       priority: 'p2',
       kind: 'readyToReview',
       provider: 'codex',
@@ -127,22 +128,22 @@ test.describe('Desktop popup window', () => {
     await expect(card(page)).toHaveCount(0);
     await emitEvent(page, 'popup://update', question);
     await expect(page.getByText('Claude Code bir soru soruyor')).toBeVisible();
-    await emitEvent(page, 'popup://update', { ...question, receipt: '13', kind: 'permission' });
+    await emitEvent(page, 'popup://update', { ...question, id: '13', kind: 'permission' });
     await expect(page.getByText('Claude Code izin istiyor')).toBeVisible();
     // A payload outside the contract is ignored.
     await emitEvent(page, 'popup://update', { ...question, kind: 'done' });
     await expect(page.getByText('Claude Code izin istiyor')).toBeVisible();
   });
 
-  test('buttons send the receipt only; hovering holds the timer', async ({ page }) => {
+  test('buttons send the id only; hovering holds the timer', async ({ page }) => {
     await openPopup(page, question);
     await card(page).hover();
     await page.getByRole('button', { name: "Popup'ı kapat" }).click();
     await page.getByRole('button', { name: 'Bildirimi aç' }).click();
     const calls = (await callsOf(page)).filter((call) => call.cmd.startsWith('popup_'));
-    expect(calls).toContainEqual({ cmd: 'popup_hold', args: { receipt: '11', held: true } });
-    expect(calls).toContainEqual({ cmd: 'popup_close', args: { receipt: '11' } });
-    expect(calls).toContainEqual({ cmd: 'popup_open', args: { receipt: '11' } });
+    expect(calls).toContainEqual({ cmd: 'popup_hold', args: { id: '11', held: true } });
+    expect(calls).toContainEqual({ cmd: 'popup_close', args: { id: '11' } });
+    expect(calls).toContainEqual({ cmd: 'popup_open', args: { id: '11' } });
     // Closing or opening a popup never marks anything in the stored history.
     const all = await commandsOf(page);
     expect(all).not.toContain('mark_read');

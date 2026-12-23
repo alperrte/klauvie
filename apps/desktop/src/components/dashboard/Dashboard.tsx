@@ -2,7 +2,7 @@ import { useCallback, useId, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 
 import { api, errorMessage, toAppError } from '../../api/client';
-import type { DashboardView, SectionKind, SessionView } from '../../api/types';
+import type { DashboardView, SectionKind, SessionView, UsageView } from '../../api/types';
 import { useI18n } from '../../i18n';
 import {
   byUrgency,
@@ -15,6 +15,7 @@ import {
 } from '../../lib/sessions';
 import { Button, EmptyState, Icon, useToast } from '../ui';
 import { Desk } from './Desk';
+import { PlanLimits } from './PlanLimits';
 import { ProjectGroups, SessionList, type ListContext } from './ProjectGroups';
 import { RenameDialog } from './RenameDialog';
 import type { OpenSession } from './types';
@@ -25,6 +26,8 @@ const LIVE_SECTIONS: readonly SectionKind[] = ['waiting', 'review', 'activity'];
 
 export interface DashboardProps {
   view: DashboardView;
+  /** Plan limits, or null while none have been read. */
+  usage?: UsageView | null;
   now: number;
   selectedKey: string | null;
   onOpen: OpenSession;
@@ -85,11 +88,12 @@ function LastKnown({
 }
 
 /**
- * Sessions screen (KL-014G.2 §14–§20): Vie's desk, the open sessions by project, and the sessions
+ * Sessions screen (KL-014G.2 §14–§20): Vie's desk, the plan limits, the open sessions by project, and the sessions
  * of the previous run apart from them. Finished sessions live on the history screen.
  */
 export function Dashboard({
   view,
+  usage = null,
   now,
   selectedKey,
   onOpen,
@@ -121,7 +125,19 @@ export function Dashboard({
     () => projectGroups(i18n, currentSessions(view).sort(byUrgency)),
     [i18n, view],
   );
-  const desk = <Desk view={view} sessions={sessions} now={now} onOpen={onOpen} />;
+  const desk = (
+    <>
+      <Desk view={view} sessions={sessions} now={now} onOpen={onOpen} />
+      {usage && (
+        <PlanLimits
+          usage={usage}
+          provider={view.provider}
+          now={now}
+          onIntegrations={onIntegrations}
+        />
+      )}
+    </>
+  );
 
   // §10.3: no session from any provider yet.
   if (providerTotals(view.sessionCounts).all === 0) {

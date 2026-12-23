@@ -367,6 +367,17 @@ fn health_view(health: ConnectionHealth) -> ConnectionHealthView {
     }
 }
 
+/// Whether any of these configurations sends Claude's plan limits to Klauvie.
+pub fn sends_limits(discovered: &[Configuration]) -> bool {
+    let forwarder = forwarder();
+    discovered.iter().any(|config| {
+        matches!(
+            StatusLineState::read(config, &forwarder),
+            Some(StatusLineState::Installed { .. } | StatusLineState::Outdated)
+        )
+    })
+}
+
 fn status_line_view(state: StatusLineState) -> StatusLineView {
     match state {
         StatusLineState::NotInstalled { .. } => StatusLineView::NotInstalled,

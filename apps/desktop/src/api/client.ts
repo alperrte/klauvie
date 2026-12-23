@@ -13,9 +13,11 @@ import type {
   DashboardView,
   ForgetTarget,
   HealthView,
+  LimitNoticeView,
   MutationOutcome,
   NotificationChange,
   NotificationList,
+  PopupId,
   PopupView,
   ProviderFilter,
   Receipt,
@@ -27,19 +29,22 @@ import type {
   SetupPlanView,
   TrustApproval,
   TrustView,
+  UsageView,
 } from './types';
 
 /** Emitted by the backend after a stored change; the payload is the new revision. */
 export const CHANGED_EVENT = 'dashboard://changed';
 /** Sent to the popup window with its complete state (`PopupView`). */
 export const POPUP_UPDATE_EVENT = 'popup://update';
-/** Sent to the main window when the user opens a popup; the payload is the receipt. */
+/** Sent to the main window when the user opens a popup; the payload is the popup's id. */
 export const POPUP_OPEN_EVENT = 'popup://open';
 /**
  * Sent to the popup window just before it closes, so Vie can leave; the window closes on its own
  * shortly after (KL-014G). It carries no payload.
  */
 export const POPUP_CLOSING_EVENT = 'popup://closing';
+/** Sent to the main window, while it is open, when a plan limit runs low, ends or starts again. */
+export const USAGE_NOTICE_EVENT = 'usage://notice';
 
 const ERROR_KINDS = new Set<AppError['kind']>([
   'busy',
@@ -125,6 +130,10 @@ export const api = {
   retention: () => call<Retention>('retention'),
   /** A shorter period also removes routine backups that hold older history. */
   setRetention: (retention: Retention) => call<null>('set_retention', { retention }),
+  /** The plan limits the providers reported. Reads what is stored; asks no provider. */
+  usageLimits: () => call<UsageView>('usage_limits'),
+  /** Turns the notices about plan limits on or off. The limits themselves stay visible. */
+  setUsageNotices: (enabled: boolean) => call<null>('set_usage_notices', { enabled }),
   acknowledgePendingSummary: () => call<null>('acknowledge_pending_summary'),
   retryRuntime: () => call<null>('retry_runtime'),
   openWorkspaceFolder: (session: SessionRef) => call<null>('open_workspace_folder', { session }),
@@ -144,12 +153,12 @@ export const api = {
   setTrayLanguage: (language: Locale) => call<null>('set_tray_language', { language }),
   /** The popup showing now, or null. Only the popup window may call the popup commands. */
   popupCurrent: () => call<PopupView | null>('popup_current'),
-  /** Closes the popup and brings the notification forward in the main window. Marks nothing. */
-  popupOpen: (receipt: Receipt) => call<null>('popup_open', { receipt }),
+  /** Closes the popup and brings what it is about forward in the main window. Marks nothing. */
+  popupOpen: (id: PopupId) => call<null>('popup_open', { id }),
   /** Closes the popup. The notification stays unread. */
-  popupClose: (receipt: Receipt) => call<null>('popup_close', { receipt }),
+  popupClose: (id: PopupId) => call<null>('popup_close', { id }),
   /** The pointer is over the popup (held) or has left it: its timer pauses or restarts. */
-  popupHold: (receipt: Receipt, held: boolean) => call<null>('popup_hold', { receipt, held }),
+  popupHold: (id: PopupId, held: boolean) => call<null>('popup_hold', { id, held }),
   /**
    * Vie has arrived next to the popup (or is flying in): only the window's shape follows, so its
    * empty transparent area lets clicks through. Changes no popup state.
@@ -157,29 +166,60 @@ export const api = {
   popupSettled: (settled: boolean) => call<null>('popup_settled', { settled }),
 };
 
-const RECEIPT_PATTERN = /^[1-9]\d{0,18}$/;
+const POPUP_ID_PATTERN = /^(?:limit-)?[1-9]\d{0,18}$/;
+/** An id that stands for a limit notice, not for a stored notification. */
+export const isLimitPopup = (id: PopupId): boolean => id.startsWith('limit-');
 const POPUP_KINDS: readonly string[] = [
   'question',
   'permission',
   'otherAttention',
   'readyToReview',
 ];
+const LIMIT_KINDS: readonly string[] = ['limitWarning', 'limitReached', 'limitRenewed'];
+
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** A limit notice from the backend; anything that does not fit the contract is not shown. */
+export function isLimitNotice(value: unknown): value is LimitNoticeView {
+  if (typeof value !== 'object' || value === null) return false;
+  const notice = value as Record<string, unknown>;
+  return (
+    typeof notice.kind === 'string' &&
+    LIMIT_KINDS.includes(notice.kind) &&
+    (notice.provider === 'claude' || notice.provider === 'codex') &&
+    (notice.account === null || isCount(notice.account)) &&
+    isCount(notice.periodMinutes) &&
+    notice.periodMinutes > 0 &&
+    isCount(notice.used) &&
+    notice.used <= 10_000 &&
+    (notice.resetsAt === null || isCount(notice.resetsAt))
+  );
+}
+
+/** A limit popup carries its limit (of the same kind); a notification carries none. */
+function subjectFits(view: Record<string, unknown>): boolean {
+  if (typeof view.kind !== 'string' || typeof view.id !== 'string') return false;
+  if (!isLimitPopup(view.id)) return POPUP_KINDS.includes(view.kind) && view.limit === null;
+  return (
+    isLimitNotice(view.limit) &&
+    view.limit.kind === view.kind &&
+    view.limit.provider === view.provider
+  );
+}
 
 /** A popup payload from the backend; anything that does not fit the contract is not shown. */
 export function isPopupView(value: unknown): value is PopupView {
   if (typeof value !== 'object' || value === null) return false;
   const view = value as Record<string, unknown>;
   return (
-    typeof view.receipt === 'string' &&
-    RECEIPT_PATTERN.test(view.receipt) &&
+    typeof view.id === 'string' &&
+    POPUP_ID_PATTERN.test(view.id) &&
     (view.priority === 'p1' || view.priority === 'p2') &&
-    typeof view.kind === 'string' &&
-    POPUP_KINDS.includes(view.kind) &&
+    subjectFits(view) &&
     (view.provider === 'claude' || view.provider === 'codex') &&
     (view.project === null || typeof view.project === 'string') &&
-    typeof view.more === 'number' &&
-    Number.isInteger(view.more) &&
-    view.more >= 0
+    isCount(view.more)
   );
 }
 
@@ -190,12 +230,19 @@ export function onPopupUpdate(handler: (view: PopupView) => void): Promise<Unlis
   });
 }
 
-/** Subscribes to "the user opened this notification's popup". Anything but a receipt is ignored. */
-export function onPopupOpen(handler: (receipt: Receipt) => void): Promise<UnlistenFn> {
+/** Subscribes to "the user opened this popup". Anything but a popup id is ignored. */
+export function onPopupOpen(handler: (id: PopupId) => void): Promise<UnlistenFn> {
   return listen<unknown>(POPUP_OPEN_EVENT, (event) => {
-    if (typeof event.payload === 'string' && RECEIPT_PATTERN.test(event.payload)) {
+    if (typeof event.payload === 'string' && POPUP_ID_PATTERN.test(event.payload)) {
       handler(event.payload);
     }
+  });
+}
+
+/** Subscribes to plan limit notices. Invalid payloads are ignored. */
+export function onUsageNotice(handler: (notice: LimitNoticeView) => void): Promise<UnlistenFn> {
+  return listen<unknown>(USAGE_NOTICE_EVENT, (event) => {
+    if (isLimitNotice(event.payload)) handler(event.payload);
   });
 }
 

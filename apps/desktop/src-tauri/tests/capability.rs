@@ -33,6 +33,8 @@ fn main_capability_matches_snapshot() {
             "allow-forget-sessions",
             "allow-retention",
             "allow-set-retention",
+            "allow-usage-limits",
+            "allow-set-usage-notices",
             "allow-notification-center",
             "allow-change-notifications",
             "allow-acknowledge-pending-summary",

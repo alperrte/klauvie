@@ -16,7 +16,7 @@ use klauvie_app::{
         AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
         ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
-        NotificationKindView, NotificationList, PopupEvent, PriorityView, ProviderFilter,
+        NotificationKindView, NotificationList, PopupEvent, PopupId, PriorityView, ProviderFilter,
         ProviderView, Receipt, Retention, Revision, ScopeView, SectionKind, SectionView,
         SessionRef, SessionView, SurfaceView, TrustApproval,
     },
@@ -1562,12 +1562,12 @@ fn popup_requests_only_touch_what_is_showing_and_never_a_notification() {
 
     // Nothing is showing: open is refused, close and hold are harmless.
     assert_eq!(
-        block_on(service.popup_open(receipt)),
+        block_on(service.popup_open(PopupId::Notification(receipt))),
         Err(AppError::NotFound)
     );
-    block_on(service.popup_close(receipt)).unwrap();
-    block_on(service.popup_hold(receipt, true)).unwrap();
-    block_on(service.popup_hold(receipt, false)).unwrap();
+    block_on(service.popup_close(PopupId::Notification(receipt))).unwrap();
+    block_on(service.popup_hold(PopupId::Notification(receipt), true)).unwrap();
+    block_on(service.popup_hold(PopupId::Notification(receipt), false)).unwrap();
     block_on(service.popup_suppress(true)).unwrap();
     block_on(service.popup_suppress(false)).unwrap();
 
@@ -1584,10 +1584,10 @@ fn a_service_without_popups_answers_popup_requests_with_nothing() {
     assert_eq!(block_on(service.popup_current()).unwrap(), None);
     let receipt = Receipt::new(1).unwrap();
     assert_eq!(
-        block_on(service.popup_open(receipt)),
+        block_on(service.popup_open(PopupId::Notification(receipt))),
         Err(AppError::NotFound)
     );
-    block_on(service.popup_close(receipt)).unwrap();
+    block_on(service.popup_close(PopupId::Notification(receipt))).unwrap();
     block_on(service.popup_suppress(true)).unwrap();
 }
 
@@ -1607,4 +1607,28 @@ fn retention_reads_back_what_was_stored_and_refuses_an_unknown_value() {
         klauvie_storage::RetentionDays::Seven
     );
     assert!(serde_json::from_str::<Retention>(r#""fourteen""#).is_err());
+}
+
+#[test]
+fn limits_say_why_they_are_missing_and_notices_can_be_switched_off() {
+    let (_temp, path) = fixture();
+    let (service, _) = service(&path);
+    let view = block_on(service.usage()).unwrap();
+    assert!(view.notices, "on until the user says otherwise");
+    assert_eq!(
+        view.providers
+            .iter()
+            .map(|usage| usage.provider)
+            .collect::<Vec<_>>(),
+        [ProviderView::Claude, ProviderView::Codex]
+    );
+    for usage in &view.providers {
+        assert!(usage.accounts.is_empty(), "no value was invented");
+        assert!(usage.gap.is_some());
+    }
+    block_on(service.set_usage_notices(false)).unwrap();
+    assert!(!block_on(service.usage()).unwrap().notices);
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+    let (service, _) = self::service(&path);
+    assert!(!block_on(service.usage()).unwrap().notices, "kept");
 }

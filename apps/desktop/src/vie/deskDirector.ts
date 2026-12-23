@@ -11,7 +11,7 @@
 // callback can never leave Vie in a layer that refuses input; awake Vie always rests in the neutral
 // V5 REST pose (a pending wait is a short thinking gesture, not a held pose and not a lock); a hold
 // never freezes mid-motion; eggs have their own timer, apart from idle gestures.
-import type { CenterKind } from '../api/types';
+import type { LimitKind, PopupKind } from '../api/types';
 import { CURIOUS_AIMED, CuriousPlanner } from './curious';
 import {
   CLIPS,
@@ -146,7 +146,7 @@ function demoSteps(demo: VieDemo, idle: string): DemoStep[] {
     case 'I03_HeadPat':
       return [{ clip: CLIPS.pat }];
     default:
-      // A03_Celebration, A05_Depleted: never automatic, playable here because the user asked.
+      // A03_Celebration is never automatic; A05_Depleted belongs to a used-up plan limit.
       return [{ clip: demo }];
   }
 }
@@ -361,11 +361,16 @@ export class DeskDirector {
     }
   }
 
+  /** A plan limit notice. A session that needs the user is more important and is not cut. */
+  limitNotice(kind: LimitKind): void {
+    if (this.layer !== 'notification') this.notice(kind, null);
+  }
+
   /**
    * A new notification. `speech` starts the reserved voice line (or is null for silence); it is
-   * started at the clip's voice cue so the line lands on Vie's gesture.
+   * started at the clip's voice cue so the line lands on Vie's gesture. Plan limits are silent.
    */
-  notice(kind: CenterKind, speech: (() => Speech | null) | null): void {
+  notice(kind: PopupKind, speech: (() => Speech | null) | null): void {
     if (this.disposed || !this.visible) return;
     this.cut();
     this.speech?.stop();

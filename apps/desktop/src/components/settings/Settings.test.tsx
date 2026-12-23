@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -27,11 +27,22 @@ const { Settings } = await import('./Settings');
 /** The stored retention; `set_retention` changes it, `fail` makes reads reject. */
 function backend(initial: 'seven' | 'thirty' = 'thirty', fail = false) {
   let stored = initial;
-  invoke.mockImplementation((command: string, args?: { retention: 'seven' | 'thirty' }) => {
+  let notices = true;
+  type Args = { retention?: 'seven' | 'thirty'; enabled?: boolean };
+  invoke.mockImplementation((command: string, args?: Args) => {
     if (command === 'retention') {
       return fail ? Promise.reject({ kind: 'internal' }) : Promise.resolve(stored);
     }
-    if (command === 'set_retention' && args) {
+    if (command === 'usage_limits') {
+      return fail
+        ? Promise.reject({ kind: 'internal' })
+        : Promise.resolve({ revision: '1', notices, providers: [] });
+    }
+    if (command === 'set_usage_notices' && args?.enabled !== undefined) {
+      notices = args.enabled;
+      return Promise.resolve(null);
+    }
+    if (command === 'set_retention' && args?.retention) {
       stored = args.retention;
       return Promise.resolve(null);
     }
@@ -66,6 +77,23 @@ describe('Settings', () => {
       'History and storage',
       'Accessibility',
     ]);
+  });
+
+  it('turns plan limit notices off and on, and offers a retry when the setting is unreadable', async () => {
+    const { unmount } = renderSettings();
+    const toggle = screen.getByRole('switch', { name: /^Plan limiti bildirimleri/ });
+    expect(toggle).toBeDisabled();
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).toBeChecked();
+    await userEvent.click(toggle);
+    expect(invoke).toHaveBeenCalledWith('set_usage_notices', { enabled: false });
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    unmount();
+
+    backend('thirty', true);
+    renderSettings();
+    expect(await screen.findByText(/Bu ayar okunamadı/)).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: /^Plan limiti bildirimleri/ })).toBeDisabled();
   });
 
   it('changes the language from the General group', async () => {
@@ -206,14 +234,13 @@ describe('Settings', () => {
     setLanguagePreference('en');
     backend('thirty', true);
     renderSettings();
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't read how long history is kept.",
-    );
+    const alert = await screen.findByText(/Couldn't read how long history is kept\./);
+    expect(alert).toHaveAttribute('role', 'alert');
     expect(screen.getByRole('radio', { name: /7 days/ })).toBeDisabled();
     backend('thirty');
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('radio', { name: /30 days/ })).toBeChecked();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(alert).not.toBeInTheDocument();
   });
 
   it('has no axe violations in Turkish', async () => {

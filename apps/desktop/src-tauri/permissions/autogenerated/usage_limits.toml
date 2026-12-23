@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-usage-limits"
+description = "Enables the usage_limits command without any pre-configured scope."
+commands.allow = ["usage_limits"]
+
+[[permission]]
+identifier = "deny-usage-limits"
+description = "Denies the usage_limits command without any pre-configured scope."
+commands.deny = ["usage_limits"]

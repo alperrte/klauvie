@@ -11,6 +11,7 @@ import {
   type LanguagePreference,
 } from '../../i18n';
 import {
+  SettingSwitch,
   VieActivityField,
   VieFlagSwitch,
   VieNicknameField,
@@ -159,6 +160,64 @@ function RetentionField() {
   );
 }
 
+/** Whether to be told about plan limits, stored in the local database like the retention. */
+function LimitNoticesField() {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { show } = useToast();
+  const [value, setValue] = useState<boolean | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api.usageLimits().then(
+      (usage) => {
+        if (!active) return;
+        setValue(usage.notices);
+        setFailed(false);
+      },
+      () => {
+        if (active) setFailed(true);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+
+  const change = (next: boolean) => {
+    setBusy(true);
+    api
+      .setUsageNotices(next)
+      .then(
+        () => setValue(next),
+        (error: unknown) => show(errorMessage(i18n, toAppError(error))),
+      )
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <div className="vset-group" aria-busy={value === null && !failed}>
+      <SettingSwitch
+        checked={value ?? false}
+        disabled={value === null || busy}
+        onChange={change}
+        label={t('settings.limits')}
+        hint={t('settings.limitsHint')}
+      />
+      {failed && (
+        <p className="vset-hint settings-failed" role="alert">
+          {t('settings.limitsFailed')}{' '}
+          <Button size="sm" variant="ghost" onClick={() => setAttempt((n) => n + 1)}>
+            {t('common.retry')}
+          </Button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 export interface SettingsProps {
   /** Opens the Sessions screen with the animation previews next to the desk Vie. */
   onTryAnimations: () => void;
@@ -196,6 +255,7 @@ export function Settings({ onTryAnimations }: SettingsProps) {
           <VieFlagSwitch flag="voice" />
           <VoiceControls />
         </div>
+        <LimitNoticesField />
       </Group>
 
       <Group title={t('settings.animations')}>

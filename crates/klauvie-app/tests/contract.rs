@@ -7,19 +7,20 @@ use std::path::PathBuf;
 use klauvie_app::{
     AppError, FolderProblem, InputField, SetupProblem, TrustProblem,
     dto::{
-        ActivityCategoryView, ActivityView, AgentKindView, AgentStateView, AttentionView,
-        CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput, CenterItem,
-        CenterKind, CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction,
+        AccountUsageView, ActivityCategoryView, ActivityView, AgentKindView, AgentStateView,
+        AttentionView, CapabilityOptionView, CapabilityView, CenterCounts, CenterFilterInput,
+        CenterItem, CenterKind, CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction,
         ChangeOutcome, ChangeTarget, ConfigurationRef, ConnectionHealthView, DashboardView,
-        ForgetTarget, FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis,
-        MutationOutcome, NotificationChange, NotificationContentView, NotificationCountView,
-        NotificationItem, NotificationKindView, NotificationList, PendingSummaryView,
-        PermissionOperationView, PhaseView, PopupView, PriorityView, ProviderFilter,
-        ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Retention,
-        Revision, RunningAgentView, ScopeView, SectionKind, SectionView, SectionsView,
-        SessionCountView, SessionNotificationsView, SessionRef, SessionView, SetupKind,
-        SetupPlanView, StatusLineView, StorageHealthView, SurfaceView, TrustApproval,
-        TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
+        ForgetTarget, FreshnessView, HealthView, IpcHealthView, LifecycleView, LimitKind,
+        LimitNoticeView, Millis, MutationOutcome, NotificationChange, NotificationContentView,
+        NotificationCountView, NotificationItem, NotificationKindView, NotificationList,
+        PendingSummaryView, PermissionOperationView, PhaseView, PopupId, PopupKind, PopupView,
+        PriorityView, ProviderFilter, ProviderHealthView, ProviderUsageView, ProviderView,
+        QuestionOptionView, QuestionView, Receipt, Retention, Revision, RunningAgentView,
+        ScopeView, SectionKind, SectionView, SectionsView, SessionCountView,
+        SessionNotificationsView, SessionRef, SessionView, SetupKind, SetupPlanView,
+        StatusLineView, StorageHealthView, SurfaceView, TrustApproval, TrustCandidateView,
+        TrustRecordView, TrustValidityView, TrustView, UsageGap, UsageView, UsageWindowView,
     },
 };
 
@@ -508,13 +509,102 @@ fn center_inputs_use_wire_names_and_refuse_unknown_fields() {
 
 fn popup_sample() -> PopupView {
     PopupView {
-        receipt: Receipt::new(9_007_199_254_740_993).unwrap(),
+        id: PopupId::Notification(Receipt::new(9_007_199_254_740_993).unwrap()),
         priority: PriorityView::P1,
-        kind: CenterKind::Question,
+        kind: PopupKind::Question,
         provider: ProviderView::Claude,
         project: Some("klauvie".to_owned()),
+        limit: None,
         more: 2,
     }
+}
+
+fn limit_popup_sample() -> PopupView {
+    PopupView {
+        id: PopupId::Limit(5),
+        priority: PriorityView::P2,
+        kind: PopupKind::LimitWarning,
+        provider: ProviderView::Codex,
+        project: None,
+        limit: Some(LimitNoticeView {
+            kind: LimitKind::LimitWarning,
+            provider: ProviderView::Codex,
+            account: Some(2),
+            period_minutes: 300,
+            used: 9150,
+            resets_at: Some(Millis::new(1_766_500_000_000).unwrap()),
+        }),
+        more: 0,
+    }
+}
+
+fn usage_sample() -> UsageView {
+    let at = |value| Millis::new(value).unwrap();
+    UsageView {
+        revision: Revision(UNSAFE_IN_JS),
+        notices: true,
+        providers: vec![
+            ProviderUsageView {
+                provider: ProviderView::Claude,
+                accounts: Vec::new(),
+                gap: Some(UsageGap::NotConnected),
+            },
+            ProviderUsageView {
+                provider: ProviderView::Codex,
+                accounts: vec![AccountUsageView {
+                    number: 1,
+                    read_at: at(1_766_490_000_000),
+                    windows: vec![
+                        UsageWindowView {
+                            period_minutes: 300,
+                            used: 8250,
+                            resets_at: Some(at(1_766_500_000_000)),
+                            read_at: at(1_766_490_000_000),
+                        },
+                        UsageWindowView {
+                            period_minutes: 10_080,
+                            used: 3600,
+                            resets_at: None,
+                            read_at: at(1_766_490_000_000),
+                        },
+                    ],
+                }],
+                gap: None,
+            },
+        ],
+    }
+}
+
+#[test]
+fn usage_json_matches_the_shared_samples() {
+    matches_sample("usage", &usage_sample());
+    matches_sample("popup-limit", &limit_popup_sample());
+}
+
+#[test]
+fn a_popup_id_is_a_receipt_or_a_limit_and_nothing_else() {
+    for text in ["12", "limit-5"] {
+        assert_eq!(PopupId::parse(text).unwrap().to_string(), text);
+    }
+    for text in [
+        "",
+        "0",
+        "-1",
+        "05",
+        "limit-",
+        "limit-0",
+        "limit--5",
+        "limit-05",
+        "LIMIT-5",
+        "limit-5 ",
+        "limit-99999999999999999999",
+    ] {
+        assert!(PopupId::parse(text).is_err(), "{text:?}");
+    }
+    assert!(
+        serde_json::from_str::<PopupId>("5").is_err(),
+        "a number is no id"
+    );
 }
 
 #[test]
@@ -534,9 +624,11 @@ fn a_popup_carries_no_provider_content() {
     keys.sort_unstable();
     assert_eq!(
         keys,
-        ["kind", "more", "priority", "project", "provider", "receipt"]
+        [
+            "id", "kind", "limit", "more", "priority", "project", "provider"
+        ]
     );
-    assert_eq!(json["receipt"], "9007199254740993");
+    assert_eq!(json["id"], "9007199254740993");
 }
 
 fn sample_path(name: &str) -> PathBuf {

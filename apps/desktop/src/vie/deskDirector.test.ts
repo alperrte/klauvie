@@ -339,6 +339,24 @@ describe('DeskDirector recovery', () => {
     expect(desk.state.layer).toBeNull();
   });
 
+  it('a used-up plan limit plays A05 and returns to REST', () => {
+    const { vie, desk } = director();
+    vie.finish();
+    desk.limitNotice('limitReached');
+    expect(vie.currentClip).toBe(CLIPS.depleted);
+    vie.finish();
+    vi.advanceTimersByTime(1_800);
+    expect(desk.state).toMatchObject({ layer: null, clip: CLIPS.rest });
+  });
+
+  it('a plan limit never cuts a notification from a session', () => {
+    const { vie, desk } = director();
+    vie.finish();
+    desk.notice('question', null);
+    desk.limitNotice('limitReached');
+    expect(vie.currentClip).toBe(CLIPS.pullIn);
+  });
+
   it('clicks over a notification are ignored', () => {
     const { vie, desk } = director();
     vie.finish();

@@ -290,7 +290,7 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
   - Per-kind idle clocks; random glance is removed.
   - Egg cadence is 60–120 s; E03 is preview-only.
 - **Not shipped:**
-  - Usage limits and Go to session are not shipped: there is no real source, and there is a wrong-chat risk.
+  - Go to session was not shipped in KL-014G.2 because of the wrong-chat risk. Usage limits were added in KL-014G.3 from real sources only.
   - Hooks for SubagentStart/Stop, SessionEnd and Interrupt, the Claude statusLine and the Codex App Server wait for the owner's consent.
 
 Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [PROVIDER_COMPATIBILITY.md](PROVIDER_COMPATIBILITY.md). KL-014G is not complete until the owner's final visual and functional approval.
@@ -302,7 +302,7 @@ Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [
 - Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
-- Usage-limit source: installing a Claude statusLine (global config) or connecting to the Codex App Server. Neither is done without consent.
+- Claude usage limits inside the VS Code panel: the status line does not run there, and no official source says that `/usage` is free of tokens and quota, so Klauvie does not run it.
 - Go to session (KL-015): a reliable way to target the right VS Code window without an extension install, global config change or UI automation.
 - Installing SubagentStart/Stop, SessionEnd and Interrupt hooks (provider re-trust required).
 - Licensed voice recordings for distribution (the local ElevenLabs recordings are dev-only).

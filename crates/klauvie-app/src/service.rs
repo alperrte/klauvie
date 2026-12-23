@@ -36,14 +36,15 @@ use crate::{
     dto::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
         ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
-        NotificationChange, NotificationList, PopupEvent, PopupView, ProviderFilter, Receipt,
-        Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
-        SetupPlanView, TrustApproval, TrustView,
+        NotificationChange, NotificationList, PopupEvent, PopupId, PopupView, ProviderFilter,
+        Receipt, Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
+        SetupPlanView, TrustApproval, TrustView, UsageGap, UsageView,
     },
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
     setup::Setup,
     trust::{self, TrustChecks},
+    usage,
 };
 
 /// Requests beyond this many queued ones are refused with `AppError::Busy`.
@@ -225,6 +226,14 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         retention: Retention,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
+    /// The last known plan limits of every provider and why one has none. Reads what is
+    /// stored; it never asks a provider.
+    fn usage(&self) -> impl Future<Output = Result<UsageView, AppError>> + Send + 'static;
+    /// Turns the notices about limits that run low on or off. The limits stay visible.
+    fn set_usage_notices(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -288,6 +297,8 @@ enum Request {
     Forget(ForgetTarget, Reply<ChangeOutcome>),
     Retention(Reply<Retention>),
     SetRetention(Retention, Reply<()>),
+    Usage(Reply<UsageView>),
+    SetUsageNotices(bool, Reply<()>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
@@ -298,9 +309,9 @@ enum Request {
     PlanSetup(ConfigurationRef, SetupKind, Reply<SetupPlanView>),
     ApplySetup(u32, Reply<TrustView>),
     PopupCurrent(Reply<Option<PopupView>>),
-    PopupOpen(Receipt, Reply<()>),
-    PopupClose(Receipt, Reply<()>),
-    PopupHold(Receipt, bool, Reply<()>),
+    PopupOpen(PopupId, Reply<()>),
+    PopupClose(PopupId, Reply<()>),
+    PopupHold(PopupId, bool, Reply<()>),
     PopupSuppress(bool, Reply<()>),
 }
 
@@ -327,8 +338,10 @@ impl Envelope {
             Request::Rename(_, _, reply) | Request::Hide(_, reply) => answer(reply, error),
             Request::Forget(_, reply) => answer(reply, error),
             Request::Retention(reply) => answer(reply, error),
-            Request::SetRetention(_, reply) => answer(reply, error),
-            Request::AcknowledgePendingSummary(reply)
+            Request::Usage(reply) => answer(reply, error),
+            Request::SetRetention(_, reply)
+            | Request::SetUsageNotices(_, reply)
+            | Request::AcknowledgePendingSummary(reply)
             | Request::Retry(reply)
             | Request::PopupOpen(_, reply)
             | Request::PopupClose(_, reply)
@@ -443,20 +456,20 @@ impl RuntimeService {
     /// The user opens the visible popup. It closes and that notification is marked read.
     pub fn popup_open(
         &self,
-        receipt: Receipt,
+        id: PopupId,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
-            Request::PopupOpen(receipt, reply)
+            Request::PopupOpen(id, reply)
         })
     }
 
     /// The user closes a popup. The notification stays unread.
     pub fn popup_close(
         &self,
-        receipt: Receipt,
+        id: PopupId,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
-            Request::PopupClose(receipt, reply)
+            Request::PopupClose(id, reply)
         })
     }
 
@@ -474,11 +487,11 @@ impl RuntimeService {
     /// The pointer is on a popup (`held`, renewed while it moves) or left it.
     pub fn popup_hold(
         &self,
-        receipt: Receipt,
+        id: PopupId,
         held: bool,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
-            Request::PopupHold(receipt, held, reply)
+            Request::PopupHold(id, held, reply)
         })
     }
 
@@ -656,6 +669,19 @@ impl DashboardBackend for RuntimeService {
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.maintenance_timeout, move |reply| {
             Request::SetRetention(retention, reply)
+        })
+    }
+
+    fn usage(&self) -> impl Future<Output = Result<UsageView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::Usage)
+    }
+
+    fn set_usage_notices(
+        &self,
+        enabled: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::SetUsageNotices(enabled, reply)
         })
     }
 
@@ -839,9 +865,19 @@ impl Actor {
         self.launch_host();
         let mut backlog = VecDeque::new();
         let mut flush_at: Option<tokio::time::Instant> = None;
+        // Why Codex has no limits is part of what the UI shows, but storage knows nothing of
+        // it: a change counts as a revision of its own.
+        let mut told_problem = self.codex.problem();
         loop {
             if *stop.borrow() {
                 break;
+            }
+            if self.codex.problem() != told_problem {
+                told_problem = self.codex.problem();
+                self.revision_offset = self.revision_offset.saturating_add(1);
+                flush_at.get_or_insert_with(|| {
+                    tokio::time::Instant::now() + self.config.revision_debounce
+                });
             }
             let popup_at = self.popup_wake();
             let codex_at = self.codex.wake();
@@ -964,6 +1000,12 @@ impl Actor {
                 let result = self.retention(Some(retention), deadline).await;
                 let _ = reply.send(result.map(|_| ()));
             }
+            Request::Usage(reply) => {
+                let _ = reply.send(self.usage(deadline).await);
+            }
+            Request::SetUsageNotices(enabled, reply) => {
+                let _ = reply.send(self.set_usage_notices(enabled, deadline).await);
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -997,15 +1039,15 @@ impl Actor {
             Request::PopupCurrent(reply) => {
                 let _ = reply.send(Ok(self.popup_current()));
             }
-            Request::PopupOpen(receipt, reply) => {
-                let _ = reply.send(self.popup_open(receipt, deadline).await);
+            Request::PopupOpen(id, reply) => {
+                let _ = reply.send(self.popup_open(id, deadline).await);
             }
-            Request::PopupClose(receipt, reply) => {
-                self.popup_close(receipt);
+            Request::PopupClose(id, reply) => {
+                self.popup_close(id);
                 let _ = reply.send(Ok(()));
             }
-            Request::PopupHold(receipt, held, reply) => {
-                self.popup_hold(receipt, held);
+            Request::PopupHold(id, held, reply) => {
+                self.popup_hold(id, held);
                 let _ = reply.send(Ok(()));
             }
             Request::PopupSuppress(suppressed, reply) => {
@@ -1239,6 +1281,39 @@ impl Actor {
             (None, MaintenanceResult::RetentionDays(RetentionDays::Thirty)) => {
                 Ok(Retention::Thirty)
             }
+            _ => Err(AppError::Internal),
+        }
+    }
+
+    async fn usage(&mut self, deadline: Instant) -> Result<UsageView, AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let overview = until_deadline(deadline, || host.usage()).await?;
+        let revision = self.revision(overview.revision);
+        usage::view(revision, &overview, |provider, known| match provider {
+            // Which settings file is connected matters only while there is nothing to show.
+            Provider::Claude => (!known).then(|| self.claude_gap()),
+            Provider::Codex => self.codex.gap(known),
+        })
+    }
+
+    /// Claude Code reports its limits only through a connected status line.
+    fn claude_gap(&self) -> UsageGap {
+        if trust::sends_limits(&self.discovered()) {
+            UsageGap::Waiting
+        } else {
+            UsageGap::NotConnected
+        }
+    }
+
+    async fn set_usage_notices(
+        &mut self,
+        enabled: bool,
+        deadline: Instant,
+    ) -> Result<(), AppError> {
+        let host = self.host.as_deref().ok_or(self.unavailable)?;
+        let action = MaintenanceAction::SetUsageNotices(enabled);
+        match until_deadline(deadline, || host.maintenance(action.clone())).await? {
+            MaintenanceResult::UsageNoticesSet => Ok(()),
             _ => Err(AppError::Internal),
         }
     }

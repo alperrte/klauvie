@@ -12,6 +12,7 @@ mod project_name;
 mod service;
 mod setup;
 mod trust;
+mod usage;
 
 pub use error::{AppError, InputField, SetupProblem, TrustProblem};
 #[cfg(windows)]
@@ -36,6 +37,7 @@ const _: fn() = || {
     assert_thread_safe::<dto::HealthView>();
     assert_thread_safe::<dto::TrustView>();
     assert_thread_safe::<dto::SetupPlanView>();
+    assert_thread_safe::<dto::UsageView>();
     assert_thread_safe::<LocalDirectory>();
     assert_thread_safe::<AppError>();
 };

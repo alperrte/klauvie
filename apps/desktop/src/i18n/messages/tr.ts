@@ -168,6 +168,7 @@ export const tr: Record<MessageKey, Message> = {
   'time.hours': '{n} sa',
   'time.hoursMinutes': '{hours} sa {minutes} dk',
   'time.days': '{n} gün',
+  'time.daysHours': '{days} gün {hours} sa',
   'time.inState': 'Bu durumda geçen süre · başlangıç {start}',
   'time.lastEventAgo': 'son olay {when}',
 
@@ -185,6 +186,35 @@ export const tr: Record<MessageKey, Message> = {
   'dash.lastKnown.heading': 'Son görülen',
   'dash.lastKnown.description':
     'Klauvie yeniden başlatıldı. Bu oturumlardan henüz yeni olay gelmedi; durumları değişmiş olabilir.',
+  // ---- plan limitleri
+  'limits.label': 'Plan limitleri',
+  'limits.provider': '{provider} limitleri',
+  'limits.account': 'Hesap {n}',
+  'limits.period.week': 'Haftalık',
+  'limits.period.days': '{n} günlük',
+  'limits.period.hours': '{n} saatlik',
+  'limits.period.minutes': '{n} dakikalık',
+  'limits.left': '{percent} kaldı',
+  'limits.sentence': '{period} limit: {left} kaldı',
+  'limits.resets': '{time} sonra yenilenir',
+  'limits.resetsAt': 'Yenilenme: {date}',
+  'limits.ended': 'Dönem bitti, yeni değer bekleniyor',
+  'limits.readAt': '{when} okundu',
+  'limits.lastKnown': 'Son bilinen, {when}',
+  'limits.gap.waitingClaude':
+    'Henüz değer yok. Claude Code bunları yalnızca terminal oturumlarında bildirir.',
+  'limits.gap.waitingCodex': 'Henüz değer yok. Klauvie bunları Codex etkinliğinden sonra okur.',
+  'limits.gap.notConnected':
+    'Claude Code henüz limitlerini Klauvie’ye gönderecek şekilde ayarlı değil.',
+  'limits.gap.notApproved': 'Bu bağlantı Klauvie’de henüz onaylı değil.',
+  'limits.gap.notInstalled': 'Codex programı bu bilgisayarda bulunamadı.',
+  'limits.gap.noPlan': 'Bu hesabın plan limiti yok.',
+  'limits.gap.failed': 'Son okuma başarısız oldu. Klauvie yeni etkinlikten sonra tekrar dener.',
+  'limits.openIntegrations': 'Entegrasyonları aç',
+  'limits.notice.warning': '{provider} limiti azalıyor',
+  'limits.notice.reached': '{provider} limiti doldu',
+  'limits.notice.renewed': '{provider} limiti yenilendi',
+  'limits.toast': '{title}. {detail}',
   'project.namesake': '{name} ({number})',
   'project.unknown': 'Bilinmeyen çalışma alanı',
 
@@ -617,6 +647,7 @@ export const tr: Record<MessageKey, Message> = {
   'popup.project': 'Proje: {project}',
   'popup.hint': "Ayrıntılar Klauvie'de.",
   'popup.open': 'Bildirimi aç',
+  'popup.openApp': "Klauvie'yi aç",
   'popup.close': "Popup'ı kapat",
   'popup.closeHint': "Popup'ı kapat. Bildirim okunmamış kalır.",
   'popup.more': {
@@ -630,6 +661,10 @@ export const tr: Record<MessageKey, Message> = {
   'settings.languageHint': "Klauvie'nin pencereleri ve tepsi menüsü bu dili kullanır.",
   'settings.vie': 'Vie',
   'settings.sound': 'Ses ve bildirimler',
+  'settings.limits': 'Plan limiti bildirimleri',
+  'settings.limitsHint':
+    '%75, %90 ve %100 kullanımda ve limit yenilenince haber verir. Her dönemde birer kez, sessizce.',
+  'settings.limitsFailed': 'Bu ayar okunamadı.',
   'settings.animations': 'Animasyonlar',
   'settings.animations.tryHint': 'Oturumlar ekranını açar; Vie her birini orada oynatır.',
   'settings.storage': 'Geçmiş ve depolama',

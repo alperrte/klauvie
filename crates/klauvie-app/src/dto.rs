@@ -10,13 +10,18 @@ use crate::{AppError, InputField};
 
 mod center;
 mod popup;
+mod usage;
 
 pub use center::{
     CENTER_MAX, CENTER_PAGE, CenterCounts, CenterFilterInput, CenterItem, CenterKind,
     CenterProject, CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome,
     ChangeTarget, MAX_SEARCH, MAX_SELECTION, NotificationChange,
 };
-pub use popup::{PopupEvent, PopupView};
+pub use popup::{PopupEvent, PopupId, PopupKind, PopupView};
+pub use usage::{
+    AccountUsageView, LimitKind, LimitNoticeView, ProviderUsageView, UsageGap, UsageView,
+    UsageWindowView,
+};
 
 /// Largest integer a JavaScript number represents exactly: 2^53 - 1.
 pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
@@ -48,22 +53,25 @@ impl Receipt {
 
     /// Accepts only the canonical form the UI received: ASCII digits, no sign, no leading zero.
     pub fn parse(text: &str) -> Result<Self, AppError> {
-        let invalid = AppError::InvalidInput {
-            field: InputField::Receipt,
-        };
-        let canonical = !text.is_empty()
-            && text.len() <= 19
-            && text.bytes().all(|byte| byte.is_ascii_digit())
-            && !text.starts_with('0');
-        if !canonical {
-            return Err(invalid);
-        }
-        text.parse::<i64>().map_err(|_| invalid).and_then(Self::new)
+        positive_decimal(text)
+            .map(Self)
+            .ok_or(AppError::InvalidInput {
+                field: InputField::Receipt,
+            })
     }
 
     pub fn get(self) -> i64 {
         self.0
     }
+}
+
+/// A positive number in canonical form: ASCII digits, no sign, no leading zero.
+fn positive_decimal(text: &str) -> Option<i64> {
+    let canonical = !text.is_empty()
+        && text.len() <= 19
+        && text.bytes().all(|byte| byte.is_ascii_digit())
+        && !text.starts_with('0');
+    canonical.then(|| text.parse().ok()).flatten()
 }
 
 impl fmt::Display for Receipt {

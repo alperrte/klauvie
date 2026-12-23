@@ -28,11 +28,13 @@ export function SettingSwitch({
   onChange,
   label,
   hint,
+  disabled,
 }: {
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
   hint: ReactNode;
+  disabled?: boolean;
 }) {
   const hintId = useId();
   return (
@@ -49,6 +51,7 @@ export function SettingSwitch({
         type="checkbox"
         role="switch"
         checked={checked}
+        disabled={disabled}
         aria-describedby={hint ? hintId : undefined}
         onChange={(event) => onChange(event.target.checked)}
       />

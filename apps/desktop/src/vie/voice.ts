@@ -1,14 +1,14 @@
 // Vie's voice (KL-014G §1–§2). One approved voice, prerecorded; no speech is generated at runtime.
 //
-// - Only question, permission and ready-to-review speak. Everything else is silent: start, sleep,
-//   wake, idles, eggs, interactions.
+// - Only question, permission and ready-to-review speak. Everything else is silent: plan limits, start,
+//   sleep, wake, idles, eggs, interactions.
 // - A notification is voiced at most once, in whichever window shows it first (the main window
 //   and the popup share this record), and two lines never overlap.
 // - The volume is the user's setting (default 35 %). The user's voice switch turns all of it off.
 //
 // The recordings live in a git-ignored folder (licence: local development and testing only). When
 // the folder is missing, as in CI and in any distributed build, Vie is simply silent.
-import type { CenterKind, ProviderId, Receipt } from '../api/types';
+import type { PopupKind, ProviderId, Receipt } from '../api/types';
 import type { Locale } from '../i18n';
 import { getVieSettings } from './settings';
 
@@ -34,7 +34,7 @@ const ENVELOPES =
     }) as Record<string, Record<string, Envelope>>,
   )[0] ?? {};
 
-export function voiceLine(kind: CenterKind): VoiceLine | null {
+export function voiceLine(kind: PopupKind): VoiceLine | null {
   switch (kind) {
     case 'question':
       return 'question';
@@ -143,7 +143,7 @@ export interface Speech {
 
 export interface SpeechRequest {
   receipt: Receipt;
-  kind: CenterKind;
+  kind: PopupKind;
   provider: ProviderId;
   locale: Locale;
   /** The user's voice setting. */

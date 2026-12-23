@@ -63,9 +63,9 @@ Popup ayrı bir pencere (`popup` etiketi) ve ayrı bir yetki dosyasıdır (`capa
 | Komut | Girdi | Çıktı | Not |
 | --- | --- | --- | --- |
 | `popup_current` | yok | `PopupView` ya da `null` | Pencere açılırken ilk durumu okur. |
-| `popup_open` | `receipt` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur. |
-| `popup_close` | `receipt` | `null` | Popup'ı kapatır. Bildirim okunmamış kalır. |
-| `popup_hold` | `receipt`, `held` | `null` | İşaretçi popup üzerindeyken süre durur (12 sn'lik kira; hareket ettikçe yenilenir), ayrılınca yeniden başlar. Kira dolarsa geri sayım kendiliğinden sürer. |
+| `popup_open` | `id` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur. |
+| `popup_close` | `id` | `null` | Popup'ı kapatır. Bildirim okunmamış kalır. |
+| `popup_hold` | `id`, `held` | `null` | İşaretçi popup üzerindeyken süre durur (12 sn'lik kira; hareket ettikçe yenilenir), ayrılınca yeniden başlar. Kira dolarsa geri sayım kendiliğinden sürer. |
 
 - **Bastırma.** `RuntimeService::popup_suppress(bool)` bir IPC komutu değildir (yeni yetki yok); yalnızca kabuk tarafından çağrılır. Ana pencere ekrandayken popup yaşam döngüsünü durdurur ve kuyruğu boşaltır, geri oynatma yoktur.
 - **Yetki.** Popup penceresi yalnızca `core:event:allow-listen`, `core:event:allow-unlisten` ve bu dört komutu alır. Dosya, kabuk, pencere, yol ve diğer çekirdek yetkileri yoktur; `tests/capability.rs` bir anlık görüntüyle bunu sabitler. Komutlar yalnızca makbuz taşır. `popup_open` makbuz o an gösterilen popup'la eşleşmezse `NotFound` ile reddedilir (ana pencere hiç yönlendirilmez); gecikmiş ya da tekrarlanan `popup_close` ve `popup_hold` zararsızdır ve hiçbir şeyi değiştirmez.
@@ -87,6 +87,18 @@ Bu komutlar yalnızca ana pencerenin yetki dosyasında açıktır: `allow-rename
 
 - `notification_center` artık `status: earlier` değerini de kabul eder. Bu değer okunmuş veya kapatılmış bildirimleri seçer.
 - Hiçbir komut PanelTrust kaydını, hook ayarlarını veya sağlayıcı oturumlarını değiştirmez.
+
+## KL-014G.3 · Plan limitleri
+
+| Komut / olay | Girdi | Çıktı |
+| --- | --- | --- |
+| `usage_limits` | — | `UsageView`: saklanan son değerler ve değer yoksa nedeni. Sağlayıcıya istek göndermez |
+| `set_usage_notices` | `enabled: bool` | — |
+| `usage://notice` | — | Limit duyurusunun tamamı (tür, sağlayıcı, hesap sırası, dönem, kullanılan, sıfırlanma); yalnızca ana pencereye gider |
+
+- İki komut da yalnızca ana pencerenin yetki dosyasındadır (`allow-usage-limits`, `allow-set-usage-notices`).
+- Popup artık oturum bildirimi veya limit duyurusu taşıyabilir. Popup komutları bu yüzden makbuz yerine popup kimliğini (`id`) alır. Limit popup'ı açılınca hiçbir oturum bildirimi okundu sayılmaz; ana pencere panoya geçer.
+- Hiçbir yanıtta hesap kimliği, e-posta veya jeton yoktur. Örnekler: `usage.sample.json`, `popup-limit.sample.json`.
 
 **Test IPC ad alanı (`isolated-tests`).** Testler eskiden üretimdeki kira borusuna ve kimlik bilgisine bağlanıyordu. Uygulama açıkken bu yüzden erişim reddi alıyorlardı. Uygulama kapalıyken ise sahibin gerçek hook olaylarını alıyor ve bitişte üretim kimlik bilgisini siliyorlardı. Artık test derlemeleri ayrı bir `.test` kapsamı kullanır:
 

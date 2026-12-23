@@ -167,6 +167,7 @@ test.describe('IPC contract and security', () => {
       'approve_panel_trust',
       'revoke_panel_trust',
       'set_tray_language',
+      'usage_limits',
     ]);
     for (const { cmd } of await callsOf(page)) expect(known.has(cmd)).toBe(true);
   });

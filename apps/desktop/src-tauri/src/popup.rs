@@ -39,8 +39,11 @@ use crate::window;
 pub const POPUP_WINDOW: &str = "popup";
 /// The popup window's full state, `PopupView` JSON. Sent to an existing popup window only.
 pub const POPUP_UPDATE_EVENT: &str = "popup://update";
-/// Sent to the main window when the user opens a popup. The payload is the receipt string.
+/// Sent to the main window when the user opens a popup. The payload is the popup's id string.
 pub const POPUP_OPEN_EVENT: &str = "popup://open";
+/// Sent to the main window when a limit runs low, is used up or starts again while that window
+/// is open. The payload is `LimitNoticeView` JSON.
+pub const USAGE_NOTICE_EVENT: &str = "usage://notice";
 /// Sent to the popup window just before it closes, so Vie can leave. No payload.
 pub const POPUP_CLOSING_EVENT: &str = "popup://closing";
 
@@ -174,6 +177,13 @@ fn reshape(window: &tauri::WebviewWindow<Wry>) {
 /// Applies one popup state: shows or updates the window, or destroys it. Called from the
 /// runtime's thread; the window work itself runs on the main thread, in order.
 pub fn apply(app: &AppHandle<Wry>, event: PopupEvent) {
+    if let PopupEvent::InApp(limit) = &event {
+        // Not a popup state: it must not cancel the close of a popup that is leaving.
+        if let Err(error) = app.emit_to(window::MAIN_WINDOW, USAGE_NOTICE_EVENT, limit) {
+            eprintln!("Klauvie could not tell its window about a limit: {error}");
+        }
+        return;
+    }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
@@ -214,6 +224,7 @@ fn apply_now(app: &AppHandle<Wry>, event: PopupEvent, generation: u64) -> tauri:
             // A new window reads the state itself (`popup_current`) once its page is ready.
             None => create(app),
         },
+        PopupEvent::InApp(_) => Ok(()),
     }
 }
 

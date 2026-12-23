@@ -7,7 +7,7 @@
  * comes from the manifest too (`panel.offsetPx`, one value per frame), driven by Vie's own clip time
  * so hover fast-forward and slow machines keep both in step.
  */
-import type { CenterKind } from '../api/types';
+import type { PopupKind } from '../api/types';
 import { CLIPS, noticeEntry } from './director';
 import vieData from './vieData.json';
 
@@ -22,7 +22,7 @@ const FPS = vieData.fps;
 const PANEL_BOTTOM_M = -0.02;
 
 /** True when this kind enters with A02: Vie flies in and pulls the panel onto the screen. */
-export function pullsPanel(kind: CenterKind): boolean {
+export function pullsPanel(kind: PopupKind): boolean {
   return noticeEntry(kind).enter === CLIPS.pullIn;
 }
 

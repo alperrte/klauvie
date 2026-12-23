@@ -1,0 +1,16 @@
+{
+  "id": "limit-5",
+  "priority": "p2",
+  "kind": "limitWarning",
+  "provider": "codex",
+  "project": null,
+  "limit": {
+    "kind": "limitWarning",
+    "provider": "codex",
+    "account": 2,
+    "periodMinutes": 300,
+    "used": 9150,
+    "resetsAt": 1766500000000
+  },
+  "more": 0
+}

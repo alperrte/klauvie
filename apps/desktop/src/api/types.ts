@@ -419,13 +419,68 @@ export type AppError =
 
 /** What the popup window shows now. */
 export interface PopupView {
-  /** The real notification this popup stands for; opening it names this receipt. */
-  receipt: Receipt;
+  /** What this popup stands for: a notification's receipt ("12") or a limit notice ("limit-5"). */
+  id: PopupId;
   priority: Priority;
-  kind: CenterKind;
+  kind: PopupKind;
   provider: ProviderId;
-  /** The project's display name, or null when the session has no workspace. */
+  /** The project's display name, or null when there is none (always null for a limit). */
   project: string | null;
+  /** The limit this is about; null for a notification. */
+  limit: LimitNoticeView | null;
   /** Notifications waiting behind this one (they stay in the notification centre). */
   more: number;
+}
+
+export type PopupId = string;
+export type PopupKind = CenterKind | LimitKind;
+
+// Plan limits (crates/klauvie-app/src/dto/usage.rs). Only what a provider reported.
+
+export type LimitKind = 'limitWarning' | 'limitReached' | 'limitRenewed';
+
+/** One limit notice; raised once per account, window, period and level. */
+export interface LimitNoticeView {
+  kind: LimitKind;
+  provider: ProviderId;
+  /** The account number, only when the provider has several. */
+  account: number | null;
+  periodMinutes: number;
+  /** The used share in hundredths of a percent, 0 to 10 000. */
+  used: number;
+  resetsAt: Millis | null;
+}
+
+export interface UsageView {
+  revision: Revision;
+  /** Whether the user wants to be told when a limit runs low. */
+  notices: boolean;
+  providers: ProviderUsageView[];
+}
+
+export interface ProviderUsageView {
+  provider: ProviderId;
+  /** The most recently read account first. */
+  accounts: AccountUsageView[];
+  /** Why there are no current limits; may stand next to older values. */
+  gap: UsageGap | null;
+}
+
+export type UsageGap =
+  'waiting' | 'notConnected' | 'notApproved' | 'notInstalled' | 'noPlan' | 'failed';
+
+/** An account has a number only, never a name or an address. */
+export interface AccountUsageView {
+  number: number;
+  readAt: Millis;
+  /** Shortest window first, only those the provider reported. */
+  windows: UsageWindowView[];
+}
+
+export interface UsageWindowView {
+  periodMinutes: number;
+  /** The used share in hundredths of a percent, 0 to 10 000. */
+  used: number;
+  resetsAt: Millis | null;
+  readAt: Millis;
 }

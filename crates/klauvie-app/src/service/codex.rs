@@ -14,7 +14,7 @@ use klauvie_integrations::{
 };
 
 use super::Actor;
-use crate::trust;
+use crate::{dto::UsageGap, trust};
 
 /// Startup work and the first dashboard come before the first reading.
 const FIRST_DELAY: Duration = Duration::from_secs(15);
@@ -123,6 +123,21 @@ pub(super) struct Codex {
 }
 
 impl Codex {
+    pub(super) fn problem(&self) -> Option<CodexProblem> {
+        self.problem
+    }
+
+    /// What the UI says about missing or old limits. `known`: some limits are stored.
+    pub(super) fn gap(&self, known: bool) -> Option<UsageGap> {
+        match self.problem {
+            Some(CodexProblem::NotApproved) => Some(UsageGap::NotApproved),
+            Some(CodexProblem::NotInstalled) => Some(UsageGap::NotInstalled),
+            Some(CodexProblem::NoPlan) => Some(UsageGap::NoPlan),
+            Some(CodexProblem::Failed) => Some(UsageGap::Failed),
+            None => (!known).then_some(UsageGap::Waiting),
+        }
+    }
+
     /// None while nothing is planned or a reading is in progress.
     pub(super) fn wake(&self) -> Option<tokio::time::Instant> {
         if self.reading.is_some() {

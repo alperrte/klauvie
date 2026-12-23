@@ -13,7 +13,8 @@ import { setVieSettings } from './settings';
 
 function view(overrides: Partial<PopupView> = {}): PopupView {
   return {
-    receipt: '7',
+    id: '7',
+    limit: null,
     priority: 'p1',
     kind: 'question',
     provider: 'claude',
@@ -42,7 +43,7 @@ describe('PopupVie without WebGL', () => {
     );
     expect(onSettled.mock.calls).toEqual([[true]]);
     rerender(
-      <PopupVie view={view({ receipt: '9' })} closing={false} onSettled={onSettled}>
+      <PopupVie view={view({ id: '9' })} closing={false} onSettled={onSettled}>
         <p>panel</p>
       </PopupVie>,
     );
@@ -93,10 +94,7 @@ describe('PopupVie without WebGL', () => {
 
     // A new notification replaces the line: the old one stops.
     rerender(
-      <PopupVie
-        view={view({ receipt: '8', kind: 'readyToReview', provider: 'codex' })}
-        closing={false}
-      >
+      <PopupVie view={view({ id: '8', kind: 'readyToReview', provider: 'codex' })} closing={false}>
         <span>panel</span>
       </PopupVie>,
     );
@@ -121,12 +119,12 @@ describe('PopupVie without WebGL', () => {
     const line = speech();
     reserveSpeech.mockReturnValue({ start: () => line });
     rerender(
-      <PopupVie view={view({ receipt: '9' })} closing={false}>
+      <PopupVie view={view({ id: '9' })} closing={false}>
         <span>panel</span>
       </PopupVie>,
     );
     rerender(
-      <PopupVie view={view({ receipt: '9' })} closing>
+      <PopupVie view={view({ id: '9' })} closing>
         <span>panel</span>
       </PopupVie>,
     );

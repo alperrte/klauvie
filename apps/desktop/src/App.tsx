@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { api, errorMessage, onPopupOpen, toAppError } from './api/client';
-import type { DashboardView, Receipt, SectionKind, SessionRef } from './api/types';
+import { api, errorMessage, isLimitPopup, onPopupOpen, toAppError } from './api/client';
+import type { DashboardView, PopupId, SectionKind, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
+import { useUsage, useUsageNotice } from './api/useUsage';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
 import type { DrawerFocus, OpenSession } from './components/dashboard/types';
@@ -17,10 +18,18 @@ import { chipFor, isStartupFailure, stripItems, type StripItem } from './compone
 import { Sidebar, type ShellView } from './components/shell/Sidebar';
 import { StartupFailed } from './components/shell/StartupFailed';
 import { SystemStrip } from './components/shell/SystemStrip';
-import { Drawer, DrawerLayout, SkeletonList, ToastProvider, useToast } from './components/ui';
+import {
+  Drawer,
+  DrawerLayout,
+  PROVIDER_NAME,
+  SkeletonList,
+  ToastProvider,
+  useToast,
+} from './components/ui';
 import { VieDemoPanel } from './vie/VieSettingsFields';
 import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
 import { unreadTotal } from './lib/center';
+import { LIMIT_TITLE, noticeText } from './lib/limits';
 import { deskTones } from './lib/paper';
 import { PaperTonesContext } from './lib/paperTones';
 import { deskNotes, providerTotals, sessionIndex, sessionKey, waitingTotal } from './lib/sessions';
@@ -96,9 +105,10 @@ function useTrayLanguage(locale: Locale): void {
 /**
  * The user opened a desktop popup: the notification history opens over the Sessions screen and is
  * told which notification to show. The request is kept until the history is on screen, so it also
- * works while the window was hidden or the dashboard was still starting.
+ * works while the window was hidden or the dashboard was still starting. A limit popup has no
+ * stored notification: it only brings up the Sessions screen, where the limits are.
  */
-function usePopupOpen(onOpen: (receipt: Receipt) => void): void {
+function usePopupOpen(onOpen: (id: PopupId) => void): void {
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
@@ -138,14 +148,24 @@ function Shell() {
   // desk Vie that plays them.
   const [vieOpen, setVieOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
-  const openFromPopup = useCallback((receipt: Receipt) => {
+  const openFromPopup = useCallback((id: PopupId) => {
     setScreen('sessions');
+    if (isLimitPopup(id)) return;
     setSelection(null);
     setVieOpen(false);
     setHistoryOpen(true);
-    setFocusRequest((current) => ({ receipt, count: (current?.count ?? 0) + 1 }));
+    setFocusRequest((current) => ({ receipt: id, count: (current?.count ?? 0) + 1 }));
   }, []);
   usePopupOpen(openFromPopup);
+  const usage = useUsage(view?.revision ?? null);
+  useUsageNotice((notice) =>
+    show(
+      t('limits.toast', {
+        title: t(LIMIT_TITLE[notice.kind], { provider: PROVIDER_NAME[notice.provider] }),
+        detail: noticeText(i18n, notice),
+      }),
+    ),
+  );
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;
@@ -275,6 +295,7 @@ function Shell() {
     return (
       <Dashboard
         view={view}
+        usage={usage}
         now={now}
         selectedKey={selectedKey}
         onOpen={open}

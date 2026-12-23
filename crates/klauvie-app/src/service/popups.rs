@@ -3,6 +3,9 @@
 //! the popup surface should show. Closing, timing out and holding a popup never mark, dismiss or
 //! answer anything; only "Open" marks the opened notification read (`popup_open`).
 //!
+//! Limit notices take the same way, except that with the main window open they are handed to it
+//! instead of being dropped: they have no other place in the app that says something is new.
+//!
 //! Only verified live events reach the queue the host keeps: after a restart it is empty, so
 //! old records, last-known sessions and the startup snapshot never produce a popup.
 
@@ -12,23 +15,26 @@ use std::{
 };
 
 use klauvie_core::{NotificationEvent, NotificationKind};
-use klauvie_domain::{AgentState, AttentionKind, SessionKey, WorkspaceId};
+use klauvie_domain::{AgentState, AttentionKind, Provider, SessionKey, WorkspaceId};
 use klauvie_integrations::{MaintenanceAction, RuntimeError, RuntimeHost};
-use klauvie_storage::{MAX_WAITING_LOOKUP, WaitingNotification};
+use klauvie_storage::{MAX_WAITING_LOOKUP, RaisedUsageNotice, WaitingNotification};
 
 use super::{Actor, PopupFn, until_deadline};
 use crate::{
     AppError,
-    dto::{CenterKind, PopupEvent, PopupView, PriorityView, Receipt},
+    dto::{PopupEvent, PopupId, PopupKind, PopupView, PriorityView, Receipt},
     mapping,
-    popup::{PopupDirector, PopupNotice},
+    popup::{PopupDirector, PopupNotice, PopupSource},
     project_name::project_name,
+    usage,
 };
 
 /// Live notices taken from the host per round. The host's queue holds at most 128.
 const DRAIN_LIMIT: usize = 64;
 /// Rounds per sync, so a flood cannot hold the actor away from its requests.
 const DRAIN_ROUNDS: usize = 2;
+/// Limit notices taken per sync. One reading raises at most one per window.
+const LIMIT_DRAIN: usize = 16;
 
 pub(super) struct Popups {
     callback: PopupFn,
@@ -82,16 +88,17 @@ impl Actor {
     /// read: the user went to it. The receipt is vouched for by the popup layer itself (it is
     /// the visible, stored, unread notice), so the dashboard's receipt lists are not needed.
     /// A failed write leaves the notification unread in the centre; the open still succeeds.
+    /// A limit notice has nothing to mark, it only closes.
     pub(super) async fn popup_open(
         &mut self,
-        receipt: Receipt,
+        id: PopupId,
         deadline: Instant,
     ) -> Result<(), AppError> {
         // Without a running host nothing can have been shown.
         let (Some(host), Some(popups)) = (self.host.as_deref(), self.popups.as_mut()) else {
             return Err(AppError::NotFound);
         };
-        open(host, popups, receipt, deadline).await
+        open(host, popups, id, deadline).await
     }
 
     /// The main window is open (`true`): popups stop and the queue is dropped. Closing the
@@ -104,16 +111,16 @@ impl Actor {
     }
 
     /// A late or repeated close is harmless. The notification stays unread and undismissed.
-    pub(super) fn popup_close(&mut self, receipt: Receipt) {
+    pub(super) fn popup_close(&mut self, id: PopupId) {
         if let Some(popups) = self.popups.as_mut() {
-            popups.director.close(receipt, Instant::now());
+            popups.director.close(id, Instant::now());
             popups.publish();
         }
     }
 
-    pub(super) fn popup_hold(&mut self, receipt: Receipt, held: bool) {
+    pub(super) fn popup_hold(&mut self, id: PopupId, held: bool) {
         if let Some(popups) = self.popups.as_mut() {
-            popups.director.hold(receipt, held, Instant::now());
+            popups.director.hold(id, held, Instant::now());
             popups.publish();
         }
     }
@@ -141,6 +148,10 @@ trait Live {
     async fn waiting(&self, receipts: Vec<i64>) -> Result<Vec<WaitingNotification>, RuntimeError>;
     /// Marks one stored notification read at `at`.
     async fn mark_read(&self, receipt: i64, at: SystemTime) -> Result<(), RuntimeError>;
+    /// The next limit notice this run raised, oldest first.
+    fn next_limit(&self) -> Option<RaisedUsageNotice>;
+    /// Whether limits of more than one account of this provider are stored.
+    async fn several_accounts(&self, provider: Provider) -> Result<bool, RuntimeError>;
 }
 
 impl Live for RuntimeHost {
@@ -162,20 +173,36 @@ impl Live for RuntimeHost {
             .await
             .map(|_| ())
     }
+
+    fn next_limit(&self) -> Option<RaisedUsageNotice> {
+        self.next_usage_notice()
+    }
+
+    async fn several_accounts(&self, provider: Provider) -> Result<bool, RuntimeError> {
+        let overview = self.usage().await?;
+        let accounts = overview.accounts.iter();
+        Ok(accounts
+            .filter(|record| record.provider == provider)
+            .count()
+            > 1)
+    }
 }
 
 /// The user opened the visible popup: it closes, then that one receipt is marked read.
 async fn open(
     source: &impl Live,
     popups: &mut Popups,
-    receipt: Receipt,
+    id: PopupId,
     deadline: Instant,
 ) -> Result<(), AppError> {
-    if !popups.director.is_showing(receipt) {
+    if !popups.director.is_showing(id) {
         return Err(AppError::NotFound);
     }
-    popups.director.close(receipt, Instant::now());
+    popups.director.close(id, Instant::now());
     popups.publish();
+    let PopupId::Notification(receipt) = id else {
+        return Ok(());
+    };
     // The time comes from this process, never from the UI. A failed write leaves the
     // notification unread in the centre, which is the safe outcome; the open still succeeds.
     let at = SystemTime::now();
@@ -198,7 +225,48 @@ async fn sync(source: &impl Live, popups: &mut Popups, deadline: Instant) {
             break;
         }
     }
+    for _ in 0..LIMIT_DRAIN {
+        let Some(raised) = source.next_limit() else {
+            break;
+        };
+        announce_limit(source, popups, &raised, deadline).await;
+    }
+    popups.director.tick(Instant::now());
     popups.publish();
+}
+
+/// Shows one limit notice on exactly one surface: the main window when it is open, else a
+/// popup. Storage raises each notice once, so nothing here repeats one.
+async fn announce_limit(
+    source: &impl Live,
+    popups: &mut Popups,
+    raised: &RaisedUsageNotice,
+    deadline: Instant,
+) {
+    // Unknown is treated as one account: "Account 1" alone would only raise questions.
+    let several = raised.ordinal > 1
+        || until_deadline(deadline, || source.several_accounts(raised.provider))
+            .await
+            .unwrap_or(false);
+    // A time outside the contract's range cannot be shown; the limits area leaves it out too.
+    let Ok(limit) = usage::notice(raised, several) else {
+        return;
+    };
+    if popups.director.is_suppressed() {
+        (popups.callback)(PopupEvent::InApp(limit));
+        return;
+    }
+    popups.director.push(
+        PopupNotice {
+            id: PopupId::Limit(raised.id),
+            priority: PriorityView::P2,
+            kind: limit.kind.into(),
+            provider: limit.provider,
+            project: None,
+            source: PopupSource::Limit(limit),
+        },
+        Instant::now(),
+    );
 }
 
 async fn sync_round(
@@ -231,9 +299,13 @@ async fn sync_round(
     };
     let now = Instant::now();
     popups.director.retain_all(
-        |notice| {
-            found.contains_key(&notice.receipt.get())
-                && (!notice.is_urgent() || source.needs_user(&notice.session))
+        |notice| match (&notice.source, notice.id.receipt()) {
+            (PopupSource::Session(session), Some(receipt)) => {
+                found.contains_key(&receipt.get())
+                    && (!notice.is_urgent() || source.needs_user(session))
+            }
+            // A limit is not a stored notification: nothing elsewhere can answer it.
+            _ => true,
         },
         now,
     );
@@ -268,23 +340,23 @@ fn notice(
 ) -> PopupNotice {
     let (priority, kind) = match event.kind {
         NotificationKind::NeedsAttention(AttentionKind::Question) => {
-            (PriorityView::P1, CenterKind::Question)
+            (PriorityView::P1, PopupKind::Question)
         }
         NotificationKind::NeedsAttention(AttentionKind::Permission) => {
-            (PriorityView::P1, CenterKind::Permission)
+            (PriorityView::P1, PopupKind::Permission)
         }
         NotificationKind::NeedsAttention(AttentionKind::Other) => {
-            (PriorityView::P1, CenterKind::OtherAttention)
+            (PriorityView::P1, PopupKind::OtherAttention)
         }
-        NotificationKind::ReadyToReview => (PriorityView::P2, CenterKind::ReadyToReview),
+        NotificationKind::ReadyToReview => (PriorityView::P2, PopupKind::ReadyToReview),
     };
     PopupNotice {
-        receipt,
+        id: PopupId::Notification(receipt),
         priority,
         kind,
         provider: mapping::provider_view(event.session.provider),
         project: workspace.and_then(|workspace| project_name(workspace.as_str())),
-        session: event.session.clone(),
+        source: PopupSource::Session(event.session.clone()),
     }
 }
 
@@ -316,9 +388,14 @@ mod tests {
         time::Duration,
     };
 
-    use klauvie_domain::{Provider, SessionId};
+    use klauvie_domain::{SessionId, UsageLevel, UsageNotice, UsagePeriod, UsageWindow, UsedShare};
 
     use super::*;
+    use crate::dto::LimitKind;
+
+    fn id(receipt: i64) -> PopupId {
+        PopupId::Notification(Receipt::new(receipt).expect("positive receipt"))
+    }
 
     #[derive(Default)]
     struct Fake {
@@ -330,6 +407,8 @@ mod tests {
         /// Receipts the popup layer marked read.
         marked: RefCell<Vec<i64>>,
         mark_failing: RefCell<bool>,
+        limits: RefCell<VecDeque<RaisedUsageNotice>>,
+        several: bool,
     }
 
     impl Live for Fake {
@@ -368,6 +447,14 @@ mod tests {
             self.marked.borrow_mut().push(receipt);
             self.waiting.borrow_mut().remove(&receipt);
             Ok(())
+        }
+
+        fn next_limit(&self) -> Option<RaisedUsageNotice> {
+            self.limits.borrow_mut().pop_front()
+        }
+
+        async fn several_accounts(&self, _provider: Provider) -> Result<bool, RuntimeError> {
+            Ok(self.several)
         }
     }
 
@@ -419,7 +506,7 @@ mod tests {
     }
 
     fn visible(popups: &Popups) -> Option<i64> {
-        popups.director.view().map(|view| view.receipt.get())
+        popups.director.view()?.id.receipt().map(Receipt::get)
     }
 
     #[test]
@@ -443,9 +530,9 @@ mod tests {
         source.announce(5, "s1", QUESTION);
         run(&source, &mut popups);
         let view = popups.director.view().unwrap();
-        assert_eq!(view.receipt.get(), 5);
+        assert_eq!(view.id, id(5));
         assert_eq!(view.priority, PriorityView::P1);
-        assert_eq!(view.kind, CenterKind::Question);
+        assert_eq!(view.kind, PopupKind::Question);
         assert_eq!(view.project.as_deref(), Some("demo-repo"));
         assert_eq!(view.more, 0);
         assert_eq!(*events.lock().unwrap(), [PopupEvent::Show(view)]);
@@ -459,7 +546,7 @@ mod tests {
         run(&source, &mut popups);
         let view = popups.director.view().unwrap();
         assert_eq!(view.priority, PriorityView::P2);
-        assert_eq!(view.kind, CenterKind::ReadyToReview);
+        assert_eq!(view.kind, PopupKind::ReadyToReview);
     }
 
     #[test]
@@ -556,9 +643,7 @@ mod tests {
         let source = Fake::default();
         source.announce(1, "a", QUESTION);
         run(&source, &mut popups);
-        popups
-            .director
-            .close(Receipt::new(1).unwrap(), Instant::now());
+        popups.director.close(id(1), Instant::now());
         popups.publish();
         assert_eq!(visible(&popups), None);
         assert!(source.waiting.borrow().contains_key(&1), "still unread");
@@ -585,13 +670,7 @@ mod tests {
         source.announce(2, "b", REVIEW);
         run(&source, &mut popups);
         assert_eq!(visible(&popups), Some(1));
-        block_on(open(
-            &source,
-            &mut popups,
-            Receipt::new(1).unwrap(),
-            later(),
-        ))
-        .unwrap();
+        block_on(open(&source, &mut popups, id(1), later())).unwrap();
         assert_eq!(*source.marked.borrow(), [1]);
         assert_eq!(visible(&popups), None);
         assert_eq!(events.lock().unwrap().last(), Some(&PopupEvent::Hide));
@@ -611,12 +690,7 @@ mod tests {
         // Receipt 2 waits, 9 never existed: neither may be marked through a popup.
         for receipt in [2, 9] {
             assert_eq!(
-                block_on(open(
-                    &source,
-                    &mut popups,
-                    Receipt::new(receipt).unwrap(),
-                    later()
-                )),
+                block_on(open(&source, &mut popups, id(receipt), later())),
                 Err(AppError::NotFound)
             );
         }
@@ -631,13 +705,7 @@ mod tests {
         source.announce(1, "a", QUESTION);
         run(&source, &mut popups);
         *source.mark_failing.borrow_mut() = true;
-        block_on(open(
-            &source,
-            &mut popups,
-            Receipt::new(1).unwrap(),
-            later(),
-        ))
-        .unwrap();
+        block_on(open(&source, &mut popups, id(1), later())).unwrap();
         assert_eq!(visible(&popups), None, "the popup still closed");
         assert!(source.waiting.borrow().contains_key(&1), "still unread");
     }
@@ -649,13 +717,13 @@ mod tests {
         source.announce(1, "a", QUESTION);
         source.announce(2, "b", QUESTION);
         run(&source, &mut popups);
-        let first = Receipt::new(1).unwrap();
+        let first = id(1);
         let now = Instant::now();
         popups.director.hold(first, true, now);
         popups.director.hold(first, false, now);
         popups.director.tick(now + crate::popup::P1_VISIBLE);
         popups.publish();
-        popups.director.close(Receipt::new(2).unwrap(), now);
+        popups.director.close(id(2), now);
         assert!(source.marked.borrow().is_empty());
         assert_eq!(source.waiting.borrow().len(), 2, "both still unread");
     }
@@ -701,5 +769,90 @@ mod tests {
             .tick(Instant::now() + Duration::from_secs(1));
         popups.publish();
         assert_eq!(visible(&popups), Some(4));
+    }
+
+    fn raise(source: &Fake, number: i64, percent: f64, notice: UsageNotice) {
+        let period = UsagePeriod::from_minutes(300).unwrap();
+        let used = UsedShare::from_percent(percent).unwrap();
+        let resets = SystemTime::now() + Duration::from_secs(3600);
+        source.limits.borrow_mut().push_back(RaisedUsageNotice {
+            id: number,
+            provider: Provider::Codex,
+            ordinal: 1,
+            window: UsageWindow::new(period, used, Some(resets), SystemTime::now()).unwrap(),
+            notice,
+        });
+    }
+
+    #[test]
+    fn a_limit_notice_is_a_p2_popup_that_shows_once_and_marks_nothing() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        let warning = UsageNotice::Reached(UsageLevel::Ninety);
+        raise(&source, 5, 91.0, warning);
+        // Limits do not need the notification lookup.
+        *source.failing.borrow_mut() = true;
+        run(&source, &mut popups);
+        let view = popups.director.view().unwrap();
+        assert_eq!(view.id, PopupId::Limit(5));
+        assert_eq!(view.priority, PriorityView::P2);
+        assert_eq!(view.kind, PopupKind::LimitWarning);
+        let limit = view.limit.unwrap();
+        assert_eq!((limit.used, limit.period_minutes), (9100, 300));
+        assert_eq!(limit.account, None, "one account needs no number");
+        block_on(open(&source, &mut popups, PopupId::Limit(5), later())).unwrap();
+        assert!(popups.director.view().is_none());
+        assert!(source.marked.borrow().is_empty());
+        raise(&source, 5, 91.0, warning);
+        run(&source, &mut popups);
+        assert!(popups.director.is_idle(), "the same notice never repeats");
+    }
+
+    #[test]
+    fn a_limit_stays_queued_while_questions_come_and_go() {
+        let (mut popups, _) = popups();
+        let source = Fake {
+            several: true,
+            ..Fake::default()
+        };
+        source.announce(1, "a", QUESTION);
+        run(&source, &mut popups);
+        raise(
+            &source,
+            1,
+            100.0,
+            UsageNotice::Reached(UsageLevel::Exhausted),
+        );
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), Some(1), "the question stays");
+        // Answered in the terminal: its popup goes, the limit is still worth saying.
+        source.waiting.borrow_mut().clear();
+        run(&source, &mut popups);
+        let later = Instant::now() + Duration::from_secs(1);
+        popups.director.tick(later);
+        let view = popups.director.view().unwrap();
+        assert_eq!(view.id, PopupId::Limit(1), "not mistaken for receipt 1");
+        assert_eq!(view.kind, PopupKind::LimitReached);
+        assert_eq!(view.limit.unwrap().account, Some(1));
+    }
+
+    #[test]
+    fn with_the_main_window_open_a_limit_goes_there_and_never_to_a_popup() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        popups.director.suppress(true, Instant::now());
+        raise(&source, 9, 0.0, UsageNotice::Renewed);
+        run(&source, &mut popups);
+        let told = events.lock().unwrap().clone();
+        assert!(
+            matches!(&told[..], [PopupEvent::InApp(limit)] if limit.kind == LimitKind::LimitRenewed)
+        );
+        popups.director.suppress(false, Instant::now());
+        run(&source, &mut popups);
+        popups
+            .director
+            .tick(Instant::now() + Duration::from_secs(60));
+        assert!(popups.director.view().is_none());
+        assert_eq!(events.lock().unwrap().len(), 1);
     }
 }

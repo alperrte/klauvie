@@ -1,0 +1,35 @@
+{
+  "revision": "9007199254740993",
+  "notices": true,
+  "providers": [
+    {
+      "provider": "claude",
+      "accounts": [],
+      "gap": "notConnected"
+    },
+    {
+      "provider": "codex",
+      "accounts": [
+        {
+          "number": 1,
+          "readAt": 1766490000000,
+          "windows": [
+            {
+              "periodMinutes": 300,
+              "used": 8250,
+              "resetsAt": 1766500000000,
+              "readAt": 1766490000000
+            },
+            {
+              "periodMinutes": 10080,
+              "used": 3600,
+              "resetsAt": null,
+              "readAt": 1766490000000
+            }
+          ]
+        }
+      ],
+      "gap": null
+    }
+  ]
+}

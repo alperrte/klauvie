@@ -5,9 +5,9 @@ use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService,
     dto::{
         CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, ForgetTarget,
-        HealthView, MutationOutcome, NotificationChange, NotificationList, PopupView,
+        HealthView, MutationOutcome, NotificationChange, NotificationList, PopupId, PopupView,
         ProviderFilter, Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef,
-        SetupKind, SetupPlanView, TrustApproval, TrustView,
+        SetupKind, SetupPlanView, TrustApproval, TrustView, UsageView,
     },
 };
 use tauri::{AppHandle, Emitter, State, Wry};
@@ -118,6 +118,18 @@ pub async fn set_retention(service: Service<'_>, retention: Retention) -> Result
     service.set_retention(retention).await
 }
 
+/// The last known plan limits. Reads what is stored; it never asks a provider.
+#[tauri::command]
+pub async fn usage_limits(service: Service<'_>) -> Result<UsageView, AppError> {
+    service.usage().await
+}
+
+/// Turns the notices about limits that run low on or off.
+#[tauri::command]
+pub async fn set_usage_notices(service: Service<'_>, enabled: bool) -> Result<(), AppError> {
+    service.set_usage_notices(enabled).await
+}
+
 /// A window of the notification history with filters. The UI sends a project name, never a path.
 #[tauri::command]
 pub async fn notification_center(
@@ -216,34 +228,30 @@ pub async fn popup_current(service: Service<'_>) -> Result<Option<PopupView>, Ap
 }
 
 /// The user opens the visible popup: it closes, the main window comes forward and is told
-/// which notification to show. That one notification is marked read (the popup layer does it
+/// which notification or limit it was. A notification is marked read (the popup layer does it
 /// in the service); closing or timing out a popup never does.
 #[tauri::command]
 pub async fn popup_open(
     app: AppHandle<Wry>,
     service: Service<'_>,
-    receipt: Receipt,
+    id: PopupId,
 ) -> Result<(), AppError> {
-    service.popup_open(receipt).await?;
+    service.popup_open(id).await?;
     window::show_main_or_log(&app);
-    app.emit_to(window::MAIN_WINDOW, POPUP_OPEN_EVENT, receipt.to_string())
+    app.emit_to(window::MAIN_WINDOW, POPUP_OPEN_EVENT, id)
         .map_err(|_| AppError::Internal)
 }
 
 /// The user closes the visible popup. The notification stays unread and in the centre.
 #[tauri::command]
-pub async fn popup_close(service: Service<'_>, receipt: Receipt) -> Result<(), AppError> {
-    service.popup_close(receipt).await
+pub async fn popup_close(service: Service<'_>, id: PopupId) -> Result<(), AppError> {
+    service.popup_close(id).await
 }
 
 /// The pointer is over the popup (`true`) or left it: its timer pauses and restarts.
 #[tauri::command]
-pub async fn popup_hold(
-    service: Service<'_>,
-    receipt: Receipt,
-    held: bool,
-) -> Result<(), AppError> {
-    service.popup_hold(receipt, held).await
+pub async fn popup_hold(service: Service<'_>, id: PopupId, held: bool) -> Result<(), AppError> {
+    service.popup_hold(id, held).await
 }
 
 /// Vie has arrived next to the popup (`true`) or is flying in (`false`). Only the popup window's

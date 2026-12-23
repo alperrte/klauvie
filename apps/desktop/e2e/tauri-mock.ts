@@ -2,7 +2,7 @@
 // bundle runs, so the bundle under test is the one that ships. Never imported by src/.
 import type { Page } from '@playwright/test';
 
-import type { CenterItem, DashboardView, PopupView, TrustView } from '../src/api/types';
+import type { CenterItem, DashboardView, PopupView, TrustView, UsageView } from '../src/api/types';
 
 export interface MockSetup {
   dashboard: DashboardView;
@@ -11,6 +11,8 @@ export interface MockSetup {
   history?: CenterItem[];
   /** What the popup window is showing (KL-012); null or absent: no popup. */
   popup?: PopupView | null;
+  /** Stored plan limits (KL-014G.3); absent: none read and nothing connected. */
+  usage?: UsageView;
   /** Commands that reject, with the typed error the backend would send. */
   failures?: Record<string, unknown>;
 }
@@ -290,6 +292,14 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       retention: () => state.retention ?? 'seven',
       set_retention: ({ retention }) => {
         state.retention = retention;
+        return null;
+      },
+      usage_limits: () => state.usage ?? { revision: '1', notices: true, providers: [] },
+      set_usage_notices: ({ enabled }) => {
+        state.usage = {
+          ...(state.usage ?? { revision: '1', providers: [] }),
+          notices: enabled,
+        };
         return null;
       },
       retry_runtime: () => null,

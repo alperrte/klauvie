@@ -309,7 +309,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 ## Vie entegrasyonu (KL-014G, geliştirmede)
 
-**Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 ve A05 hiçbir zaman kendiliğinden oynamaz. Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
+**Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 hiçbir zaman kendiliğinden oynamaz; A05 yalnızca plan limiti gerçekten dolduğunda oynar (KL-014G.3). Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
 
 **Kapanış.** Popup kapanırken kabuk önce `popup://closing` olayını yollar ve pencerenin fare girdisini kapatır, 800 ms sonra pencereyi yok eder. Bu sürede Vie çıkış klibini oynar ve panel solar. Yeni bir popup gelirse sayaç (`GENERATION`) eski kapatmayı iptal eder. Pencere görünmüyorsa veya olay gönderilemiyorsa hemen kapatılır.
 
@@ -385,7 +385,7 @@ Ayarlar ayrı bir ekrandır: kenar çubuğunun altındaki "Ayarlar" ile açılı
 
 - **Genel:** dil. Dil seçicisi başlıktan buraya taşındı.
 - **Vie:** takma ad, etkinlik düzeyi, 3D.
-- **Ses ve bildirimler:** ses, düzey, örnek. Limit uyarısı seçeneği yoktur, çünkü gerçek kaynak yoktur.
+- **Ses ve bildirimler:** ses, düzey, örnek ve **Limit uyarıları** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır.
 - **Animasyonlar:** egg'ler, imleç takibi ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
 - **Geçmiş ve depolama:** 7 ya da 30 gün. Değer `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek onay ister.
 - **Erişilebilirlik:** azaltılmış hareket.
@@ -413,10 +413,13 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 
 ### Limitler ve oturuma git
 
-- **Kullanım limitleri:** gerçek kaynak yoktur, bu yüzden hiçbir değer gösterilmez ve 75 / 90 / 100 uyarıları yoktur.
-  - Claude limitleri yalnızca statusLine ile gelir. Bunu kurmak genel bir yapılandırma değişikliğidir.
-  - Codex limitleri Klauvie'nin sahip olmadığı bir App Server bağlantısı ister.
-  - İkisi de kullanıcı onayı bekler.
+- **Kullanım limitleri:** KL-014G.3 ile geldi. Panodaki "Plan limitleri" alanı her sağlayıcı için kalan yüzdeyi, sıfırlanmaya kalan süreyi ve okunma zamanını gösterir.
+  - Kaynaklar: Claude için kullanıcının onayladığı statusLine (yalnızca terminal oturumları), Codex için Klauvie'nin kendi açtığı kısa ömürlü, salt okunur App Server süreci.
+  - `usage_limits` yalnızca saklanan son değeri okur; ekranın açılması sağlayıcıya istek göndermez. Pano revizyonu değişince yeniden okunur, ayrı bir yoklama yoktur.
+  - Değer yoksa yüzde yerine nedeni yazar. Eski değer "son bilinen" olarak işaretlenir. Sıfırlanma zamanı geçince limit dolu ya da yenilenmiş sayılmaz, yeni okuma beklenir.
+  - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.
+  - %75, %90, %100 ve doğrulanmış yenilenme, hesap ve dönem başına birer kez duyurulur (`usage://notice` olayı, popup ve masadaki Vie). Aynı okumada birden çok eşik aşılırsa yalnızca en yükseği duyurulur. Ayarlardan kapatılabilir (`set_usage_notices`).
+  - %100'de Vie A05'i oynar, süren bir oturum bildirimini kesmez. Yeni ses kaydı yoktur.
 - **Oturuma git (KL-015):** etkin değil.
   - Belgelenmiş `vscode://anthropic.claude-code/open?session=` adresi odaktaki VS Code penceresinde açılır. Oturum o klasörde değilse yeni bir sohbet başlar; bu, yanlış oturuma gitme riskidir.
   - Eklenti kurmadan, genel ayar değiştirmeden ve fare makrosu kullanmadan doğru pencereyi seçmenin yolu yoktur.
@@ -445,8 +448,7 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Bekleyen onaylar ve doğrulamalar:
   - SubagentStart/Stop, SessionEnd ve Interrupt hook'ları;
-  - Claude statusLine;
-  - Codex App Server;
+  - Claude statusLine kurulumu (Entegrasyonlar ekranından, onayla);
   - Oturuma git;
   - canlı sağlayıcı testleri.
 - Son görsel ve işlevsel onay sahibe aittir.

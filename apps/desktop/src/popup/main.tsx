@@ -24,7 +24,7 @@ function PopupApp() {
     return () => window.removeEventListener('storage', follow);
   }, []);
 
-  const receipt = view?.receipt;
+  const id = view?.id;
 
   // The backend announces a close a moment before it happens, so Vie can leave. Any new state
   // (another notification, or this one shown again) cancels the leaving.
@@ -43,10 +43,10 @@ function PopupApp() {
 
   // A refused command means the popup already ended; the backend then closes this window.
   const send = useCallback(
-    (action: (receipt: string) => Promise<unknown>) => {
-      if (receipt !== undefined) action(receipt).catch(() => undefined);
+    (action: (id: string) => Promise<unknown>) => {
+      if (id !== undefined) action(id).catch(() => undefined);
     },
-    [receipt],
+    [id],
   );
 
   // Only the window's shape follows. If the backend refuses, the window keeps its whole area:
@@ -59,7 +59,7 @@ function PopupApp() {
   return (
     <PopupVie view={view} closing={closing} onSettled={settle}>
       <Popup
-        key={view.receipt}
+        key={view.id}
         view={view}
         onOpen={() => send(api.popupOpen)}
         onClose={() => send(api.popupClose)}

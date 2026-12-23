@@ -238,7 +238,18 @@ describe('Vie director', () => {
     expect(noticeEntry('otherAttention').enter).toBe('A02_NotificationPull_In');
     expect(noticeEntry('permission').enter).toBe('A04_Thinking_In');
     expect(noticeEntry('readyToReview')).toEqual({ enter: 'R01_ReadyToReview' });
-    for (const kind of ['question', 'permission', 'otherAttention', 'readyToReview'] as const) {
+    expect(noticeEntry('limitWarning').enter).toBe('A02_NotificationPull_In');
+    expect(noticeEntry('limitReached')).toEqual({ enter: 'A05_Depleted' });
+    expect(noticeEntry('limitRenewed')).toEqual({ enter: 'R01_ReadyToReview' });
+    for (const kind of [
+      'question',
+      'permission',
+      'otherAttention',
+      'readyToReview',
+      'limitWarning',
+      'limitReached',
+      'limitRenewed',
+    ] as const) {
       const clips = Object.values(noticeEntry(kind));
       for (const never of NEVER_AUTOMATIC) expect(clips).not.toContain(never);
     }
@@ -251,6 +262,7 @@ describe('Vie voice', () => {
     expect(voiceLine('permission')).toBe('permission');
     expect(voiceLine('readyToReview')).toBe('review');
     expect(voiceLine('otherAttention')).toBeNull();
+    expect(voiceLine('limitReached')).toBeNull();
     expect(voiceName('tr', 'codex', 'review')).toBe('vie_tr_codex_review');
   });
 

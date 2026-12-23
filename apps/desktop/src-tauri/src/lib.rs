@@ -72,6 +72,8 @@ pub fn run() -> tauri::Result<()> {
             commands::forget_sessions,
             commands::retention,
             commands::set_retention,
+            commands::usage_limits,
+            commands::set_usage_notices,
             commands::notification_center,
             commands::change_notifications,
             commands::acknowledge_pending_summary,

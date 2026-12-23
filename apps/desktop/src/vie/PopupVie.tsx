@@ -5,6 +5,7 @@
  * - question / otherAttention: A02. Vie flies in from the right and pulls the panel in; the panel's
  *   travel follows Vie's clip time frame by frame (manifest `panel.offsetPx`).
  * - permission: A04 thinking; review: R01 (a calm "have a look", never A03: Stop is not success).
+ * - plan limits: A02 when one runs low, A05 when nothing is left, R01 when it starts again.
  *
  * The voice line (question, permission, review only) starts at the clip's voice cue; a hold loops
  * while it plays, then freezes (0 FPS). Hovering the panel fast-forwards the entrance, and the
@@ -19,7 +20,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { BoxGeometry, Mesh, MeshBasicMaterial } from 'three';
 
-import type { PopupView, Receipt } from '../api/types';
+import type { PopupId, PopupView } from '../api/types';
 import fallbackSrc from '../assets/vie/vie-fallback.webp';
 import modelUrl from '../assets/vie/CH_Vie_anim.glb?url';
 import { useI18n } from '../i18n';
@@ -65,10 +66,8 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
   const vie = useRef<VieRenderer | null>(null);
   const occluder = useRef<Mesh | null>(null);
   const speech = useRef<Speech | null>(null);
-  const reservation = useRef<{ receipt: Receipt; start: (() => Speech | null) | null } | null>(
-    null,
-  );
-  const entered = useRef<{ receipt: Receipt; flat: boolean } | null>(null);
+  const reservation = useRef<{ id: PopupId; start: (() => Speech | null) | null } | null>(null);
+  const entered = useRef<{ id: PopupId; flat: boolean } | null>(null);
   const hurry = useRef<() => void>(() => undefined);
   const settledSent = useRef<boolean | null>(null);
   const onSettledRef = useRef(onSettled);
@@ -142,13 +141,13 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
   }, [phase, waited]);
 
   // A new notification's voice is stopped only when the next one replaces it or the window ends.
-  const { receipt, kind, provider } = view;
+  const { id, kind, provider } = view;
   useEffect(
     () => () => {
       speech.current?.stop();
       speech.current = null;
     },
-    [receipt],
+    [id],
   );
 
   const settled = phase !== 'loading' || waited;
@@ -161,9 +160,9 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
     const panelEl = panel.current;
     const entry = noticeEntry(kind);
     const { voice, locale: lang } = latest.current;
-    if (reservation.current?.receipt !== receipt) {
-      const reserved = reserveSpeech({ receipt, kind, provider, locale: lang, enabled: voice });
-      reservation.current = { receipt, start: reserved?.start ?? null };
+    if (reservation.current?.id !== id) {
+      const reserved = reserveSpeech({ receipt: id, kind, provider, locale: lang, enabled: voice });
+      reservation.current = { id, start: reserved?.start ?? null };
     }
     const timers: number[] = [];
     const settle = (arrived: boolean) => {
@@ -182,7 +181,7 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
     };
     const say = () => {
       const res = reservation.current;
-      if (!res || res.receipt !== receipt || !res.start) return;
+      if (!res || res.id !== id || !res.start) return;
       const start = res.start;
       res.start = null;
       const line = start();
@@ -210,8 +209,8 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
     };
 
     const previous = entered.current;
-    const late = previous?.receipt === receipt && previous.flat;
-    entered.current = { receipt, flat: renderer === null };
+    const late = previous?.id === id && previous.flat;
+    entered.current = { id, flat: renderer === null };
 
     if (!renderer) {
       // No 3D (off, failed or still loading): the panel is there at once; the voice still plays.
@@ -274,10 +273,10 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
       removeHook?.();
       hurry.current = () => undefined;
       timers.forEach((t) => window.clearTimeout(t));
-      // Re-run for the same receipt (development double effects): start the entrance over.
-      if (entered.current?.receipt === receipt && !entered.current.flat) entered.current = null;
+      // Re-run for the same popup (development double effects): start the entrance over.
+      if (entered.current?.id === id && !entered.current.flat) entered.current = null;
     };
-  }, [settled, ready, receipt, kind, provider]);
+  }, [settled, ready, id, kind, provider]);
 
   // Leaving: the voice stops, Vie plays its exit, the panel fades (CSS). The backend closes the
   // window shortly after.

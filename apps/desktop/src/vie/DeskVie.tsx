@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { NotificationItem, SessionView } from '../api/types';
 import fallbackSrc from '../assets/vie/vie-fallback.webp';
 import modelUrl from '../assets/vie/CH_Vie_anim.glb?url';
+import { useUsageNotice } from '../api/useUsage';
 import { useI18n } from '../i18n';
 import { centerKind } from '../lib/center';
 import { useReducedMotion } from '../lib/useReducedMotion';
@@ -211,6 +212,11 @@ export function DeskVie({ notifications, sessions, now }: DeskVieProps) {
     if (director.current) director.current.notice(kind, speech?.start ?? null);
     else speech?.start();
   }, [notifications]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // A plan limit notice: the toast says it, Vie only reacts, and never over a session's question.
+  useUsageNotice((notice) => {
+    if (!document.hidden) director.current?.limitNotice(notice.kind);
+  });
 
   return (
     <>

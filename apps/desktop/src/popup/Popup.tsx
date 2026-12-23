@@ -1,9 +1,10 @@
 import { X } from 'lucide-react';
-import { useCallback, useEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
-import type { CenterKind, PopupView } from '../api/types';
+import type { PopupKind, PopupView } from '../api/types';
 import { Button, IconButton, PROVIDER_NAME, ProviderMark, StatusIcon } from '../components/ui';
 import { useI18n, type MessageKey } from '../i18n';
+import { LIMIT_TITLE, noticeText, resetText } from '../lib/limits';
 import type { StatusKind } from '../lib/status';
 
 const TITLE = {
@@ -11,14 +12,18 @@ const TITLE = {
   permission: 'popup.title.permission',
   otherAttention: 'popup.title.attention',
   readyToReview: 'popup.title.review',
-} as const satisfies Record<CenterKind, MessageKey>;
+  ...LIMIT_TITLE,
+} as const satisfies Record<PopupKind, MessageKey>;
 
 const STATUS_OF = {
   question: 'question',
   permission: 'permission',
   otherAttention: 'attention',
   readyToReview: 'review',
-} as const satisfies Record<CenterKind, StatusKind>;
+  limitWarning: 'attention',
+  limitReached: 'attention',
+  limitRenewed: 'activity',
+} as const satisfies Record<PopupKind, StatusKind>;
 
 export interface PopupProps {
   view: PopupView;
@@ -45,9 +50,13 @@ export interface PopupProps {
  * review". Pure presentation: opening, closing and the timer live in the backend.
  */
 export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   const provider = PROVIDER_NAME[view.provider];
   const hold = useHoldLease(onHold);
+  // A popup lives for seconds: the time left is worked out once, when it shows.
+  const [now] = useState(() => Date.now());
+  const { limit } = view;
   return (
     <section
       className="pop"
@@ -68,6 +77,7 @@ export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
             <StatusIcon kind={STATUS_OF[view.kind]} size={16} />
             <span>{t(TITLE[view.kind], { provider })}</span>
           </p>
+          {limit !== null && <p className="pop-project tnum">{noticeText(i18n, limit)}</p>}
           {view.project !== null && (
             <p className="pop-project" aria-label={t('popup.project', { project: view.project })}>
               {view.project}
@@ -78,14 +88,14 @@ export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
           size="sm"
           icon={X}
           label={t('popup.close')}
-          title={t('popup.closeHint')}
+          title={limit ? t('popup.close') : t('popup.closeHint')}
           className="pop-close"
           onClick={onClose}
         />
       </div>
       <div className="pop-foot">
         <p className="pop-hint">
-          {t('popup.hint')}
+          {(limit && resetText(i18n, limit, now)) ?? t('popup.hint')}
           {view.more > 0 && (
             <>
               {' '}
@@ -94,7 +104,7 @@ export function Popup({ view, onOpen, onClose, onHold, mascot }: PopupProps) {
           )}
         </p>
         <Button variant="primary" size="sm" onClick={onOpen}>
-          {t('popup.open')}
+          {limit ? t('popup.openApp') : t('popup.open')}
         </Button>
       </div>
     </section>

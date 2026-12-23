@@ -3,7 +3,7 @@
 // Priority (KL-014G.2 §7): an important notification > the current pending state > opening/wake >
 // user interaction (click, pet, drag) > following the cursor > Easter egg > idle gesture. Anything
 // above "egg" cuts a running egg at once.
-import type { SessionView } from '../api/types';
+import type { PopupKind, SessionView } from '../api/types';
 import vieData from './vieData.json';
 import type { VieActivity, VieSettings } from './settings';
 
@@ -185,6 +185,7 @@ export const CLIPS = {
   sleepHold: 'A06_Sleep_Breath',
   wake: 'A06_Wake',
   review: 'R01_ReadyToReview',
+  depleted: 'A05_Depleted',
   talk: 'EXP_Speaking',
   wave: 'E09_ClickWave',
   tickle: 'E10_Tickle',
@@ -210,15 +211,20 @@ export function clipSeconds(clip: string): number {
   return info ? info.frames / vieData.fps : 0;
 }
 
-/** Which animation a notification gets: permission thinks (A04), review is R01, the rest pull (A02). */
-export type NoticeKind = 'question' | 'permission' | 'otherAttention' | 'readyToReview';
-
-export function noticeEntry(kind: NoticeKind): { enter: string; hold?: string; exit?: string } {
+/**
+ * Which animation a notification gets: permission thinks (A04), review is R01, a used-up plan limit
+ * is A05, a limit that started again is R01, the rest pull (A02).
+ */
+export function noticeEntry(kind: PopupKind): { enter: string; hold?: string; exit?: string } {
   switch (kind) {
     case 'permission':
       return { enter: CLIPS.thinkIn, hold: CLIPS.thinkHold, exit: CLIPS.thinkOut };
     case 'readyToReview':
       // Stop is not success: R01 is a calm "have a look", never A03's celebration.
+      return { enter: CLIPS.review };
+    case 'limitReached':
+      return { enter: CLIPS.depleted };
+    case 'limitRenewed':
       return { enter: CLIPS.review };
     default:
       return { enter: CLIPS.pullIn, hold: CLIPS.pullHold, exit: CLIPS.pullOut };
@@ -226,10 +232,10 @@ export function noticeEntry(kind: NoticeKind): { enter: string; hold?: string; e
 }
 
 /**
- * Clips that never start on their own: A03 (celebration) and A05 (depleted) have no event that
- * Klauvie can verify, so nothing in the app maps to them.
+ * Clips that never start on their own: A03 (celebration) has no event that Klauvie can verify, so
+ * nothing in the app maps to it.
  */
-export const NEVER_AUTOMATIC = ['A03_Celebration', 'A05_Depleted'] as const;
+export const NEVER_AUTOMATIC = ['A03_Celebration'] as const;
 
 /**
  * A hold loops this long, then finishes its current cycle and rests on the cycle's seam pose
