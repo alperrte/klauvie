@@ -419,7 +419,7 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 ### Limitler ve oturuma git
 
 - **Kullanım limitleri:** KL-014G.3 ile geldi. Panodaki "Plan limitleri" alanı her sağlayıcı için kalan yüzdeyi, sıfırlanmaya kalan süreyi ve okunma zamanını gösterir.
-  - Kaynaklar: Claude için kullanıcının onayladığı statusLine (yalnızca terminal oturumları), Codex için Klauvie'nin kendi açtığı kısa ömürlü, salt okunur App Server süreci.
+  - Kaynaklar: Claude için kullanıcının Entegrasyonlar ekranından açtığı hesap sorgusu (bütün sohbetler) ya da statusLine (yalnızca terminal oturumları), Codex için Klauvie'nin kendi açtığı kısa ömürlü, salt okunur App Server süreci.
   - `usage_limits` yalnızca saklanan son değeri okur; ekranın açılması sağlayıcıya istek göndermez. Pano revizyonu değişince yeniden okunur, ayrı bir yoklama yoktur.
   - Değer yoksa yüzde yerine nedeni yazar. Eski değer "son bilinen" olarak işaretlenir. Sıfırlanma zamanı geçince limit dolu ya da yenilenmiş sayılmaz, yeni okuma beklenir.
   - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.
@@ -471,9 +471,7 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Bekleyen onaylar ve doğrulamalar:
-  - Claude `Subagents` onayı ve yeni Codex hook'larının Codex içindeki güven onayı;
-  - Claude statusLine kurulumu (Entegrasyonlar ekranından, onayla);
-  - bir Codex sohbetinde canlı Oturuma git denemesi;
+  - Claude limitlerinin açılması (Entegrasyonlar ekranı, "Limitleri oku…") ve değerlerin Claude'un kendi kullanım ekranıyla karşılaştırılması;
   - Interrupt ve Codex alt ajanları için canlı sağlayıcı testleri.
 - Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisansı tescillidir; eklenti dağıtılmadan önce ayrıca incelenmelidir. Şimdilik yalnızca yerel kurulumdur.
 - Son görsel ve işlevsel onay sahibe aittir.

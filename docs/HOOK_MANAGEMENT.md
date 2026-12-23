@@ -22,14 +22,25 @@ Entegrasyonlar ekranı iki adımlı çalışır. Onaysız hiçbir dosya değişm
 
 ## Claude durum satırı (KL-014G.3)
 
-Claude Code, plan limitlerini yalnızca `statusLine` komutuna verir (https://code.claude.com/docs/en/statusline.md). Klauvie bu ayarı yalnızca onaylı bir Claude kullanıcı yapılandırmasında, aynı iki adımlı onayla değiştirir (`installStatusLine`, `removeStatusLine`).
+Claude Code, terminal oturumlarında plan limitlerini `statusLine` komutuna verir (https://code.claude.com/docs/en/statusline.md). Klauvie bu ayarı yalnızca onaylı bir Claude kullanıcı yapılandırmasında, aynı iki adımlı onayla değiştirir (`installStatusLine`, `removeStatusLine`).
 
 - Tek bir durum satırı olabilir. Kullanıcınınki varsa `klauvie-hook claude-statusline --then <hex>` onu aynı girdiyle ve Claude'un kullandığı kabukla çalıştırır; çıktısı ve çıkış kodu geçer. `padding` ve `refreshInterval` değişmez.
 - Özgün komut yeni komutun içindedir, bu yüzden kaldırma işlemi onu aynen geri koyar.
 - Elle değiştirilmiş bir Klauvie kaydı tanınmaz ve ona dokunulmaz.
 - İletilen alanlar: oturum kimliği, oturum adı, 5 saatlik ve 7 günlük kullanım yüzdesi ile sıfırlanma zamanı. Başka alan okunmaz.
 - Alıcı yalnızca onaylı Claude yapılandırmalarının raporunu kabul eder. Klauvie kapalıyken komut sessizce geçer.
-- Durum satırı VS Code panelinde çalışmaz (https://github.com/anthropics/claude-code/issues/118165). Panel sohbetleri limitleri güncellemez.
+- Durum satırı VS Code panelinde çalışmaz (https://github.com/anthropics/claude-code/issues/118165). Panel sohbetleri limitleri bu yolla güncellemez; onlar için aşağıdaki hesap sorgusu vardır.
+
+## Claude hesap sorgusu (KL-014G.3)
+
+Terminal açmadan limit okumanın yolu, Agent SDK'nın `get_usage` kontrol isteğidir. Klauvie bunu, kullanıcının VS Code eklentisiyle kurulu `claude.exe` programını kısa süreliğine başlatarak sorar. Hiçbir ayar dosyası değişmez.
+
+- **Koşul:** varsayılan olarak kapalıdır. Kullanıcı Entegrasyonlar ekranında, ne yapıldığını anlatan pencereyi onaylayarak açar (`set_claude_limits`). Kullanıcının kendi Claude bağlantısı için geçerli bir PanelTrust onayı da gerekir. Onay kaldırılınca bu tercih de kapanır ve yeni bir onay onu geri açmaz.
+- **Çağrılar:** `klauvie_adapters::ControlCall` tam listedir: `initialize` ve `get_usage`. Kullanıcı mesajı gönderen bir çağrı yoktur.
+- **Yalıtım:** araç, MCP sunucusu ve ayar kaynağı yüklenmez, bu yüzden kullanıcının hook'ları çalışmaz. Oturum kaydı tutulmaz. Klauvie jeton okumaz; oturumu Claude'un kendi programı kullanır.
+- **Maliyet kanıtı:** 23 Aralık 2026'daki gerçek denemede maliyet, model isteği ve hook sayısı 0'dı; günlükte tek ağ isteği kullanım sorgusuydu. Bunun token harcamadığını söyleyen resmi bir cümle bulunamadı.
+- **Zamanlama ve sınırlar:** Codex okumasıyla aynıdır (aşağıda).
+- **Belirsizlik:** isteğin yanıt biçimi deneyseldir. Tanınmayan yanıt değer üretmez, hata sayılır ve sonra yeniden denenir.
 
 ## Codex App Server okuması (KL-014G.3)
 
