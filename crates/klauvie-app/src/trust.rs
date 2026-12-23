@@ -488,12 +488,14 @@ mod tests {
     /// A restart rediscovers approved project folders; user-scope approvals need no folder.
     #[test]
     fn approved_projects_are_the_parents_of_project_approvals_only() {
+        // Stored directories are paths of the computer Klauvie runs on.
+        let (project, directory) = if cfg!(windows) {
+            (r"C:\work\app", r"C:\work\app\.claude")
+        } else {
+            ("/work/app", "/work/app/.claude")
+        };
         let statuses = [
-            status(
-                Some(Scope::Project),
-                r"C:\work\app\.claude",
-                PanelTrustValidity::Valid,
-            ),
+            status(Some(Scope::Project), directory, PanelTrustValidity::Valid),
             status(
                 Some(Scope::User),
                 r"C:\Users\me\.claude",
@@ -501,7 +503,7 @@ mod tests {
             ),
             status(None, r"C:\odd\.claude", PanelTrustValidity::Unreadable),
         ];
-        assert_eq!(approved_projects(&statuses), [r"C:\work\app"]);
+        assert_eq!(approved_projects(&statuses), [project]);
     }
 
     /// Only a valid approval of this exact configuration starts a silent re-check.
