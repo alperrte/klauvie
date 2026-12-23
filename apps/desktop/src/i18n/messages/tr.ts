@@ -382,7 +382,8 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.action.reapprove': 'Yeniden onayla…',
   'integrations.action.update': 'Onayı güncelle…',
   'integrations.addable': 'İzlemediğin olaylar: {events}.',
-  'integrations.addableCheck': 'Eklemek için önce bağlantıyı yeniden kontrol et.',
+  'integrations.addableCheck':
+    'Eklemek için önce panelde bir sohbet yanıtını bitirsin, sonra yeniden kontrol et.',
   'integrations.action.repair': 'Onar…',
   'integrations.action.addHook': 'Hook’u ekle…',
   'integrations.setup.title': 'Hook ayarlarını güncelle',

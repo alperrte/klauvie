@@ -386,7 +386,8 @@ export const en = {
   'integrations.action.reapprove': 'Approve again…',
   'integrations.action.update': 'Update approval…',
   'integrations.addable': 'Not monitored: {events}.',
-  'integrations.addableCheck': 'Check the connection again before adding them.',
+  'integrations.addableCheck':
+    'To add them, let a panel conversation finish a reply first, then check again.',
   'integrations.action.repair': 'Repair…',
   'integrations.action.addHook': 'Add hook…',
   'integrations.setup.title': 'Update hook settings',

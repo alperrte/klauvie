@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { trustView } from './fixtures';
-import { expectNoAxeViolations, open } from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
 import { callsOf, type MockSetup } from './tauri-mock';
 import { dashboard } from '../src/test/factories';
 
@@ -55,6 +55,48 @@ test.describe('PanelTrust', () => {
       },
     });
     expect(JSON.stringify(calls)).not.toContain('.claude');
+  });
+
+  test('a connected approval can add a new event, which starts unselected', async ({
+    page,
+  }, testInfo) => {
+    const base = setup();
+    const candidate = base.trust.candidates[0]!;
+    candidate.health = 'verified';
+    candidate.trusted = true;
+    candidate.capabilities.push({ capability: 'subagents', vsCodePanel: true, cli: false });
+    base.trust.records = [
+      {
+        provider: 'claude',
+        configurationId: 'cfg-user',
+        scope: 'user',
+        surface: 'vsCodePanel',
+        directory: candidate.directory,
+        approvedAt: 0,
+        contractVersion: 2,
+        validity: 'valid',
+        selected: ['stop', 'claudePermissionRequest'],
+        active: ['stop', 'claudePermissionRequest'],
+        withdrawn: [],
+      },
+    ];
+    await open(page, base, { width: 800, height: 600 });
+    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await expect(page.getByText(/^İzlemediğin olaylar: Alt ajanların/)).toBeVisible();
+    await page.getByRole('button', { name: 'Onayı güncelle…' }).click();
+    const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
+    await expect(form.getByRole('checkbox', { name: 'İzin istekleri' })).toBeChecked();
+    const added = form.getByRole('checkbox', { name: 'Alt ajanların başlaması ve bitmesi' });
+    await expect(added).not.toBeChecked();
+    await noHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+    await page.screenshot({ path: testInfo.outputPath('approval-update-800.png') });
+    await added.click();
+    await form.getByRole('button', { name: 'Onayı güncelle' }).click();
+    const calls = await callsOf(page);
+    expect(calls.find((c) => c.cmd === 'approve_panel_trust')?.args).toMatchObject({
+      approval: { capabilities: ['stop', 'claudePermissionRequest', 'subagents'] },
+    });
   });
 
   test('removing a connection asks first and states that hook files are untouched', async ({

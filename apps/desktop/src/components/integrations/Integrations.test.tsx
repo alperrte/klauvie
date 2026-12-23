@@ -439,7 +439,9 @@ describe('Integrations', () => {
     renderScreen(connectedWithNewEvent({ health: 'configured', receiverAuthenticated: true }));
     expect(
       await screen.findByText(/İzlemediğin olaylar: Alt ajanların başlaması ve bitmesi/),
-    ).toHaveTextContent('Eklemek için önce bağlantıyı yeniden kontrol et.');
+    ).toHaveTextContent(
+      'Eklemek için önce panelde bir sohbet yanıtını bitirsin, sonra yeniden kontrol et.',
+    );
     expect(screen.queryByRole('button', { name: 'Onayı güncelle…' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Yeniden kontrol et' })).toBeEnabled();
   });
