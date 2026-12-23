@@ -50,6 +50,7 @@ export function trustView(): TrustView {
   return {
     contractVersion: 2,
     records: [],
+    unreadable: [],
     loadFailed: false,
     claudeLimits: false,
     candidates: [
@@ -58,6 +59,8 @@ export function trustView(): TrustView {
         configurationId: 'cfg-user',
         scope: 'user',
         directory: 'C:\\Users\\dev\\.claude',
+        status: 'undetermined',
+        liveVerified: false,
         health: 'notChecked',
         providerReviewMayBeRequired: false,
         receiverAuthenticated: false,

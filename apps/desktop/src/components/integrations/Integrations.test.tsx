@@ -26,6 +26,8 @@ function candidate(overrides: Partial<TrustCandidateView> = {}): TrustCandidateV
     configurationId: 'cfg-user',
     scope: 'user',
     directory: DIRECTORY,
+    status: 'approvalNeeded',
+    liveVerified: true,
     health: 'verified',
     providerReviewMayBeRequired: false,
     receiverAuthenticated: false,
@@ -52,6 +54,7 @@ function record(overrides: Partial<TrustRecordView> = {}): TrustRecordView {
     approvedAt: NOW,
     contractVersion: 2,
     validity: 'valid',
+    status: 'connected',
     selected: ['stop'],
     active: ['stop'],
     withdrawn: [],
@@ -64,6 +67,7 @@ function trust(overrides: Partial<TrustView> = {}): TrustView {
     contractVersion: 2,
     records: [],
     candidates: [candidate()],
+    unreadable: [],
     loadFailed: false,
     claudeLimits: false,
     ...overrides,
@@ -96,7 +100,7 @@ describe('Integrations', () => {
   it('offers approval only after a verified check, with nothing preselected', async () => {
     const user = userEvent.setup();
     const { container } = renderScreen(trust());
-    expect(await screen.findByText('Onay gerekiyor')).toBeVisible();
+    expect(await screen.findByText('Onay bekliyor')).toBeVisible();
     const form = await openForm(user);
     const approve = within(form).getByRole('button', { name: 'Onayla' });
     expect(approve).toHaveAttribute('aria-disabled', 'true');
@@ -150,7 +154,7 @@ describe('Integrations', () => {
     invoke.mockResolvedValueOnce(
       trust({
         records: [record({ selected: ['stop', 'claudePermissionRequest'] })],
-        candidates: [candidate({ trusted: true })],
+        candidates: [candidate({ status: 'connected', trusted: true })],
       }),
     );
     await user.click(screen.getByRole('button', { name: 'Onayla' }));
@@ -174,23 +178,36 @@ describe('Integrations', () => {
 
   it('does not offer approval before the check is verified', async () => {
     const user = userEvent.setup();
-    renderScreen(trust({ candidates: [candidate({ health: 'notChecked' })] }));
+    renderScreen(
+      trust({
+        candidates: [
+          candidate({ status: 'undetermined', liveVerified: false, health: 'notChecked' }),
+        ],
+      }),
+    );
     const [claudeCard] = await screen.findAllByRole('article');
-    expect(within(claudeCard!).getByText('Bağlı değil')).toBeVisible();
+    expect(within(claudeCard!).getByText('Durum belirlenemedi')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Bağlan…' })).toBeNull();
     expect(screen.queryByRole('form')).toBeNull();
-    invoke.mockResolvedValueOnce(trust({ candidates: [candidate({ health: 'disconnected' })] }));
+    invoke.mockResolvedValueOnce(
+      trust({
+        candidates: [
+          candidate({ status: 'notInstalled', liveVerified: false, health: 'disconnected' }),
+        ],
+      }),
+    );
     await user.click(screen.getByRole('button', { name: 'Bağlantıyı kontrol et' }));
     expect(invoke).toHaveBeenLastCalledWith('check_panel_trust', {
       configuration: { provider: 'claude', configurationId: 'cfg-user' },
     });
     expect(await screen.findByText('Klauvie hook’u yok.')).toBeVisible();
+    expect(within(screen.getAllByRole('article')[0]!).getByText('Kurulmadı')).toBeVisible();
     expect(screen.queryByRole('form')).toBeNull();
   });
 
   it('asks before removing a connection and explains what changes', async () => {
     const user = userEvent.setup();
-    renderScreen(trust({ records: [record()], candidates: [] }));
+    renderScreen(trust({ records: [record({ status: 'problem' })], candidates: [] }));
     await user.click(await screen.findByRole('button', { name: 'Bağlantıyı kaldır…' }));
     const confirm = screen.getByRole('group', { name: 'Bağlantıyı kaldır' });
     expect(confirm).toHaveTextContent(
@@ -242,7 +259,9 @@ describe('Integrations', () => {
   it('repairs a hook only after the dialog that names the change is confirmed', async () => {
     const user = userEvent.setup();
     const { baseElement } = renderScreen(
-      trust({ candidates: [candidate({ health: 'needsRepair' })] }),
+      trust({
+        candidates: [candidate({ status: 'problem', liveVerified: false, health: 'needsRepair' })],
+      }),
     );
     invoke.mockResolvedValueOnce(PLAN);
     await user.click(await screen.findByRole('button', { name: 'Onar…' }));
@@ -280,6 +299,8 @@ describe('Integrations', () => {
         candidates: [
           candidate({
             ...entry,
+            status: 'connected',
+            liveVerified: false,
             health: 'configured',
             receiverAuthenticated: true,
             timeLimitOutdated: true,
@@ -304,7 +325,7 @@ describe('Integrations', () => {
     const approved = (claudeLimits: boolean) =>
       trust({
         records: [record()],
-        candidates: [candidate({ trusted: true, statusLine: 'notInstalled' })],
+        candidates: [candidate({ status: 'connected', trusted: true, statusLine: 'notInstalled' })],
         claudeLimits,
       });
     const { baseElement } = renderScreen(approved(false));
@@ -334,7 +355,14 @@ describe('Integrations', () => {
     renderScreen(
       trust({
         records: [record({ scope: 'project' })],
-        candidates: [candidate({ trusted: true, scope: 'project', statusLine: 'notInstalled' })],
+        candidates: [
+          candidate({
+            status: 'connected',
+            trusted: true,
+            scope: 'project',
+            statusLine: 'notInstalled',
+          }),
+        ],
       }),
     );
     expect(await screen.findByRole('button', { name: 'Terminal için kur…' })).toBeVisible();
@@ -344,7 +372,10 @@ describe('Integrations', () => {
   it('changes the status line only for an approved configuration and after confirmation', async () => {
     const user = userEvent.setup();
     const approved = (statusLine: TrustCandidateView['statusLine']) =>
-      trust({ records: [record()], candidates: [candidate({ trusted: true, statusLine })] });
+      trust({
+        records: [record()],
+        candidates: [candidate({ status: 'connected', trusted: true, statusLine })],
+      });
     const { baseElement } = renderScreen(approved('notInstalled'));
     const limits = await screen.findByRole('region', { name: 'Plan limitleri.' });
     expect(limits).toHaveTextContent('yalnızca terminal oturumlarında');
@@ -375,7 +406,7 @@ describe('Integrations', () => {
 
   it('offers removal but no installation without a valid approval', async () => {
     const first = renderScreen(trust({ candidates: [candidate({ statusLine: 'notInstalled' })] }));
-    await screen.findByText('Onay gerekiyor');
+    await screen.findByText('Onay bekliyor');
     expect(screen.queryByRole('region', { name: 'Plan limitleri.' })).toBeNull();
     first.unmount();
     renderScreen(trust({ candidates: [candidate({ statusLine: 'outdated' })] }));
@@ -385,7 +416,18 @@ describe('Integrations', () => {
 
   it('explains a refused repair and asks again with a new plan', async () => {
     const user = userEvent.setup();
-    renderScreen(trust({ candidates: [candidate({ provider: 'codex', health: 'disconnected' })] }));
+    renderScreen(
+      trust({
+        candidates: [
+          candidate({
+            provider: 'codex',
+            status: 'notInstalled',
+            liveVerified: false,
+            health: 'disconnected',
+          }),
+        ],
+      }),
+    );
     invoke.mockResolvedValueOnce({
       ...PLAN,
       provider: 'codex',
@@ -406,8 +448,15 @@ describe('Integrations', () => {
   it('never reads stored trust with a failing check as connected', async () => {
     renderScreen(
       trust({
-        records: [record()],
-        candidates: [candidate({ health: 'disconnected', trusted: true })],
+        records: [record({ status: 'problem' })],
+        candidates: [
+          candidate({
+            status: 'problem',
+            liveVerified: false,
+            health: 'disconnected',
+            trusted: true,
+          }),
+        ],
       }),
     );
     expect(await screen.findByText('Bağlantı sorunu')).toBeVisible();
@@ -417,27 +466,50 @@ describe('Integrations', () => {
     expect(screen.getByRole('button', { name: 'Bağlantıyı kaldır…' })).toBeVisible();
   });
 
-  it('reads an installed hook as connected only while the receiver answers', async () => {
-    const view = (receiverAuthenticated: boolean) =>
+  it('shows a connected approval that no real event verified yet, without offering more', async () => {
+    renderScreen(
       trust({
         records: [record()],
-        candidates: [candidate({ health: 'configured', trusted: true, receiverAuthenticated })],
-      });
-    const first = renderScreen(view(true));
+        candidates: [
+          candidate({
+            status: 'connected',
+            liveVerified: false,
+            health: 'configured',
+            receiverAuthenticated: true,
+            trusted: true,
+          }),
+        ],
+      }),
+    );
     expect(await screen.findByText('Bağlı')).toBeVisible();
-    first.unmount();
-    renderScreen(view(false));
-    expect(await screen.findByText('Bağlantı sorunu')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Onayı güncelle…' })).toBeNull();
+    expect(screen.getByText('Panel olayı')).toBeInTheDocument();
+  });
+
+  it('names a hook without activity and a folder that could not be read', async () => {
+    renderScreen(
+      trust({
+        candidates: [
+          candidate({ status: 'waitingForActivity', liveVerified: false, health: 'configured' }),
+        ],
+        unreadable: ['codex'],
+      }),
+    );
+    expect(await screen.findByText('İlk etkinlik bekleniyor')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Bağlan…' })).toBeNull();
+    expect(screen.getByText('Durum belirlenemedi')).toBeVisible();
+    expect(screen.getByText(/Codex yapılandırma klasörü okunamadı/)).toBeVisible();
+    expect(screen.queryByText('Kurulmadı')).toBeNull();
   });
 
   it('shows a re-approval need for an invalid approval, never connected', async () => {
     renderScreen(
       trust({
-        records: [record({ validity: 'needsReapproval' })],
+        records: [record({ validity: 'needsReapproval', status: 'approvalNeeded' })],
         candidates: [candidate({ trusted: true })],
       }),
     );
-    expect(await screen.findByText('Yeniden onay gerekiyor')).toBeVisible();
+    expect(await screen.findByText('Onay bekliyor')).toBeVisible();
     expect(screen.getByRole('button', { name: 'Yeniden onayla…' })).toBeVisible();
     expect(screen.queryByText('Bağlı')).toBeNull();
   });
@@ -454,7 +526,14 @@ describe('Integrations', () => {
           active: ['stop', 'claudeWrite', 'claudePermissionRequest', 'claudeAskUserQuestion'],
         }),
       ],
-      candidates: [candidate({ trusted: true, capabilities: [...SUBAGENTS_OPEN], ...overrides })],
+      candidates: [
+        candidate({
+          status: 'connected',
+          trusted: true,
+          capabilities: [...SUBAGENTS_OPEN],
+          ...overrides,
+        }),
+      ],
     });
 
   it('lets a connected approval add an event and never preselects the new one', async () => {
@@ -510,7 +589,13 @@ describe('Integrations', () => {
     expect(screen.queryByText(/İzlemediğin olaylar/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Onayı güncelle…' })).toBeNull();
     first.unmount();
-    renderScreen(connectedWithNewEvent({ health: 'configured', receiverAuthenticated: true }));
+    renderScreen(
+      connectedWithNewEvent({
+        liveVerified: false,
+        health: 'configured',
+        receiverAuthenticated: true,
+      }),
+    );
     expect(
       await screen.findByText(/İzlemediğin olaylar: Alt ajanların başlaması ve bitmesi/),
     ).toHaveTextContent(
@@ -524,7 +609,9 @@ describe('Integrations', () => {
     invoke.mockResolvedValue(
       trust({
         records: [record()],
-        candidates: [candidate({ health: 'checking', trusted: true })],
+        candidates: [
+          candidate({ status: 'checking', liveVerified: false, health: 'checking', trusted: true }),
+        ],
       }),
     );
     render(
@@ -601,7 +688,13 @@ describe('Codex two-step approval note', () => {
     });
 
   it('names Codex hook trust and Klauvie approval as separate steps', async () => {
-    renderScreen(trust({ candidates: [codex({ health: 'configured' })] }));
+    renderScreen(
+      trust({
+        candidates: [
+          codex({ status: 'waitingForActivity', liveVerified: false, health: 'configured' }),
+        ],
+      }),
+    );
     expect(await screen.findByText(/Codex iki ayrı onay ister/)).toBeInTheDocument();
     expect(screen.getByText(/Klauvie Codex güvenini vermez ve değiştirmez/)).toBeInTheDocument();
   });

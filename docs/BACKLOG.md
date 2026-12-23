@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-014G kapanışı).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 23 Aralık 2026 (KL-015A).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -72,7 +72,16 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 - **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. "Bağlantıyı kaldır" yalnızca izleme onayını siler, hook dosyalarına dokunmaz. Hook grupları bugün elle ya da yedekten geri alınır.
 - **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
 - **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Yüklemenin hangi adımının sayfayı tuttuğu incelenmedi.
+- **TB-6.** Playwright testleri yavaş bir CI makinesinde zaman aşımına uğrayabilir. PR #18'de 79 testten 2'si düştü (`language.spec.ts` dil değişimi, 20 sn test sınırı; `popup.spec.ts` pencereye sığma, 5 sn bekleme sınırı). O çalışmada ortanca test süresi 5,8 sn'ydi; karşılaştırılan diğer üç çalışmada 2,9–3,3 sn. Aynı commit yeniden çalıştırılınca 79 testin tamamı geçti. Testlerin CI'da neden bu sınırlara yaklaştığı incelenmedi; sınırlar değiştirilmedi.
 
-## 8. Ürün kararları
+## 8. İlk kurulum (KL-015)
+
+Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
+
+- **IK-1. Ekranlar yok.** İlerleme kaydı, algılama ve komutlar hazır; hiçbir ekran henüz kullanmıyor. Sonraki aşamalar ayrı plan ister.
+- **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
+- **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
+
+## 9. Ürün kararları
 
 Açık kararlar [DECISIONS.md §12](DECISIONS.md) içindedir. KL-014G, 23 Aralık 2026'da proje sahibinin kabulüyle kapandı. Buradaki maddeler o kapanıştan sonra da açıktır.

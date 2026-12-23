@@ -1,0 +1,8 @@
+{
+  "status": "interrupted",
+  "step": "verification",
+  "skipped": [
+    "preferences"
+  ],
+  "newerAvailable": false
+}

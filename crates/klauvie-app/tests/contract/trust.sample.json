@@ -10,6 +10,7 @@
       "approvedAt": 1767312000000,
       "contractVersion": 1,
       "validity": "valid",
+      "status": "problem",
       "selected": [
         "stop",
         "claudeWrite"
@@ -28,6 +29,8 @@
       "configurationId": "af1e2d3c4b5a69788796a5b4c3d2e1faaf1e2d3c4b5a69788796a5b4c3d2e1fa",
       "scope": "project",
       "directory": "C:\\work\\repo\\.codex",
+      "status": "undetermined",
+      "liveVerified": false,
       "health": "notChecked",
       "providerReviewMayBeRequired": true,
       "receiverAuthenticated": false,
@@ -42,6 +45,9 @@
       "trusted": false,
       "statusLine": "notInstalled"
     }
+  ],
+  "unreadable": [
+    "codex"
   ],
   "claudeLimits": true,
   "loadFailed": false

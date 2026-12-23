@@ -158,7 +158,11 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       panel_trust: () => state.trust,
       check_panel_trust: ({ configuration }) => {
         for (const c of state.trust.candidates) {
-          if (c.configurationId === configuration.configurationId) c.health = 'verified';
+          if (c.configurationId === configuration.configurationId) {
+            c.health = 'verified';
+            c.liveVerified = true;
+            c.status = c.trusted ? 'connected' : 'approvalNeeded';
+          }
         }
         return state.trust;
       },
@@ -167,6 +171,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
           (x: Json) => x.configurationId === approval.configurationId,
         );
         c.trusted = true;
+        c.status = 'connected';
         state.trust.records.push({
           provider: approval.provider,
           configurationId: approval.configurationId,
@@ -176,6 +181,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
           approvedAt: Date.now(),
           contractVersion: state.trust.contractVersion,
           validity: 'valid',
+          status: 'connected',
           selected: approval.capabilities,
           active: approval.capabilities,
           withdrawn: [],
@@ -195,7 +201,10 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       }),
       apply_provider_setup: () => {
         for (const c of state.trust.candidates) {
-          if (c.health === 'needsRepair') c.health = 'configured';
+          if (c.health === 'needsRepair') {
+            c.health = 'configured';
+            c.status = 'waitingForActivity';
+          }
         }
         return state.trust;
       },
@@ -204,7 +213,10 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
           (r: Json) => r.configurationId !== configuration.configurationId,
         );
         for (const c of state.trust.candidates) {
-          if (c.configurationId === configuration.configurationId) c.trusted = false;
+          if (c.configurationId === configuration.configurationId) {
+            c.trusted = false;
+            c.status = 'approvalNeeded';
+          }
         }
         return state.trust;
       },

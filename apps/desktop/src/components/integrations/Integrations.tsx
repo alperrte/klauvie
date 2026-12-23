@@ -3,8 +3,9 @@ import {
   CircleAlert,
   CircleCheck,
   CircleDashed,
+  CircleQuestionMark,
+  Hourglass,
   LoaderCircle,
-  RotateCcw,
   ShieldQuestion,
   type LucideIcon,
 } from 'lucide-react';
@@ -13,8 +14,8 @@ import { api, errorMessage, toAppError } from '../../api/client';
 import type {
   Capability,
   ConnectionHealth,
+  ConnectionStatus,
   ConfigurationRef,
-  ProviderId,
   Scope,
   SetupKind,
   SetupPlanView,
@@ -37,7 +38,7 @@ import {
   useToast,
 } from '../ui';
 import { surfaceLabel } from '../dashboard/actions';
-import { providerGroups, unselectedEvents, type ConnectionState, type Entry } from './connection';
+import { providerGroups, unselectedEvents, type Entry, type ProviderGroup } from './connection';
 import type { TrustState } from './useTrust';
 
 const CAPABILITY_KEY = {
@@ -64,14 +65,15 @@ interface StateSpec {
   tone: string;
 }
 
-/** The six states the screen shows (connection.ts). Colour never stands alone: each has text. */
-const STATE: Record<ConnectionState, StateSpec> = {
-  notConnected: { icon: CircleDashed, tone: 'text-ink-muted' },
+/** Colour never stands alone: each status has its own icon and text. */
+const STATE: Record<ConnectionStatus, StateSpec> = {
+  notInstalled: { icon: CircleDashed, tone: 'text-ink-muted' },
+  undetermined: { icon: CircleQuestionMark, tone: 'text-ink-muted' },
   checking: { icon: LoaderCircle, tone: 'text-active' },
+  waitingForActivity: { icon: Hourglass, tone: 'text-warning' },
   approvalNeeded: { icon: ShieldQuestion, tone: 'text-warning' },
   connected: { icon: CircleCheck, tone: 'text-active' },
   problem: { icon: CircleAlert, tone: 'text-error' },
-  reapproval: { icon: RotateCcw, tone: 'text-warning' },
 };
 
 const HEALTH_KEY = {
@@ -83,6 +85,14 @@ const HEALTH_KEY = {
   unknown: 'integrations.health.unknown',
   disconnected: 'integrations.health.disconnected',
 } as const satisfies Record<ConnectionHealth, string>;
+
+/** Statuses whose reason the last check can name. */
+const EXPLAINED: ReadonlySet<ConnectionStatus> = new Set([
+  'notInstalled',
+  'undetermined',
+  'problem',
+  'waitingForActivity',
+]);
 
 const SETUP_DONE = {
   repairHooks: 'toast.repaired',
@@ -97,7 +107,7 @@ type Run = (
   onSuccess?: () => void,
 ) => void;
 
-function StatePill({ state }: { state: ConnectionState }) {
+function StatePill({ state }: { state: ConnectionStatus }) {
   const { t } = useI18n();
   const spec = STATE[state];
   return (
@@ -443,9 +453,10 @@ function EntryBody({
     configurationId: entry.configurationId,
   };
   const { candidate, record, state } = entry;
-  const canApprove = candidate?.health === 'verified';
+  const canApprove = candidate?.liveVerified ?? false;
   const canCheck = candidate !== null && candidate.health !== 'checking';
   const canSetUp = candidate?.health === 'needsRepair' || candidate?.health === 'disconnected';
+  const reapproval = state === 'approvalNeeded' && record !== null;
   const events = eventsLine(t, entry);
   const addable = unselectedEvents(entry);
 
@@ -477,15 +488,15 @@ function EntryBody({
 
   return (
     <>
-      <p className="intg-hint">{t(`integrations.stateHint.${state}`)}</p>
-      {(state === 'problem' || state === 'notConnected') &&
-        candidate &&
-        candidate.health !== 'notChecked' && (
-          <p className="intg-hint intg-problem">
-            <b>{t(`${HEALTH_KEY[candidate.health]}.label`)}</b>{' '}
-            {t(`${HEALTH_KEY[candidate.health]}.hint`)}
-          </p>
-        )}
+      <p className="intg-hint">
+        {t(reapproval ? 'integrations.stateHint.reapproval' : `integrations.stateHint.${state}`)}
+      </p>
+      {EXPLAINED.has(state) && candidate && candidate.health !== 'notChecked' && (
+        <p className="intg-hint intg-problem">
+          <b>{t(`${HEALTH_KEY[candidate.health]}.label`)}</b>{' '}
+          {t(`${HEALTH_KEY[candidate.health]}.hint`)}
+        </p>
+      )}
       {!compact && (
         <dl className="intg-facts">
           <div>
@@ -531,11 +542,9 @@ function EntryBody({
         </div>
       ) : (
         <div className="intg-acts">
-          {canApprove && (state === 'approvalNeeded' || state === 'reapproval') && (
+          {canApprove && state === 'approvalNeeded' && (
             <Button size="sm" variant="primary" disabled={busy} onClick={() => setMode('approve')}>
-              {state === 'reapproval'
-                ? t('integrations.action.reapprove')
-                : t('integrations.action.connect')}
+              {t(reapproval ? 'integrations.action.reapprove' : 'integrations.action.connect')}
             </Button>
           )}
           {canApprove && addable.length > 0 && (
@@ -566,7 +575,7 @@ function EntryBody({
               {t('integrations.action.renewTimeLimit')}
             </Button>
           )}
-          {canCheck && state !== 'approvalNeeded' && (
+          {canCheck && (state !== 'approvalNeeded' || reapproval) && (
             <Button size="sm" disabled={busy} onClick={check}>
               {candidate.health === 'notChecked'
                 ? t('integrations.check')
@@ -652,7 +661,7 @@ function Advanced({ entry }: { entry: Entry }) {
               : t('integrations.detail.notFound')}
           </dd>
         </div>
-        {candidate?.health === 'configured' && entry.state === 'connected' && (
+        {candidate && !candidate.liveVerified && entry.state === 'connected' && (
           <div>
             <dt>{t('integrations.detail.firstEvent')}</dt>
             <dd>{t('integrations.detail.firstEventBody')}</dd>
@@ -731,22 +740,19 @@ function OtherConfigurations({
 
 function ProviderCard({
   provider,
+  state,
   main,
   others,
   claudeLimits,
   busy,
   run,
-}: {
-  provider: ProviderId;
-  main: Entry | null;
-  others: Entry[];
+}: ProviderGroup & {
   claudeLimits: boolean;
   busy: boolean;
   run: Run;
 }) {
   const { t } = useI18n();
   const titleId = useId();
-  const state = main?.state ?? 'notConnected';
   return (
     <article
       className="intg-card"
@@ -777,7 +783,9 @@ function ProviderCard({
         </>
       ) : (
         <p className="intg-hint">
-          {t('integrations.notFound', { provider: PROVIDER_NAME[provider] })}
+          {t(state === 'undetermined' ? 'integrations.unreadable' : 'integrations.notFound', {
+            provider: PROVIDER_NAME[provider],
+          })}
         </p>
       )}
     </article>

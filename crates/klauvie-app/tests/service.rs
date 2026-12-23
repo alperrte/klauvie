@@ -15,10 +15,11 @@ use klauvie_app::{
     dto::{
         AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
         CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
-        ConnectionHealthView, DashboardView, ForgetTarget, FreshnessView, NotificationChange,
-        NotificationKindView, NotificationList, PopupEvent, PopupId, PriorityView, ProviderFilter,
-        ProviderView, Receipt, Retention, Revision, ScopeView, SectionKind, SectionView,
-        SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
+        ConnectionHealthView, ConnectionStatusView, DashboardView, ForgetTarget, FreshnessView,
+        NotificationChange, NotificationKindView, NotificationList, OnboardingChange,
+        OnboardingStatusView, OnboardingStepView, OnboardingView, PopupEvent, PopupId,
+        PriorityView, ProviderFilter, ProviderView, Receipt, Retention, Revision, ScopeView,
+        SectionKind, SectionView, SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
     },
     local_directory,
 };
@@ -1055,6 +1056,9 @@ fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_
         .expect("the workspace's .claude folder is discovered");
     assert_eq!(candidate.provider, ProviderView::Claude);
     assert_eq!(candidate.health, ConnectionHealthView::NotChecked);
+    // The folder was read and has no Klauvie hook; nothing real arrived either.
+    assert_eq!(candidate.status, ConnectionStatusView::NotInstalled);
+    assert!(!candidate.live_verified);
     assert!(!candidate.trusted);
     assert_eq!(candidate.capabilities.len(), 6);
 
@@ -1650,6 +1654,140 @@ fn limits_say_why_they_are_missing_and_notices_can_be_switched_off() {
     assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
     let (service, _) = self::service(&path);
     assert!(!block_on(service.usage()).unwrap().notices, "kept");
+}
+
+fn set_up(service: &RuntimeService, change: OnboardingChange) -> Result<OnboardingView, AppError> {
+    block_on(service.change_onboarding(change))
+}
+
+#[test]
+fn an_unfinished_setup_survives_a_restart_and_is_continued_where_it_was() {
+    use OnboardingStepView::{Preferences, Providers, Welcome};
+    let (_temp, path) = fixture();
+    let (service, _) = self::service(&path);
+    let new = block_on(service.onboarding()).unwrap();
+    assert_eq!(new.status, OnboardingStatusView::NotStarted);
+    set_up(&service, OnboardingChange::Start {}).unwrap();
+    set_up(&service, OnboardingChange::Advance { from: Welcome }).unwrap();
+    let left = set_up(&service, OnboardingChange::SkipStep { from: Preferences }).unwrap();
+    assert_eq!(
+        left,
+        OnboardingView {
+            status: OnboardingStatusView::InProgress,
+            step: Providers,
+            skipped: vec![Preferences],
+            newer_available: false,
+        }
+    );
+    // A window that is only reloaded has not abandoned the setup.
+    assert_eq!(block_on(service.onboarding()), Ok(left.clone()));
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+
+    let (service, _) = self::service(&path);
+    let interrupted = OnboardingView {
+        status: OnboardingStatusView::Interrupted,
+        ..left.clone()
+    };
+    assert_eq!(block_on(service.onboarding()), Ok(interrupted));
+    assert_eq!(set_up(&service, OnboardingChange::Start {}), Ok(left));
+}
+
+#[test]
+fn a_setup_action_out_of_order_changes_nothing() {
+    use OnboardingStepView::{Celebration, Connections, Welcome};
+    let (_temp, path) = fixture();
+    let (service, _) = self::service(&path);
+    let moved = Err(AppError::OnboardingMoved);
+    let too_early = OnboardingChange::Advance { from: Welcome };
+    assert_eq!(set_up(&service, too_early), moved);
+    let started = set_up(&service, OnboardingChange::Start {}).unwrap();
+    for change in [
+        OnboardingChange::Advance { from: Connections },
+        OnboardingChange::SkipStep { from: Celebration },
+        OnboardingChange::Complete {},
+    ] {
+        assert_eq!(set_up(&service, change), moved, "{change:?}");
+    }
+    assert_eq!(block_on(service.onboarding()), Ok(started));
+    // A second click on the same button.
+    set_up(&service, OnboardingChange::Advance { from: Welcome }).unwrap();
+    let again = OnboardingChange::Advance { from: Welcome };
+    assert_eq!(set_up(&service, again), moved);
+    assert_eq!(
+        block_on(service.health()).unwrap().storage,
+        klauvie_app::dto::StorageHealthView::Healthy
+    );
+}
+
+#[test]
+fn starting_the_setup_again_forgets_its_progress_and_nothing_else() {
+    let (_temp, path) = fixture();
+    seed(&path);
+    let (service, _) = self::service(&path);
+    block_on(service.set_retention(Retention::Thirty)).unwrap();
+    block_on(service.set_usage_notices(false)).unwrap();
+    dashboard(&service); // Only a session in view can be renamed.
+    block_on(service.rename_session(claude("session-question"), Some("Ödeme".into()))).unwrap();
+    let before = dashboard(&service);
+    assert!(
+        only_last_known(&before)
+            .sessions
+            .iter()
+            .any(|session| session.name.as_deref() == Some("Ödeme"))
+    );
+    let skipped = set_up(&service, OnboardingChange::SkipAll {}).unwrap();
+    assert_eq!(skipped.status, OnboardingStatusView::Skipped);
+    assert_eq!(
+        set_up(&service, OnboardingChange::Start {}),
+        Err(AppError::OnboardingMoved),
+        "only an explicit restart opens it again"
+    );
+    let again = set_up(&service, OnboardingChange::Restart {}).unwrap();
+    assert_eq!(again.status, OnboardingStatusView::InProgress);
+    assert_eq!(again.step, OnboardingStepView::Welcome);
+
+    let after = dashboard(&service);
+    assert_eq!(after.sections, before.sections);
+    assert_eq!(after.notifications, before.notifications);
+    assert_eq!(block_on(service.retention()), Ok(Retention::Thirty));
+    assert!(!block_on(service.usage()).unwrap().notices);
+}
+
+/// Looks at the computer the test runs on, read-only like `trust` above. Only what the fixture
+/// itself has is asserted.
+#[test]
+fn the_environment_includes_projects_in_view_and_no_path() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("Ödeme Projesi");
+    std::fs::create_dir_all(workspace.join(".codex")).unwrap();
+    seed_workspaces(&path, &workspace);
+    let (service, _) = self::service(&path);
+    let projects = |service: &RuntimeService| {
+        let found = block_on(service.environment()).unwrap();
+        let json = serde_json::to_string(&found).unwrap();
+        assert!(
+            !json.contains(r":\\") && !json.contains("Projesi"),
+            "{json}"
+        );
+        found
+            .configurations
+            .into_iter()
+            .filter(|config| config.scope == ScopeView::Project)
+            .collect::<Vec<_>>()
+    };
+    dashboard(&service);
+    let found = projects(&service);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].provider, ProviderView::Codex);
+    assert_eq!(found[0].hooks, klauvie_app::dto::HookView::Absent);
+    // The same identity as on the connections screen.
+    let trust = block_on(service.trust()).unwrap();
+    assert!(
+        trust
+            .candidates
+            .iter()
+            .any(|candidate| candidate.configuration_id == found[0].configuration_id)
+    );
 }
 
 #[test]

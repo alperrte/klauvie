@@ -11,12 +11,15 @@ import type {
   ChangeOutcome,
   ConfigurationRef,
   DashboardView,
+  EnvironmentView,
   ForgetTarget,
   HealthView,
   LimitNoticeView,
   MutationOutcome,
   NotificationChange,
   NotificationList,
+  OnboardingChange,
+  OnboardingView,
   PopupId,
   PopupView,
   ProviderFilter,
@@ -59,6 +62,7 @@ const ERROR_KINDS = new Set<AppError['kind']>([
   'session',
   'trust',
   'setup',
+  'onboardingMoved',
   'storage',
   'internal',
 ]);
@@ -131,6 +135,13 @@ export const api = {
   retention: () => call<Retention>('retention'),
   /** A shorter period also removes routine backups that hold older history. */
   setRetention: (retention: Retention) => call<null>('set_retention', { retention }),
+  /** How far the first setup is. */
+  onboarding: () => call<OnboardingView>('onboarding'),
+  /** One step of the first setup; fails with `onboardingMoved` when it no longer fits. */
+  changeOnboarding: (change: OnboardingChange) =>
+    call<OnboardingView>('change_onboarding', { change }),
+  /** Looks once at what is installed. Ask when a screen needs it, never on a timer. */
+  environment: () => call<EnvironmentView>('environment'),
   /** The plan limits the providers reported. Reads what is stored; asks no provider. */
   usageLimits: () => call<UsageView>('usage_limits'),
   /** Turns the notices about plan limits on or off. The limits themselves stay visible. */

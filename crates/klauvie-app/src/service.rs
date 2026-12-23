@@ -17,7 +17,7 @@ use std::{
 
 use klauvie_domain::{Provider, SessionKey, SessionName, SessionTitle, UsageReport};
 use klauvie_integrations::{
-    CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult, NoLimits,
+    CodexReading, Configuration, Discovery, Launch, MaintenanceAction, MaintenanceResult, NoLimits,
     PanelCapability, PipelineError, ProviderReadError, RuntimeError, RuntimeHost, ShutdownOutcome,
     SilentPendingSummary,
 };
@@ -30,6 +30,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 mod claude_limits;
 mod codex;
 mod limits;
+mod onboarding;
 mod popups;
 mod schedule;
 mod titles;
@@ -39,11 +40,13 @@ use crate::{
     center::{self, Projects},
     dto::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, DashboardView, ForgetTarget, HealthView, MAX_SELECTION, MutationOutcome,
-        NotificationChange, NotificationList, PopupEvent, PopupId, PopupView, ProviderFilter,
-        Receipt, Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
-        SetupPlanView, TrustApproval, TrustView, UsageView,
+        ConfigurationRef, DashboardView, EnvironmentView, ForgetTarget, HealthView, MAX_SELECTION,
+        MutationOutcome, NotificationChange, NotificationList, OnboardingChange, OnboardingView,
+        PopupEvent, PopupId, PopupView, ProviderFilter, Receipt, Retention, Revision, SectionKind,
+        SessionNotificationsView, SessionRef, SetupKind, SetupPlanView, TrustApproval, TrustView,
+        UsageView,
     },
+    environment::{self, Scans},
     folder::{FolderProblem, LocalDirectory, local_directory},
     mapping,
     setup::Setup,
@@ -253,6 +256,20 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         enabled: bool,
     ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// How far the first setup came. Finished steps say nothing about a connection.
+    fn onboarding(&self)
+    -> impl Future<Output = Result<OnboardingView, AppError>> + Send + 'static;
+    /// Moves the first setup on, leaves it or starts it again. Changes only its own progress:
+    /// no preference, history, hook or approval.
+    fn change_onboarding(
+        &self,
+        change: OnboardingChange,
+    ) -> impl Future<Output = Result<OnboardingView, AppError>> + Send + 'static;
+    /// What is installed on this computer. Read-only and only when asked; it starts no program.
+    /// Needs a Tokio runtime, because the search runs on a blocking thread of its own.
+    fn environment(
+        &self,
+    ) -> impl Future<Output = Result<EnvironmentView, AppError>> + Send + 'static;
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
@@ -325,6 +342,9 @@ enum Request {
     Usage(Reply<UsageView>),
     SetUsageNotices(bool, Reply<()>),
     SetClaudeLimits(bool, Reply<TrustView>),
+    Onboarding(Reply<OnboardingView>),
+    ChangeOnboarding(OnboardingChange, Reply<OnboardingView>),
+    KnownProjects(Reply<Vec<String>>),
     AcknowledgePendingSummary(Reply<()>),
     Retry(Reply<()>),
     WorkspaceFolder(SessionRef, Reply<LocalDirectory>),
@@ -366,6 +386,10 @@ impl Envelope {
             Request::Forget(_, reply) => answer(reply, error),
             Request::Retention(reply) => answer(reply, error),
             Request::Usage(reply) => answer(reply, error),
+            Request::Onboarding(reply) | Request::ChangeOnboarding(_, reply) => {
+                answer(reply, error);
+            }
+            Request::KnownProjects(reply) => answer(reply, error),
             Request::SetRetention(_, reply)
             | Request::SetUsageNotices(_, reply)
             | Request::AcknowledgePendingSummary(reply)
@@ -398,6 +422,7 @@ pub struct RuntimeService {
     accepting: AtomicBool,
     stop: watch::Sender<bool>,
     config: ServiceConfig,
+    scans: Scans,
     report: Mutex<Report>,
     actor: Mutex<Option<JoinHandle<()>>>,
 }
@@ -467,6 +492,7 @@ impl RuntimeService {
             accepting: AtomicBool::new(true),
             stop,
             config,
+            scans: Scans::default(),
             report: Mutex::new(Report {
                 receiver,
                 outcome: None,
@@ -723,6 +749,32 @@ impl DashboardBackend for RuntimeService {
         })
     }
 
+    fn onboarding(
+        &self,
+    ) -> impl Future<Output = Result<OnboardingView, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, Request::Onboarding)
+    }
+
+    fn change_onboarding(
+        &self,
+        change: OnboardingChange,
+    ) -> impl Future<Output = Result<OnboardingView, AppError>> + Send + 'static {
+        self.send(self.config.maintenance_timeout, move |reply| {
+            Request::ChangeOnboarding(change, reply)
+        })
+    }
+
+    fn environment(
+        &self,
+    ) -> impl Future<Output = Result<EnvironmentView, AppError>> + Send + 'static {
+        let projects = self.send(self.config.read_timeout, Request::KnownProjects);
+        let (scans, limit) = (self.scans.clone(), self.config.maintenance_timeout);
+        async move {
+            let projects = projects.await?;
+            scans.run(limit, move || environment::scan(&projects)).await
+        }
+    }
+
     fn acknowledge_pending_summary(
         &self,
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
@@ -869,6 +921,8 @@ struct Actor {
     codex: codex::Codex,
     claude_limits: claude_limits::ClaudeLimits,
     claude_titles: titles::ClaudeTitles,
+    /// The first setup was opened or changed in this run, so it is not an abandoned one.
+    onboarding_continued: bool,
 }
 
 /// The session whose drawer was read last and the size of its two lists.
@@ -912,6 +966,7 @@ impl Actor {
             codex: codex::Codex::default(),
             claude_limits: claude_limits::ClaudeLimits::default(),
             claude_titles: titles::ClaudeTitles::default(),
+            onboarding_continued: false,
         }
     }
 
@@ -1083,6 +1138,15 @@ impl Actor {
             Request::SetClaudeLimits(enabled, reply) => {
                 let _ = reply.send(self.set_claude_limits(enabled, deadline).await);
             }
+            Request::Onboarding(reply) => {
+                let _ = reply.send(self.onboarding(deadline).await);
+            }
+            Request::ChangeOnboarding(change, reply) => {
+                let _ = reply.send(self.change_onboarding(change, deadline).await);
+            }
+            Request::KnownProjects(reply) => {
+                let _ = reply.send(Ok(self.known_projects()));
+            }
             Request::AcknowledgePendingSummary(reply) => {
                 self.pending = None;
                 let _ = reply.send(Ok(()));
@@ -1098,7 +1162,7 @@ impl Actor {
             }
             Request::Trust(reply) => {
                 let discovered = self.discovered();
-                self.verify_approved(&discovered);
+                self.verify_approved(&discovered.configurations);
                 let _ = reply.send(self.trust_view(&discovered));
             }
             Request::CheckTrust(configuration, reply) => {
@@ -1149,7 +1213,7 @@ impl Actor {
                 // Approvals survive a restart; their connection checks do not. Check the
                 // approved configurations again now, silently and read-only.
                 let discovered = self.discovered();
-                self.verify_approved(&discovered);
+                self.verify_approved(&discovered.configurations);
                 self.codex_approval_changed(true);
                 self.claude_limits_changed(true);
                 self.claude_titles_observe();
@@ -1616,7 +1680,12 @@ impl Actor {
     }
 
     /// Configurations of the user and of the workspaces in view, in a stable order.
-    fn discovered(&self) -> Vec<Configuration> {
+    fn discovered(&self) -> Discovery {
+        trust::discover_configurations(self.known_projects().iter().map(String::as_str))
+    }
+
+    /// Workspaces to look into for project configurations. Untrusted values.
+    fn known_projects(&self) -> Vec<String> {
         let approved = self
             .host
             .as_deref()
@@ -1624,17 +1693,11 @@ impl Actor {
             .unwrap_or_default();
         // Approved projects first, so the discovery limit never drops one.
         let mut seen = BTreeSet::new();
-        let workspaces: Vec<&str> = approved
-            .iter()
-            .map(String::as_str)
-            .chain(
-                self.workspaces
-                    .values()
-                    .filter_map(|workspace| workspace.as_deref()),
-            )
-            .filter(|workspace| seen.insert(*workspace))
-            .collect();
-        trust::discover_configurations(workspaces.into_iter())
+        approved
+            .into_iter()
+            .chain(self.workspaces.values().flatten().cloned())
+            .filter(|workspace| seen.insert(workspace.clone()))
+            .collect()
     }
 
     /// Starts the silent re-check of approved configurations that have none yet.
@@ -1644,7 +1707,7 @@ impl Actor {
         }
     }
 
-    fn trust_view(&mut self, discovered: &[Configuration]) -> Result<TrustView, AppError> {
+    fn trust_view(&mut self, discovered: &Discovery) -> Result<TrustView, AppError> {
         let host = self.host.as_deref().ok_or(self.unavailable)?;
         let load_failed = host.health().panel_trust_error.is_some();
         trust::view(
@@ -1660,8 +1723,9 @@ impl Actor {
         let (provider, id) = trust::configuration_id(reference)?;
         let host = self.host.as_deref().ok_or(self.unavailable)?;
         let discovered = self.discovered();
-        let configuration = trust::find(&discovered, provider, &id)?;
-        self.checks.start(host, configuration, &discovered)?;
+        let configuration = trust::find(&discovered.configurations, provider, &id)?;
+        self.checks
+            .start(host, configuration, &discovered.configurations)?;
         self.trust_view(&discovered)
     }
 
@@ -1678,7 +1742,7 @@ impl Actor {
             return Err(self.unavailable);
         }
         let discovered = self.discovered();
-        let configuration = trust::find(&discovered, provider, &id)?;
+        let configuration = trust::find(&discovered.configurations, provider, &id)?;
         let report = self
             .checks
             .verified(&configuration)
@@ -1745,8 +1809,9 @@ impl Actor {
     ) -> Result<SetupPlanView, AppError> {
         let (provider, id) = trust::configuration_id(reference)?;
         let discovered = self.discovered();
-        let configuration = trust::find(&discovered, provider, &id)?;
-        self.setup.plan(configuration, kind, &discovered)
+        let configuration = trust::find(&discovered.configurations, provider, &id)?;
+        self.setup
+            .plan(configuration, kind, &discovered.configurations)
     }
 
     /// The file is changed when this returns, whatever happens to the check that follows: a
@@ -1760,7 +1825,9 @@ impl Actor {
         self.checks
             .forget(configuration.provider, &configuration.wire_id());
         if let Some(host) = self.host.as_deref() {
-            let _ = self.checks.start(host, configuration, &discovered);
+            let _ = self
+                .checks
+                .start(host, configuration, &discovered.configurations);
         }
         self.trust_view(&discovered)
     }

@@ -371,20 +371,27 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.recheck': 'Yeniden kontrol et',
   'integrations.cancel': 'Vazgeç',
   'integrations.notFound': 'Bu bilgisayarda {provider} yapılandırması bulunamadı.',
-  'integrations.state.notConnected': 'Bağlı değil',
+  'integrations.unreadable':
+    '{provider} yapılandırma klasörü okunamadı; Klauvie durumunu belirleyemiyor.',
+  'integrations.state.notInstalled': 'Kurulmadı',
+  'integrations.state.undetermined': 'Durum belirlenemedi',
+  'integrations.state.waitingForActivity': 'İlk etkinlik bekleniyor',
   'integrations.state.checking': 'Kontrol ediliyor',
-  'integrations.state.approvalNeeded': 'Onay gerekiyor',
+  'integrations.state.approvalNeeded': 'Onay bekliyor',
   'integrations.state.connected': 'Bağlı',
   'integrations.state.problem': 'Bağlantı sorunu',
-  'integrations.state.reapproval': 'Yeniden onay gerekiyor',
-  'integrations.stateHint.notConnected':
-    'Klauvie bu yapılandırmayı izlemiyor. Hook’unun Klauvie’ye ulaşıp ulaşmadığını görmek için bağlantıyı kontrol et.',
+  'integrations.stateHint.notInstalled':
+    'Bu yapılandırmada Klauvie hook’u yok; Klauvie onu izlemiyor.',
+  'integrations.stateHint.undetermined':
+    'Klauvie bu bağlantının çalışıp çalışmadığını henüz bilmiyor. Bağlantıyı kontrol et.',
+  'integrations.stateHint.waitingForActivity':
+    'Hook yerinde. Klauvie bağlantıyı ilk gerçek etkinlikle doğrular; onayı ondan sonra verirsin.',
   'integrations.stateHint.checking': 'Hook ayarı okunuyor. Birkaç saniye sürer.',
   'integrations.stateHint.approvalNeeded':
     'Hook Klauvie’ye ulaşıyor. Klauvie’nin hangi olaylardan durum ve bildirim üreteceğini seçmek için bağlan.',
   'integrations.stateHint.connected': 'Klauvie bu yapılandırmada onayladığın olayları izliyor.',
   'integrations.stateHint.problem':
-    'Onay duruyor ama Klauvie hook’un şu an çalıştığını doğrulayamıyor. Sağlayıcıda düzelt, sonra yeniden kontrol et.',
+    'Klauvie şu an bu yapılandırmadan olay alamıyor. Verdiğin onaylar silinmedi.',
   'integrations.stateHint.reapproval':
     'Onay artık bu yapılandırmaya veya güncel sözleşmeye uymuyor; hiçbir şey izlenmiyor. Sürdürmek için yeniden onayla.',
   'integrations.facts.surface': 'Desteklenen yüzey',
@@ -647,6 +654,7 @@ export const tr: Record<MessageKey, Message> = {
     'En fazla 64 karakter kullan; satır sonu ya da gizli kontrol karakteri olmasın.',
   'error.notFound': 'Bu öğe artık listede değil. Liste yenilendi.',
   'error.rateLimited': 'Biraz bekleyip yeniden dene.',
+  'error.onboardingMoved': 'Kurulum bu arada ilerledi. Güncel adımı görmek için yeniden dene.',
   'error.storage': 'Yerel kayıt okunamadı ya da yazılamadı.',
   'error.internal': "Klauvie'de beklenmeyen bir hata oldu. Yeniden dene.",
   'error.folder.noWorkspace': 'Bu oturumun çalışma alanı bilinmiyor.',

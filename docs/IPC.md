@@ -125,3 +125,18 @@ Klauvie ile VS Code pencereleri port açmadan, `%LOCALAPPDATA%\Klauvie\bridge` a
 - Bu kapsamı `klauvie-ipc` içindeki `isolated-tests` özelliği açar. Özellik yalnızca `klauvie-hook`'un dev-dependency'sidir.
 - Release derlemesinde açılırsa `compile_error!` verir.
 - Normal derlemelerde, CI'da ve dağıtımda kapalıdır.
+
+## KL-015A · İlk kurulum komutları
+
+Üçü de yalnızca ana pencereye açıktır.
+
+| Komut | Girdi | Yanıt |
+| --- | --- | --- |
+| `onboarding` | Yok | `OnboardingView`: `status`, `step`, `skipped`, `newerAvailable` |
+| `change_onboarding` | `change`: `start`, `advance{from}`, `skipStep{from}`, `skipAll`, `complete`, `restart` | Yeni `OnboardingView` |
+| `environment` | Yok | `EnvironmentView`: program ve eklenti bulguları, bulunan yapılandırmalar ve hook durumları |
+
+- Bilinmeyen alan ve değerler reddedilir. Kayıtlı ilerlemeye uymayan eylem `onboardingMoved` hatası döndürür ve hiçbir şeyi değiştirmez.
+- Zamanı Rust belirler, arayüzden alınmaz.
+- `environment` yol, kullanıcı adı veya dosya içeriği döndürmez. Yapılandırma, `panel_trust` ile aynı kimliği taşır.
+- `panel_trust` yanıtındaki her yapılandırma artık hazır bir bağlantı durumu ve ayrı bir `liveVerified` alanı içerir ([ONBOARDING.md](ONBOARDING.md)).

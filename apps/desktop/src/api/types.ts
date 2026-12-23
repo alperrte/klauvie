@@ -309,6 +309,19 @@ export type ConnectionHealth =
   | 'unknown'
   | 'disconnected';
 
+/**
+ * The one status of a connection that every screen shows, decided in Rust
+ * (crates/klauvie-app/src/connection.rs). `undetermined` is never "not installed".
+ */
+export type ConnectionStatus =
+  | 'checking'
+  | 'undetermined'
+  | 'notInstalled'
+  | 'problem'
+  | 'waitingForActivity'
+  | 'approvalNeeded'
+  | 'connected';
+
 export interface TrustRecordView {
   provider: ProviderId;
   configurationId: string;
@@ -318,6 +331,8 @@ export interface TrustRecordView {
   approvedAt: Millis;
   contractVersion: number;
   validity: TrustValidity;
+  /** The same as the candidate's when the configuration was found. */
+  status: ConnectionStatus;
   selected: Capability[];
   active: Capability[];
   withdrawn: Capability[];
@@ -334,6 +349,9 @@ export interface TrustCandidateView {
   configurationId: string;
   scope: Scope;
   directory: string;
+  status: ConnectionStatus;
+  /** A real session delivered an event through exactly this hook in this run. */
+  liveVerified: boolean;
   health: ConnectionHealth;
   providerReviewMayBeRequired: boolean;
   /** The check reached Klauvie's local receiver and it answered authenticated. */
@@ -353,6 +371,8 @@ export interface TrustView {
   contractVersion: number;
   records: TrustRecordView[];
   candidates: TrustCandidateView[];
+  /** Providers with a configuration folder that is there but could not be used. */
+  unreadable: ProviderId[];
   loadFailed: boolean;
   /** Whether Klauvie asks the user's Claude account for its plan limits; off until turned on. */
   claudeLimits: boolean;
@@ -418,6 +438,66 @@ export type SetupProblem =
   | 'unsafeLocation'
   | 'fileAccess';
 
+export type OnboardingStep =
+  | 'welcome'
+  | 'preferences'
+  | 'providers'
+  | 'connections'
+  | 'providerApproval'
+  | 'verification'
+  | 'celebration';
+
+/**
+ * `interrupted`: left unfinished before Klauvie was last closed. `notRequired`: Klauvie was already
+ * in use before the first setup existed.
+ */
+export type OnboardingStatus =
+  'notStarted' | 'inProgress' | 'interrupted' | 'completed' | 'skipped' | 'notRequired';
+
+export interface OnboardingView {
+  status: OnboardingStatus;
+  step: OnboardingStep;
+  skipped: OnboardingStep[];
+  /** This Klauvie has a newer setup than the one the user finished or skipped. */
+  newerAvailable: boolean;
+}
+
+/** `from` is the step on screen, so a late or doubled click is refused in Rust. */
+export type OnboardingChange =
+  | { kind: 'start' }
+  | { kind: 'advance'; from: OnboardingStep }
+  | { kind: 'skipStep'; from: OnboardingStep }
+  | { kind: 'skipAll' }
+  | { kind: 'complete' }
+  | { kind: 'restart' };
+
+/** `undetermined` must never be shown as "not installed". */
+export type Presence = 'found' | 'notFound' | 'undetermined';
+
+export type BridgePresence = 'current' | 'outdated' | 'missing' | 'undetermined';
+
+export type HookPresence = 'absent' | 'installed' | 'broken' | 'unreadable';
+
+export interface FoundConfigurationView {
+  provider: ProviderId;
+  configurationId: string;
+  scope: Scope;
+  hooks: HookPresence;
+}
+
+/** What is installed. Says nothing about approval or a working connection. */
+export interface EnvironmentView {
+  claudeCode: Presence;
+  claudeCodeExtension: Presence;
+  codex: Presence;
+  codexExtension: Presence;
+  vsCode: Presence;
+  bridge: BridgePresence;
+  configurations: FoundConfigurationView[];
+  /** Providers with a configuration folder that could not be read. */
+  unreadable: ProviderId[];
+}
+
 export type AppError =
   | { kind: 'busy' }
   | { kind: 'timeout' }
@@ -431,6 +511,7 @@ export type AppError =
   | { kind: 'session'; reason: SessionProblem }
   | { kind: 'trust'; reason: TrustProblem }
   | { kind: 'setup'; reason: SetupProblem }
+  | { kind: 'onboardingMoved' }
   | { kind: 'storage' }
   | { kind: 'internal' };
 

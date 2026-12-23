@@ -67,3 +67,14 @@ Codex limitleri ve sohbet adları hook'larla gelmez. Klauvie bunları, kullanıc
 | `NeedsRepair` | Beklenen dosya içeriği, hook veya executable değişmiş ya da çakışıyor. |
 | `Unknown` | Zaman aşımı, iptal veya güvenilir sonuç alınamaması. |
 | `Disconnected` | Yapılandırma dosyası bulunamadı. |
+
+### Dosyadan okunan hook durumu (KL-015A)
+
+`HookState::read` yalnızca dosyayı okur, alıcıya sormaz ve hiçbir şeyi değiştirmez. Kontrol çalışmamışken "hook yok" ile "hook bozuk" böyle ayrılır.
+
+| Durum | Anlamı |
+| --- | --- |
+| `Absent` | Dosyada tek bir Klauvie hook'u yok. Başkalarının hook'ları bunu değiştirmez. |
+| `Installed` | Bütün hook'lar yerinde. Yalnızca süre sınırı eski olabilir. |
+| `Broken` | Bir kısmı eksik, eski, değişmiş veya çift; ya da ayar dosyası geçersiz. |
+| `Unreadable` | Dosya okunamadı. Hook hakkında bir şey söylenemez. |

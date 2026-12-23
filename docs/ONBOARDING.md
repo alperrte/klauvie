@@ -1,0 +1,102 @@
+# KL-015 · İlk kurulum
+
+> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. Ekranlar henüz yok; şu an hiçbir ekran bu komutları çağırmaz.
+
+Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden kurulabilmeli.
+
+## Onaylı akış
+
+| No | Adım (`step`) | Ne olur |
+| --- | --- | --- |
+| 1 | `welcome` | Vie karşılar, dil seçilir |
+| 2 | `preferences` | Takma ad, kişilik ve ses |
+| 3 | `providers` | Kurulu sağlayıcılar otomatik algılanır |
+| 4 | `connections` | Seçilen bağlantılar kurulur (mevcut iki adımlı hook planı ve onayı) |
+| 5 | `providerApproval` | Sağlayıcının kendi hook onayı, örneğin Codex'teki inceleme |
+| 6 | `verification` | İlk gerçek etkinlik beklenir, hemen ardından Klauvie'nin güven onayı alınır |
+| 7 | `celebration` | Vie kutlar, Dashboard'a geçilir |
+
+- Tam pencere, minimal ilerleme göstergesi, atlanabilir adımlar, kaldığı yerden devam.
+- Klauvie'nin onayı 5. değil 6. adımdadır, çünkü onay canlı bir teslim ister (`HealthCheck=Verified`, DEC-023). Bu kural değişmedi.
+- Entegrasyonlar ekranı ileride Ayarlar'ın içine taşınacak.
+
+## İlerleme
+
+Kurallar `klauvie-domain::onboarding` içindedir. Kayıt tek satırdır ([STORAGE.md, Migration 013](STORAGE.md)).
+
+| Durum | Anlamı |
+| --- | --- |
+| `notStarted` | Yeni kurulum, henüz açılmadı |
+| `inProgress` | Bu çalıştırmada sürüyor |
+| `interrupted` | Klauvie kapanmadan önce yarım kaldı |
+| `completed`, `skipped` | Bitirildi ya da tamamı atlandı |
+| `notRequired` | Klauvie, ilk kurulum özelliğinden önce de kullanılıyordu |
+
+- **İlk açılış tespiti:** veritabanı bu açılışta oluşturulduysa `notStarted`, daha eski bir sürümden yükseltildiyse `notRequired` yazılır. Mevcut kullanıcı kurulum ekranına zorlanmaz.
+- **`interrupted` saklanmaz.** Kayıtta "sürüyor" yazıyor ama bu çalıştırmada kimse devam etmediyse Rust böyle bildirir. `start` aynı adımdan devam ettirir.
+- **İlerlemeyi yalnızca `restart` sıfırlar.** Dil, takma ad, kişilik, ses, geçmiş, hook dosyaları ve güven kayıtları değişmez.
+- **Sıra Rust'ta denetlenir.** `advance` ve `skipStep`, ekrandaki adımı (`from`) taşır. Çift tıklama, geç gelen istek veya sırasız geçiş `onboardingMoved` döndürür ve hiçbir şeyi değiştirmez.
+- **Biten adım kanıt değildir.** Hook, onay ve bağlantı durumu her zaman kendi kaynağından okunur. Ekranda geri gitmek yalnızca görüntüdür, kayıtlı ilerlemeyi değiştirmez.
+- **Sürüm:** her kayıt akış sürümünü taşır (`ONBOARDING_FLOW`, şu an 1). Akış ileride değişirse bitirmiş, atlamış veya muaf kullanıcı yalnızca `newerAvailable` görür; kurulum kendiliğinden açılmaz.
+
+## Dört ayrı soru
+
+| Soru | Cevabı veren |
+| --- | --- |
+| Kurulu mu? | `environment`: program ve eklentiler |
+| Yapılandırılmış mı? | `environment.configurations[].hooks` |
+| Onaylı mı? | `panel_trust`: güven kaydı |
+| Gerçekten bağlı mı? | `panel_trust`: `liveVerified` |
+
+Biri diğerinin yerine geçmez. Bulunan bir program güvenilir sayılmaz ve bu bulguya dayanarak hiçbir program başlatılmaz.
+
+## Ortam algılama
+
+`klauvie-integrations::environment` yalnızca okur ve yalnızca Windows'taki bilinen yerlere bakar.
+
+| Aranan | Bakılan yerler |
+| --- | --- |
+| Claude Code | `~/.local/bin`, `%APPDATA%\npm`, `PATH` klasörleri |
+| Codex | `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`, `%APPDATA%\npm`, `PATH` klasörleri |
+| VS Code ve Insiders | `%LOCALAPPDATA%\Programs`, Program Files klasörleri, `PATH` üzerindeki `code.cmd` komutunun kurulumu |
+| Eklentiler ve Klauvie Bridge | `~/.vscode/extensions`, `~/.vscode-insiders/extensions`, `VSCODE_EXTENSIONS`, taşınabilir kurulumun `data\extensions` klasörü |
+| Klauvie hook'ları | Kullanıcı klasörleri, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` ve Klauvie'nin oturumlarını gördüğü projeler |
+
+- **Bulunamadı ile belirlenemedi ayrıdır.** `notFound` için bütün yerlerin okunabilmesi gerekir. Erişim reddi, bilinmeyen klasör veya ağdaki bir `PATH` girdisi sonucu `undetermined` yapar. Ekran bunu "Kurulmadı" diye gösteremez.
+- **Kaldırılmış uygulama:** `package.json` dosyası olmayan veya VS Code'un `.obsolete` listesindeki eklenti sayılmaz. Eklenti klasörü duruyor ama VS Code bulunamıyorsa sonuç `undetermined` olur.
+- **Birden fazla kurulum:** bir yerde bulunması yeter. Bridge için VS Code kurulumlarından biri bile eskiyse sonuç `outdated` olur.
+- **Hook:** `absent`, `installed`, `broken` ve `unreadable` ayrı cevaplardır ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
+
+**Güvenlik sınırları:** program başlatılmaz, ağ klasörlerine gidilmez, disk taranmaz. Kimlik dosyası, jeton ve sohbet okunmaz. Arayüze yol gönderilmez; yapılandırma yalnızca kimliğiyle anılır.
+
+**Çalışma biçimi:** arka plan işi ve yoklama yoktur, tarama yalnızca arayüz sorunca yapılır. Aynı anda gelen sorular tek taramayı bekler, sonraki 2 saniyede gelenler aynı sonucu alır. Süre sınırı aşılırsa `timeout` döner; süren tarama bitmeden ikincisi başlamaz.
+
+**Ölçüm (23 Aralık 2026, geliştirme derlemesi, sahibin bilgisayarı):** 3 × 20 taramada ilk tarama 14–19 ms, sonrakilerin ortancası 13–15 ms, en yavaşı 16 ms sürdü. Dosyalar sistem önbelleğindeydi; bilgisayar yeni açıldığında ölçülmedi. Açılışta tarama yapılmadığı için uygulamanın başlangıcı etkilenmez.
+
+**Bilinen sınırlar:** `--extensions-dir` ile açılan ikinci bir VS Code, Klauvie'nin ortamında görünmeyen başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki özel kurulum dizini bulunmaz. VS Code profilleri aynı eklenti klasörünü paylaşır, bu yüzden bir profilde kapalı olan eklenti de bulunmuş görünür. Aynı adlı başka bir program da "bulundu" sayılır.
+
+## Bağlantı durumu (Connection status)
+
+Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir kural yoktur. Girdiler: onay kaydı, hook dosyası, canlı kontrol.
+
+| Hook ve kontrol | Onay yok | Geçerli onay | Yenilenmesi gereken onay |
+| --- | --- | --- | --- |
+| Kontrol sürüyor | Kontrol ediliyor | Kontrol ediliyor | Kontrol ediliyor |
+| Okunamadı veya sonuç belirsiz | Durum belirlenemedi | Durum belirlenemedi | Durum belirlenemedi |
+| Hook yok | Kurulmadı | Bağlantı sorunu | Bağlantı sorunu |
+| Hook bozuk | Bağlantı sorunu | Bağlantı sorunu | Bağlantı sorunu |
+| Hook var, alıcı yanıt vermiyor | Bağlantı sorunu | Bağlantı sorunu | Bağlantı sorunu |
+| Hook var, henüz kontrol edilmedi | Durum belirlenemedi | Kontrol ediliyor | Onay bekliyor |
+| Hook var, alıcı yanıt veriyor | İlk etkinlik bekleniyor | Bağlı | Onay bekliyor |
+| Gerçek etkinlik görüldü | Onay bekliyor | Bağlı | Onay bekliyor |
+
+- Gerçek bir bağlantı sorunu, yenilenmesi gereken onaydan önce gelir: yeniden onaylamak sorunu çözmez.
+- "Bağlı" ile canlı doğrulama ayrıdır. Klauvie yeniden açılınca geçerli onay, sağlam hook ve yanıt veren alıcı "Bağlı" için yeter; `liveVerified` ise bu çalıştırmada gerçek bir olay gelene kadar `false` kalır.
+- "Kurulmadı" yalnızca hook'un olmadığı kesinse ve onay yoksa gösterilir.
+
+## Aşamalar
+
+| Aşama | Kapsam | Durum |
+| --- | --- | --- |
+| KL-015A | İlerleme kaydı, algılama, tek bağlantı durumu, IPC | Uygulandı |
+| Sonrakiler | Ekranlar, hook ve eklenti kurulumu, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |

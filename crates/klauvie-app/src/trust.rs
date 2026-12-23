@@ -11,18 +11,19 @@ use std::{
 
 use klauvie_domain::{ConfigurationId, Provider};
 use klauvie_integrations::{
-    CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth,
-    DiscoveryInput, HealthCheck, HealthReport, PanelCapability, PanelSurface, PanelTrustStatus,
-    PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, StatusLineState, UnixMillis, discover,
-    probe_receiver, production_allowed,
+    CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth, Discovery,
+    DiscoveryInput, HealthCheck, HealthReport, HookState, PanelCapability, PanelSurface,
+    PanelTrustStatus, PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, StatusLineState,
+    UnixMillis, discover, probe_receiver, production_allowed,
 };
 
 use crate::{
     AppError, InputField, TrustProblem,
+    connection::{self, Approval, HookEvidence},
     dto::{
-        CapabilityOptionView, CapabilityView, ConfigurationRef, ConnectionHealthView, Millis,
-        ProviderView, ScopeView, StatusLineView, SurfaceView, TrustCandidateView, TrustRecordView,
-        TrustValidityView, TrustView,
+        CapabilityOptionView, CapabilityView, ConfigurationRef, ConnectionHealthView,
+        ConnectionStatusView, Millis, ProviderView, ScopeView, StatusLineView, SurfaceView,
+        TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
     },
     folder::local_directory,
     mapping::provider_view,
@@ -169,9 +170,7 @@ pub fn forwarder() -> PathBuf {
 
 /// Provider configurations on this computer: the user's own and those of the given session
 /// workspaces. Workspace values are untrusted, so only local directories are looked into.
-pub fn discover_configurations<'a>(
-    workspaces: impl Iterator<Item = &'a str>,
-) -> Vec<Configuration> {
+pub fn discover_configurations<'a>(workspaces: impl Iterator<Item = &'a str>) -> Discovery {
     let mut projects: Vec<PathBuf> = Vec::new();
     for workspace in workspaces {
         if projects.len() >= MAX_PROJECTS {
@@ -191,10 +190,9 @@ pub fn discover_configurations<'a>(
         explicit: Vec::new(),
         projects,
     })
-    .configurations
 }
 
-fn env_dir(name: &str) -> Option<PathBuf> {
+pub fn env_dir(name: &str) -> Option<PathBuf> {
     std::env::var_os(name)
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
@@ -242,26 +240,31 @@ pub fn stored_id(id: &str) -> Result<ConfigurationId, AppError> {
 
 pub fn view(
     statuses: &[PanelTrustStatus],
-    discovered: &[Configuration],
+    discovered: &Discovery,
     checks: &mut TrustChecks,
     claude_limits: bool,
     load_failed: bool,
 ) -> Result<TrustView, AppError> {
-    let records = statuses
-        .iter()
-        .map(record_view)
-        .collect::<Result<Vec<_>, _>>()?;
     let forwarder = forwarder();
-    let candidates = discovered
+    let configurations = &discovered.configurations;
+    let mut hooks = HashMap::new();
+    let candidates = configurations
         .iter()
         .map(|config| {
             let id = config.wire_id();
             let report = checks.status(config);
+            let stored = statuses.iter().find(|status| {
+                status.provider == config.provider && status.configuration.as_str() == id
+            });
+            let hook = HookEvidence::of(report, || {
+                HookState::read(config, &forwarder, &config.overlapping(configurations))
+            });
+            hooks.insert((config.provider, id.clone()), hook);
             TrustCandidateView {
                 provider: provider_view(config.provider),
-                trusted: statuses.iter().any(|status| {
-                    status.provider == config.provider && status.configuration.as_str() == id
-                }),
+                trusted: stored.is_some(),
+                status: connection::status(Approval::of(stored), hook),
+                live_verified: hook == HookEvidence::Live,
                 configuration_id: id,
                 scope: scope_view(config.scope),
                 directory: shown_directory(&config.directory.display().to_string()),
@@ -278,10 +281,30 @@ pub fn view(
             }
         })
         .collect();
+    let records = statuses
+        .iter()
+        .map(|status| {
+            let found = hooks.get(&(status.provider, status.configuration.as_str().to_owned()));
+            let hook = found.copied().unwrap_or_else(|| {
+                if discovered.unreadable.contains(&status.provider) {
+                    HookEvidence::Unclear
+                } else {
+                    HookEvidence::Absent
+                }
+            });
+            record_view(status, connection::status(Approval::of(Some(status)), hook))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(TrustView {
         contract_version: CAPABILITY_CONTRACT_VERSION,
         records,
         candidates,
+        unreadable: discovered
+            .unreadable
+            .iter()
+            .copied()
+            .map(provider_view)
+            .collect(),
         claude_limits,
         load_failed,
     })
@@ -317,7 +340,10 @@ fn options(provider: Provider) -> Vec<CapabilityOptionView> {
         .collect()
 }
 
-fn record_view(status: &PanelTrustStatus) -> Result<TrustRecordView, AppError> {
+fn record_view(
+    status: &PanelTrustStatus,
+    connection: ConnectionStatusView,
+) -> Result<TrustRecordView, AppError> {
     let capabilities =
         |list: &[PanelCapability]| list.iter().copied().filter_map(capability_view).collect();
     Ok(TrustRecordView {
@@ -336,6 +362,7 @@ fn record_view(status: &PanelTrustStatus) -> Result<TrustRecordView, AppError> {
             PanelTrustValidity::NeedsReapproval => TrustValidityView::NeedsReapproval,
             PanelTrustValidity::Unreadable => TrustValidityView::Unreadable,
         },
+        status: connection,
         selected: capabilities(&status.selected),
         active: capabilities(&status.active),
         withdrawn: capabilities(&status.withdrawn_by_contract),
@@ -386,7 +413,7 @@ fn status_line_view(state: StatusLineState) -> StatusLineView {
     }
 }
 
-fn scope_view(scope: Scope) -> ScopeView {
+pub fn scope_view(scope: Scope) -> ScopeView {
     match scope {
         Scope::User => ScopeView::User,
         Scope::Project => ScopeView::Project,
@@ -590,6 +617,73 @@ mod tests {
         );
         assert_eq!(shown_directory(r"C:\work\.claude"), r"C:\work\.claude");
         assert_eq!(shown_directory("/home/dev/.claude"), "/home/dev/.claude");
+    }
+
+    /// Criterion: a missing hook or folder is a connection problem even when the approval has
+    /// also lapsed, and a folder that cannot be read is never called missing.
+    #[test]
+    fn a_record_reports_the_connection_before_the_approval() {
+        let shown = |validity, unreadable: &[Provider]| {
+            let discovered = Discovery {
+                configurations: Vec::new(),
+                unreadable: unreadable.iter().copied().collect(),
+            };
+            let view = view(
+                &[status(Some(Scope::User), "x", validity)],
+                &discovered,
+                &mut TrustChecks::default(),
+                false,
+                false,
+            )
+            .unwrap();
+            view.records[0].status
+        };
+        for validity in [
+            PanelTrustValidity::Valid,
+            PanelTrustValidity::NeedsReapproval,
+        ] {
+            assert_eq!(shown(validity, &[]), ConnectionStatusView::Problem);
+            assert_eq!(
+                shown(validity, &[Provider::Codex]),
+                ConnectionStatusView::Problem
+            );
+            assert_eq!(
+                shown(validity, &[Provider::Claude]),
+                ConnectionStatusView::Undetermined
+            );
+        }
+    }
+
+    #[test]
+    fn an_unchecked_configuration_is_judged_by_its_hook_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let config =
+            Configuration::from_directory(Provider::Claude, Scope::User, dir.path()).unwrap();
+        let discovered = Discovery {
+            configurations: vec![config.clone()],
+            unreadable: Default::default(),
+        };
+        let mut approval = status(Some(Scope::User), "x", PanelTrustValidity::NeedsReapproval);
+        approval.configuration = ConfigurationId::new(&config.wire_id()).unwrap();
+        let shown = |statuses: &[PanelTrustStatus]| {
+            let view = view(
+                statuses,
+                &discovered,
+                &mut TrustChecks::default(),
+                false,
+                false,
+            )
+            .unwrap();
+            assert!(!view.candidates[0].live_verified);
+            for record in &view.records {
+                assert_eq!(record.status, view.candidates[0].status);
+            }
+            view.candidates[0].status
+        };
+        assert_eq!(shown(&[]), ConnectionStatusView::NotInstalled);
+        assert_eq!(shown(&[approval]), ConnectionStatusView::Problem);
+        std::fs::write(config.hooks_path(), "{ not json").unwrap();
+        assert_eq!(shown(&[]), ConnectionStatusView::Problem);
     }
 
     #[test]

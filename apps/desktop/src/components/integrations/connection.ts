@@ -1,17 +1,14 @@
-// Connection state of one provider configuration for the Integrations screen (DESKTOP.md
-// "PanelTrust"). Trust (the user's stored approval) and health (the live check) stay two
-// separate inputs: "connected" needs both, and stored trust alone never reads as connected.
+// Groups provider configurations for the Integrations screen (DESKTOP.md "PanelTrust"). The
+// status itself comes from Rust; nothing here decides whether something is connected.
 import type {
   Capability,
+  ConnectionStatus,
   ProviderId,
   Scope,
   TrustCandidateView,
   TrustRecordView,
   TrustView,
 } from '../../api/types';
-
-export type ConnectionState =
-  'notConnected' | 'checking' | 'approvalNeeded' | 'connected' | 'problem' | 'reapproval';
 
 export interface Entry {
   provider: ProviderId;
@@ -22,11 +19,13 @@ export interface Entry {
   candidate: TrustCandidateView | null;
   /** The stored approval, if any; valid or not. */
   record: TrustRecordView | null;
-  state: ConnectionState;
+  state: ConnectionStatus;
 }
 
 export interface ProviderGroup {
   provider: ProviderId;
+  /** What the provider card shows: its main configuration, or why there is none. */
+  state: ConnectionStatus;
   /** The configuration the provider card speaks for; null when none was found. */
   main: Entry | null;
   /** Project-specific and further configurations, each with its own state. */
@@ -34,31 +33,6 @@ export interface ProviderGroup {
 }
 
 export const PROVIDERS: readonly ProviderId[] = ['claude', 'codex'];
-
-/** The live check passed: the hook is in place and Klauvie's receiver answered. */
-function healthy(candidate: TrustCandidateView): boolean {
-  return (
-    candidate.health === 'verified' ||
-    (candidate.health === 'configured' && candidate.receiverAuthenticated)
-  );
-}
-
-export function connectionState(
-  candidate: TrustCandidateView | null,
-  record: TrustRecordView | null,
-): ConnectionState {
-  if (record) {
-    // A moved folder, an unreadable record or a contract that withdrew every selected event
-    // monitors nothing until the user approves again.
-    if (record.validity !== 'valid' || record.active.length === 0) return 'reapproval';
-    if (!candidate) return 'problem';
-    if (candidate.health === 'notChecked' || candidate.health === 'checking') return 'checking';
-    return healthy(candidate) ? 'connected' : 'problem';
-  }
-  if (!candidate) return 'notConnected';
-  if (candidate.health === 'checking') return 'checking';
-  return candidate.health === 'verified' ? 'approvalNeeded' : 'notConnected';
-}
 
 /**
  * Events a connected approval could add: the contract allows them on the approved surface and
@@ -95,7 +69,7 @@ export function providerGroups(trust: TrustView): ProviderGroup[] {
       directory: candidate.directory,
       candidate,
       record: null,
-      state: 'notConnected',
+      state: candidate.status,
     });
   }
   for (const record of trust.records) {
@@ -110,16 +84,16 @@ export function providerGroups(trust: TrustView): ProviderGroup[] {
         directory: record.directory,
         candidate: null,
         record,
-        state: 'notConnected',
+        state: record.status,
       });
   }
-  for (const entry of entries.values())
-    entry.state = connectionState(entry.candidate, entry.record);
 
   return PROVIDERS.map((provider) => {
     const list = [...entries.values()]
       .filter((entry) => entry.provider === provider)
       .sort((a, b) => rank(a) - rank(b) || a.directory.localeCompare(b.directory));
-    return { provider, main: list[0] ?? null, others: list.slice(1) };
+    const main = list[0] ?? null;
+    const absent = trust.unreadable.includes(provider) ? 'undetermined' : 'notInstalled';
+    return { provider, state: main?.state ?? absent, main, others: list.slice(1) };
   });
 }

@@ -1,0 +1,19 @@
+{
+  "claudeCode": "found",
+  "claudeCodeExtension": "found",
+  "codex": "notFound",
+  "codexExtension": "undetermined",
+  "vsCode": "found",
+  "bridge": "outdated",
+  "configurations": [
+    {
+      "provider": "claude",
+      "configurationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "scope": "user",
+      "hooks": "installed"
+    }
+  ],
+  "unreadable": [
+    "codex"
+  ]
+}
