@@ -342,8 +342,8 @@ fn mark_read_and_dismiss_accept_only_receipts_from_the_latest_view() {
 
     assert!(block_on(service.mark_read(receipt)).unwrap().changed);
     assert!(!block_on(service.mark_read(receipt)).unwrap().changed);
-    let changed = revisions.recv_timeout(WAIT).unwrap();
-    assert!(changed > view.revision);
+    // Startup announces its own revision, which may still be queued: wait for the change's.
+    while revisions.recv_timeout(WAIT).unwrap() <= view.revision {}
 
     let after = dashboard(&service);
     assert!(after.revision > view.revision);
@@ -1618,7 +1618,8 @@ fn retention_reads_back_what_was_stored_and_refuses_an_unknown_value() {
     assert_eq!(block_on(service.retention()), Ok(Retention::Thirty));
     assert_eq!(block_on(service.set_retention(Retention::Seven)), Ok(()));
     assert_eq!(block_on(service.retention()), Ok(Retention::Seven));
-    drop(service);
+    // Dropping the service does not wait for its writer; the file must be closed first.
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
     let storage = Storage::open(&path).unwrap();
     assert_eq!(
         storage.retention_days().unwrap(),
