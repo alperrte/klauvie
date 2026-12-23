@@ -30,6 +30,8 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 | LV-7 | `StopFailure` ve gerçek limit dolması | Yalnızca örnek veriyle test edildi |
 | LV-8 | İçerik çıkarımı | Soru ve izin metinleri gerçek yüklerle tek tek karşılaştırılmadı |
 | LV-9 | Donanım ve süre | Düşük güçlü bilgisayar, farklı DPI'li çoklu monitör ve günler süren çalışma ölçülmedi |
+| LV-10 | Popup'taki "Bildirimi aç" | Gerçek uygulamada denenmedi, çünkü odağı ana pencereye alır ve bilgisayar kullanımdaydı. Playwright testi var |
+| LV-11 | Popup'ın erken kapanması | Bir kez, testler bilgisayarı tam yüklerken, popup 8 yerine yaklaşık 4,3 sn sonra kapandı. İki tekrarda olmadı, nedeni bulunmadı |
 
 ## 3. Oturum durumu
 
@@ -39,6 +41,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 - **OD-4. Migration 005 öncesi takılı satırlar.** Tur kimliği olmayan eski bekleme satırları kendiliğinden kapanmaz. Tahminle kapatılmaz; aday çözüm ayrı onay ister.
 - **OD-5. Geçmiş listeleri.** Çözülmüş bir soru, geçmişte hâlâ bekliyormuş gibi okunmamalı. Masa ve çekmece düzeltildi, diğer yüzeyler gözden geçirilmeli.
 - **OD-6. "Son bilinen" oturumların masadaki notlarında güncellik uyarısı eksik.**
+- **OD-7. Kapanan "Hazır" oturum geçmişten silinemez.** `SessionEnd` hazır durumunu korur, silme ise yalnızca bitmiş veya durumu bilinmeyen oturumları kabul eder. Böyle bir oturum gizlenebilir. Silme isteği hata vermeden "0 kayıt" döndürür. Kuralın değişip değişmeyeceği sahip kararıdır.
 
 ## 4. Kullanım limitleri
 
