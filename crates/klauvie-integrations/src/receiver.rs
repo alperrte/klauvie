@@ -474,12 +474,16 @@ impl PersistentEventReceiver {
             provider: Provider::Claude,
             session_id: status.session,
         };
-        let title = status.title.map(|title| (session, title));
-        if title.is_none() && usage.is_none() {
+        let titles: Vec<_> = status
+            .title
+            .map(|title| (session, title))
+            .into_iter()
+            .collect();
+        if titles.is_empty() && usage.is_none() {
             return Ok(Ack::Rejected);
         }
         self.coordinator
-            .submit_report(ProviderReport { title, usage })?;
+            .submit_report(ProviderReport { titles, usage })?;
         Ok(Ack::Queued)
     }
 

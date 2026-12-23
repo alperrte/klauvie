@@ -303,6 +303,7 @@ fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
             .collect(),
         number: session.label.ordinal,
         name: session.label.name.map(|name| name.to_string()),
+        title: session.label.title.map(|title| title.to_string()),
         project_key: project,
     })
 }

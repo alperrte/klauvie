@@ -48,6 +48,7 @@
           ],
           "number": 2,
           "name": "Ödeme akışı",
+          "title": null,
           "projectKey": "c:\\work\\demo-repo"
         }
       ],
@@ -80,6 +81,7 @@
           "agents": [],
           "number": 1,
           "name": null,
+          "title": "Fix the login",
           "projectKey": "c:\\work\\demo-repo"
         }
       ],
@@ -112,6 +114,7 @@
           "agents": [],
           "number": 1,
           "name": null,
+          "title": null,
           "projectKey": null
         }
       ],

@@ -233,6 +233,16 @@ test.describe('Regressions', () => {
     expect(await reason.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
   });
 
+  test('a long session name never cuts the project name', async ({ page }) => {
+    await open(page, { dashboard: richContent(), trust: trustView() }, { width: 800, height: 600 });
+    for (const name of ['klauvie', 'notlar-api']) {
+      const project = page
+        .getByRole('article', { name })
+        .getByRole('button', { name, exact: true });
+      expect(await project.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+    }
+  });
+
   test('a folder error shows a typed toast, not a crash', async ({ page }) => {
     const base = setup();
     base.failures = { open_workspace_folder: { kind: 'folder', reason: 'networkLocation' } };

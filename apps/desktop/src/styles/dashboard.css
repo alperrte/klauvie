@@ -477,8 +477,11 @@
   gap: 8px;
   min-width: 0;
 }
+/* The project comes first: a long session name takes only the room that is left. */
 .card-proj {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 65%;
   font-size: 15px;
   font-weight: 600;
 }
@@ -515,7 +518,7 @@
   font-style: italic;
 }
 .card-meta {
-  flex: 1 1 auto;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--text-secondary);

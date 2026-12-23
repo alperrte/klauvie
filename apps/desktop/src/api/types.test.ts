@@ -85,6 +85,7 @@ const SESSION = keys<SessionView>({
   agents: true,
   number: true,
   name: true,
+  title: true,
   projectKey: true,
 });
 const AGENT = keys<RunningAgentView>({ kind: true, name: true });

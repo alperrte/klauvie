@@ -15,7 +15,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_domain::{Provider, SessionKey, SessionName};
+use klauvie_domain::{Provider, SessionKey, SessionName, SessionTitle};
 use klauvie_integrations::{
     CodexReadError, CodexReading, Configuration, Launch, MaintenanceAction, MaintenanceResult,
     PanelCapability, PipelineError, RuntimeError, RuntimeHost, ShutdownOutcome,
@@ -29,6 +29,8 @@ use tokio::sync::{mpsc, oneshot, watch};
 
 mod codex;
 mod popups;
+mod schedule;
+mod titles;
 
 use crate::{
     AppError, InputField, TrustProblem,
@@ -122,6 +124,9 @@ pub struct ServiceConfig {
     /// Ask the installed Codex for its limits and titles. Off by default, so only the desktop
     /// application ever starts another program.
     pub read_codex: bool,
+    /// Ask an open VS Code window for the names of Claude conversations. Off by default, so
+    /// only the desktop application uses the folder shared with the extension.
+    pub read_claude_titles: bool,
 }
 
 impl Default for ServiceConfig {
@@ -131,6 +136,7 @@ impl Default for ServiceConfig {
             maintenance_timeout: Duration::from_secs(10),
             revision_debounce: Duration::from_millis(16),
             read_codex: false,
+            read_claude_titles: false,
         }
     }
 }
@@ -793,6 +799,8 @@ enum Event {
     PopupWake,
     CodexDue,
     CodexDone(Result<CodexReading, CodexReadError>),
+    ClaudeTitlesDue,
+    ClaudeTitlesDone(Vec<(SessionKey, SessionTitle)>),
 }
 
 struct Actor {
@@ -827,11 +835,14 @@ struct Actor {
     drawer: Option<Drawer>,
     /// Raw workspace values of the sessions in the most recent view and drawer. Untrusted.
     workspaces: HashMap<SessionKey, Option<String>>,
+    /// The sessions of the most recent view in the order they are shown.
+    in_view: Vec<SessionKey>,
     /// When each session's folder was last requested, for `FOLDER_INTERVAL`.
     folder_requests: HashMap<SessionKey, Instant>,
     checks: TrustChecks,
     setup: Setup,
     codex: codex::Codex,
+    claude_titles: titles::ClaudeTitles,
 }
 
 /// The session whose drawer was read last and the size of its two lists.
@@ -868,10 +879,12 @@ impl Actor {
             windows: initial_windows(),
             drawer: None,
             workspaces: HashMap::new(),
+            in_view: Vec::new(),
             folder_requests: HashMap::new(),
             checks: TrustChecks::default(),
             setup: Setup::default(),
             codex: codex::Codex::default(),
+            claude_titles: titles::ClaudeTitles::default(),
         }
     }
 
@@ -899,6 +912,7 @@ impl Actor {
             }
             let popup_at = self.popup_wake();
             let codex_at = self.codex.wake();
+            let titles_at = self.claude_titles.wake();
             let event = match backlog.pop_front() {
                 Some(envelope) => Event::Request(envelope),
                 None => {
@@ -909,6 +923,8 @@ impl Actor {
                         () = sleep_until(popup_at) => Event::PopupWake,
                         outcome = self.codex.finished() => Event::CodexDone(outcome),
                         () = sleep_until(codex_at) => Event::CodexDue,
+                        titles = self.claude_titles.finished() => Event::ClaudeTitlesDone(titles),
+                        () = sleep_until(titles_at) => Event::ClaudeTitlesDue,
                         changed = revision_changed(self.revisions.as_mut()) => {
                             Event::RevisionChanged(changed)
                         }
@@ -922,6 +938,7 @@ impl Actor {
                     flush_at = None;
                     self.emit_revision();
                     self.codex_observe();
+                    self.claude_titles_observe();
                     if interruptible(&mut stop, self.sync_popups()).await.is_none() {
                         break;
                     }
@@ -929,6 +946,8 @@ impl Actor {
                 Event::PopupWake => self.popup_tick(),
                 Event::CodexDue => self.codex_start(),
                 Event::CodexDone(outcome) => self.codex_done(outcome),
+                Event::ClaudeTitlesDue => self.claude_titles_start(),
+                Event::ClaudeTitlesDone(titles) => self.claude_titles_done(titles),
                 Event::RevisionChanged(true) => {
                     flush_at.get_or_insert_with(|| {
                         tokio::time::Instant::now() + self.config.revision_debounce
@@ -1092,6 +1111,7 @@ impl Actor {
                 let discovered = self.discovered();
                 self.verify_approved(&discovered);
                 self.codex_approval_changed(true);
+                self.claude_titles_observe();
             }
             Ok(Launch::FocusExistingInstance) => self.unavailable = AppError::AlreadyRunning,
             Err(_) => self.unavailable = AppError::RuntimeUnavailable,
@@ -1148,6 +1168,7 @@ impl Actor {
             .collect();
         let sections = &view.sections;
         let mut workspaces = HashMap::new();
+        let mut in_view = Vec::new();
         for section in [
             &sections.waiting,
             &sections.review,
@@ -1160,6 +1181,7 @@ impl Actor {
                     provider: session.provider,
                     session_id: session.session_id.clone(),
                 })?;
+                in_view.push(key.clone());
                 workspaces.insert(key, session.workspace.clone());
             }
         }
@@ -1172,6 +1194,7 @@ impl Actor {
                 .or_insert_with(|| workspace.clone());
         }
         self.workspaces = workspaces;
+        self.in_view = in_view;
         Ok(view)
     }
 

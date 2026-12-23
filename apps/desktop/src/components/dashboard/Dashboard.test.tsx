@@ -236,6 +236,21 @@ describe('Dashboard', () => {
     );
   });
 
+  it("shows the provider's title until the user gives a name, and offers it as the fallback", async () => {
+    const user = userEvent.setup();
+    const titled = { ...waiting, title: 'Fix the login' };
+    renderDashboard({
+      view: dashboard({ sections: { waiting: [titled] }, sessionCounts: counts([titled]) }),
+    });
+    expect(screen.getAllByText('Claude Code · Fix the login')[0]).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'klauvie için seçenekler' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Yeniden adlandır' }));
+    const input = screen.getByRole('textbox', { name: 'Ad' });
+    // The field holds the user's own name only; the title is what an empty field brings back.
+    expect(input).toHaveValue('');
+    expect(input).toHaveAttribute('placeholder', 'Fix the login');
+  });
+
   it('shows the session number, never a provider id, and renames from the menu', async () => {
     const user = userEvent.setup();
     renderDashboard();

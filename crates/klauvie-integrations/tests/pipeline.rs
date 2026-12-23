@@ -7,12 +7,12 @@ use klauvie_adapters::{configuration_from_argument, encode_observation, parse_ho
 use klauvie_core::{NotificationKind, NotificationPriority, RegistryLimits, SignalEvidence};
 use klauvie_domain::{
     Activity, ActivityCategory, AgentState, AttentionKind, EventIdentity, EventKind,
-    NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle, TurnId,
-    WorkspaceId,
+    NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle,
+    SessionTitle, TurnId, WorkspaceId,
 };
 use klauvie_integrations::{
     EventCoordinator, NORMAL_FLUSH, PanelCapability, PanelTrust, PersistentEventReceiver,
-    PipelineError, PipelineStatus, Submission,
+    PipelineError, PipelineStatus, ProviderReport, Submission,
 };
 use klauvie_ipc::{Ack, HEALTH_PROBE};
 use klauvie_storage::{NotificationView, Storage, StorageError};
@@ -966,4 +966,48 @@ fn a_status_report_reaches_storage_only_for_an_approved_claude_configuration() {
     assert_eq!(ack.unwrap().0, Ack::Queued);
     revision(9_300);
     assert!(receiver.coordinator().next_usage_notice().is_none());
+}
+
+#[test]
+fn every_title_of_one_reading_is_stored_and_unknown_sessions_are_skipped() {
+    let (_temp, path, pipeline) = fixture();
+    let key = |number: usize| SessionKey {
+        provider: Provider::Claude,
+        session_id: SessionId::new(&format!("s{number}")).unwrap(),
+    };
+    for number in 0..24 {
+        let input = event(
+            &format!("s{number}"),
+            EventKind::Stop,
+            Some(number as u64 + 1),
+        );
+        submit(&pipeline, input).unwrap();
+    }
+    let title = |number: usize| SessionTitle::new(&format!("Title {number}")).unwrap();
+    // The first one was never seen. It must not cost the others their title.
+    let titles = std::iter::once(99)
+        .chain(0..24)
+        .map(|number| (key(number), title(number)))
+        .collect();
+    pipeline
+        .submit_report(ProviderReport {
+            titles,
+            usage: None,
+        })
+        .unwrap();
+    let stored = |number| {
+        let storage = Storage::open(&path).unwrap();
+        let session = storage.last_known_session(&key(number)).unwrap();
+        session.and_then(|session| session.label.title)
+    };
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while stored(0).is_none() {
+        assert!(Instant::now() < deadline);
+        thread::sleep(Duration::from_millis(5));
+    }
+    // One transaction: once the first is there, all of them are.
+    for number in 0..24 {
+        assert_eq!(stored(number), Some(title(number)));
+    }
+    assert_eq!(stored(99), None);
 }

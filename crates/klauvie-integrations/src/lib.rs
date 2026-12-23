@@ -39,4 +39,7 @@ pub use runtime::{
     SilentPendingSummary, TrustRejection, UnixMillis,
 };
 pub use status_line::{StatusLineAction, StatusLinePlan, StatusLineState};
-pub use vscode_bridge::{Candidates, Editor, EditorWindow, ProvenWindow, ShowError, VsCodeBridge};
+pub use vscode_bridge::{
+    Candidates, ClaudeTitleRead, Editor, EditorWindow, MAX_CLAUDE_TITLES, ProvenWindow, ShowError,
+    VsCodeBridge,
+};

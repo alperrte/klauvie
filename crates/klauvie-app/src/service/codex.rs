@@ -1,35 +1,28 @@
-//! When Klauvie asks Codex for its plan limits and conversation titles. A reading starts a
-//! short process, so it follows Codex activity instead of a clock: while nobody uses Codex
-//! nothing runs, and while somebody does there are at least five minutes between two readings.
+//! Asking Codex for its plan limits and conversation titles. A reading starts a short process,
+//! so it follows Codex activity (see [`Schedule`]).
 
 use std::{
     path::PathBuf,
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_domain::{Provider, SessionKey, UsageReport};
+use klauvie_domain::{Provider, UsageReport};
 use klauvie_integrations::{
     CodexRead, CodexReadError, CodexReading, MAX_CODEX_TITLES, NoCodexLimits, PanelTrustStatus,
     PanelTrustValidity, ProviderReport, Scope, find_codex_program,
 };
 
-use super::Actor;
+use super::{
+    Actor,
+    schedule::Schedule,
+    titles::{Turns, submit_titles},
+};
 use crate::{dto::UsageGap, trust};
 
 /// Startup work and the first dashboard come before the first reading.
 const FIRST_DELAY: Duration = Duration::from_secs(15);
-/// Activity comes in bursts; the reading follows once the burst had time to count.
-const SETTLE: Duration = Duration::from_secs(20);
-const MIN_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// Pause after the first, second, … failure in a row.
-const BACKOFF: [Duration; 4] = [
-    Duration::from_secs(5 * 60),
-    Duration::from_secs(10 * 60),
-    Duration::from_secs(20 * 60),
-    Duration::from_secs(60 * 60),
-];
-/// Failures in a row that are tried again without a new reason.
-const RETRIES: usize = 3;
+/// Between two readings, however busy Codex is.
+const INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// The provider gets this long after a reset before it is asked about the new period.
 const RENEWAL_DELAY: Duration = Duration::from_secs(60);
 
@@ -44,50 +37,10 @@ pub(super) enum CodexProblem {
     Failed,
 }
 
-#[derive(Default)]
-struct Schedule {
-    due: Option<Instant>,
-    earliest: Option<Instant>,
-    failures: usize,
-    /// The newest Codex activity the last reading knows about.
-    covered: Option<SystemTime>,
-}
-
-impl Schedule {
-    /// Reads at `at`, or as soon as the interval allows. An earlier plan stays.
-    fn propose(&mut self, at: Instant) {
-        let at = self.earliest.map_or(at, |earliest| at.max(earliest));
-        self.due = Some(self.due.map_or(at, |due| due.min(at)));
-    }
-
-    fn observe(&mut self, newest: Option<SystemTime>, now: Instant) {
-        if newest > self.covered {
-            self.propose(now + SETTLE);
-        }
-    }
-
-    fn started(&mut self, newest: Option<SystemTime>) {
-        self.due = None;
-        self.covered = newest;
-    }
-
-    /// `renewal`: when a limit the user was warned about starts again.
-    fn succeeded(&mut self, renewal: Option<Duration>, now: Instant) {
-        self.failures = 0;
-        self.earliest = Some(now + MIN_INTERVAL);
-        if let Some(at) = renewal.and_then(|left| now.checked_add(left + RENEWAL_DELAY)) {
-            self.propose(at);
-        }
-    }
-
-    fn failed(&mut self, now: Instant) {
-        let pause = BACKOFF[self.failures.min(BACKOFF.len() - 1)];
-        self.failures += 1;
-        self.earliest = Some(now + pause);
-        if self.failures <= RETRIES {
-            self.propose(now);
-        }
-    }
+/// When the limits are read again although nobody uses Codex: `left` until a limit the user was
+/// warned about starts again.
+fn renewal_at(left: Option<Duration>, now: Instant) -> Option<Instant> {
+    now.checked_add(left? + RENEWAL_DELAY)
 }
 
 /// The nearest reset among the limits that have reached a level worth a notice.
@@ -115,11 +68,22 @@ fn approved_home(approvals: &[PanelTrustStatus]) -> Option<PathBuf> {
 }
 
 /// The reading in progress, the plan for the next one and why the last one brought no limits.
-#[derive(Default)]
 pub(super) struct Codex {
     schedule: Schedule,
+    turns: Turns,
     reading: Option<CodexRead>,
     problem: Option<CodexProblem>,
+}
+
+impl Default for Codex {
+    fn default() -> Self {
+        Self {
+            schedule: Schedule::new(INTERVAL),
+            turns: Turns::default(),
+            reading: None,
+            problem: None,
+        }
+    }
 }
 
 impl Codex {
@@ -143,7 +107,7 @@ impl Codex {
         if self.reading.is_some() {
             return None;
         }
-        self.schedule.due.map(tokio::time::Instant::from_std)
+        self.schedule.due().map(tokio::time::Instant::from_std)
     }
 
     /// Waits forever while there is no reading.
@@ -158,11 +122,6 @@ impl Codex {
 impl Actor {
     pub(super) fn codex_home(&self) -> Option<PathBuf> {
         approved_home(self.host.as_deref()?.panel_trust_status())
-    }
-
-    fn newest_codex_activity(&self) -> Option<SystemTime> {
-        let sessions = self.host.as_deref()?.recent_sessions(Provider::Codex, 1);
-        sessions.first().map(|(_, seen)| *seen)
     }
 
     /// After a launch and after every change of an approval.
@@ -189,13 +148,13 @@ impl Actor {
             && self.codex.reading.is_none()
             && self.codex.problem != Some(CodexProblem::NotApproved)
         {
-            let newest = self.newest_codex_activity();
+            let newest = self.newest_activity(Provider::Codex);
             self.codex.schedule.observe(newest, Instant::now());
         }
     }
 
     pub(super) fn codex_start(&mut self) {
-        let newest = self.newest_codex_activity();
+        let newest = self.newest_activity(Provider::Codex);
         self.codex.schedule.started(newest);
         let Some(home) = self.codex_home() else {
             self.codex.problem = Some(CodexProblem::NotApproved);
@@ -203,24 +162,11 @@ impl Actor {
         };
         let Some(program) = trust::user_home().and_then(|home| find_codex_program(&home)) else {
             self.codex.problem = Some(CodexProblem::NotInstalled);
-            self.codex.schedule.succeeded(None, Instant::now());
+            self.codex.schedule.succeeded(Instant::now());
             return;
         };
-        // Sessions that are only stored count when the user has them in view.
-        let mut sessions: Vec<SessionKey> = self
-            .host
-            .as_deref()
-            .map(|host| host.recent_sessions(Provider::Codex, MAX_CODEX_TITLES))
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(key, _)| key)
-            .collect();
-        for key in self.workspaces.keys() {
-            if key.provider == Provider::Codex && !sessions.contains(key) {
-                sessions.push(key.clone());
-            }
-        }
-        sessions.truncate(MAX_CODEX_TITLES);
+        let sessions = self.titled_sessions(Provider::Codex, MAX_CODEX_TITLES);
+        let sessions = self.codex.turns.next(sessions, MAX_CODEX_TITLES);
         match CodexRead::start(&program, &home, sessions) {
             Ok(reading) => self.codex.reading = Some(reading),
             Err(_) => self.codex_failed(),
@@ -235,29 +181,27 @@ impl Actor {
         let Some(host) = self.host.as_deref() else {
             return;
         };
-        for title in reading.titles {
-            // A title that finds no room is asked for again with the next reading.
-            let _ = host.submit_report(ProviderReport {
-                title: Some(title),
-                usage: None,
-            });
-        }
+        submit_titles(host, reading.titles);
         match reading.usage {
             Ok(usage) => {
                 let renewal = renewal(&usage, SystemTime::now());
                 let stored = host.submit_report(ProviderReport {
-                    title: None,
+                    titles: Vec::new(),
                     usage: Some(usage),
                 });
                 if stored.is_err() {
                     return self.codex_failed();
                 }
                 self.codex.problem = None;
-                self.codex.schedule.succeeded(renewal, Instant::now());
+                let now = Instant::now();
+                self.codex.schedule.succeeded(now);
+                if let Some(at) = renewal_at(renewal, now) {
+                    self.codex.schedule.propose(at);
+                }
             }
             Err(NoCodexLimits::NoPlan) => {
                 self.codex.problem = Some(CodexProblem::NoPlan);
-                self.codex.schedule.succeeded(None, Instant::now());
+                self.codex.schedule.succeeded(Instant::now());
             }
             Err(NoCodexLimits::Unavailable) => return self.codex_failed(),
         }
@@ -279,53 +223,6 @@ mod tests {
     use super::*;
 
     const HOUR: Duration = Duration::from_secs(3600);
-
-    #[test]
-    fn nothing_is_read_without_new_activity() {
-        let now = Instant::now();
-        let seen = SystemTime::now();
-        let mut schedule = Schedule::default();
-        schedule.observe(None, now);
-        assert_eq!(schedule.due, None);
-        schedule.observe(Some(seen), now);
-        assert_eq!(schedule.due, Some(now + SETTLE));
-        schedule.started(Some(seen));
-        schedule.succeeded(None, now);
-        // The same activity again, an hour later: idle Codex costs no process.
-        schedule.observe(Some(seen), now + HOUR);
-        assert_eq!(schedule.due, None);
-    }
-
-    #[test]
-    fn constant_activity_keeps_the_interval() {
-        let now = Instant::now();
-        let mut seen = SystemTime::now();
-        let mut schedule = Schedule::default();
-        schedule.started(Some(seen));
-        schedule.succeeded(None, now);
-        for second in 1..100 {
-            seen += Duration::from_secs(1);
-            schedule.observe(Some(seen), now + Duration::from_secs(second));
-        }
-        assert_eq!(schedule.due, Some(now + MIN_INTERVAL));
-    }
-
-    #[test]
-    fn failures_wait_longer_and_stop_by_themselves() {
-        let now = Instant::now();
-        let mut schedule = Schedule::default();
-        for pause in &BACKOFF[..RETRIES] {
-            schedule.started(None);
-            schedule.failed(now);
-            assert_eq!(schedule.due, Some(now + *pause));
-        }
-        schedule.started(None);
-        schedule.failed(now);
-        assert_eq!(schedule.due, None);
-        // New activity is a new reason, but not before the pause ends.
-        schedule.observe(Some(SystemTime::now()), now);
-        assert_eq!(schedule.due, Some(now + HOUR));
-    }
 
     #[test]
     fn a_limit_worth_a_notice_is_read_again_after_its_reset() {
@@ -356,12 +253,14 @@ mod tests {
         assert_eq!(renewal(&report(91.0), read_at), Some(48 * HOUR));
 
         let now = Instant::now();
-        let mut schedule = Schedule::default();
-        schedule.succeeded(Some(HOUR), now);
-        assert_eq!(schedule.due, Some(now + HOUR + RENEWAL_DELAY));
+        let mut schedule = Schedule::new(INTERVAL);
+        schedule.succeeded(now);
+        assert_eq!(renewal_at(None, now), None);
+        schedule.propose(renewal_at(Some(HOUR), now).unwrap());
+        assert_eq!(schedule.due(), Some(now + HOUR + RENEWAL_DELAY));
         // Activity before that still gets its own, earlier reading.
         schedule.observe(Some(SystemTime::now()), now);
-        assert_eq!(schedule.due, Some(now + MIN_INTERVAL));
+        assert_eq!(schedule.due(), Some(now + INTERVAL));
     }
 
     #[test]

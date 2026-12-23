@@ -54,6 +54,7 @@ fn question_session() -> SessionView {
         }],
         number: Some(2),
         name: Some("Ödeme akışı".into()),
+        title: None,
         project_key: Some(r"c:\work\demo-repo".into()),
     }
 }
@@ -142,6 +143,7 @@ fn sample() -> DashboardView {
                     agents: Vec::new(),
                     number: Some(1),
                     name: None,
+                    title: Some("Fix the login".into()),
                     project_key: Some(r"c:\work\demo-repo".into()),
                 }],
                 total: 1,
@@ -166,6 +168,7 @@ fn sample() -> DashboardView {
                     agents: Vec::new(),
                     number: Some(1),
                     name: None,
+                    title: None,
                     project_key: None,
                 }],
                 total: 260,

@@ -364,6 +364,107 @@ fn two_clicks_at_once_do_not_mix_their_answers() {
     });
 }
 
+fn claude(number: u32) -> SessionKey {
+    SessionKey {
+        provider: Provider::Claude,
+        session_id: SessionId::new(&id(number)).unwrap(),
+    }
+}
+
+fn names(titles: &[(SessionKey, SessionTitle)]) -> Vec<(&str, &str)> {
+    titles
+        .iter()
+        .map(|(key, title)| (key.session_id.as_str(), title.as_str()))
+        .collect()
+}
+
+#[test]
+fn titles_come_from_one_window_and_only_for_the_sessions_asked_about() {
+    let (_home, bridge) = bridge();
+    publish(&bridge, 1, &record(1, &[r"C:\work\one"]));
+    publish(&bridge, 2, &record(2, &[r"C:\work\two"]));
+    let windows = Windows::play(&bridge, |_, _, _| {
+        Some(json!({ "state": "titles", "titles": [
+            { "session": id(11), "title": "  Fix\nthe login " },
+            { "session": id(12), "title": "" },
+            { "session": id(13), "title": 7 },
+            { "session": id(99), "title": "Never asked about" },
+        ] }))
+    });
+    let codex = SessionKey {
+        provider: Provider::Codex,
+        session_id: SessionId::new(&id(14)).unwrap(),
+    };
+    let odd = SessionKey {
+        provider: Provider::Claude,
+        session_id: SessionId::new("..\\x").unwrap(),
+    };
+    let titles = bridge.claude_titles(&[claude(11), claude(12), claude(13), codex, odd]);
+    assert_eq!(names(&titles), [(id(11).as_str(), "Fix the login")]);
+
+    let taken = windows.taken();
+    assert_eq!(taken.len(), 1);
+    assert_eq!(taken[0].2["action"], "titles");
+    assert_eq!(taken[0].2["sessions"], json!([id(11), id(12), id(13)]));
+    assert_eq!(files(&bridge, REQUESTS) + files(&bridge, REPLIES), 0);
+}
+
+#[test]
+fn a_silent_window_is_passed_over_and_keeps_its_record() {
+    let (_home, bridge) = bridge();
+    for number in 1..=2 {
+        publish(&bridge, number, &record(number, &[]));
+    }
+    // Which one is asked first is up to the file system, so the first one asked stays silent.
+    let first = std::sync::Mutex::new(None);
+    let _windows = Windows::play(&bridge, move |number, _, content| {
+        let silent = *first.lock().unwrap().get_or_insert(number);
+        let titles: Vec<Value> = content["sessions"]
+            .as_array()?
+            .iter()
+            .map(|session| json!({ "session": session, "title": "Name" }))
+            .collect();
+        (number != silent).then(|| json!({ "state": "titles", "titles": titles }))
+    });
+    let sessions: Vec<SessionKey> = (10..50).map(claude).collect();
+    let titles = bridge.claude_titles(&sessions);
+    assert_eq!(titles.len(), MAX_CLAUDE_TITLES);
+    assert_eq!(files(&bridge, WINDOWS), 2);
+    assert_eq!(files(&bridge, REQUESTS), 0);
+}
+
+#[test]
+fn without_a_usable_window_there_are_no_titles() {
+    let (_home, bridge) = bridge();
+    assert!(bridge.claude_titles(&[claude(1)]).is_empty());
+    let mut codex_only = record(1, &[]);
+    codex_only["providers"] = json!(["codex"]);
+    publish(&bridge, 1, &codex_only);
+    let windows = Windows::play(&bridge, |_, _, _| refused("notFound"));
+    assert!(bridge.claude_titles(&[claude(1)]).is_empty());
+    assert!(windows.taken().is_empty());
+    // An answer of another kind is no answer to this question.
+    publish(&bridge, 2, &record(2, &[]));
+    let _windows = Windows::play(&bridge, |_, _, _| ready(true));
+    assert!(bridge.claude_titles(&[claude(1)]).is_empty());
+}
+
+#[tokio::test]
+async fn a_title_reading_can_be_waited_for_again() {
+    let (_home, bridge) = bridge();
+    publish(&bridge, 1, &record(1, &[]));
+    let _windows = Windows::play(&bridge, |_, _, _| {
+        Some(json!({ "state": "titles", "titles": [{ "session": id(5), "title": "Name" }] }))
+    });
+    let mut reading = ClaudeTitleRead::start(bridge, vec![claude(5)]).unwrap();
+    assert!(
+        tokio::time::timeout(Duration::ZERO, reading.finished())
+            .await
+            .is_err()
+    );
+    assert_eq!(names(&reading.finished().await), [(id(5).as_str(), "Name")]);
+}
+
 #[test]
 fn ids_have_the_agreed_form_and_never_repeat() {
     let ids: std::collections::HashSet<String> = (0..500).map(|_| new_id()).collect();

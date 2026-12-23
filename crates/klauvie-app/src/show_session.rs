@@ -82,7 +82,7 @@ pub fn prepare_session_bridge() {
     let _ = bridge();
 }
 
-fn bridge() -> io::Result<VsCodeBridge> {
+pub(crate) fn bridge() -> io::Result<VsCodeBridge> {
     let local = std::env::var_os("LOCALAPPDATA").ok_or(io::ErrorKind::NotFound)?;
     VsCodeBridge::open(&Path::new(&local).join("Klauvie").join("bridge"))
 }

@@ -157,11 +157,15 @@ export function refOf(session: SessionRef): SessionRef {
 }
 
 /**
- * The user's name for a session, else its stable number in the project ("Session 2"). Provider
- * ids never reach the normal interface (KL-014G.2 §8).
+ * The user's name for a session, else the title its provider shows, else its stable number in the
+ * project ("Session 2"). Provider ids never reach the normal interface (KL-014G.2 §8).
  */
-export function sessionName(i18n: I18n, session: Pick<SessionView, 'name' | 'number'>): string {
-  if (session.name !== null) return session.name;
+export function sessionName(
+  i18n: I18n,
+  session: Pick<SessionView, 'name' | 'title' | 'number'>,
+): string {
+  const name = session.name ?? session.title;
+  if (name !== null) return name;
   return session.number === null
     ? i18n.t('session.unnumbered')
     : i18n.t('session.number', { number: session.number });

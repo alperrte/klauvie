@@ -65,6 +65,8 @@ export interface SessionView {
   number: number | null;
   /** The user's own name for the session. Klauvie never fills it in. */
   name: string | null;
+  /** What the provider calls the session, shown when the user gave it no name. */
+  title: string | null;
   /** Groups the sessions of one folder; namesake folders elsewhere differ. Not shown. */
   projectKey: string | null;
 }

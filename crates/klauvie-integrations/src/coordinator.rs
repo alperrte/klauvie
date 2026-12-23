@@ -59,8 +59,9 @@ impl PipelineError {
 /// session state, and only the latest one matters.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderReport {
-    /// The provider's own title of a session. Ignored while that session is not stored.
-    pub title: Option<(SessionKey, SessionTitle)>,
+    /// The provider's own titles of sessions, stored together so that one reading takes one
+    /// place in the queue. Ignored for a session that is not stored.
+    pub titles: Vec<(SessionKey, SessionTitle)>,
     pub usage: Option<UsageReport>,
 }
 
@@ -293,7 +294,7 @@ impl EventCoordinator {
         self.shared.lock().notices.pop_front()
     }
 
-    /// Queues a report behind ready event work. A waiting report about the same session and
+    /// Queues a report behind ready event work. A waiting report about the same sessions and
     /// account is replaced, so frequent reports cannot pile up.
     pub fn submit_report(&self, report: ProviderReport) -> Result<(), PipelineError> {
         let mut state = self.shared.lock();

@@ -17,14 +17,21 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-use klauvie_domain::{Provider, SessionId, SessionKey};
+use klauvie_domain::{Provider, SessionId, SessionKey, SessionTitle};
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 
 const VERSION: u64 = 1;
 const MAX_FILE_BYTES: u64 = 16 * 1024;
 const MAX_WINDOWS: usize = 32;
 const MAX_FOLDERS: usize = 16;
 const MAX_CODEX_TABS: usize = 32;
+/// The most conversations one reading asks about.
+pub const MAX_CLAUDE_TITLES: usize = 24;
+/// Per message, so that even long names fit into one answer.
+const TITLES_PER_MESSAGE: usize = 8;
+/// Every window can answer, so a few silent ones are enough to give up.
+const MAX_TITLE_WINDOWS: usize = 3;
 const WINDOWS: &str = "windows";
 const REQUESTS: &str = "requests";
 const REPLIES: &str = "replies";
@@ -151,6 +158,82 @@ impl VsCodeBridge {
         })
     }
 
+    /// The names Claude Code shows for these conversations, from any open window. One without a
+    /// name is left out, and so is everything when no window answers. Opens nothing.
+    fn claude_titles(&self, sessions: &[SessionKey]) -> Vec<(SessionKey, SessionTitle)> {
+        let sessions: Vec<&SessionKey> = sessions
+            .iter()
+            .filter(|key| key.provider == Provider::Claude && is_id(key.session_id.as_str()))
+            .take(MAX_CLAUDE_TITLES)
+            .collect();
+        if sessions.is_empty() {
+            return Vec::new();
+        }
+        let mut windows = self
+            .windows()
+            .into_iter()
+            .filter(|window| window.claude)
+            .take(MAX_TITLE_WINDOWS);
+        let mut window = windows.next();
+        let mut titles = Vec::new();
+        for asked in sessions.chunks(TITLES_PER_MESSAGE) {
+            while let Some(current) = &window {
+                if let Some(found) = self.ask_titles(current, asked) {
+                    titles.extend(found);
+                    break;
+                }
+                window = windows.next();
+            }
+        }
+        titles
+    }
+
+    /// None when the window does not answer. Its record stays: a slow window is still one that
+    /// "Go to session" can use, and that question clears up what is left of an ended one.
+    fn ask_titles(
+        &self,
+        window: &EditorWindow,
+        asked: &[&SessionKey],
+    ) -> Option<Vec<(SessionKey, SessionTitle)>> {
+        let request = new_id();
+        let message = Message::ask(&request, &window.id);
+        let ids: Vec<&str> = asked.iter().map(|key| key.session_id.as_str()).collect();
+        let content = json!({
+            "action": "titles",
+            "sessions": ids,
+            "expires": expires(self.waits.lifetime)?,
+        });
+        self.send(&message, content).ok()?;
+        let deadline = Instant::now() + self.waits.ask;
+        let reply = loop {
+            if let Some(reply) = self.reply(&message) {
+                break reply;
+            }
+            if Instant::now() >= deadline {
+                self.withdraw(&message);
+                return None;
+            }
+            thread::sleep(self.waits.poll);
+        };
+        if reply["state"].as_str() != Some("titles") {
+            return None;
+        }
+        let answers = reply["titles"].as_array()?;
+        // Only what was asked for counts, whatever else the answer contains.
+        let title = |key: &SessionKey| {
+            let answer = answers
+                .iter()
+                .find(|answer| answer["session"].as_str() == Some(key.session_id.as_str()))?;
+            SessionTitle::new(answer["title"].as_str()?)
+        };
+        Some(
+            asked
+                .iter()
+                .filter_map(|key| Some(((*key).clone(), title(key)?)))
+                .collect(),
+        )
+    }
+
     fn windows(&self) -> Vec<EditorWindow> {
         let Ok(entries) = fs::read_dir(self.folder.join(WINDOWS)) else {
             return Vec::new();
@@ -187,7 +270,7 @@ impl VsCodeBridge {
     }
 
     /// The answer to a message, once there is one. It is removed with the reading.
-    fn answer(&self, message: &Message<'_>) -> Option<Answer> {
+    fn reply(&self, message: &Message<'_>) -> Option<Value> {
         let path = message.path(&self.folder, REPLIES);
         if !path.exists() {
             return None;
@@ -198,7 +281,11 @@ impl VsCodeBridge {
         let own = reply["version"].as_u64() == Some(VERSION)
             && reply["request"].as_str() == Some(message.request)
             && reply["window"].as_str() == Some(message.window);
-        if own { Answer::parse(&reply) } else { None }
+        own.then_some(reply)
+    }
+
+    fn answer(&self, message: &Message<'_>) -> Option<Answer> {
+        Answer::parse(&self.reply(message)?)
     }
 
     /// Takes a message back that nobody picked up, together with a late answer.
@@ -207,6 +294,39 @@ impl VsCodeBridge {
             // Usually already gone, which is the point.
             let _ = fs::remove_file(message.path(&self.folder, side));
         }
+    }
+}
+
+/// When a message sent now stops being valid, in Unix milliseconds.
+fn expires(lifetime: Duration) -> Option<u64> {
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .ok()?;
+    u64::try_from(now.saturating_add(lifetime).as_millis()).ok()
+}
+
+/// A reading of Claude Code's conversation names, on a thread of its own because it waits for
+/// a window. It changes nothing, so dropping it needs no clean-up beyond ignoring the outcome.
+pub struct ClaudeTitleRead {
+    outcome: oneshot::Receiver<Vec<(SessionKey, SessionTitle)>>,
+}
+
+impl ClaudeTitleRead {
+    /// Only the first [`MAX_CLAUDE_TITLES`] sessions are asked about.
+    pub fn start(bridge: VsCodeBridge, sessions: Vec<SessionKey>) -> io::Result<Self> {
+        let (send, outcome) = oneshot::channel();
+        thread::Builder::new()
+            .name("klauvie-claude-titles".into())
+            .spawn(move || {
+                // Nobody listening means the reading was dropped.
+                let _ = send.send(bridge.claude_titles(&sessions));
+            })?;
+        Ok(Self { outcome })
+    }
+
+    /// Cancel-safe: an unfinished wait loses nothing.
+    pub async fn finished(&mut self) -> Vec<(SessionKey, SessionTitle)> {
+        (&mut self.outcome).await.unwrap_or_default()
     }
 }
 
@@ -222,10 +342,6 @@ impl<'a> Candidates<'a> {
     pub fn ask(self) -> Result<ProvenWindow<'a>, ShowError> {
         let waits = self.bridge.waits;
         let request = new_id();
-        let expires = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_err(|_| ShowError::NoAnswer)?
-            .saturating_add(waits.lifetime);
         let content = json!({
             "action": "show",
             "provider": match self.session.provider {
@@ -233,7 +349,7 @@ impl<'a> Candidates<'a> {
                 Provider::Codex => "codex",
             },
             "session": self.session.session_id.as_str(),
-            "expires": u64::try_from(expires.as_millis()).map_err(|_| ShowError::NoAnswer)?,
+            "expires": expires(waits.lifetime).ok_or(ShowError::NoAnswer)?,
         });
         for window in &self.windows {
             let sent = self

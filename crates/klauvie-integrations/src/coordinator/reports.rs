@@ -1,6 +1,6 @@
 use std::{collections::VecDeque, time::Duration};
 
-use klauvie_domain::UsageReport;
+use klauvie_domain::{SessionKey, UsageReport};
 use klauvie_storage::{RaisedUsageNotice, Storage};
 
 use super::{PipelineError, ProviderReport, Shared, StorageHealth};
@@ -23,15 +23,16 @@ impl Reports {
     /// False when the queue is full.
     pub fn push(&mut self, report: ProviderReport) -> bool {
         let same = |other: &&mut ProviderReport| {
-            let session =
-                |report: &ProviderReport| report.title.as_ref().map(|(key, _)| key.clone());
             let account = |report: &ProviderReport| {
                 report
                     .usage
                     .as_ref()
                     .map(|usage| (usage.provider, usage.account.clone()))
             };
-            session(other) == session(&report) && account(other) == account(&report)
+            let sessions = |report: &ProviderReport| -> Vec<SessionKey> {
+                report.titles.iter().map(|(key, _)| key.clone()).collect()
+            };
+            sessions(other) == sessions(&report) && account(other) == account(&report)
         };
         if let Some(waiting) = self.waiting.iter_mut().find(same) {
             *waiting = report;
@@ -48,7 +49,7 @@ impl Reports {
     pub fn take(&mut self) -> Option<ProviderReport> {
         while let Some(mut report) = self.waiting.pop_front() {
             report.usage = report.usage.filter(|usage| !self.repeats(usage));
-            if report.title.is_some() || report.usage.is_some() {
+            if !report.titles.is_empty() || report.usage.is_some() {
                 return Some(report);
             }
         }
@@ -89,10 +90,10 @@ impl Reports {
 
 pub(super) fn store(shared: &Shared, storage: &mut Storage, report: ProviderReport) {
     let result = storage.transaction(|tx| {
-        let titled = match &report.title {
-            Some((session, title)) => tx.set_session_title(session, Some(title))?,
-            None => false,
-        };
+        let mut titled = false;
+        for (session, title) in &report.titles {
+            titled |= tx.set_session_title(session, Some(title))?;
+        }
         let raised = match &report.usage {
             Some(usage) => tx.record_usage(usage)?,
             None => None,

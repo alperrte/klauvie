@@ -15,8 +15,8 @@ export interface RenameDialogProps {
 }
 
 /**
- * The user's own name for a session. Empty text brings back the session number; provider
- * events never overwrite the name.
+ * The user's own name for a session. Empty text brings back the provider's title or the
+ * session number; provider events never overwrite the name.
  */
 export function RenameDialog({ session, onClose }: RenameDialogProps) {
   const i18n = useI18n();
@@ -28,7 +28,7 @@ export function RenameDialog({ session, onClose }: RenameDialogProps) {
   const [text, setText] = useState(session.name ?? '');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const fallback = sessionName(i18n, { name: null, number: session.number });
+  const fallback = sessionName(i18n, { ...session, name: null });
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

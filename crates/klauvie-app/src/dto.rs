@@ -295,6 +295,8 @@ pub struct SessionView {
     pub number: Option<u32>,
     /// The user's own name for the session. Klauvie never fills it in.
     pub name: Option<String>,
+    /// What the provider calls the session, shown when the user gave it no name.
+    pub title: Option<String>,
     /// Groups sessions of one folder; namesake folders elsewhere get their own key.
     pub project_key: Option<String>,
 }

@@ -165,11 +165,14 @@ describe('drawerTime', () => {
 });
 
 describe('sessionName', () => {
-  it("prefers the user's name, then the stable number, and never shows a provider id", () => {
+  it("prefers the user's name, then the provider's title, then the number, never an id", () => {
     const en = i18nFor('en');
     expect(sessionName(en, session({ number: 2 }))).toBe('Session 2');
     expect(sessionName(tr, session({ number: 2 }))).toBe('Oturum 2');
-    expect(sessionName(tr, session({ number: 2, name: 'Ödeme akışı' }))).toBe('Ödeme akışı');
+    expect(sessionName(tr, session({ number: 2, title: 'Fix login' }))).toBe('Fix login');
+    expect(sessionName(tr, session({ number: 2, title: 'Fix login', name: 'Ödeme akışı' }))).toBe(
+      'Ödeme akışı',
+    );
     expect(sessionName(en, session({ number: null }))).toBe('Session');
     expect(sessionName(tr, session({ number: 1200 }))).toBe('Oturum 1.200');
   });

@@ -47,6 +47,7 @@ pub fn run() -> tauri::Result<()> {
                 },
                 ServiceConfig {
                     read_codex: true,
+                    read_claude_titles: true,
                     ..ServiceConfig::default()
                 },
                 move |revision| {
