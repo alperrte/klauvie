@@ -69,6 +69,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 - **TB-2.** `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açık. `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalı.
 - **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. "Bağlantıyı kaldır" yalnızca izleme onayını siler, hook dosyalarına dokunmaz. Hook grupları bugün elle ya da yedekten geri alınır.
 - **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
+- **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Yüklemenin hangi adımının sayfayı tuttuğu incelenmedi.
 
 ## 8. Ürün kararları
 

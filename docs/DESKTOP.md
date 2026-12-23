@@ -489,6 +489,18 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
 - Gereksiz olan iki şey giderildi. Döngü çizimler arasında her ekran karesinde uyanıyordu, artık zamanlayıcıyla uyuyup tek rAF ister. Zaten duruş pozunda biten jestlerden sonra aynı poza yapılan 0,25 sn'lik geçiş (yaklaşık 8 kare) kaldırıldı.
 - Jest sıklığı bir tasarım kararıdır ve değiştirilmedi. Dengeli mod daha az çizer.
 
+**Popup, gerçek uygulamada (KL-014G.4, test oturumlarına gönderilen sentetik olaylarla)**
+
+| Davranış | Ölçüm |
+| --- | --- |
+| Kendiliğinden kapanma | P2 7,9 sn; P1, P2'nin yerini aldıktan 10,0 sn sonra |
+| Hover | 8 sn üzerinde tutulan P1 kapanmadı; imleç ayrılınca kalan 5,6 sn'yi kullandı |
+| Kapat düğmesi | Tıklamadan sonra solma, 0,8 sn'de pencere yok oldu; bildirim okunmamış kaldı |
+| Öncelik | Bekleyen P1, P2'yi en az süresi dolunca kapattı ve yerine geçti |
+| Yerleşim | İmlecin monitöründe, sağ alttan 16 px içeride (iki monitörde ölçüldü) |
+| Tıklama geçirgenliği | Vie yerleşince boş alana yapılan tıklama alttaki pencereye gider; panel ve Vie'nin köşesi tıklamayı almaya devam eder. Vie panele tutunup çekerken pencere tüm alanını korur |
+| Odak | Popup odağı almadı |
+
 ### Yayın engelleri
 
 - Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
