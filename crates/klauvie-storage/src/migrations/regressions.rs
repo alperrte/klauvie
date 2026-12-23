@@ -5,7 +5,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use klauvie_domain::{Provider, SessionId, SessionKey};
+use klauvie_domain::{OnboardingStatus, Provider, SessionId, SessionKey};
 use rusqlite::ErrorCode;
 
 use super::*;
@@ -842,4 +842,90 @@ fn asking_the_claude_account_stays_off_until_the_user_turns_it_on() {
     ] {
         assert!(store.connection.execute(invalid, []).is_err(), "{invalid}");
     }
+}
+
+#[test]
+fn v12_to_v13_upgrade_never_sends_an_existing_user_to_the_first_setup() {
+    // An empty database of an older version is an existing installation too.
+    let approval = format!(
+        "INSERT INTO panel_trust VALUES (1, '{}', 1, 1, 1, 5, 0, 'C:/Users/Şule Işık/.claude');",
+        "a".repeat(64)
+    );
+    for rows in [format!("{BASE}{approval}"), String::new()] {
+        let (_root, path, old) = fixture(12);
+        old.execute_batch(&rows).unwrap();
+        let tables = [
+            "sessions",
+            "session_events",
+            "notifications",
+            "panel_trust",
+            "session_labels",
+            "usage_accounts",
+        ];
+        let before = tables.map(|table| count(&old, table));
+        drop(old);
+        let store = Storage::open(path.parent().unwrap()).unwrap();
+        assert_eq!(
+            validate(&store.connection, MIGRATIONS).unwrap(),
+            SCHEMA_VERSION
+        );
+        let onboarding = store.onboarding().unwrap();
+        assert_eq!(onboarding.status, OnboardingStatus::NotRequired);
+        assert_eq!(
+            (onboarding.started_at, onboarding.finished_at),
+            (None, None)
+        );
+        assert_eq!(tables.map(|table| count(&store.connection, table)), before);
+        zero_foreign_key_errors(&store.connection);
+        let check: String = store
+            .connection
+            .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(check, "ok");
+    }
+}
+
+#[test]
+fn a_failed_v13_upgrade_leaves_version_12_as_it_was() {
+    let (_root, path, mut old) = fixture(12);
+    old.execute_batch(BASE).unwrap();
+    let mut broken = MIGRATIONS.to_vec();
+    let sql = format!("{V13}\nINVALID STATEMENT;");
+    broken[12].sql = Box::leak(sql.into_boxed_str());
+    assert!(matches!(
+        migrate(&mut old, &path, &broken),
+        Err(StorageError::Migration { version: 13, .. })
+    ));
+    assert_eq!(validate(&old, MIGRATIONS).unwrap(), 12);
+    assert_eq!(count(&old, "sessions"), 2);
+    assert!(old.prepare("SELECT 1 FROM onboarding").is_err());
+}
+
+/// The procedure in docs/STORAGE.md: with the app closed, the copy taken before the upgrade takes
+/// the place of the database, and the build that knows only version 12 opens it again.
+#[test]
+fn the_copy_taken_before_v13_can_be_put_back_for_the_older_version() {
+    let (_root, path, old) = fixture(12);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    drop(Storage::open(path.parent().unwrap()).unwrap());
+    let mut newer = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
+    assert!(matches!(
+        inspect_version(&mut newer, &MIGRATIONS[..12]),
+        Err(StorageError::UnsupportedSchema(13))
+    ));
+    drop(newer);
+
+    let copy = PathBuf::from(open_copy(&path).path().unwrap());
+    fs::rename(&path, path.with_extension("v13")).unwrap();
+    for suffix in ["-wal", "-shm"] {
+        let _ = fs::remove_file(privacy::sidecar(&path, suffix));
+    }
+    fs::copy(copy, &path).unwrap();
+    privacy::check_files(&path).unwrap();
+    let mut restored = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_WRITE).unwrap();
+    migrate(&mut restored, &path, &MIGRATIONS[..12]).unwrap();
+    assert_eq!(count(&restored, "sessions"), 2);
+    assert_eq!(count(&restored, "notifications"), 2);
 }

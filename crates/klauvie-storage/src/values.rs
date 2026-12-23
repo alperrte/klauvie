@@ -1,6 +1,6 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use klauvie_domain::{ActivityCategory, AgentKind, AttentionKind, Provider};
+use klauvie_domain::{ActivityCategory, AgentKind, AttentionKind, OnboardingStatus, Provider};
 use rusqlite::Row;
 
 use crate::{Result, StorageError};
@@ -60,6 +60,9 @@ codes!(agent_kind, decode_agent_kind, AgentKind {
 });
 codes!(category, decode_category, ActivityCategory {
     FileRead = 1, FileEdit = 2, CommandExecution = 3, Search = 4, ToolActivity = 5, Other = 6
+});
+codes!(onboarding_status, decode_onboarding_status, OnboardingStatus {
+    NotStarted = 0, InProgress = 1, Completed = 2, Skipped = 3, NotRequired = 4
 });
 
 pub(crate) fn required_id<T>(
