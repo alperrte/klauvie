@@ -123,6 +123,55 @@ test.describe('Desktop popup window', () => {
     await expectNoAxeViolations(page);
   });
 
+  test('every title is readable in full, in Turkish and English', async ({ page }) => {
+    // The title is the whole message of a popup: "ready to review" cut to "ready to re…" says
+    // nothing. Every kind, both providers, with the longest second and last line.
+    const reading = {
+      provider: 'claude',
+      account: 2,
+      periodMinutes: 10_080,
+      used: 9_000,
+      resetsAt: Date.now() + 77 * 3_600_000,
+    } as const;
+    const kinds: Pick<PopupView, 'kind' | 'limit'>[] = [
+      { kind: 'question', limit: null },
+      { kind: 'permission', limit: null },
+      { kind: 'otherAttention', limit: null },
+      { kind: 'readyToReview', limit: null },
+      { kind: 'limitWarning', limit: { ...reading, kind: 'limitWarning' } },
+      { kind: 'limitReached', limit: { ...reading, kind: 'limitReached' } },
+      { kind: 'limitRenewed', limit: { ...reading, kind: 'limitRenewed' } },
+    ];
+    await openPopup(page, null, { threeD: false });
+    let id = 100;
+    for (const language of ['tr', 'en']) {
+      await page.evaluate((l) => window.localStorage.setItem('klauvie.language', l), language);
+      await page.reload();
+      await expect.poll(() => commandsOf(page)).toContain('popup_current');
+      for (const { kind, limit } of kinds) {
+        id += 1;
+        await emitEvent(page, 'popup://update', {
+          ...question,
+          id: limit ? `limit-${id}` : String(id),
+          priority: limit ? 'p2' : 'p1',
+          kind,
+          limit,
+          project: limit ? null : 'a-very-long-project-name-for-the-overflow-check',
+          more: 12,
+        });
+        await expect(page.locator(`.pop[data-kind="${kind}"]`)).toBeVisible();
+        const title = page.locator('.pop-title > span').last();
+        const cut = await title.evaluate((el) => ({
+          text: el.textContent,
+          x: Math.max(0, el.scrollWidth - el.clientWidth),
+          y: Math.max(0, el.scrollHeight - el.clientHeight),
+        }));
+        expect(cut, `${language} ${kind}`).toEqual({ text: cut.text, x: 0, y: 0 });
+        await expectFits(page);
+      }
+    }
+  });
+
   test('a pushed update replaces the popup without a reload', async ({ page }) => {
     await openPopup(page, null);
     await expect(card(page)).toHaveCount(0);
