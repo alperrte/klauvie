@@ -19,6 +19,14 @@ export const tr: Record<MessageKey, Message> = {
   'common.cancel': 'Vazgeç',
   'count.sessions': { one: '{count} oturum', other: '{count} oturum' },
 
+  // ---- first setup
+  'onboarding.label': 'İlk kurulum',
+  'onboarding.progress': '{current}. adım, toplam {total}',
+  'onboarding.skipAll': 'Kurulumu atla',
+  'onboarding.skipStep': 'Şimdilik geç',
+  'onboarding.back': 'Geri',
+  'onboarding.failed': 'Bu adım kaydedilemedi. Yeniden dene.',
+
   // ---- language selector (header)
   'language.label': 'Dil',
   'language.system': 'Sistem',

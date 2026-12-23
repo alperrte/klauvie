@@ -20,6 +20,14 @@ export const en = {
   'common.cancel': 'Cancel',
   'count.sessions': { one: '{count} session', other: '{count} sessions' },
 
+  // ---- first setup
+  'onboarding.label': 'First setup',
+  'onboarding.progress': 'Step {current} of {total}',
+  'onboarding.skipAll': 'Skip setup',
+  'onboarding.skipStep': 'Skip for now',
+  'onboarding.back': 'Back',
+  'onboarding.failed': "This step couldn't be saved. Try again.",
+
   // ---- language selector (header)
   'language.label': 'Language',
   'language.system': 'System',

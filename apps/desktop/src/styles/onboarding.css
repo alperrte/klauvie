@@ -1,0 +1,90 @@
+/* KL-015B: the first setup. One Vie (.desk-vie on .desk-stage, dashboard.css) stands in every
+   step; each step's grid gives Vie a place and a floor to stand on. */
+.onb {
+  --onb-gutter: max(48px, calc((100vw - 1180px) / 2));
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100vh;
+  background: var(--background);
+}
+
+/* ---------- Top line ---------- */
+.onb-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  height: var(--header-height);
+  padding: 0 24px;
+}
+.onb-skip-all {
+  justify-self: end;
+}
+.onb-progress {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 20px;
+}
+.onb-dot {
+  box-sizing: border-box;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--text-secondary);
+  border-radius: 50%;
+}
+.onb-dot[data-done] {
+  border-color: var(--vie-body);
+  background: var(--vie-body);
+}
+.onb-paw {
+  color: var(--vie-body);
+}
+
+/* ---------- Scene ---------- */
+.onb-main {
+  overflow: hidden auto;
+  scroll-padding-bottom: 80px;
+}
+.onb-scene {
+  position: relative;
+  display: grid;
+  min-height: 100%;
+}
+.onb-scene .desk-vie {
+  grid-area: vie;
+  align-self: end;
+  justify-self: center;
+  margin: 0;
+  transform-origin: 50% 100%;
+}
+.onb-title {
+  margin: 0;
+  font-size: var(--font-size-display);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+.onb-title:focus {
+  outline: none;
+}
+
+/* ---------- Actions ---------- */
+.onb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.onb-back {
+  margin-left: -14px;
+}
+.onb-failed {
+  flex: 1;
+  margin: 0;
+  color: var(--status-error);
+  font-size: var(--font-size-sm);
+}
+.onb-next {
+  min-width: 128px;
+}

@@ -38,6 +38,7 @@
   --font-size-card-title: 16px;
   --font-size-section-title: 20px;
   --font-size-page-title: 24px;
+  --font-size-display: 40px;
 
   /* Spacing (§2.3) */
   --space-1: 4px;
@@ -93,6 +94,13 @@
  * Tailwind theme: only project tokens exist as utilities. The default palette is removed so
  * no off-system colour can slip in.
  */
+/* The narrow window (NARROW_QUERY in lib/useMediaQuery.ts). */
+@media (max-width: 899.98px) {
+  :root {
+    --font-size-display: 32px;
+  }
+}
+
 @theme inline {
   --color-*: initial;
   --color-background: var(--background);

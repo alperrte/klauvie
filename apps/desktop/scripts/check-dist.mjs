@@ -44,7 +44,8 @@ for (const path of all) {
 for (const path of all.filter((file) => TEXT.test(file))) {
   const name = relative(dist, path);
   const text = readFileSync(path, 'utf8');
-  if (/Gallery|fixtures/.test(text)) findings.push(`${name}: dev gallery or fixture code`);
+  if (/Gallery|OnboardingLab|fixtures/.test(text))
+    findings.push(`${name}: dev page or fixture code`);
   if (/localhost:\d+|127\.0\.0\.1/.test(text)) findings.push(`${name}: dev server address`);
   if (VOICE.test(text)) findings.push(`${name}: reference to a local-only voice recording`);
   for (const [url] of text.matchAll(/https?:\/\/[^\s"'`)<>]+/g)) {
