@@ -204,6 +204,88 @@
   cursor: pointer;
 }
 
+/* ---------- 2 · Preferences ---------- */
+/* Vie stands on the three personalities: a pick is shown right above it. */
+.onb-scene[data-step='preferences'] {
+  --desk-vie-h: clamp(180px, min(46vh, 26vw), 360px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  --onb-legend: 32px;
+  grid-template:
+    'name vie voice' minmax(0, 1fr)
+    'activity activity activity' auto
+    'floor floor floor' auto / minmax(0, 1fr) calc(var(--desk-vie-h) * 1.1) minmax(0, 1fr);
+  column-gap: 16px;
+}
+.onb-name,
+.onb-voice {
+  display: grid;
+  align-self: center;
+  gap: 28px;
+  min-width: 0;
+  padding: 16px 0 calc(var(--onb-legend) + 16px);
+}
+.onb-name {
+  grid-area: name;
+  margin-left: var(--onb-gutter);
+}
+/* The shared field border is too faint to show where the field is. */
+.onb-name .vset-input {
+  border-color: color-mix(in srgb, var(--text-secondary) 65%, var(--background));
+}
+.onb-voice {
+  grid-area: voice;
+  margin-right: var(--onb-gutter);
+}
+.onb-voice .paper-slip {
+  width: fit-content;
+  max-width: 100%;
+  transform: rotate(-2deg);
+}
+.onb-voice .paper-says {
+  font-size: var(--font-size-card-title);
+  overflow-wrap: anywhere;
+}
+.onb-voice .vset-switch-text > :first-child {
+  font-weight: 600;
+}
+.onb-activity {
+  grid-area: activity;
+  margin: 0 var(--onb-gutter) 24px;
+}
+.onb-activity .vset-group {
+  position: relative;
+}
+.onb-activity .vset-legend {
+  position: absolute;
+  bottom: 100%;
+  height: var(--onb-legend);
+  margin: 0;
+}
+.onb-activity .vset-modes {
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+}
+.onb-activity .vset-mode {
+  padding: 14px 16px;
+  border-color: transparent;
+  border-radius: calc(var(--radius-control) - 1px);
+  background: none;
+}
+.onb-activity .vset-mode:hover {
+  background: var(--hover);
+}
+.onb-activity .vset-mode:has(input:checked) {
+  border-color: var(--status-review);
+  background: color-mix(in srgb, var(--status-review) 12%, var(--background));
+}
+.onb-activity .vset-hint {
+  font-size: var(--font-size-sm);
+}
+.onb-footer {
+  padding-block: 12px;
+}
+
 @media (max-width: 899.98px) {
   .onb {
     --onb-gutter: 32px;

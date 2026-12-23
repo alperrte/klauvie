@@ -11,6 +11,7 @@ import {
   cleanNickname,
   setVieSettings,
   useVieSettings,
+  type VieActivity,
   type VieSettings,
 } from './settings';
 import { VieDemoList } from './VieDemoList';
@@ -84,11 +85,6 @@ export function VieFlagSwitch({ flag }: { flag: VieFlag }) {
 export function VieNicknameField() {
   const { t } = useI18n();
   const settings = useVieSettings();
-  const nicknameId = useId();
-  const nicknameHintId = useId();
-  // What the user is typing while the field has focus; the stored nickname is its cleaned form
-  // (empty falls back to the default), shown again once the field loses focus.
-  const [draft, setDraft] = useState<string | null>(null);
   const greeting = t('desk.greeting', { nickname: settings.nickname });
 
   return (
@@ -104,36 +100,51 @@ export function VieNicknameField() {
           </span>
         </figcaption>
       </figure>
-      <div className="vset-group">
-        <label htmlFor={nicknameId} className="vset-legend">
-          {t('vieSettings.nickname')}
-        </label>
-        <input
-          id={nicknameId}
-          className="vset-input"
-          type="text"
-          value={draft ?? settings.nickname}
-          maxLength={64}
-          autoComplete="off"
-          spellCheck={false}
-          aria-describedby={nicknameHintId}
-          onFocus={() => setDraft(settings.nickname)}
-          onBlur={() => setDraft(null)}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            setVieSettings({ nickname: cleanNickname(event.target.value) });
-          }}
-        />
-        <p id={nicknameHintId} className="vset-hint">
-          {t('vieSettings.nicknameHint')}
-        </p>
-      </div>
+      <VieNicknameInput />
     </>
   );
 }
 
-/** Calm, Balanced or Playful, as three small cards. */
-export function VieActivityField() {
+/** What Vie calls the user. */
+export function VieNicknameInput() {
+  const { t } = useI18n();
+  const { nickname } = useVieSettings();
+  const nicknameId = useId();
+  const nicknameHintId = useId();
+  // What the user is typing while the field has focus; the stored nickname is its cleaned form
+  // (empty falls back to the default), shown again once the field loses focus.
+  const [draft, setDraft] = useState<string | null>(null);
+
+  return (
+    <div className="vset-group">
+      <label htmlFor={nicknameId} className="vset-legend">
+        {t('vieSettings.nickname')}
+      </label>
+      <input
+        id={nicknameId}
+        className="vset-input"
+        type="text"
+        value={draft ?? nickname}
+        maxLength={64}
+        autoComplete="off"
+        spellCheck={false}
+        aria-describedby={nicknameHintId}
+        onFocus={() => setDraft(nickname)}
+        onBlur={() => setDraft(null)}
+        onChange={(event) => {
+          setDraft(event.target.value);
+          setVieSettings({ nickname: cleanNickname(event.target.value) });
+        }}
+      />
+      <p id={nicknameHintId} className="vset-hint">
+        {t('vieSettings.nicknameHint')}
+      </p>
+    </div>
+  );
+}
+
+/** Calm, Balanced or Playful, as three small cards. `onPick` lets a screen answer the choice. */
+export function VieActivityField({ onPick }: { onPick?: (activity: VieActivity) => void }) {
   const { t } = useI18n();
   const settings = useVieSettings();
   const name = useId();
@@ -148,7 +159,10 @@ export function VieActivityField() {
               name={name}
               value={activity}
               checked={settings.activity === activity}
-              onChange={() => setVieSettings({ activity })}
+              onChange={() => {
+                setVieSettings({ activity });
+                onPick?.(activity);
+              }}
             />
             <span className="vset-mode-name">{t(`vieSettings.activity.${activity}`)}</span>
             <span className="vset-hint">{t(`vieSettings.activity.${activity}Hint`)}</span>

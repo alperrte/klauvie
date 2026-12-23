@@ -25,6 +25,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.skipAll': 'Kurulumu atla',
   'onboarding.skipStep': 'Şimdilik geç',
   'onboarding.back': 'Geri',
+  'onboarding.next': 'Devam et',
   'onboarding.failed': 'Bu adım kaydedilemedi. Yeniden dene.',
   'onboarding.welcome.title': 'Merhaba, ben Vie.',
   'onboarding.welcome.body':
@@ -32,6 +33,8 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.welcome.start': 'Başlayalım',
   'onboarding.welcome.trust': 'Hesap gerekmez. Veriler bu bilgisayarda kalır.',
   'onboarding.welcome.slogan': 'Your little coding buddy.',
+  'onboarding.preferences.title': 'Birbirimizi tanıyalım',
+  'onboarding.preferences.greeting': 'Memnun oldum, {nickname}!',
 
   // ---- language selector (header)
   'language.label': 'Dil',

@@ -26,6 +26,7 @@ export const en = {
   'onboarding.skipAll': 'Skip setup',
   'onboarding.skipStep': 'Skip for now',
   'onboarding.back': 'Back',
+  'onboarding.next': 'Continue',
   'onboarding.failed': "This step couldn't be saved. Try again.",
   'onboarding.welcome.title': "Hi, I'm Vie.",
   'onboarding.welcome.body':
@@ -34,6 +35,8 @@ export const en = {
   'onboarding.welcome.trust': 'No account needed. Your data stays on this computer.',
   // The brand's official slogan: English in every language (BRAND_IDENTITY §1).
   'onboarding.welcome.slogan': 'Your little coding buddy.',
+  'onboarding.preferences.title': "Let's get to know each other",
+  'onboarding.preferences.greeting': 'Nice to meet you, {nickname}!',
 
   // ---- language selector (header)
   'language.label': 'Language',

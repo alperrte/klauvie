@@ -71,16 +71,17 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 - **TB-2.** `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açık. `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalı.
 - **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. "Bağlantıyı kaldır" yalnızca izleme onayını siler, hook dosyalarına dokunmaz. Hook grupları bugün elle ya da yedekten geri alınır.
 - **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
-- **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Yüklemenin hangi adımının sayfayı tuttuğu incelenmedi.
+- **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Dashboard'da aynı bekleme ölçüldü: süreyi, shader'ların ilk çizim sırasında derlenmesi alıyor. Dashboard ve ilk kurulum artık `VieRenderer`'ın `compileFirst` seçeneğiyle derlemeyi sayfayı tutmadan bekler (tarayıcıda, boş profille en uzun duraklama 1,13–1,24 sn'den 0,29–0,33 sn'ye indi). Popup bu seçeneği henüz kullanmıyor; orada ayrıca denenmeli.
 - **TB-6.** Playwright testleri yavaş bir CI makinesinde zaman aşımına uğrayabilir. PR #18'de 79 testten 2'si düştü (`language.spec.ts` dil değişimi, 20 sn test sınırı; `popup.spec.ts` pencereye sığma, 5 sn bekleme sınırı). O çalışmada ortanca test süresi 5,8 sn'ydi; karşılaştırılan diğer üç çalışmada 2,9–3,3 sn. Aynı commit yeniden çalıştırılınca 79 testin tamamı geçti. Testlerin CI'da neden bu sınırlara yaklaştığı incelenmedi; sınırlar değiştirilmedi.
 
 ## 8. İlk kurulum (KL-015)
 
 Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 
-- **IK-1. Ekranlar yok.** İlerleme kaydı, algılama ve komutlar hazır; hiçbir ekran henüz kullanmıyor. Sonraki aşamalar ayrı plan ister.
+- **IK-1. Ekranlar tamamlanmadı.** 1. ve 2. ekran hazır, yalnızca geliştirme sunucusunda açılır. 3–7. ekranlar ve ilk açılışta gösterme KL-015B'nin sonraki bölümlerindedir.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
+- **IK-4. Alan kenarlığı soluk.** Ortak `--border` rengi zeminle 1,57:1 karşıtlık verir; metin alanları için hedef 3:1. İlk kurulumdaki takma ad alanı düzeltildi (3,87:1), Ayarlar'daki aynı alan ve diğer metin alanları düzeltilmedi.
 
 ## 9. Ürün kararları
 
