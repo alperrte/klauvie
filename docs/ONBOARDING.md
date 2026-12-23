@@ -18,7 +18,8 @@ Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden
 
 - Tam pencere, minimal ilerleme göstergesi, atlanabilir adımlar, kaldığı yerden devam.
 - Klauvie'nin onayı 5. değil 6. adımdadır, çünkü onay canlı bir teslim ister (`HealthCheck=Verified`, DEC-023). Bu kural değişmedi.
-- 3. ekrandaki araç seçimi yalnızca bir ekran tercihidir ve arayüzün yerel kaydında durur. Hiçbir aracı bağlamaz veya onaylamaz.
+- 3. ekrandaki araç seçimi yalnızca bir ekran tercihidir ve arayüzün yerel kaydında durur. Hiçbir aracı bağlamaz veya onaylamaz. Adım geçilse bile işaretli araçlar saklanır; 4. ve 5. ekran yalnızca bu kayda bakar. Hiçbir araç işaretli değilse ikisi de "Henüz bir araç seçmedin" der.
+- 5. ekran, Codex hook'una görünen adına bakarak güvenilmesini önermez. Ölçüt komuttur: yalnızca Klauvie klasöründeki `klauvie-hook.exe` çalışmalıdır.
 - 4. ve 5. ekranda eksik bir şey varken yalnızca "Şimdilik geç" sunulur, adım `skipped` olarak kaydedilir. "Devam et" ancak seçilen her şey yerindeyse çıkar.
 - Entegrasyonlar ekranı ileride Ayarlar'ın içine taşınacak.
 
