@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { PopupView } from '../src/api/types';
 import { centerHistory, populated, trustView } from './fixtures';
-import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
 import { callsOf, commandsOf, emitEvent, installBackend, type MockSetup } from './tauri-mock';
 
 // KL-014G: the popup window is 556x152 logical pixels (src-tauri/src/popup.rs WIDTH/HEIGHT): the
@@ -290,10 +290,7 @@ test.describe('Opening a popup in the main window', () => {
     await expect(drawer(page)).toBeVisible();
     await expect(page.getByRole('complementary')).toHaveCount(1);
 
-    await page
-      .getByRole('navigation', { name: 'Ana gezinme' })
-      .getByRole('button', { name: 'Entegrasyonlar' })
-      .click();
+    await openIntegrations(page);
     await expect(page.getByRole('complementary')).toHaveCount(0);
     await emitEvent(page, 'popup://open', '11');
     await expect(drawer(page)).toBeVisible();

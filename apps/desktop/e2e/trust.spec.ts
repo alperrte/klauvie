@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { environmentView, trustView } from './fixtures';
-import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
 import { callsOf, type MockSetup } from './tauri-mock';
 import { dashboard } from '../src/test/factories';
 
@@ -14,7 +14,7 @@ const setup = (): MockSetup => ({
 test.describe('PanelTrust', () => {
   test('approval needs a verified check and a deliberate choice', async ({ page }) => {
     await open(page, setup());
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     const claude = page.getByRole('article', { name: 'Claude Code' });
     await expect(claude.getByText('Durum belirlenemedi')).toBeVisible();
     await expect(page.getByRole('article', { name: 'Codex' })).toBeVisible();
@@ -40,7 +40,7 @@ test.describe('PanelTrust', () => {
 
   test('approve sends ids, surface and chosen events only', async ({ page }) => {
     await open(page, setup());
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
     await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
@@ -88,7 +88,7 @@ test.describe('PanelTrust', () => {
       },
     ];
     await open(page, base, { width: 800, height: 600 });
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     await expect(page.getByText(/^İzlemediğin olaylar: Alt ajanların/)).toBeVisible();
     await page.getByRole('button', { name: 'İzinleri değiştir…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
@@ -110,7 +110,7 @@ test.describe('PanelTrust', () => {
     page,
   }) => {
     await open(page, setup());
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
     await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
@@ -141,7 +141,7 @@ test.describe('PanelTrust', () => {
     base.trust.candidates[0]!.health = 'needsRepair';
     base.trust.candidates[0]!.status = 'problem';
     await open(page, base);
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     await page.getByRole('button', { name: 'Onar…' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Hook ayarlarını güncelle' });
     await dialog.getByRole('button', { name: 'Teknik ayrıntı' }).click();
@@ -159,7 +159,7 @@ test.describe('PanelTrust', () => {
     const base = setup();
     base.failures = { approve_panel_trust: { kind: 'trust', reason: 'healthNotVerified' } };
     await open(page, base);
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     await page.getByRole('button', { name: 'Bağlantıyı kontrol et' }).click();
     await page.getByRole('button', { name: 'Bağlan…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
@@ -174,7 +174,7 @@ test.describe('PanelTrust', () => {
 
   test('says what is installed and adds Klauvie Bridge after a question', async ({ page }) => {
     await open(page, setup(), { width: 800, height: 600 });
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     const bridge = page.getByRole('region', { name: 'Klauvie Bridge' });
     await expect(bridge).toBeVisible();
     await noHorizontalOverflow(page);
@@ -199,7 +199,7 @@ test.describe('PanelTrust', () => {
       newerAvailable: false,
     };
     await open(page, base);
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    await openIntegrations(page);
     const before = (await callsOf(page)).length;
     await page.getByRole('button', { name: 'Kurulumu yeniden başlat' }).click();
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible();

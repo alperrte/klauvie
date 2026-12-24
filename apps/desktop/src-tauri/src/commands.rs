@@ -4,8 +4,8 @@
 use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener,
     dto::{
-        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, EditorView,
-        EnvironmentView, ForgetTarget, HealthView, MutationOutcome, NotificationChange,
+        AppInfoView, CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView,
+        EditorView, EnvironmentView, ForgetTarget, HealthView, MutationOutcome, NotificationChange,
         NotificationList, OnboardingChange, OnboardingView, PopupId, PopupView, ProviderFilter,
         Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
         SetupPlanView, TrustApproval, TrustView, UsageView,
@@ -16,6 +16,10 @@ use tauri::{AppHandle, Emitter, Manager, State, Wry};
 use crate::popup::{self, POPUP_OPEN_EVENT};
 use crate::tray::{TrayItems, TrayLanguage};
 use crate::window;
+
+// The legal texts are compiled in, so nothing is read from disk.
+const LICENSE: &str = include_str!("../../../../LICENSE");
+const THIRD_PARTY_NOTICES: &str = include_str!("../../../../THIRD_PARTY_NOTICES.txt");
 
 /// The platform's folder opener, kept in Tauri state.
 pub struct Opener(pub Box<dyn FolderOpener>);
@@ -157,6 +161,22 @@ pub async fn change_onboarding(
 #[tauri::command]
 pub async fn environment(service: Service<'_>) -> Result<EnvironmentView, AppError> {
     service.environment().await
+}
+
+/// The version and the licence of this copy, for Settings.
+#[tauri::command]
+pub fn app_info(app: AppHandle<Wry>) -> AppInfoView {
+    AppInfoView {
+        version: app.package_info().version.to_string(),
+        license: LICENSE.to_owned(),
+    }
+}
+
+/// The licences of the packages in Klauvie. Apart from [`app_info`]: hundreds of kilobytes that
+/// are only wanted when the user opens them.
+#[tauri::command]
+pub fn third_party_notices() -> &'static str {
+    THIRD_PARTY_NOTICES
 }
 
 /// A window of the notification history with filters. The UI sends a project name, never a path.

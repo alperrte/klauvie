@@ -8,8 +8,8 @@ import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
 import type { DrawerFocus, OpenSession } from './components/dashboard/types';
 import { History } from './components/history/History';
-import { Integrations } from './components/integrations/Integrations';
 import { Settings } from './components/settings/Settings';
+import type { SettingsSection } from './components/settings/sections';
 import { Onboarding } from './components/onboarding/Onboarding';
 import { Notifications, type FocusRequest } from './components/notifications/Notifications';
 import { useTrust } from './components/integrations/useTrust';
@@ -50,7 +50,6 @@ const CENTER_WIDTH_KEY = 'klauvie.centerWidth';
 const NAV_TITLE = {
   sessions: 'nav.sessions',
   history: 'nav.history',
-  integrations: 'nav.integrations',
   settings: 'nav.settings',
 } as const satisfies Record<ShellView, MessageKey>;
 
@@ -150,6 +149,7 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
   const [screen, setScreen] = useState<ShellView>('sessions');
   // Settings has a back button; it returns to the screen it was opened from.
   const [previous, setPrevious] = useState<ShellView>('sessions');
+  const [section, setSection] = useState<SettingsSection>('general');
   const [selection, setSelection] = useState<Selection | null>(null);
   // The pending count the user acknowledged; a different count asks again.
   const [acknowledgedCount, setAcknowledgedCount] = useState<number | null>(null);
@@ -257,17 +257,25 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
     }
   };
 
-  const navigate = (next: ShellView) => {
-    if (next === 'settings' && screen !== 'settings') setPrevious(screen);
-    setScreen(next);
+  const openSettings = (next: SettingsSection = 'general') => {
+    if (screen !== 'settings') setPrevious(screen);
+    setScreen('settings');
+    setSection(next);
     setFocusRequest(null);
     // The side panels belong to the Sessions and History screens.
-    if (next === 'integrations' || next === 'settings') {
-      setSelection(null);
-      setHistoryOpen(false);
-    }
+    setSelection(null);
+    setHistoryOpen(false);
     setVieOpen(false);
     if (next === 'integrations') void trust.reload();
+  };
+  const navigate = (next: ShellView) => {
+    if (next === 'settings') {
+      openSettings();
+      return;
+    }
+    setScreen(next);
+    setFocusRequest(null);
+    setVieOpen(false);
   };
   const tryAnimations = () => {
     setScreen('sessions');
@@ -276,15 +284,23 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
     setVieOpen(true);
   };
   // A screen that has its own content, whatever the runtime is doing.
-  const standalone = screen === 'integrations' || screen === 'settings';
+  const standalone = screen === 'settings';
 
   const strip: StripItem[] = view ? stripItems(t, view, pendingAcknowledged) : [];
   if (error) strip.unshift(view ? staleView(t) : loadFailed(t));
 
   const content = () => {
-    if (screen === 'integrations')
-      return <Integrations state={trust} onRestartSetup={onRestartSetup} />;
-    if (screen === 'settings') return <Settings onTryAnimations={tryAnimations} />;
+    if (screen === 'settings') {
+      return (
+        <Settings
+          section={section}
+          onSection={openSettings}
+          trust={trust}
+          onRestartSetup={onRestartSetup}
+          onTryAnimations={tryAnimations}
+        />
+      );
+    }
     if (view && isStartupFailure(view)) {
       return (
         <StartupFailed
@@ -316,7 +332,7 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
         onOpen={open}
         onShowMore={(sections) => void showMoreOf(sections)}
         onClearFilter={() => void selectProvider('all')}
-        onIntegrations={() => navigate('integrations')}
+        onIntegrations={() => openSettings('integrations')}
         onHistory={() => navigate('history')}
       />
     );
@@ -409,7 +425,7 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
                     busy={retrying}
                     onAction={(action) => {
                       if (action === 'retry') void retry();
-                      else if (action === 'integrations') navigate('integrations');
+                      else if (action === 'integrations') openSettings('integrations');
                       else void acknowledge();
                     }}
                   />

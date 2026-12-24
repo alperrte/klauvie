@@ -1,6 +1,12 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { expectNoAxeViolations, noHorizontalOverflow, open, withoutVie3d } from './helpers';
+import {
+  expectNoAxeViolations,
+  noHorizontalOverflow,
+  open,
+  openIntegrations,
+  withoutVie3d,
+} from './helpers';
 import { populated, richContent, trustView } from './fixtures';
 import { callsOf, type MockSetup } from './tauri-mock';
 
@@ -100,8 +106,7 @@ test.describe('English layout', () => {
       await page.screenshot({ path: testInfo.outputPath(`en-drawer-${size.width}.png`) });
 
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: /^Integrations/ }).click();
-      await expect(page.getByRole('heading', { level: 1, name: 'Integrations' })).toBeVisible();
+      await openIntegrations(page);
       await noHorizontalOverflow(page);
       await expectNoAxeViolations(page);
       await page.screenshot({ path: testInfo.outputPath(`en-integrations-${size.width}.png`) });

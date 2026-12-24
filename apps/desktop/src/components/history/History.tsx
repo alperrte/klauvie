@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { Search, Trash2, X } from 'lucide-react';
 
-import { api, errorMessage, toAppError } from '../../api/client';
 import type { DashboardView, ForgetTarget, SectionKind, SessionView } from '../../api/types';
 import { useI18n } from '../../i18n';
 import {
@@ -15,7 +14,9 @@ import { ProjectGroups } from '../dashboard/ProjectGroups';
 import { RenameDialog } from '../dashboard/RenameDialog';
 import type { OpenSession } from '../dashboard/types';
 import { useListContext } from '../dashboard/useListContext';
-import { Button, ConfirmDialog, EmptyState, IconButton, PROVIDER_NAME, useToast } from '../ui';
+import { Button, ConfirmDialog, EmptyState, IconButton, PROVIDER_NAME } from '../ui';
+import { ClearHistoryDialog } from './ClearHistoryDialog';
+import { useForget } from './useForget';
 
 export interface HistoryProps {
   view: DashboardView;
@@ -36,10 +37,9 @@ type Pending = { kind: 'session'; session: SessionView } | { kind: 'history' };
 export function History({ view, now, selectedKey, onOpen, onShowMore }: HistoryProps) {
   const i18n = useI18n();
   const { t } = i18n;
-  const { show } = useToast();
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<Pending | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { busy, forget } = useForget();
   const onForget = useCallback(
     (session: SessionView) => setPending({ kind: 'session', session }),
     [],
@@ -63,29 +63,7 @@ export function History({ view, now, selectedKey, onOpen, onShowMore }: HistoryP
     [i18n, all, query],
   );
 
-  const forget = async (target: ForgetTarget) => {
-    setBusy(true);
-    try {
-      const outcome = await api.forgetSessions(target);
-      if (!outcome.complete) show(t('history.toast.partial'));
-      else if (outcome.affected === 0) show(t('history.toast.kept'));
-      else show(t('history.toast.deleted', { count: outcome.affected }));
-    } catch (error) {
-      show(errorMessage(i18n, toAppError(error)));
-    } finally {
-      setBusy(false);
-      setPending(null);
-    }
-  };
-
-  const confirm = () => {
-    if (!pending) return;
-    void forget(
-      pending.kind === 'history'
-        ? { kind: 'history' }
-        : { kind: 'session', session: refOf(pending.session) },
-    );
-  };
+  const confirm = (target: ForgetTarget) => void forget(target).finally(() => setPending(null));
 
   const shown = groups.reduce((sum, group) => sum + group.sessions.length, 0);
 
@@ -154,22 +132,23 @@ export function History({ view, now, selectedKey, onOpen, onShowMore }: HistoryP
           {t('common.showMore')}
         </Button>
       )}
-      {pending && (
+      {pending?.kind === 'history' && (
+        <ClearHistoryDialog
+          busy={busy}
+          onConfirm={() => confirm({ kind: 'history' })}
+          onCancel={() => setPending(null)}
+        />
+      )}
+      {pending?.kind === 'session' && (
         <ConfirmDialog
-          title={
-            pending.kind === 'history'
-              ? t('history.confirmAll.title')
-              : t('history.confirmOne.title', { name: sessionName(i18n, pending.session) })
-          }
-          confirmLabel={
-            pending.kind === 'history' ? t('history.clearAll') : t('history.confirmOne.action')
-          }
+          title={t('history.confirmOne.title', { name: sessionName(i18n, pending.session) })}
+          confirmLabel={t('history.confirmOne.action')}
           destructive
           busy={busy}
-          onConfirm={confirm}
+          onConfirm={() => confirm({ kind: 'session', session: refOf(pending.session) })}
           onCancel={() => setPending(null)}
         >
-          {pending.kind === 'history' ? t('history.confirmAll.body') : t('history.confirmOne.body')}
+          {t('history.confirmOne.body')}
         </ConfirmDialog>
       )}
       {renaming && <RenameDialog session={renaming} onClose={stopRenaming} />}

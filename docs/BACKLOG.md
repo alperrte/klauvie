@@ -81,7 +81,6 @@ Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 - **IK-1. Bridge paketi kurulumda her zaman yok.** Hook, Klauvie Bridge ve Klauvie'nin onayı artık ilk kurulumdan verilir. Bridge paketi (`.vsix`) dağıtıma girmediği için ([DE-1](#6-dağıtım-engelleri)) yalnızca geliştirme derlemesinde bulunur; paket yoksa ekran bunu söyler.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
-- **IK-4. Alan kenarlığı soluk.** Ortak `--border` rengi zeminle 1,57:1 karşıtlık verir; metin alanları için hedef 3:1. İlk kurulumdaki takma ad alanı düzeltildi (3,87:1), Ayarlar'daki aynı alan ve diğer metin alanları düzeltilmedi.
 - **IK-5. 320 px genişlikte içerik kayboluyor (kabul edilmiş ihlal).** İlk kurulum ekranları 320 px genişlikte sığmaz; başlık ve seçenek metinleri kesilir (WCAG 2.2, SC 1.4.10). Karar ve gerekçe [DECISIONS.md §11](DECISIONS.md) içindedir. Asıl çözüm, bu ekranlar için ayrı bir dar düzen yazmak ve pencerenin en küçük boyutunu düşürmektir. Sorumlu: proje sahibi.
 
 ## 9. Ürün kararları

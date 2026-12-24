@@ -1,12 +1,61 @@
 /*
- * Settings screen (KL-014G.2 §26): one card per group, in the same surface as the integration
- * cards. The fields reuse Vie's settings classes (vie.css).
+ * Settings screen (KL-015D): the six sections as a list beside the open one. The fields reuse Vie's
+ * settings classes (vie.css); one section is one surface, without cards inside it.
  */
 
 .settings {
   display: grid;
+  grid-template-columns: 184px minmax(0, 1fr);
+  gap: 32px;
+  align-items: start;
+  max-width: 920px;
+}
+.settings-nav {
+  position: sticky;
+  top: 0;
+}
+.settings-nav ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.settings-nav-item {
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-base);
+  text-align: start;
+  cursor: pointer;
+}
+.settings-nav-item:hover {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+.settings-nav-item[aria-current] {
+  background: var(--hover);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.settings-nav-item:focus-visible {
+  outline: 2px solid var(--sel-frame);
+}
+.settings-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
-  max-width: 680px;
+}
+.settings-title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-section-title);
+  font-weight: 700;
 }
 .settings-group {
   padding: 16px 18px 18px;
@@ -14,20 +63,59 @@
   border-radius: var(--radius-card);
   background: var(--surface);
 }
-.settings-title {
-  margin: 0;
-  color: var(--text-primary);
-  font-size: var(--font-size-card-title);
-  font-weight: 700;
-}
 .settings .vset-group + .vset-group {
   padding-top: 16px;
+}
+/* A legend is drawn on its fieldset's top line; floated, it takes its place below that line. */
+.settings fieldset.vset-group > legend {
+  float: inline-start;
 }
 .settings .vset-modes.settings-two {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.settings-try {
+.settings-action {
   justify-items: start;
+}
+/* The card has the colour of a plain button, so its buttons stand one step above it. */
+.settings-action > .btn-base {
+  background: var(--hover);
+}
+.settings-action > .btn-base:hover:not([aria-disabled='true']) {
+  background: var(--border);
+}
+.settings-group .disclosure-trigger {
+  width: auto;
+  height: var(--control-height);
+  margin-inline-start: -4px;
+  font-size: var(--font-size-base);
+}
+.settings-facts p {
+  max-width: 65ch;
+  margin: 0;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.settings-version {
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+/* Long legal texts scroll in their own box; the keyboard reaches it (tabindex). */
+.settings-legal {
+  width: 100%;
+  max-height: 320px;
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  border-radius: var(--radius-control);
+  background: var(--background);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.settings-legal:focus-visible {
+  outline: 2px solid var(--sel-frame);
 }
 .settings-failed {
   display: flex;
@@ -35,4 +123,19 @@
   align-items: center;
   gap: 8px;
   color: var(--text-primary);
+}
+
+/* No room for a second column: the list becomes a row that wraps. */
+@media (max-width: 760px) {
+  .settings {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .settings-nav {
+    position: static;
+  }
+  .settings-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+  }
 }

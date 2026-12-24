@@ -27,9 +27,9 @@ export function BridgeCard({
       <header className="intg-head">
         <Icon icon={Puzzle} size={22} />
         <div className="intg-who">
-          <h2 id={titleId} className="intg-title">
+          <h3 id={titleId} className="intg-title">
             Klauvie Bridge
-          </h2>
+          </h3>
           <p className="intg-sub">{t('bridge.optional')}</p>
         </div>
       </header>

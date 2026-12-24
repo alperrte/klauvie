@@ -61,6 +61,7 @@
 
   /* D.4 additions (UI_DESIGN §2.4) */
   --divider: color-mix(in srgb, var(--border) 70%, var(--background));
+  --field-border: color-mix(in srgb, var(--text-secondary) 65%, var(--background));
   --p1-frame: color-mix(in srgb, var(--status-warning) 45%, var(--border));
   --sel-frame: color-mix(in srgb, var(--status-review) 75%, var(--border));
   --cc: #d5a78f;

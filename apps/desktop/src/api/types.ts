@@ -497,6 +497,13 @@ export interface FoundConfigurationView {
   hooks: HookPresence;
 }
 
+/** This copy of Klauvie. */
+export interface AppInfo {
+  version: string;
+  /** The licence text, in English. */
+  license: string;
+}
+
 /** What is installed. Says nothing about approval or a working connection. */
 export interface EnvironmentView {
   claudeCode: Presence;
