@@ -55,6 +55,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-023 | Connection health, capability contract level and user trust (`PanelTrust`) are independent. User trust never makes a capability VERIFIED. | APPROVED 2026-12-06 | Only contract-allowed and user-selected capabilities change state or notify. Trust is stored in SQLite (migration 004) and can be revoked. No hook file changes in the trust flow. Claude VS Code `Write`, `PermissionRequest` and `AskUserQuestion` enter the contract only after the live panel validation in T2b.1; until then they stay `ObservedOnly`. |
 | DEC-024 | Sessions that need attention or are ready to review are never hidden by paging; counters show real totals. | APPROVED 2026-12-06 | Separate `dashboard_overview` read; other sessions page by 50 up to 200. |
 | DEC-025 | A session's workspace (and so its project name and "Open folder" target) is the **first valid `cwd` the session reported**; later `cwd` values (`cd`) never replace it. | IMPLEMENTED 2026-12-17 (KL-014G, accepted 2026-12-23) | Hook `cwd` follows the agent. Claude's `CLAUDE_PROJECT_DIR` is documented as the directory the session started in (not a project root) and Codex hooks have no root field, so no provider-verified project root exists; none is guessed (no git, no parent-folder walk, no manifest/folder-name heuristics). A session launched in a subfolder keeps that subfolder; a session first seen after a `cd` keeps the folder it was first seen in. Rule lives in one place (`SessionStateMachine::observe_with_evidence`) so a verified root can later be ranked above it. |
+| DEC-026 | The version check asks GitHub only when the user presses the button. It compares version numbers and never downloads or runs anything. | IMPLEMENTED 2026-12-24 (KL-015 revisions) | The one network request Klauvie itself makes; "offline by default" (§8) stays. Runs the `curl.exe` that ships with Windows with a fixed address and headers, so no HTTP client was added. The project pages are fixed addresses opened by the backend, as in DEC-022. The updater, installer and signing design in [UPDATES.md](UPDATES.md) is a **proposal, not approved**. |
 
 ## 3. First-release scope: v0.1.0
 
@@ -214,7 +215,7 @@ Notification policy and dedupe live in `klauvie-core` and `klauvie-storage`. Pla
 
 - No automatic approvals, command execution or direct changes to AI agent workflows by Klauvie.
 - Hook installer asks permission, preserves existing user settings, backs up changes and supports precise rollback/uninstall.
-- Offline functionality is the default. No remote data transmission, analytics or telemetry by default.
+- Offline functionality is the default. No remote data transmission, analytics or telemetry by default. The version check runs only on a click (DEC-026).
 - Display only provider-verified states; track unknown/stale states explicitly.
 - Protect against malformed event payloads, duplicate events, stale sessions, process restarts and multiple VS Code windows.
 - Avoid high-frequency global filesystem scans, screen polling and unnecessary CPU-heavy animations.
