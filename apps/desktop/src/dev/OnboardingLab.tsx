@@ -2,7 +2,8 @@
 // removes it. The commands are answered here, so no database, hook or running Klauvie is touched.
 // `?step=preferences` starts on a step; `?fail=read`, `change`, `environment` or `trust` makes that
 // command fail. `?env=` picks what is installed (ENVIRONMENTS); its default is a new computer with
-// both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex.
+// both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex;
+// `?live=claude,codex` names the connections a real event has verified.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useCallback, useState } from 'react';
 
@@ -66,14 +67,14 @@ const ENVIRONMENTS: Record<string, Partial<EnvironmentView>> = {
   mixed: { ...withHooks('installed', 'broken'), bridge: 'outdated' },
 };
 
-function trustOf([claude, codex]: string[]): TrustView {
+function trustOf([claude, codex]: string[], live: string[]): TrustView {
   const candidate = (provider: ProviderId, status = 'notInstalled'): TrustCandidateView => ({
     provider,
     configurationId: provider,
     scope: 'user',
     directory: '',
     status: status as ConnectionStatus,
-    liveVerified: false,
+    liveVerified: live.includes(provider),
     health: 'notChecked',
     providerReviewMayBeRequired: provider === 'codex',
     receiverAuthenticated: false,
@@ -105,6 +106,7 @@ function fakeSetup(params: URLSearchParams) {
   const change = (action: OnboardingChange): OnboardingView => {
     if (action.kind === 'start') return { ...view, status: 'inProgress' };
     if (action.kind === 'skipAll') return { ...view, status: 'skipped' };
+    if (action.kind === 'complete') return { ...view, status: 'completed' };
     if (!('from' in action) || action.from !== view.step) throw { kind: 'onboardingMoved' };
     return {
       ...view,
@@ -122,8 +124,8 @@ function fakeSetup(params: URLSearchParams) {
       if (fail === 'environment') throw { kind: 'timeout' };
       return environment;
     }
-    if (command === 'panel_trust' && fail !== 'trust') {
-      return trustOf(params.get('trust')?.split(',') ?? []);
+    if ((command === 'panel_trust' || command === 'check_panel_trust') && fail !== 'trust') {
+      return trustOf(params.get('trust')?.split(',') ?? [], params.get('live')?.split(',') ?? []);
     }
     throw { kind: 'storage' };
   });

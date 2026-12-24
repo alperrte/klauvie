@@ -127,6 +127,57 @@ export const en = {
   'onboarding.approval.klauvie.title': "Klauvie's approval",
   'onboarding.approval.klauvie.body':
     'Once the connection is verified, you choose in Integrations which events Klauvie watches.',
+  'onboarding.verification.title': "Let's check your connections",
+  'onboarding.verification.body':
+    'A connected tool can reach Klauvie, and your approval is valid. Verified live means real activity has arrived since Klauvie was opened.',
+  'onboarding.verification.live': 'Verified live since opening',
+  'onboarding.verification.notLive': 'No activity since opening yet',
+  'onboarding.verification.review': '{provider} may ask you to trust the hook first.',
+  'onboarding.verification.next.notInstalled':
+    "{provider}'s settings don't have the Klauvie hook. You can add it in Integrations.",
+  'onboarding.verification.next.undetermined':
+    "It isn't known yet whether this connection works. Check again.",
+  'onboarding.verification.next.checking': 'Checking the connection. It takes a few seconds.',
+  'onboarding.verification.next.waitingForActivity':
+    'The hook is in place. Use {provider} as usual. The first real activity verifies the connection.',
+  'onboarding.verification.next.approvalNeeded':
+    '{provider} reaches Klauvie. Choose in Integrations which events to watch.',
+  'onboarding.verification.next.connected':
+    'The events you approved are watched in {provider} sessions.',
+  'onboarding.verification.next.problem':
+    "Klauvie can't hear from {provider} right now. You can repair it in Integrations.",
+  'onboarding.verification.note.live': 'I hear you loud and clear!',
+  'onboarding.verification.note.connected': "We're connected. I'm waiting for the first activity.",
+  'onboarding.verification.note.almost': 'Nearly there. No rush.',
+  'onboarding.verification.note.missing': "I can't hear anything yet. We can connect later, too.",
+  'onboarding.verification.note.problem': 'The line is broken somewhere.',
+  'onboarding.verification.note.unsure': "I'm not sure. Shall we look again?",
+  'onboarding.verification.note.failed': "I couldn't check this time. Shall we try again?",
+  'onboarding.celebration.ready.start': "We're ready to",
+  'onboarding.celebration.ready.end': 'work together, {nickname}!',
+  'onboarding.celebration.almost.start': "We're almost",
+  'onboarding.celebration.almost.end': 'ready, {nickname}.',
+  'onboarding.celebration.tools': 'Your tools',
+  'onboarding.celebration.noTools': 'No tool picked',
+  'onboarding.celebration.activity': 'Vie: {activity}',
+  'onboarding.celebration.voiceOn': 'Voice lines on',
+  'onboarding.celebration.voiceOff': 'Voice lines off',
+  'onboarding.celebration.lead.live':
+    "The connection is live. I'll let you know when something happens.",
+  'onboarding.celebration.lead.liveSome':
+    "One is live, the other isn't connected yet. You can finish it in Integrations.",
+  'onboarding.celebration.lead.connected':
+    "The connection is set up. The first real activity will show that it's live.",
+  'onboarding.celebration.lead.connectedSome':
+    "One is connected, the other isn't yet. You can finish it in Integrations.",
+  'onboarding.celebration.lead.none':
+    "No connection works yet, so I can't let you know about anything for now. You can finish it in Integrations.",
+  'onboarding.celebration.lead.noTools':
+    "You haven't picked a tool, so I can't let you know about anything for now. You can connect one in Integrations.",
+  'onboarding.celebration.lead.unreadable':
+    "I couldn't read the state of your connections. You can look again in Integrations.",
+  'onboarding.celebration.open': 'Open Klauvie',
+  'onboarding.celebration.later': 'You can change everything about Vie later in Settings.',
 
   // ---- language selector (header)
   'language.label': 'Language',

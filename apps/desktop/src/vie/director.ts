@@ -204,6 +204,7 @@ export const CLIPS = {
   depleted: 'A05_Depleted',
   talk: 'EXP_Speaking',
   wave: 'E09_ClickWave',
+  celebrate: 'A03_Celebration',
   tickle: 'E10_Tickle',
   drag: 'I01_DragStretch',
   release: 'I02_ReleaseRebound',
@@ -248,10 +249,11 @@ export function noticeEntry(kind: PopupKind): { enter: string; hold?: string; ex
 }
 
 /**
- * Clips that never start on their own: A03 (celebration) has no event that Klauvie can verify, so
- * nothing in the app maps to it.
+ * Clips that no session or notification ever starts: Klauvie cannot verify that a task succeeded.
+ * A03 (celebration) plays in a preview, and on the first setup's last step when a connection was
+ * verified by a real event in this run.
  */
-export const NEVER_AUTOMATIC = ['A03_Celebration'] as const;
+export const NEVER_AUTOMATIC = [CLIPS.celebrate] as const;
 
 /**
  * A hold loops this long, then finishes its current cycle and rests on the cycle's seam pose

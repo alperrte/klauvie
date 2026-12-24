@@ -4,36 +4,26 @@ import { errorMessage } from '../../../api/client';
 import type { ProviderId } from '../../../api/types';
 import { useI18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
-import { providerGroups, type ProviderGroup } from '../../integrations/connection';
-import { useTrust, type TrustState } from '../../integrations/useTrust';
+import type { ProviderGroup } from '../../integrations/connection';
+import type { TrustState } from '../../integrations/useTrust';
 import { PaperButton, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
-import { useProviderChoice } from '../providerChoice';
 import { StepActions } from '../StepActions';
+import { isConnected, useChosenConnections } from '../useChosenConnections';
 
 /** Step 5: who has to approve what, and in which order. It explains; it approves nothing. */
 export function ProviderApproval({ flow, vie }: StepProps) {
   const { t } = useI18n();
   const { phase, director } = vie;
-  const state = useTrust();
-  const chosen = useProviderChoice() ?? [];
-  const groups = state.trust
-    ? providerGroups(state.trust).filter(({ provider }) => chosen.includes(provider))
-    : [];
-  const complete = groups.length > 0 && groups.every((group) => group.state === 'connected');
-  const failure = state.error?.kind;
+  const { chosen, groups, trust } = useChosenConnections();
+  const complete = groups !== null && groups.length > 0 && groups.every(isConnected);
 
   useEffect(() => {
     if (phase === 'ready') {
       director.current?.react([CLIPS.thinkIn, CLIPS.thinkHold, CLIPS.thinkOut]);
     }
   }, [phase, director]);
-
-  useEffect(() => {
-    // The kind only: no path, no payload.
-    if (failure) console.error(`Klauvie could not read the approvals: ${failure}`);
-  }, [failure]);
 
   return (
     <>
@@ -75,7 +65,7 @@ export function ProviderApproval({ flow, vie }: StepProps) {
               <PaperSlip tone="lavender">
                 <Stop number={2} title={t('onboarding.approval.klauvie.title')} />
                 <p>{t('onboarding.approval.klauvie.body')}</p>
-                <States providers={chosen} groups={groups} {...state} />
+                <States providers={chosen} groups={groups ?? []} {...trust} />
               </PaperSlip>
             </li>
           </ol>
