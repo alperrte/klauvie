@@ -116,10 +116,11 @@ test.describe('Notification history drawer', () => {
     ]);
   });
 
-  test('a session that was not shown says why in its row and leaves the note unread', async ({
-    page,
-  }) => {
-    for (const width of [320, 480, 800, 1280]) {
+  // One page per test: four of them in one test used up the time limit on a slow CI machine.
+  for (const width of [320, 480, 800, 1280]) {
+    test(`a session that was not shown says why in its row at ${width}px and leaves the note unread`, async ({
+      page,
+    }) => {
       await open(
         page,
         { ...setup(), failures: { open_session: { kind: 'session', reason: 'ambiguous' } } },
@@ -144,8 +145,8 @@ test.describe('Notification history drawer', () => {
       );
       expect(cut, `${width} px`).toEqual([]);
       await expectNoAxeViolations(page);
-    }
-  });
+    });
+  }
 
   test('searches project names', async ({ page }) => {
     await openCenter(page);
