@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 
 import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
 import { populated, richContent, trustView } from './fixtures';
-import { callsOf, commandsOf, type MockSetup } from './tauri-mock';
+import { callsOf, commandsOf, emitEvent, replaceDashboard, type MockSetup } from './tauri-mock';
 import {
   dashboard,
   notification,
@@ -102,6 +102,36 @@ test.describe('Vie desk (post-it selection)', () => {
     await expect(notes).toHaveCount(2);
     await expect(notes.nth(0)).toHaveAccessibleName(/^alfa /);
     await expect(notes.nth(1)).toHaveAccessibleName(/^beta /);
+  });
+
+  test('a new notification becomes a note while the window is open', async ({ page }) => {
+    const working = session({ sessionId: 'a', projectName: 'alfa' });
+    const before = dashboard({
+      sections: { other: [{ ...working, state: { kind: 'activityObserved' } }] },
+      sessionCounts: counts([{ ...working, state: { kind: 'activityObserved' } }]),
+    });
+    await open(page, { dashboard: before, trust: trustView() });
+    await expect(page.getByRole('heading', { name: 'Masa boş, okunmamış not yok.' })).toBeVisible();
+
+    const done = session({ ...working, state: { kind: 'readyToReview' } });
+    const after = dashboard({
+      revision: String(BigInt(before.revision) + 1n),
+      sections: { review: [done] },
+      sessionCounts: counts([done]),
+      notifications: [
+        notification({
+          sessionId: 'a',
+          priority: 'p2',
+          kind: { kind: 'readyToReview' },
+          createdAt: NOW,
+        }),
+      ],
+    });
+    await replaceDashboard(page, after);
+    await emitEvent(page, 'dashboard://changed', after.revision);
+    const notes = page.getByRole('list', { name: /Vie'nin notları/ }).getByRole('button');
+    await expect(notes).toHaveCount(1);
+    await expect(notes.first()).toHaveAccessibleName(/^alfa /);
   });
 });
 
