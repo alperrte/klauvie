@@ -34,8 +34,8 @@ try {
 }
 
 const findings = [];
-// Voice line files (vie_<locale>_<provider>_<line>) and their envelope data.
-const VOICE = /vie_(tr|en)_(claude|codex)_|voice-local|voice_envelopes/;
+// Voice line files (vie_<locale>_<event>, see assets/vie/audio/voice_lines.json) and their envelope data.
+const VOICE = /vie_(tr|en)_(claude|codex|setup)_|voice-local|voice_envelopes/;
 for (const path of all) {
   const name = relative(dist, path);
   if (VOICE.test(name))
