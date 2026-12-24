@@ -42,6 +42,9 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
     const state: Json = structuredClone(initial);
     const calls: Call[] = [];
     (window as Json).__calls = calls;
+    (window as Json).__setDashboard = (next: Json) => {
+      state.dashboard = next;
+    };
     const all = Object.values(state.dashboard.sections as Json).flatMap((s: Json) => s.sessions);
     const bump = () => {
       state.dashboard.revision = String(BigInt(state.dashboard.revision) + 1n);
@@ -432,6 +435,15 @@ export function emitEvent(page: Page, event: string, payload: unknown): Promise<
         data,
       ),
     [event, payload] as const,
+  );
+}
+
+/** Changes what the backend has stored; the page learns of it from an event, as in the real app. */
+export function replaceDashboard(page: Page, next: DashboardView): Promise<void> {
+  return page.evaluate(
+    (view) =>
+      (window as unknown as { __setDashboard: (v: DashboardView) => void }).__setDashboard(view),
+    next,
   );
 }
 

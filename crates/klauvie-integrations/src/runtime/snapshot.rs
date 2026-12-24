@@ -110,8 +110,10 @@ pub struct OverviewSnapshot {
     pub session_counts: Vec<SessionTally>,
     /// Every stored notification, whatever the notification filter.
     pub notification_counts: Vec<NotificationCount>,
-    /// Active notifications of the requested provider, newest P1 first.
-    pub notifications: HistoryPage<NotificationSummary, NotificationCursor>,
+    /// Notifications of the requested provider that can be a note on Vie's desk, in its order.
+    pub desk: Vec<NotificationSummary>,
+    /// More of them exist than `desk` holds.
+    pub more_desk: bool,
 }
 
 /// The notifications of one session, read in one transaction at one revision.
@@ -206,7 +208,13 @@ pub(crate) fn read_overview(
         sections: data.sections.try_map(group)?,
         session_counts: data.sessions.into_iter().map(tally).collect(),
         notification_counts: data.notification_counts,
-        notifications: notices(data.notifications)?,
+        desk: data
+            .desk
+            .records
+            .into_iter()
+            .map(notice)
+            .collect::<klauvie_storage::Result<_>>()?,
+        more_desk: data.desk.more,
     })
 }
 

@@ -282,9 +282,9 @@ pub use center::{
     ProjectCount, StatusCounts,
 };
 pub use overview::{
-    DashboardOverview, DashboardSection, MAX_LIVE_SESSIONS, MAX_OVERVIEW_WINDOW,
-    MAX_SESSION_NOTIFICATIONS, NotificationCount, OverviewRequest, OverviewSection,
-    OverviewSession, Sections, SessionCount, SessionNotifications,
+    DESK_WINDOW, DashboardOverview, DashboardSection, DeskNotifications, MAX_LIVE_SESSIONS,
+    MAX_OVERVIEW_WINDOW, MAX_SESSION_NOTIFICATIONS, NotificationCount, OverviewRequest,
+    OverviewSection, OverviewSession, Sections, SessionCount, SessionNotifications,
 };
 
 fn max(connection: &Connection, sql: &str) -> Result<i64> {
