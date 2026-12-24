@@ -430,6 +430,16 @@ export function isStillWaiting(item: NotificationItem, session: SessionView | un
 }
 
 /**
+ * The newest question or permission request among one session's notes. The session's state tells
+ * that it waits, not for which note, so only this one may be presented as the current wait.
+ */
+export function newestAttention(
+  notifications: readonly NotificationItem[],
+): NotificationItem | undefined {
+  return notifications.filter((item) => item.kind.kind === 'needsAttention').sort(newestFirst)[0];
+}
+
+/**
  * Each session's most important unread notification, keyed by `sessionKey`. With `sessions`, an
  * unread attention note whose session no longer needs attention is skipped (never read or
  * dismissed), so a newer note of the same session can take its place.

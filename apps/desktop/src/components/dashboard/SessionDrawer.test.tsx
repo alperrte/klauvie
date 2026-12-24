@@ -321,6 +321,27 @@ describe('SessionDrawer notification content (KL-010)', () => {
     Reflect.deleteProperty(navigator, 'clipboard');
   });
 
+  it('presents only the newest request as the current wait', async () => {
+    const waiting = session({
+      sessionId: 's-1',
+      state: { kind: 'needsAttention', attention: 'permission' },
+    });
+    const older = asked({ receipt: '1', createdAt: NOW - 2 * MINUTE });
+    const newer = notification({
+      sessionId: 's-1',
+      receipt: '2',
+      createdAt: NOW - MINUTE,
+      kind: { kind: 'needsAttention', attention: 'permission' },
+      content: permission(),
+    });
+    invoke.mockResolvedValue(panel({ session: waiting, active: [older, newer], activeTotal: 2 }));
+    renderDrawer({ fallback: waiting });
+    expect(await screen.findByRole('region', { name: 'Sorduğu 2 soru' })).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Beklediği izin' })).toBeVisible();
+    expect(screen.queryByText(/Sana bir sorusu var/)).toBeNull();
+    expect(screen.getByText(/^İznini bekliyor\./)).toBeVisible();
+  });
+
   it('speaks in the past tense once the session has moved on', async () => {
     const moved = session({ sessionId: 's-1', state: { kind: 'readyToReview' } });
     invoke.mockResolvedValue(panel({ session: moved, active: [asked()], activeTotal: 1 }));
