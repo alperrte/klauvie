@@ -1,8 +1,8 @@
 use std::{fmt, time::SystemTime};
 
 use klauvie_domain::{
-    ActivityObservation, AgentState, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent, Provider,
-    Session, SessionKey, SessionLifecycle, SessionMetadata, TurnId,
+    ActivityObservation, AgentState, AttentionKind, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent,
+    Provider, Session, SessionKey, SessionLifecycle, SessionMetadata, TurnId,
 };
 
 use crate::NotificationKind;
@@ -43,6 +43,9 @@ pub struct SessionStateMachine {
     /// attention; a stopped turn can no longer ask or finish. A newer main turn ends either
     /// state: see [`Self::is_other_turn`]. Storage keeps it, so the rules survive a restart.
     state_turn: Option<TurnId>,
+    /// Another request came while the session already waited. The state names only the first, so
+    /// an answer to one question cannot tell that nothing else waits.
+    asked_again: bool,
 }
 
 /// Whether a state belongs to one known turn.
@@ -65,6 +68,7 @@ impl SessionStateMachine {
             },
             latest_sequence: None,
             state_turn: None,
+            asked_again: false,
         }
     }
 
@@ -78,12 +82,14 @@ impl SessionStateMachine {
         session: Session,
         latest_sequence: Option<u64>,
         state_turn: Option<TurnId>,
+        asked_again: bool,
     ) -> Self {
         let state_turn = state_turn.filter(|_| keeps_turn(session.state));
         Self {
             session,
             latest_sequence,
             state_turn,
+            asked_again,
         }
     }
 
@@ -108,6 +114,16 @@ impl SessionStateMachine {
     fn is_other_turn(&self, event: &NormalizedEvent) -> bool {
         event.agents.within.is_none()
             && matches!((&event.turn, &self.state_turn), (Some(new), Some(old)) if new != old)
+    }
+
+    /// Whether `event` answers the only thing the session waits for: the question of its own turn.
+    /// A missing turn proves nothing, and neither does a hook from within a subagent.
+    fn answers_the_wait(&self, event: &NormalizedEvent) -> bool {
+        self.session.state == AgentState::NeedsAttention(AttentionKind::Question)
+            && !self.asked_again
+            && event.agents.within.is_none()
+            && event.turn.is_some()
+            && event.turn == self.state_turn
     }
 
     pub fn latest_trusted_sequence(&self) -> Option<u64> {
@@ -267,6 +283,7 @@ impl SessionStateMachine {
             EventKind::Attention(kind) => {
                 // Attention of another main turn replaces one its interrupted turn left behind.
                 let replaces = self.is_other_turn(event);
+                self.asked_again = matches!(next, AgentState::NeedsAttention(_)) && !replaces;
                 if !matches!(next, AgentState::NeedsAttention(_))
                     || order == EventOrder::InOrder
                     || replaces
@@ -276,6 +293,12 @@ impl SessionStateMachine {
                     self.state_turn = event.turn.clone();
                 }
                 Some(NotificationKind::NeedsAttention(kind))
+            }
+            EventKind::QuestionAnswered => {
+                if self.answers_the_wait(event) {
+                    next = AgentState::ActivityObserved;
+                }
+                None
             }
             // Interrupting one agent says nothing about the main turn.
             EventKind::Interrupted if event.agents.within.is_some() => None,

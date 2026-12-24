@@ -35,7 +35,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 ## 3. Oturum durumu
 
 - **OD-1. "Durduruldu" ve "Hazır" yeni istemle hemen kalkmaz.** Durumu yalnızca doğrulanmış olaylar değiştirir. Yeni istemden sonra ilk dosya yazma, izin, soru veya bitiş olayına kadar eski durum görünür.
-- **OD-2. Claude izni turun ortasında kapanmaz.** İzin verildikten sonra bekleme, turun `Stop` olayına kadar kalır. Hook belgelerinde iznin yanıtlandığını bildiren bir olay yok.
+- **OD-2. Claude izni turun ortasında kapanmaz.** İzin verildikten sonra bekleme, turun `Stop` olayına kadar kalır. Hook belgelerinde iznin yanıtlandığını bildiren bir olay yok; `PermissionRequest` araç çağrısının kimliğini de taşımaz, bu yüzden sonraki bir araç olayı hangi izne ait olduğunu kanıtlamaz. Claude **soruları** KL-016 ile yanıtlandığı anda kapanır (`PostToolUse(AskUserQuestion)`). Şunlar turun sonuna kadar bekler: aynı bekleyişte ikinci bir istek geldiyse, önce açık kalmış bir izin varsa ve Codex soruları (aracı yanıtı beklemeden tamamlanır).
 - **OD-3. Kesinti olayı diske hemen yazılmaz.** Kuyruktayken uygulama kapanırsa "Durduruldu" kaybolabilir; oturum yeniden açılışta "son bilinen" olarak görünür.
 - **OD-4. Migration 005 öncesi takılı satırlar.** Tur kimliği olmayan eski bekleme satırları kendiliğinden kapanmaz. Tahminle kapatılmaz; aday çözüm ayrı onay ister.
 - **OD-5. Geçmiş listeleri.** Çözülmüş bir soru, geçmişte hâlâ bekliyormuş gibi okunmamalı. Masa ve çekmece düzeltildi, diğer yüzeyler gözden geçirilmeli.

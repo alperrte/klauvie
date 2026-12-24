@@ -188,6 +188,7 @@ fn the_first_working_directory_survives_a_restore() {
         state.snapshot().clone(),
         state.latest_trusted_sequence(),
         None,
+        false,
     );
     restored
         .observe(&in_workspace(

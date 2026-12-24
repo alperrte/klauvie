@@ -112,9 +112,12 @@ impl PanelTrust {
             {
                 PanelCapability::ClaudePermissionRequest
             }
-            (Provider::Claude, HookKind::PreToolUse(Tool::AskUserQuestion)) => {
-                PanelCapability::ClaudeAskUserQuestion
-            }
+            // Both ends of one tool call: it asks, and it completes with the answer.
+            (
+                Provider::Claude,
+                HookKind::PreToolUse(Tool::AskUserQuestion)
+                | HookKind::PostToolUse(Tool::AskUserQuestion),
+            ) => PanelCapability::ClaudeAskUserQuestion,
             (Provider::Codex, HookKind::PermissionRequest(tool))
                 if tool != Tool::RequestUserInput =>
             {
@@ -153,9 +156,10 @@ pub(crate) fn event_capability(event: &NormalizedEvent) -> Option<PanelCapabilit
         (Provider::Claude, EventKind::Attention(AttentionKind::Permission)) => {
             Some(PanelCapability::ClaudePermissionRequest)
         }
-        (Provider::Claude, EventKind::Attention(AttentionKind::Question)) => {
-            Some(PanelCapability::ClaudeAskUserQuestion)
-        }
+        (
+            Provider::Claude,
+            EventKind::Attention(AttentionKind::Question) | EventKind::QuestionAnswered,
+        ) => Some(PanelCapability::ClaudeAskUserQuestion),
         (Provider::Codex, EventKind::Attention(AttentionKind::Permission)) => {
             Some(PanelCapability::CodexPermissionRequest)
         }

@@ -18,6 +18,9 @@ pub enum EventKind {
     /// An interrupt ended the main turn: the user stopped it, a permission was denied, or the
     /// conversation was rewound. It is not a finish, so it never notifies.
     Interrupted,
+    /// The question tool of the main turn completed. It only completes once the user has answered,
+    /// so the question of that turn no longer waits. It never notifies.
+    QuestionAnswered,
     Unknown,
 }
 

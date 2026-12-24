@@ -154,6 +154,42 @@ fn claude_verified_signals_emit_separate_p1_and_p2_without_clearing_attention() 
 }
 
 #[test]
+fn a_completed_claude_question_is_live_only_under_its_own_approval() {
+    let id = configuration_from_argument(&"4".repeat(64)).unwrap();
+    let state = |capabilities: Vec<PanelCapability>, last: &str| {
+        let trust = PanelTrust::approve(Provider::Claude, id.clone(), capabilities, true).unwrap();
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), vec![trust]).unwrap();
+        for (name, tool) in [("PreToolUse", "AskUserQuestion"), (last, "AskUserQuestion")] {
+            let body = format!(
+                r#"{{"hook_event_name":"{name}","session_id":"asks","prompt_id":"turn-a",
+                    "tool_name":"{tool}","tool_response":{{"answers":{{"q":"SYNTHETIC_CONTENT_MARKER"}}}}}}"#
+            );
+            let mut event = parse_hook(Provider::Claude, body.as_bytes()).unwrap();
+            event.configuration = Some(id.clone());
+            let wire = encode_observation(&event).unwrap();
+            assert!(!String::from_utf8_lossy(&wire).contains("SYNTHETIC_CONTENT_MARKER"));
+            receiver.accept_authenticated(&wire, UNIX_EPOCH);
+        }
+        let mut sessions = receiver.registry().sessions();
+        sessions.next().unwrap().session.state
+    };
+    let question = vec![PanelCapability::ClaudeAskUserQuestion];
+    let waiting = AgentState::NeedsAttention(AttentionKind::Question);
+    assert_eq!(
+        state(question.clone(), "PostToolUse"),
+        AgentState::ActivityObserved
+    );
+    // The tool's own permission request arrives before the answer, and a failure is no answer.
+    for last in ["PermissionRequest", "PostToolUseFailure"] {
+        assert_eq!(state(question.clone(), last), waiting, "{last}");
+    }
+    assert_eq!(
+        state(vec![PanelCapability::ClaudeWrite], "PostToolUse"),
+        AgentState::Unknown
+    );
+}
+
+#[test]
 fn codex_p1_is_live_only_under_an_explicit_approval_and_resolves_by_turn() {
     let id = configuration_from_argument(&"4".repeat(64)).unwrap();
     let run = |capabilities: Vec<PanelCapability>, steps: &[(&str, &str)]| {

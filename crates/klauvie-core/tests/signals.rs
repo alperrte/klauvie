@@ -211,6 +211,71 @@ mod turns {
     }
 
     #[test]
+    fn an_answer_closes_the_question_of_its_own_turn_silently() {
+        let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+        // Each question of the turn waits and is answered on its own.
+        for _ in 0..2 {
+            assert_eq!(
+                state_after(&mut registry, QUESTION, Some("a")),
+                (
+                    AgentState::NeedsAttention(AttentionKind::Question),
+                    Some(NotificationKind::NeedsAttention(AttentionKind::Question))
+                )
+            );
+            assert_eq!(
+                state_after(&mut registry, EventKind::QuestionAnswered, Some("a")),
+                (AgentState::ActivityObserved, None)
+            );
+        }
+        assert_eq!(
+            state_after(&mut registry, EventKind::Stop, Some("a")).0,
+            AgentState::ReadyToReview
+        );
+        // A late answer does not reopen a finished turn.
+        assert_eq!(
+            state_after(&mut registry, EventKind::QuestionAnswered, Some("a")),
+            (AgentState::ReadyToReview, None)
+        );
+    }
+
+    #[test]
+    fn an_answer_that_proves_nothing_keeps_the_session_waiting() {
+        // Another or an unknown turn, on either side.
+        for (asked, answered) in [
+            (Some("a"), Some("b")),
+            (Some("a"), None),
+            (None, Some("a")),
+            (None, None),
+        ] {
+            let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+            state_after(&mut registry, QUESTION, asked);
+            assert_eq!(
+                state_after(&mut registry, EventKind::QuestionAnswered, answered).0,
+                AgentState::NeedsAttention(AttentionKind::Question),
+                "{asked:?} then {answered:?}"
+            );
+        }
+        // A permission is not a question, and a second request may still be open.
+        for requests in [
+            &[PERMISSION][..],
+            &[QUESTION, PERMISSION],
+            &[QUESTION, QUESTION],
+        ] {
+            let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
+            for request in requests {
+                state_after(&mut registry, *request, Some("a"));
+            }
+            let (state, notice) =
+                state_after(&mut registry, EventKind::QuestionAnswered, Some("a"));
+            assert!(
+                matches!(state, AgentState::NeedsAttention(_)),
+                "{requests:?}"
+            );
+            assert_eq!(notice, None);
+        }
+    }
+
+    #[test]
     fn stop_without_matching_turn_never_clears_attention() {
         let mut registry = SessionRegistry::new(RegistryLimits::default()).unwrap();
         state_after(&mut registry, PERMISSION, Some("a"));

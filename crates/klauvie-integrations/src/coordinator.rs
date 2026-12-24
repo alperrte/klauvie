@@ -185,7 +185,13 @@ impl EventCoordinator {
         let session = event.session_key();
         let priority = match (&session, evidence, event.kind) {
             (Some(_), SignalEvidence::LiveVerified, EventKind::Attention(_)) => Priority::P1,
-            (Some(_), SignalEvidence::LiveVerified, EventKind::Stop) => Priority::P2,
+            // An answer notifies nobody, but until it is stored the question still waits, and its
+            // popup and Vie's line with it.
+            (
+                Some(_),
+                SignalEvidence::LiveVerified,
+                EventKind::Stop | EventKind::QuestionAnswered,
+            ) => Priority::P2,
             _ => Priority::P3,
         };
         let mut state = self.shared.lock();
