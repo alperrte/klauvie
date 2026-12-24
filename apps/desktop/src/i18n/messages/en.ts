@@ -121,7 +121,7 @@ export const en = {
   'bridge.reloadDetail':
     'To reload a VS Code window, press Ctrl+Shift+P there, type “Reload Window” and press Enter. Let running work finish first, because a reload can interrupt it.',
   'onboarding.connections.asksFirst': 'No file changes until you confirm it.',
-  'onboarding.connections.later': 'You can also add hooks later in Integrations.',
+  'onboarding.connections.later': 'You can also add hooks later in Settings, under Integrations.',
   'onboarding.approval.title': 'Permissions are up to you',
   'onboarding.approval.body':
     'Your tools are your space, so you decide what I can hear. Nothing is approved until you choose it.',
@@ -145,7 +145,7 @@ export const en = {
   'onboarding.watch.unknown':
     'Klauvie found no settings folder for this tool. Once it does, the events are listed here.',
   'onboarding.watch.limits.claude':
-    'Plan limits start turned off. You can turn them on in Integrations after your approval.',
+    'Plan limits start turned off. You can turn them on in Settings, under Integrations after your approval.',
   'onboarding.watch.limits.codex': 'Plan limits are read from Codex itself after your approval.',
   'onboarding.watch.gaps.codex':
     "Permission requests can't be watched yet. News that a subagent has finished may sometimes be missing.",
@@ -156,7 +156,7 @@ export const en = {
   'onboarding.verification.notLive': 'No activity since opening yet',
   'onboarding.verification.review': '{provider} may ask you to trust the hook first.',
   'onboarding.verification.next.notInstalled':
-    "{provider}'s settings don't have the Klauvie hook. You can add it in Integrations.",
+    "{provider}'s settings don't have the Klauvie hook. You can add it in Settings, under Integrations.",
   'onboarding.verification.next.undetermined':
     "It isn't known yet whether this connection works. Check again.",
   'onboarding.verification.next.checking': 'Checking the connection. It takes a few seconds.',
@@ -169,7 +169,7 @@ export const en = {
   'onboarding.verification.next.connected':
     'The events you approved are watched in {provider} sessions.',
   'onboarding.verification.next.problem':
-    "Klauvie can't hear from {provider} right now. You can repair it in Integrations.",
+    "Klauvie can't hear from {provider} right now. You can repair it in Settings, under Integrations.",
   'onboarding.test.summary': "Don't want to wait?",
   'onboarding.test.how':
     "Paste this message into your tool's chat and send it yourself. Klauvie sends no messages.",
@@ -199,17 +199,17 @@ export const en = {
   'onboarding.celebration.lead.live':
     "The connection is live. I'll let you know when something happens.",
   'onboarding.celebration.lead.liveSome':
-    "One is live, the other isn't connected yet. You can finish it in Integrations.",
+    "One is live, the other isn't connected yet. You can finish it in Settings, under Integrations.",
   'onboarding.celebration.lead.connected':
     "The connection is set up. The first real activity will show that it's live.",
   'onboarding.celebration.lead.connectedSome':
-    "One is connected, the other isn't yet. You can finish it in Integrations.",
+    "One is connected, the other isn't yet. You can finish it in Settings, under Integrations.",
   'onboarding.celebration.lead.none':
-    "No connection works yet, so I can't let you know about anything for now. You can finish it in Integrations.",
+    "No connection works yet, so I can't let you know about anything for now. You can finish it in Settings, under Integrations.",
   'onboarding.celebration.lead.noTools':
-    "You haven't picked a tool, so I can't let you know about anything for now. You can connect one in Integrations.",
+    "You haven't picked a tool, so I can't let you know about anything for now. You can connect one in Settings, under Integrations.",
   'onboarding.celebration.lead.unreadable':
-    "I couldn't read the state of your connections. You can look again in Integrations.",
+    "I couldn't read the state of your connections. You can look again in Settings, under Integrations.",
   'onboarding.celebration.open': 'Open Klauvie',
   'onboarding.celebration.later': 'You can change everything about Vie later in Settings.',
 
@@ -222,7 +222,6 @@ export const en = {
   'nav.sessions': 'Sessions',
   'nav.history': 'Session history',
   'nav.notifications': 'Notifications',
-  'nav.integrations': 'Integrations',
   'nav.settings': 'Settings',
   'nav.unread': {
     one: '{count} unread notification',
@@ -440,13 +439,14 @@ export const en = {
   'history.clearAll': 'Clear history',
   'history.confirmAll.title': 'Clear the whole history?',
   'history.confirmAll.body':
-    'Every finished session and its notifications will be deleted from this computer. Open sessions stay.',
+    'Every finished session and its notifications will be deleted from this computer. Open sessions stay. This can’t be undone.',
   'history.confirmOne.title': 'Delete {name}?',
   'history.confirmOne.body':
-    'This session and its notifications will be deleted from this computer.',
+    'This session and its notifications will be deleted from this computer. This can’t be undone.',
   'history.confirmOne.action': 'Delete',
   'history.toast.deleted': { one: 'Deleted {count} session.', other: 'Deleted {count} sessions.' },
   'history.toast.kept': 'Nothing was deleted: this session is still being watched.',
+  'history.toast.nothing': 'There are no finished sessions to delete.',
   'history.toast.partial': 'Some sessions are still there. Try again in a moment.',
 
   // ---- Vie's desk
@@ -962,15 +962,40 @@ export const en = {
   'settings.back': 'Back',
   'settings.general': 'General',
   'settings.languageHint': "Klauvie's windows and tray menu use this language.",
-  'settings.vie': 'Vie',
-  'settings.sound': 'Sound and notifications',
+  'settings.sections': 'Settings sections',
+  'settings.vie': 'Vie and personalization',
+  'settings.notifications': 'Notifications',
+  'settings.integrations': 'Integrations',
+  'settings.privacy': 'Privacy and data',
+  'settings.about': 'About',
   'settings.limits': 'Plan limit notices',
   'settings.limitsHint':
     'Tells you at 75%, 90% and 100% used, and when a limit resets. Once per period, without sound.',
   'settings.limitsFailed': "Couldn't read this setting.",
-  'settings.animations': 'Animations',
-  'settings.animations.tryHint': 'Opens the Sessions screen, where Vie plays each one.',
-  'settings.storage': 'History and storage',
+  'settings.tryHint': 'Opens the Sessions screen, where Vie plays each one.',
+  'settings.events.title': 'What you hear about',
+  'settings.events.hint':
+    'Klauvie only tells you about the events you approved for each tool. The approvals are in Integrations.',
+  'settings.events.action': 'Open Integrations',
+  'settings.kept.title': 'What Klauvie keeps',
+  'settings.kept.yes':
+    'For each session: its name, project, state and times, and the notifications it sent. A notification can hold the question you were asked and its options, or a short summary of the command that needs permission.',
+  'settings.kept.no':
+    "It doesn't keep the messages you type, your conversations, your source code or terminal output.",
+  'settings.kept.where':
+    "All of it stays on this computer. Klauvie doesn't collect usage statistics.",
+  'settings.clear.title': 'Session history',
+  'settings.clear.hint':
+    'Deletes every finished session and its notifications. Open sessions, your settings and your approvals stay.',
+  'settings.about.body':
+    'Shows what your Claude Code and Codex sessions are doing, on this computer.',
+  'settings.about.failed': "Couldn't read this information.",
+  'settings.about.license': 'License',
+  'settings.about.notices': 'Third-party notices',
+  'settings.about.noticesHint':
+    'The licenses of the open-source packages in Klauvie. The texts are in their original language.',
+  'settings.about.showNotices': 'Show notices',
+  'settings.about.hideNotices': 'Hide notices',
   'settings.retention.legend': 'Keep finished history for',
   'settings.retention.seven': '7 days',
   'settings.retention.sevenHint': 'Less kept, less to look through.',
@@ -985,9 +1010,8 @@ export const en = {
   },
   'settings.retention.confirm.title': 'Keep only the last 7 days?',
   'settings.retention.confirm.body':
-    'Finished history older than 7 days is removed at the next cleanup, and older backups right away. This can’t be undone.',
+    "Finished history older than 7 days is removed at the next cleanup, and older backups right away. This can't be undone.",
   'settings.retention.confirm.action': 'Keep 7 days',
-  'settings.accessibility': 'Accessibility',
   'vieSettings.nickname': 'What should Vie call you?',
   'vieSettings.nicknameHint': "Shown in Vie's speech bubble. Vie never says it out loud.",
   'vieSettings.preview': 'Preview',

@@ -119,7 +119,8 @@ export const tr: Record<MessageKey, Message> = {
   'bridge.reloadDetail':
     'Bir VS Code penceresini yeniden yüklemek için orada Ctrl+Shift+P’ye bas, “Reload Window” yaz ve Enter’a bas. Yeniden yükleme süren işi kesebilir; önce bitmesini bekle.',
   'onboarding.connections.asksFirst': 'Sen onaylamadan hiçbir dosya değişmez.',
-  'onboarding.connections.later': 'Hook’ları sonra Entegrasyonlar’dan da ekleyebilirsin.',
+  'onboarding.connections.later':
+    'Hook’ları sonra Ayarlar’daki Entegrasyonlar’dan da ekleyebilirsin.',
   'onboarding.approval.title': 'İzinler senin elinde',
   'onboarding.approval.body':
     'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Sen seçmeden hiçbir şey onaylanmaz.',
@@ -143,7 +144,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.watch.unknown':
     'Klauvie bu araca ait bir ayar klasörü bulamadı. Bulunca olaylar burada listelenir.',
   'onboarding.watch.limits.claude':
-    'Plan limitleri kapalı gelir. İstersen onaydan sonra Entegrasyonlar’dan açarsın.',
+    'Plan limitleri kapalı gelir. İstersen onaydan sonra Ayarlar’daki Entegrasyonlar’dan açarsın.',
   'onboarding.watch.limits.codex': 'Plan limitleri, onayından sonra Codex’in kendisinden okunur.',
   'onboarding.watch.gaps.codex':
     'İzin istekleri henüz izlenemiyor. Alt ajanların bittiği haberi bazen gelmeyebilir.',
@@ -154,7 +155,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.verification.notLive': 'Bu açılışta henüz etkinlik gelmedi',
   'onboarding.verification.review': '{provider} önce hook’a güvenmeni isteyebilir.',
   'onboarding.verification.next.notInstalled':
-    'Klauvie’nin hook’u {provider} ayarlarında yok. Entegrasyonlar’dan ekleyebilirsin.',
+    'Klauvie’nin hook’u {provider} ayarlarında yok. Ayarlar’daki Entegrasyonlar’dan ekleyebilirsin.',
   'onboarding.verification.next.undetermined':
     'Bağlantının çalışıp çalışmadığı henüz bilinmiyor. Yeniden kontrol et.',
   'onboarding.verification.next.checking': 'Bağlantıya bakılıyor, birkaç saniye sürer.',
@@ -167,7 +168,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.verification.next.connected':
     '{provider} oturumlarında onayladığın olaylar izleniyor.',
   'onboarding.verification.next.problem':
-    'Klauvie şu an {provider} oturumlarından haber alamıyor. Entegrasyonlar’dan onarabilirsin.',
+    'Klauvie şu an {provider} oturumlarından haber alamıyor. Ayarlar’daki Entegrasyonlar’dan onarabilirsin.',
   'onboarding.test.summary': 'Beklemeden denemek ister misin?',
   'onboarding.test.how':
     'Bu mesajı aracının sohbetine kendin yapıştırıp gönder. Klauvie mesaj göndermez.',
@@ -196,17 +197,17 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.celebration.voiceOff': 'Seslendirmeler kapalı',
   'onboarding.celebration.lead.live': 'Bağlantı canlı. Bir şey olduğunda sana haber veririm.',
   'onboarding.celebration.lead.liveSome':
-    'Biri canlı, diğeri eksik. Eksik olanı Entegrasyonlar’dan tamamlayabilirsin.',
+    'Biri canlı, diğeri eksik. Eksik olanı Ayarlar’daki Entegrasyonlar’dan tamamlayabilirsin.',
   'onboarding.celebration.lead.connected':
     'Bağlantı kuruldu. İlk gerçek etkinlikte canlı olduğunu da göreceğiz.',
   'onboarding.celebration.lead.connectedSome':
-    'Biri bağlandı, diğeri eksik. Eksik olanı Entegrasyonlar’dan tamamlayabilirsin.',
+    'Biri bağlandı, diğeri eksik. Eksik olanı Ayarlar’daki Entegrasyonlar’dan tamamlayabilirsin.',
   'onboarding.celebration.lead.none':
-    'Henüz çalışan bir bağlantı yok, bu yüzden şimdilik haber veremem. Entegrasyonlar’dan tamamlayabilirsin.',
+    'Henüz çalışan bir bağlantı yok, bu yüzden şimdilik haber veremem. Ayarlar’daki Entegrasyonlar’dan tamamlayabilirsin.',
   'onboarding.celebration.lead.noTools':
-    'İzleyeceğim bir araç seçmedin, bu yüzden şimdilik haber veremem. Entegrasyonlar’dan bağlayabilirsin.',
+    'İzleyeceğim bir araç seçmedin, bu yüzden şimdilik haber veremem. Ayarlar’daki Entegrasyonlar’dan bağlayabilirsin.',
   'onboarding.celebration.lead.unreadable':
-    'Bağlantıların durumunu okuyamadım. Entegrasyonlar’dan yeniden bakabilirsin.',
+    'Bağlantıların durumunu okuyamadım. Ayarlar’daki Entegrasyonlar’dan yeniden bakabilirsin.',
   'onboarding.celebration.open': 'Klauvie’yi aç',
   'onboarding.celebration.later': 'Vie ile ilgili her şeyi sonra Ayarlar’dan değiştirebilirsin.',
 
@@ -219,7 +220,6 @@ export const tr: Record<MessageKey, Message> = {
   'nav.sessions': 'Oturumlar',
   'nav.history': 'Geçmiş oturumlar',
   'nav.notifications': 'Bildirimler',
-  'nav.integrations': 'Entegrasyonlar',
   'nav.settings': 'Ayarlar',
   'nav.unread': {
     one: '{count} okunmamış bildirim',
@@ -434,12 +434,14 @@ export const tr: Record<MessageKey, Message> = {
   'history.clearAll': 'Geçmişi temizle',
   'history.confirmAll.title': 'Tüm geçmiş temizlensin mi?',
   'history.confirmAll.body':
-    'Biten tüm oturumlar ve bildirimleri bu bilgisayardan silinir. Açık oturumlar kalır.',
+    'Biten tüm oturumlar ve bildirimleri bu bilgisayardan silinir. Açık oturumlar kalır. Bu geri alınamaz.',
   'history.confirmOne.title': '{name} silinsin mi?',
-  'history.confirmOne.body': 'Bu oturum ve bildirimleri bu bilgisayardan silinir.',
+  'history.confirmOne.body':
+    'Bu oturum ve bildirimleri bu bilgisayardan silinir. Bu geri alınamaz.',
   'history.confirmOne.action': 'Sil',
   'history.toast.deleted': { one: '{count} oturum silindi.', other: '{count} oturum silindi.' },
   'history.toast.kept': 'Hiçbir şey silinmedi: bu oturum hâlâ izleniyor.',
+  'history.toast.nothing': 'Silinecek biten oturum yok.',
   'history.toast.partial': 'Bazı oturumlar hâlâ duruyor. Birazdan yeniden dene.',
 
   // ---- Vie's desk
@@ -957,15 +959,39 @@ export const tr: Record<MessageKey, Message> = {
   'settings.back': 'Geri',
   'settings.general': 'Genel',
   'settings.languageHint': "Klauvie'nin pencereleri ve tepsi menüsü bu dili kullanır.",
-  'settings.vie': 'Vie',
-  'settings.sound': 'Ses ve bildirimler',
+  'settings.sections': 'Ayar bölümleri',
+  'settings.vie': 'Vie ve kişiselleştirme',
+  'settings.notifications': 'Bildirimler',
+  'settings.integrations': 'Entegrasyonlar',
+  'settings.privacy': 'Gizlilik ve veri',
+  'settings.about': 'Hakkında',
   'settings.limits': 'Plan limiti bildirimleri',
   'settings.limitsHint':
     '%75, %90 ve %100 kullanımda ve limit yenilenince haber verir. Her dönemde birer kez, sessizce.',
   'settings.limitsFailed': 'Bu ayar okunamadı.',
-  'settings.animations': 'Animasyonlar',
-  'settings.animations.tryHint': 'Oturumlar ekranını açar; Vie her birini orada oynatır.',
-  'settings.storage': 'Geçmiş ve depolama',
+  'settings.tryHint': 'Oturumlar ekranını açar; Vie her birini orada oynatır.',
+  'settings.events.title': 'Hangi olaylar bildirilir?',
+  'settings.events.hint':
+    'Klauvie yalnızca her araç için onay verdiğin olayları haber verir. Onaylar Entegrasyonlar bölümünde.',
+  'settings.events.action': 'Entegrasyonları aç',
+  'settings.kept.title': 'Klauvie neleri saklar?',
+  'settings.kept.yes':
+    'Her oturum için adını, projesini, durumunu, saatlerini ve gelen bildirimleri. Bir bildirimde sana sorulan soru ile seçenekleri ya da izin bekleyen komutun kısa özeti bulunabilir.',
+  'settings.kept.no':
+    'Yazdığın mesajları, konuşmalarını, kaynak kodunu ve terminal çıktısını saklamaz.',
+  'settings.kept.where': 'Hepsi bu bilgisayarda kalır. Klauvie kullanım istatistiği toplamaz.',
+  'settings.clear.title': 'Oturum geçmişi',
+  'settings.clear.hint':
+    'Biten bütün oturumları ve bildirimlerini siler. Açık oturumlar, ayarların ve onayların kalır.',
+  'settings.about.body':
+    'Claude Code ve Codex oturumlarının ne yaptığını bu bilgisayarda gösterir.',
+  'settings.about.failed': 'Bu bilgi okunamadı.',
+  'settings.about.license': 'Lisans',
+  'settings.about.notices': 'Üçüncü taraf bildirimleri',
+  'settings.about.noticesHint':
+    'Klauvie’deki açık kaynak paketlerin lisansları. Metinler özgün dilinde.',
+  'settings.about.showNotices': 'Metni göster',
+  'settings.about.hideNotices': 'Metni gizle',
   'settings.retention.legend': 'Biten oturum geçmişini sakla',
   'settings.retention.seven': '7 gün',
   'settings.retention.sevenHint': 'Daha az kayıt, daha kısa liste.',
@@ -981,7 +1007,6 @@ export const tr: Record<MessageKey, Message> = {
   'settings.retention.confirm.body':
     '7 günden eski biten geçmiş bir sonraki temizlikte, eski yedekler hemen silinir. Bu geri alınamaz.',
   'settings.retention.confirm.action': '7 gün sakla',
-  'settings.accessibility': 'Erişilebilirlik',
   'vieSettings.nickname': 'Vie sana nasıl hitap etsin?',
   'vieSettings.nicknameHint': "Vie'nin konuşma balonunda görünür. Vie bunu sesli söylemez.",
   'vieSettings.preview': 'Önizleme',
@@ -1002,7 +1027,7 @@ export const tr: Record<MessageKey, Message> = {
   'vieSettings.reducedMotionHint': 'Vie yerinde durur, bir pozla tepki verir.',
   'vieSettings.threeD': "Vie'yi 3D göster",
   'vieSettings.threeDHint': 'Kapalıyken sabit bir resim gösterilir, ekran kartı kullanılmaz.',
-  'vieSettings.systemReduced': 'Sisteminiz azaltılmış hareket istiyor; Vie yerinde durur.',
+  'vieSettings.systemReduced': 'Sistemin azaltılmış hareket istiyor; Vie yerinde durur.',
   'vieSettings.slogan': 'Senin küçük kodlama arkadaşın',
   'vieSettings.volume': 'Ses düzeyi',
   'vieSettings.voicePreview': 'Örnek dinle',

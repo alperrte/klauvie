@@ -36,6 +36,8 @@ const COMMANDS: &[&str] = &[
     "onboarding",
     "change_onboarding",
     "environment",
+    "app_info",
+    "third_party_notices",
     "set_tray_language",
     "popup_current",
     "popup_open",

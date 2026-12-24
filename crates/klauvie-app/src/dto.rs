@@ -31,6 +31,13 @@ pub use usage::{
 /// Largest integer a JavaScript number represents exactly: 2^53 - 1.
 pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 
+/// This copy of Klauvie, for Settings. The desktop shell fills it: only the shell knows them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct AppInfoView {
+    pub version: String,
+    pub license: String,
+}
+
 /// Monotonic dashboard data revision. Serialized as a decimal string.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Revision(pub u64);

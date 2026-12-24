@@ -6,6 +6,7 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 import type { I18n, Locale } from '../i18n';
 import type {
   AppError,
+  AppInfo,
   CenterQuery,
   CenterView,
   ChangeOutcome,
@@ -145,6 +146,10 @@ export const api = {
     call<OnboardingView>('change_onboarding', { change }),
   /** Looks once at what is installed. Ask when a screen needs it, never on a timer. */
   environment: () => call<EnvironmentView>('environment'),
+  /** The version and licence of this copy. */
+  appInfo: () => call<AppInfo>('app_info'),
+  /** The licences of the packages in Klauvie. Long: ask only when the user opens them. */
+  thirdPartyNotices: () => call<string>('third_party_notices'),
   /** The plan limits the providers reported. Reads what is stored; asks no provider. */
   usageLimits: () => call<UsageView>('usage_limits'),
   /** Turns the notices about plan limits on or off. The limits themselves stay visible. */

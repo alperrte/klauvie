@@ -183,7 +183,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 
 **Kullanıcıya gösterilen durum (KL-015A):** üç kavramdan tek bir bağlantı durumunu Rust üretir (`klauvie-app::connection`). Entegrasyonlar ekranı bu değeri yalnızca çevirir, kendi kuralı yoktur. Tablo [ONBOARDING.md](ONBOARDING.md) belgesindedir.
 
-**Entegrasyonlar ekranı (KL-015D):** ekranda dört kart vardır: Claude Code, Codex, VS Code eki (Klauvie Bridge) ve ilk kurulumu yeniden başlatma. Sağlayıcı kartı sırayla şunları yanıtlar: bağlı mı, araç kurulu mu, hangi izinler verildi, eksik olan adım ne. Onarma, izinleri değiştirme ve bağlantıyı kaldırma aynı kartın düğmeleridir; değişiklik yapan her düğme önce kendi penceresinde sorar. Ayar dosyası, kimlik, sözleşme ve teslim bilgileri kapalı gelen "Gelişmiş ayrıntılar" bölümündedir. Onay penceresi ve eklenti kurulumu ilk kurulum ekranlarıyla aynı bileşenlerdir (`components/integrations`).
+**Entegrasyonlar (KL-015D):** Ayarlar'ın bir bölümüdür ve dört kartı vardır: Claude Code, Codex, VS Code eki (Klauvie Bridge) ve ilk kurulumu yeniden başlatma. Sağlayıcı kartı sırayla şunları yanıtlar: bağlı mı, araç kurulu mu, hangi izinler verildi, eksik olan adım ne. Onarma, izinleri değiştirme ve bağlantıyı kaldırma aynı kartın düğmeleridir; değişiklik yapan her düğme önce kendi penceresinde sorar. Ayar dosyası, kimlik, sözleşme ve teslim bilgileri kapalı gelen "Gelişmiş ayrıntılar" bölümündedir. Onay penceresi ve eklenti kurulumu ilk kurulum ekranlarıyla aynı bileşenlerdir (`components/integrations`).
 
 **Yaşam döngüsü:**
 
@@ -406,16 +406,14 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. KL-014G, 23 Aral
 
 ### Ayarlar ekranı
 
-Ayarlar ayrı bir ekrandır: kenar çubuğunun altındaki "Ayarlar" ile açılır, başlıktaki Geri düğmesi önceki ekrana döner. Gruplar:
+Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Ayarlar. Ayarlar ayrı bir ekrandır; başlıktaki Geri düğmesi önceki ekrana döner. Solda altı bölümün listesi, sağda açık olan bölüm durur. Pencere 760 px'ten darsa liste üste geçer (KL-015D):
 
-- **Genel:** dil. Dil seçicisi başlıktan buraya taşındı.
-- **Vie:** takma ad, etkinlik düzeyi, 3D.
-- **Ses ve bildirimler:** ses, düzey, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır.
-- **Animasyonlar:** egg'ler, imleç takibi ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
-- **Geçmiş ve depolama:** 7 ya da 30 gün. Değer `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek onay ister.
-- **Erişilebilirlik:** azaltılmış hareket.
-
-Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
+- **Genel:** dil ve azaltılmış hareket.
+- **Vie ve kişiselleştirme:** takma ad, hareketlilik, 3D, imleç takibi, sürprizler ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
+- **Bildirimler:** seslendirme, ses düzeyi, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır. Hangi olayların bildirildiği Entegrasyonlar'daki onaylarla belirlenir; bölüm oraya götürür.
+- **Entegrasyonlar:** [yukarıda anlatılan](#paneltrust-üç-bağımsız-kavram) kartlar. Ayrı bir ekran değildir; ilk kurulum ve panodaki uyarılar bu bölümü açar.
+- **Gizlilik ve veri:** neyin saklandığı, 7 ya da 30 günlük saklama süresi ve biten geçmişi silme. Süre `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek ve geçmişi silmek önce sorar ve geri alınamayacağını söyler.
+- **Hakkında:** sürüm, lisans ve üçüncü taraf bildirimleri. Metinler programın içindedir (`app_info`, `third_party_notices`), özgün dilinde gösterilir ve uzun bildirimler yalnızca istenince okunur.
 
 ### Hareket
 

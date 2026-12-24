@@ -20,9 +20,9 @@ export function RestartSetup({ onRestart }: { onRestart: () => Promise<void> }) 
   };
   return (
     <section className="intg-restart" aria-labelledby={titleId}>
-      <h2 id={titleId} className="intg-title">
+      <h3 id={titleId} className="intg-title">
         {t('integrations.restart.title')}
-      </h2>
+      </h3>
       <p className="intg-hint">{t('integrations.restart.body')}</p>
       <Button size="sm" className="intg-next" disabled={busy} onClick={restart}>
         {t('integrations.restart.action')}

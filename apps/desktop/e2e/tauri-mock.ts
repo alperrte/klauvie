@@ -375,6 +375,8 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return next;
       },
       environment: () => state.environment,
+      app_info: () => ({ version: '0.1.0', license: 'License text' }),
+      third_party_notices: () => 'Notices text',
       install_bridge: ({ editors }) => {
         for (const target of state.environment.bridgeTargets) {
           if (editors.includes(target.editor)) target.state = 'current';

@@ -107,9 +107,8 @@ describe('History', () => {
     invoke.mockResolvedValueOnce({ affected: 0, complete: true });
     await user.click(within(dialog).getByRole('button', { name: 'Geçmişi temizle' }));
     expect(invoke).toHaveBeenCalledWith('forget_sessions', { target: { kind: 'history' } });
-    expect(
-      await screen.findByText('Hiçbir şey silinmedi: bu oturum hâlâ izleniyor.'),
-    ).toBeVisible();
+    // Not the sentence about one session that is still being watched: none was picked.
+    expect(await screen.findByText('Silinecek biten oturum yok.')).toBeVisible();
   });
 
   it('reports an unfinished delete and keeps nothing on cancel', async () => {

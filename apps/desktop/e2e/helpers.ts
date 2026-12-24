@@ -12,6 +12,21 @@ export async function open(page: Page, setup: MockSetup, size = { width: 1280, h
   await page.goto('/');
 }
 
+/** Integrations is a section of the Settings screen (KL-015D). Works in both languages. */
+export async function openIntegrations(page: Page) {
+  await page
+    .getByRole('navigation', { name: /^(Ana gezinme|Main navigation)$/ })
+    .getByRole('button', { name: /^(Ayarlar|Settings)$/ })
+    .click();
+  await page
+    .getByRole('navigation', { name: /^(Ayar bölümleri|Settings sections)$/ })
+    .getByRole('button', { name: /^(Entegrasyonlar|Integrations)$/ })
+    .click();
+  await expect(
+    page.getByRole('heading', { level: 2, name: /^(Entegrasyonlar|Integrations)$/ }),
+  ).toBeVisible();
+}
+
 /**
  * For a test that loads the app several times and looks at something else than Vie. Without a GPU
  * every load compiles the 3D model again and holds the page for seconds; 3D has its own tests.
