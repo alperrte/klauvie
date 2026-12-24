@@ -1,0 +1,167 @@
+import { expect, test, type Page, type ViewportSize } from '@playwright/test';
+
+import type { EnvironmentView, OnboardingStep, OnboardingView } from '../src/api/types';
+import { populated, trustView } from './fixtures';
+import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
+import { emitEvent, type MockSetup } from './tauri-mock';
+
+const environment: EnvironmentView = {
+  claudeCode: 'found',
+  claudeCodeExtension: 'found',
+  codex: 'notFound',
+  codexExtension: 'notFound',
+  vsCode: 'found',
+  bridge: 'missing',
+  configurations: [
+    { provider: 'claude', configurationId: 'cfg-user', scope: 'user', hooks: 'installed' },
+  ],
+  unreadable: [],
+};
+
+function setup(status: OnboardingView['status'], step: OnboardingStep = 'welcome'): MockSetup {
+  return {
+    dashboard: populated(),
+    trust: trustView(),
+    environment,
+    onboarding: { status, step, skipped: [], newerAvailable: false },
+  };
+}
+
+/** Opens a step with Claude Code picked and approved, and heard in this run only when `live`. */
+async function openConnected(page: Page, live: boolean, step: OnboardingStep, size?: ViewportSize) {
+  const initial = setup('inProgress', step);
+  Object.assign(initial.trust.candidates[0]!, {
+    trusted: true,
+    status: 'connected',
+    liveVerified: live,
+  });
+  await page.addInitScript(() =>
+    localStorage.setItem('klauvie.onboarding.providers', '["claude"]'),
+  );
+  await open(page, initial, size);
+}
+
+const title = (page: Page, name: string | RegExp) =>
+  expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
+const press = (page: Page, name: string) => page.getByRole('button', { name, exact: true }).click();
+const dashboard = async (page: Page) => {
+  await title(page, 'Oturumlar');
+  await expect(page.locator('.onb')).toHaveCount(0);
+};
+/** The changes the page asked Rust to store. */
+const changes = (page: Page) =>
+  page.evaluate(() =>
+    (window as unknown as { __calls: { cmd: string; args: { change: unknown } }[] }).__calls
+      .filter(({ cmd }) => cmd === 'change_onboarding')
+      .map(({ args }) => args.change),
+  );
+
+test('a new user goes through all seven screens, also over a restart', async ({ page }) => {
+  await open(page, setup('notStarted'));
+  await press(page, 'Başlayalım');
+  await title(page, 'Birbirimizi tanıyalım');
+  await page.getByRole('textbox').fill('Deniz');
+  await press(page, 'Devam et');
+  await title(page, 'Çalışma ortamını keşfedelim');
+
+  await page.reload();
+  await title(page, 'Çalışma ortamını keşfedelim');
+  await press(page, 'Devam et');
+  await title(page, 'Bağlantıları hazırlayalım');
+  await press(page, 'Geri');
+  await title(page, 'Çalışma ortamını keşfedelim');
+  await press(page, 'Devam et');
+  await title(page, 'Bağlantıları hazırlayalım');
+  // VS Code has no Klauvie Bridge, so this step is unfinished and can only be passed.
+  await press(page, 'Şimdilik geç');
+  await title(page, 'İzinler senin elinde');
+  await press(page, 'Şimdilik geç');
+  await title(page, 'Bağlantılarına bakalım');
+  // Nothing has been verified, so nothing may look connected.
+  await expect(page.getByText('Durum belirlenemedi').first()).toBeVisible();
+  await expect(page.getByText('Bağlı', { exact: true })).toHaveCount(0);
+  await press(page, 'Şimdilik geç');
+  await title(page, 'Neredeyse hazırız, Deniz.');
+  await press(page, 'Klauvie’yi aç');
+  await dashboard(page);
+
+  await page.reload();
+  await dashboard(page);
+});
+
+for (const status of ['completed', 'skipped', 'notRequired'] as const) {
+  test(`the setup never opens when it is ${status}`, async ({ page }) => {
+    await open(page, setup(status));
+    await dashboard(page);
+    expect(await changes(page)).toEqual([]);
+  });
+}
+
+test('skipping the setup is remembered', async ({ page }) => {
+  await open(page, setup('interrupted', 'connections'));
+  await title(page, 'Bağlantıları hazırlayalım');
+  await press(page, 'Kurulumu atla');
+  await dashboard(page);
+  await page.reload();
+  await dashboard(page);
+});
+
+test('a popup opened during the setup is shown once the setup is over', async ({ page }) => {
+  await open(page, setup('interrupted', 'connections'));
+  await title(page, 'Bağlantıları hazırlayalım');
+  await emitEvent(page, 'popup://open', '999');
+  await title(page, 'Bağlantıları hazırlayalım');
+  await press(page, 'Kurulumu atla');
+  await dashboard(page);
+  await expect(page.getByRole('complementary', { name: 'Bildirimler' })).toBeVisible();
+  await expect(page.getByText('Bu bildirim artık listede değil.')).toBeVisible();
+});
+
+test('an unreadable setup and an unsaved skip both lead to the Dashboard', async ({ page }) => {
+  await open(page, { ...setup('notStarted'), failures: { onboarding: { kind: 'storage' } } });
+  await dashboard(page);
+
+  const unsaved = { change_onboarding: { kind: 'storage' } };
+  await open(page, { ...setup('inProgress', 'preferences'), failures: unsaved });
+  await press(page, 'Kurulumu atla');
+  await dashboard(page);
+});
+
+test('connected and verified live are told apart up to the last screen', async ({ page }) => {
+  await openConnected(page, false, 'verification');
+  await expect(page.getByText('Bu açılışta henüz etkinlik gelmedi')).toBeVisible();
+  await press(page, 'Yeniden kontrol et');
+  await expect(page.getByText('Bu açılışta canlı doğrulandı')).toBeVisible();
+  await press(page, 'Devam et');
+  await title(page, /^Birlikte çalışmaya hazırız, .+!$/);
+  await expect(page.getByText('Bağlantı canlı.')).toBeVisible();
+});
+
+test('the keyboard is enough for the last two screens', async ({ page }) => {
+  await openConnected(page, true, 'verification');
+  for (const name of ['Devam et', 'Klauvie’yi aç']) {
+    const button = page.getByRole('button', { name, exact: true });
+    await expect(button).toBeEnabled();
+    for (let i = 0; i < 8 && !(await button.evaluate((b) => b === document.activeElement)); i++) {
+      await page.keyboard.press('Tab');
+    }
+    await expect(button).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('heading', { level: 1 })).not.toHaveText('Bağlantılarına bakalım');
+  }
+  await dashboard(page);
+});
+
+for (const size of [
+  { width: 800, height: 600 },
+  { width: 1280, height: 800 },
+]) {
+  for (const step of ['verification', 'celebration'] as const) {
+    test(`${step} is accessible and fits at ${size.width}×${size.height}`, async ({ page }) => {
+      await openConnected(page, true, step, size);
+      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+      await noHorizontalOverflow(page);
+      await expectNoAxeViolations(page);
+    });
+  }
+}

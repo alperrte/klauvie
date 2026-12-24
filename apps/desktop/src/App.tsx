@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { api, errorMessage, isLimitPopup, onPopupOpen, toAppError } from './api/client';
-import type { DashboardView, PopupId, SectionKind, SessionRef } from './api/types';
+import type { DashboardView, SectionKind, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
 import { useUsage, useUsageNotice } from './api/useUsage';
 import { Dashboard } from './components/dashboard/Dashboard';
@@ -10,6 +10,7 @@ import type { DrawerFocus, OpenSession } from './components/dashboard/types';
 import { History } from './components/history/History';
 import { Integrations } from './components/integrations/Integrations';
 import { Settings } from './components/settings/Settings';
+import { Onboarding } from './components/onboarding/Onboarding';
 import { Notifications, type FocusRequest } from './components/notifications/Notifications';
 import { useTrust } from './components/integrations/useTrust';
 import { Header } from './components/shell/Header';
@@ -105,14 +106,18 @@ function useTrayLanguage(locale: Locale): void {
 /**
  * The user opened a desktop popup: the notification history opens over the Sessions screen and is
  * told which notification to show. The request is kept until the history is on screen, so it also
- * works while the window was hidden or the dashboard was still starting. A limit popup has no
- * stored notification: it only brings up the Sessions screen, where the limits are.
+ * works while the window was hidden, during the first setup or while the dashboard was still
+ * starting. A limit popup has no stored notification: it only brings up the Sessions screen,
+ * where the limits are.
  */
-function usePopupOpen(onOpen: (id: PopupId) => void): void {
+function usePopupOpen(): FocusRequest | null {
+  const [opened, setOpened] = useState<FocusRequest | null>(null);
   useEffect(() => {
     let active = true;
     let unlisten: (() => void) | undefined;
-    onPopupOpen(onOpen).then(
+    onPopupOpen((id) =>
+      setOpened((current) => ({ receipt: id, count: (current?.count ?? 0) + 1 })),
+    ).then(
       (stop) => {
         if (active) unlisten = stop;
         else stop();
@@ -123,15 +128,21 @@ function usePopupOpen(onOpen: (id: PopupId) => void): void {
       active = false;
       unlisten?.();
     };
-  }, [onOpen]);
+  }, []);
+  return opened;
 }
 
-function Shell() {
+interface ShellProps {
+  /** The first setup has just ended, so the shell fades in. */
+  arriving: boolean;
+  popup: FocusRequest | null;
+}
+
+function Shell({ arriving, popup }: ShellProps) {
   const { view, error, refresh, selectProvider, showMore } = useDashboard();
   const trust = useTrust();
   const i18n = useI18n();
   const { t } = i18n;
-  useTrayLanguage(i18n.locale);
   const { show } = useToast();
   const now = useNow();
   const compact = useMediaQuery(NARROW_QUERY);
@@ -148,15 +159,17 @@ function Shell() {
   // desk Vie that plays them.
   const [vieOpen, setVieOpen] = useState(false);
   const [focusRequest, setFocusRequest] = useState<FocusRequest | null>(null);
-  const openFromPopup = useCallback((id: PopupId) => {
+  const [servedPopup, setServedPopup] = useState<FocusRequest | null>(null);
+  if (popup && popup !== servedPopup) {
+    setServedPopup(popup);
     setScreen('sessions');
-    if (isLimitPopup(id)) return;
-    setSelection(null);
-    setVieOpen(false);
-    setHistoryOpen(true);
-    setFocusRequest((current) => ({ receipt: id, count: (current?.count ?? 0) + 1 }));
-  }, []);
-  usePopupOpen(openFromPopup);
+    if (!isLimitPopup(popup.receipt)) {
+      setSelection(null);
+      setVieOpen(false);
+      setHistoryOpen(true);
+      setFocusRequest(popup);
+    }
+  }
   const usage = useUsage(view?.revision ?? null);
   useUsageNotice((notice) =>
     show(
@@ -362,7 +375,7 @@ function Shell() {
 
   return (
     <PaperTonesContext value={tones}>
-      <div className="app">
+      <div className="app" data-arriving={arriving || undefined}>
         <Sidebar view={screen} onNavigate={navigate} waiting={waiting} compact={compact} />
         <main className="main">
           <Header
@@ -412,11 +425,23 @@ function Shell() {
   );
 }
 
-/** Production shell (D.4 §21): sidebar, header, system strip, Dashboard and detail panel. */
+/**
+ * The first setup before everything else, then the production shell (D.4 §21): sidebar, header,
+ * system strip, Dashboard and detail panel. Only one of them is mounted, so there is never more
+ * than one 3D Vie. A setup that is over, was never needed or cannot be read leaves no trace.
+ */
 export function App() {
+  useTrayLanguage(useI18n().locale);
+  const [setup, setSetup] = useState<'open' | 'left' | 'none'>('open');
+  const close = useCallback((seen: boolean) => setSetup(seen ? 'left' : 'none'), []);
+  const popup = usePopupOpen();
   return (
     <ToastProvider>
-      <Shell />
+      {setup === 'open' ? (
+        <Onboarding onClose={close} />
+      ) : (
+        <Shell arriving={setup === 'left'} popup={popup} />
+      )}
     </ToastProvider>
   );
 }
