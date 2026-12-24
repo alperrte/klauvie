@@ -7,11 +7,11 @@ import { useI18n, type I18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
 import { PROVIDERS } from '../../integrations/connection';
 import { Button, Icon, PaperSays, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
-import { hookPresence, isFound, providerParts, type Finding } from '../findings';
+import { hookPresence, isFound, providerParts, type Finding } from '../../integrations/findings';
 import type { StepProps } from '../Onboarding';
 import { setProviderChoice, useProviderChoice } from '../providerChoice';
 import { StepActions } from '../StepActions';
-import { useEnvironment, type EnvironmentScan } from '../useEnvironment';
+import { useEnvironment, type EnvironmentScan } from '../../integrations/useEnvironment';
 
 /** How sure each answer is. "Undetermined" is never shown as "not found". */
 const SIGNS: Record<Finding, { icon: LucideIcon; tone: 'good' | 'none' | 'care' }> = {

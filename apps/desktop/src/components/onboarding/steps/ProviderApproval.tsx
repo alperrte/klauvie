@@ -7,11 +7,11 @@ import { CLIPS } from '../../../vie/director';
 import type { ProviderGroup } from '../../integrations/connection';
 import type { TrustState } from '../../integrations/useTrust';
 import { PaperButton, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
-import { ApprovalDialog } from '../ApprovalDialog';
+import { ApprovalDialog } from '../../integrations/ApprovalDialog';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
-import { approvable, useApproval } from '../useApproval';
+import { approvable, useApproval } from '../../integrations/useApproval';
 import { isConnected, useChosenConnections, useFollowed } from '../useChosenConnections';
 import { WatchDialog } from '../WatchDialog';
 

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EnvironmentView, HookPresence } from '../../api/types';
 import { connectionParts } from './connectionParts';
-import { hookConfiguration, hookPresence, isFound } from './findings';
+import { hookConfiguration, hookPresence, isFound } from '../integrations/findings';
 import {
   parseProviderChoice,
   PROVIDER_CHOICE_KEY,
