@@ -191,7 +191,7 @@ export default function Gallery() {
                 formatCount={(n) => `${n} oturum`}
               />
             </header>
-            <div className="scroll min-h-0 overflow-y-auto px-6 pb-8">
+            <div className="min-h-0 overflow-y-auto px-6 pb-8">
               <div className="sticky top-0 z-[2] bg-background pt-1 pb-1.5">
                 <SegmentedNav items={CATEGORY_ITEMS} value={category} onChange={setCategory} />
               </div>

@@ -69,6 +69,11 @@
   --cc-bg: color-mix(in srgb, var(--cc) 15%, var(--background));
   --cx-bg: color-mix(in srgb, var(--cx) 15%, var(--background));
   --scrollbar-thumb: #948787;
+  --scrollbar-thumb-hover: var(--vie-shadow);
+  --scrollbar-thumb-active: var(--vie-body);
+  /* Selected text: a light mark on the dark interface; paper turns it around (components.css). */
+  --selection: var(--vie-body);
+  --selection-ink: #2d2629;
 
   /* Paper (post-it) system (§2.4). Tone classes in components.css set the --paper-* set. */
   --paper-ink: #2d2629;

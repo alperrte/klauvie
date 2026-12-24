@@ -212,7 +212,7 @@ export function Drawer({
           onClick={onClose}
         />
       </div>
-      <div key={sessionKey} className="drawer-body scroll">
+      <div key={sessionKey} className="drawer-body">
         {children}
       </div>
       {footer && <div className="drawer-foot">{footer}</div>}

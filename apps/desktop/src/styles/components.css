@@ -368,6 +368,16 @@
   --paper-cc: #874a2e;
   --paper-tape: rgba(215, 198, 246, 0.85);
 }
+/* The marks the interface draws in light colours turn dark on paper. */
+.paper-peach,
+.paper-lavender,
+.paper-cream {
+  --selection: var(--paper-review);
+  --selection-ink: #fff;
+  --scrollbar-thumb: var(--paper-ink-soft);
+  --scrollbar-thumb-hover: var(--paper-review);
+  --scrollbar-thumb-active: var(--paper-ink);
+}
 .paper-note,
 .paper-slip {
   position: relative;
