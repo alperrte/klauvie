@@ -33,7 +33,7 @@ pub use discovery::{Configuration, Discovery, DiscoveryInput, Scope, discover};
 pub use environment::{BridgeState, BridgeTarget, Environment, EnvironmentInput, Presence};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
 pub use hooks::{Action, Change, HookChanges, HookError, HookPlan, HookState};
-pub use provider_read::{NoLimits, ProviderRead, ProviderReadError};
+pub use provider_read::{NoLimits, ProviderRead, ProviderReadError, quiet_command};
 pub use receiver::{
     EventReceiver, PanelCapability, PanelDelivery, PanelTrust, PersistentEventReceiver,
     ProviderHealth, ReceiverResult, probe_receiver,

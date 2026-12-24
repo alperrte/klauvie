@@ -116,7 +116,7 @@ pub(crate) fn extension_version(folder: &str, prefix: &str) -> Option<Vec<u32>> 
 }
 
 /// Starts without a window and behind the user's own work.
-pub(crate) fn quiet_command(program: &Path) -> Command {
+pub fn quiet_command(program: &Path) -> Command {
     let command = Command::new(program);
     #[cfg(windows)]
     let command = {

@@ -6,7 +6,7 @@ use std::{
     fmt, io,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::AtomicBool,
 };
 
 use klauvie_domain::{Provider, SessionKey};
@@ -20,6 +20,7 @@ use crate::{
     error::AppError,
     folder::{local_directory, local_file},
     trust,
+    turn::Turn,
 };
 
 /// Why a session was not shown. Carries no path, and nothing was opened on a guess.
@@ -94,14 +95,6 @@ pub struct SessionOpener {
     busy: AtomicBool,
 }
 
-struct Turn<'a>(&'a AtomicBool);
-
-impl Drop for Turn<'_> {
-    fn drop(&mut self) {
-        self.0.store(false, Ordering::Release);
-    }
-}
-
 impl SessionOpener {
     /// Blocks for up to about half a minute, normally one or two seconds. `before_front` runs once
     /// the right window is proven and is about to come forward, never on an earlier failure.
@@ -115,10 +108,7 @@ impl SessionOpener {
     }
 
     fn turn(&self) -> Result<Turn<'_>, AppError> {
-        if self.busy.swap(true, Ordering::AcqRel) {
-            return Err(AppError::RateLimited);
-        }
-        Ok(Turn(&self.busy))
+        Turn::take(&self.busy)
     }
 }
 

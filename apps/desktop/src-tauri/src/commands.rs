@@ -2,7 +2,8 @@
 //! to the front end is a typed `AppError` without paths or payloads.
 
 use klauvie_app::{
-    AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener, SessionTarget,
+    AppError, DashboardBackend, FolderOpener, ProjectPage, ReleaseChannel, RuntimeService,
+    SessionOpener, SessionTarget, UpdateChecker, UpdateView,
     dto::{
         AppInfoView, CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView,
         EditorView, EnvironmentView, ForgetTarget, HealthView, MutationOutcome, NotificationChange,
@@ -163,11 +164,17 @@ pub async fn environment(service: Service<'_>) -> Result<EnvironmentView, AppErr
     service.environment().await
 }
 
-/// The version and the licence of this copy, for Settings.
+/// What the release build says it is; empty in every other build.
+fn channel() -> ReleaseChannel {
+    ReleaseChannel::from_build(option_env!("KLAUVIE_RELEASE_CHANNEL"))
+}
+
+/// The version, the channel and the licence of this copy, for Settings.
 #[tauri::command]
 pub fn app_info(app: AppHandle<Wry>) -> AppInfoView {
     AppInfoView {
         version: app.package_info().version.to_string(),
+        channel: channel(),
         license: LICENSE.to_owned(),
     }
 }
@@ -177,6 +184,24 @@ pub fn app_info(app: AppHandle<Wry>) -> AppInfoView {
 #[tauri::command]
 pub fn third_party_notices() -> &'static str {
     THIRD_PARTY_NOTICES
+}
+
+/// Asks GitHub for the published versions, only when the user asks for it. Downloads no version.
+/// It waits for the network, so it runs on a thread that may wait.
+#[tauri::command]
+pub async fn check_for_updates(app: AppHandle<Wry>) -> Result<UpdateView, AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<UpdateChecker>()
+            .check(&app.package_info().version, channel())
+    })
+    .await
+    .map_err(|_| AppError::Internal)?
+}
+
+/// Opens one of Klauvie's own pages in the browser. The UI names the page, never an address.
+#[tauri::command]
+pub fn open_project_page(page: ProjectPage) -> Result<(), AppError> {
+    klauvie_app::open_project_page(page)
 }
 
 /// A window of the notification history with filters. The UI sends a project name, never a path.

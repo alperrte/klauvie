@@ -4,7 +4,10 @@ use klauvie_integrations::{HookError, PipelineError, RuntimeError, TrustRejectio
 use klauvie_storage::StorageError;
 use serde::Serialize;
 
-use crate::{bridge_setup::BridgeProblem, folder::FolderProblem, show_session::SessionProblem};
+use crate::{
+    bridge_setup::BridgeProblem, folder::FolderProblem, show_session::SessionProblem,
+    updates::UpdateProblem,
+};
 
 /// Which command argument failed validation. Never carries the rejected value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -106,6 +109,12 @@ pub enum AppError {
     Bridge {
         reason: BridgeProblem,
     },
+    /// It is unknown whether a newer version exists.
+    Update {
+        reason: UpdateProblem,
+    },
+    /// The browser could not be started for one of Klauvie's own pages.
+    PageNotOpened,
     /// The first setup is at another step than the action expected, for example after a repeated
     /// click. Nothing changed; the UI reads the progress again.
     OnboardingMoved,
@@ -131,6 +140,8 @@ impl fmt::Display for AppError {
             Self::Trust { .. } => "the trust change was refused",
             Self::Setup { .. } => "the provider settings were not changed",
             Self::Bridge { .. } => "the VS Code extension was not installed",
+            Self::Update { .. } => "the published versions were not read",
+            Self::PageNotOpened => "the page was not opened",
             Self::OnboardingMoved => "the first setup is at another step",
             Self::Storage => "local storage failed",
             Self::Internal => "internal error",

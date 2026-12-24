@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::{AppError, InputField};
+use crate::{AppError, InputField, ReleaseChannel};
 
 mod center;
 mod onboarding;
@@ -35,6 +35,7 @@ pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AppInfoView {
     pub version: String,
+    pub channel: ReleaseChannel,
     pub license: String,
 }
 

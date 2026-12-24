@@ -38,6 +38,8 @@ const COMMANDS: &[&str] = &[
     "environment",
     "app_info",
     "third_party_notices",
+    "check_for_updates",
+    "open_project_page",
     "set_tray_language",
     "popup_current",
     "popup_open",

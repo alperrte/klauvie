@@ -12,7 +12,10 @@ mod window;
 
 use std::time::Duration;
 
-use klauvie_app::{RuntimeService, ServiceConfig, SessionOpener, prepare_session_bridge};
+use klauvie_app::{
+    GitHubReleases, RuntimeService, ServiceConfig, SessionOpener, UpdateChecker,
+    prepare_session_bridge,
+};
 use klauvie_integrations::RuntimeHost;
 use tauri::{Emitter, Manager, RunEvent};
 
@@ -35,6 +38,7 @@ pub fn run() -> tauri::Result<()> {
             tray::create(app.handle())?;
             app.manage(commands::Opener(folder_opener()));
             app.manage(SessionOpener::default());
+            app.manage(UpdateChecker::new(GitHubReleases));
             app.manage(window::MainOnScreen::default());
             // The window exists by now; the runtime starts last (plugin, window, runtime).
             let handle = app.handle().clone();
@@ -101,6 +105,8 @@ pub fn run() -> tauri::Result<()> {
             commands::environment,
             commands::app_info,
             commands::third_party_notices,
+            commands::check_for_updates,
+            commands::open_project_page,
             commands::set_tray_language,
             commands::popup_current,
             commands::popup_open,
