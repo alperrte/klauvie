@@ -1,6 +1,6 @@
 # KL-015 · İlk kurulum
 
-> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B'nin ilk iki bölümünde 1–5. ekranlar hazırlandı, ancak yalnızca geliştirme sunucusunda `#onboarding` adresiyle açılır. 3–5. ekranlar yalnızca gösterir ve sorar: hook veya eklenti kurmaz, onay vermez. Paketlenen uygulamada ilk kurulum henüz görünmez.
+> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. Ekranlar yalnızca gösterir ve sorar: hook veya eklenti kurmaz, onay vermez.
 
 Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden kurulabilmeli.
 
@@ -21,7 +21,24 @@ Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden
 - 3. ekrandaki araç seçimi yalnızca bir ekran tercihidir ve arayüzün yerel kaydında durur. Hiçbir aracı bağlamaz veya onaylamaz. Adım geçilse bile işaretli araçlar saklanır; 4. ve 5. ekran yalnızca bu kayda bakar. Hiçbir araç işaretli değilse ikisi de "Henüz bir araç seçmedin" der.
 - 5. ekran, Codex hook'una görünen adına bakarak güvenilmesini önermez. Ölçüt komuttur: yalnızca Klauvie klasöründeki `klauvie-hook.exe` çalışmalıdır.
 - 4. ve 5. ekranda eksik bir şey varken yalnızca "Şimdilik geç" sunulur, adım `skipped` olarak kaydedilir. "Devam et" ancak seçilen her şey yerindeyse çıkar.
+- 6. ekran durumu Rust'tan okur ve "Bağlı" ile "bu açılışta canlı doğrulandı" bilgisini ayrı yazar. Durum açılışta ve "Yeniden kontrol et" ile sorulur; sürekli yoklama yoktur.
+- 7. ekranda Vie'nin kutlama animasyonu yalnızca seçilen araçlardan en az biri bu açılışta canlı doğrulandıysa oynar. "Birlikte çalışmaya hazırız" başlığı en az bir "Bağlı" araç ister; yoksa başlık "Neredeyse hazırız" olur. Eksik kalan her durumda söylenir.
 - Entegrasyonlar ekranı ileride Ayarlar'ın içine taşınacak.
+
+## Ne zaman açılır
+
+Uygulama açılınca `App` önce kayıtlı ilerlemeyi okur.
+
+| Kayıt | Açılan ekran |
+| --- | --- |
+| `notStarted` | İlk ekran |
+| `inProgress`, `interrupted` | Kayıtlı adım |
+| `completed`, `skipped`, `notRequired` | Oturumlar |
+| Okunamadı | Oturumlar; kullanıcı kurulumda kilitli kalmaz, kayıt değişmez |
+
+- Kurulum bitince ana ekran onun yerine gelir. Kurulumdaki Vie kapanır ve kaynakları bırakılır; aynı anda iki WebGL bağlamı çalışmaz.
+- "Kurulumu atla" veya bitirme kaydedilemezse ekran yine kapanır. Kurulum bir sonraki açılışta kaldığı yerden sorulur.
+- Kurulum sürerken bildirim penceresinden gelen "Bildirimi aç" isteği kaybolmaz; kurulum bitince gösterilir.
 
 ## İlerleme
 
@@ -102,7 +119,7 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | Aşama | Kapsam | Durum |
 | --- | --- | --- |
 | KL-015A | İlerleme kaydı, algılama, tek bağlantı durumu, IPC | Uygulandı |
-| KL-015B, 1. bölüm | Ekranların ortak kabuğu, `welcome` ve `preferences` ekranları | Uygulandı, yalnızca geliştirmede açılır |
-| KL-015B, 2. bölüm | `providers`, `connections` ve `providerApproval` ekranları | Uygulandı, yalnızca geliştirmede açılır |
-| KL-015B, 3. bölüm | Son iki ekran, ilk açılışta kurulumun gösterilmesi | Planı onaylandı, başlamadı |
+| KL-015B, 1. bölüm | Ekranların ortak kabuğu, `welcome` ve `preferences` ekranları | Uygulandı |
+| KL-015B, 2. bölüm | `providers`, `connections` ve `providerApproval` ekranları | Uygulandı |
+| KL-015B, 3. bölüm | Son iki ekran, ilk açılışta kurulumun gösterilmesi | Uygulandı |
 | Sonrakiler | Hook ve eklenti kurulumu, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |
