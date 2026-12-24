@@ -10,6 +10,7 @@ import type {
   ProviderId,
   SetupPlanView,
 } from '../../api/types';
+import { CUE_WAIT_MS } from '../../vie/announcer';
 import { CLIPS } from '../../vie/director';
 import { setLanguagePreference } from '../../i18n';
 import { expectNoAxeViolations } from '../../test/axe';
@@ -22,7 +23,7 @@ const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
 
 // jsdom has no WebGL: the stage is replaced, and the tests read what the steps ask Vie to do.
-const director = { react: vi.fn(), demo: vi.fn(), layout: vi.fn() };
+const director = { react: vi.fn(), demo: vi.fn(), layout: vi.fn(), speak: vi.fn() };
 const stage = { phase: 'ready' as VieStagePhase };
 vi.mock('../../vie/useVieStage', async () => {
   const { useRef } = await import('react');
@@ -39,6 +40,14 @@ vi.mock('../../vie/useVieStage', async () => {
       }) as unknown as VieStageHandle,
   };
 });
+
+// The recordings and the once-per-setup rule have their own tests.
+const setupVoice = {
+  saySetupLine: vi.fn(),
+  translateSetupLine: vi.fn(),
+  leaveSetup: vi.fn(),
+};
+vi.mock('../../vie/setupVoice', () => setupVoice);
 
 const { Onboarding } = await import('./Onboarding');
 
@@ -164,6 +173,11 @@ async function open(step: OnboardingStep, after?: OnboardingStep) {
   return { ...result, onClose };
 }
 
+/** What each reaction played, without the line it may start. */
+const reactions = () => director.react.mock.calls.map(([clips]) => clips as string[]);
+/** The voice cue of the last reaction. */
+const cue = () => act(() => director.react.mock.lastCall![1]());
+
 const press = (name: string) =>
   act(async () => {
     fireEvent.click(screen.getByRole('button', { name }));
@@ -176,6 +190,8 @@ beforeEach(() => {
   invoke.mockReset();
   director.react.mockReset();
   director.demo.mockReset();
+  director.speak.mockReset();
+  for (const mock of Object.values(setupVoice)) mock.mockReset();
   stage.phase = 'ready';
   environment = {};
   trust = ['notInstalled', 'notInstalled'];
@@ -189,6 +205,38 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('Welcome', () => {
+  it('greets on the wake-up, or on its own when the gesture is cut', async () => {
+    vi.useFakeTimers();
+    await open('welcome');
+    expect(reactions()).toEqual([[CLIPS.wave]]);
+    expect(setupVoice.saySetupLine).not.toHaveBeenCalled();
+    const line = {};
+    setupVoice.saySetupLine.mockReturnValue(line);
+    await act(() => vi.advanceTimersByTimeAsync(CUE_WAIT_MS));
+    expect(setupVoice.saySetupLine).toHaveBeenCalledExactlyOnceWith('setup_welcome', 'tr');
+    expect(director.speak).toHaveBeenCalledExactlyOnceWith(line);
+  });
+
+  it('does not greet once the screen was left', async () => {
+    vi.useFakeTimers();
+    await open('welcome', 'preferences');
+    const [, greet] = director.react.mock.lastCall!;
+    await press('Başlayalım');
+    act(() => greet());
+    await act(() => vi.advanceTimersByTimeAsync(CUE_WAIT_MS));
+    expect(setupVoice.saySetupLine).not.toHaveBeenCalled();
+  });
+
+  it('starts a running line over in a newly picked language', async () => {
+    const line = {};
+    setupVoice.translateSetupLine.mockImplementation((locale) => (locale === 'en' ? line : null));
+    await open('welcome');
+    expect(director.speak).not.toHaveBeenCalled();
+    act(() => setLanguagePreference('en'));
+    expect(director.speak).toHaveBeenCalledExactlyOnceWith(line);
+    act(() => setLanguagePreference('tr'));
+  });
+
   it('switches the whole screen to the picked language and keeps the English slogan', async () => {
     await open('welcome');
     expect(screen.getByRole('heading', { name: 'Merhaba, ben Vie.' })).toBeInTheDocument();
@@ -265,7 +313,7 @@ describe('Preferences', () => {
     await open('preferences');
     await press('Geri');
     expect(screen.getByRole('heading', { name: 'Merhaba, ben Vie.' })).toHaveFocus();
-    expect(director.react.mock.calls).toEqual([[['E09_ClickWave']]]);
+    expect(reactions()).toEqual([[CLIPS.wave]]);
   });
 
   it('skips only this step and shows the next one', async () => {
@@ -933,7 +981,9 @@ describe('Celebration', () => {
     const { container } = await open('celebration');
     expect(title()).toHaveTextContent('Birlikte çalışmaya hazırız, Boss!');
     expect(lead()).toHaveTextContent('Bağlantı canlı.');
-    expect(director.react.mock.calls).toEqual([[[CLIPS.celebrate]]]);
+    expect(reactions()).toEqual([[CLIPS.celebrate]]);
+    cue();
+    expect(setupVoice.saySetupLine.mock.calls).toEqual([['setup_verified', 'tr']]);
     const tools = screen.getByRole('list', { name: 'Araçların' });
     expect(within(tools).getAllByRole('listitem')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: 'Kurulumu atla' })).not.toBeInTheDocument();
@@ -953,9 +1003,25 @@ describe('Celebration', () => {
       await open('celebration');
       expect(title()).toHaveTextContent(words);
       expect(lead()).toHaveTextContent(detail);
-      expect(director.react.mock.calls).toEqual([[[CLIPS.wave]]]);
+      expect(reactions()).toEqual([[CLIPS.wave]]);
+      cue();
+      // Connected without a real event yet: ready, never verified. Not connected: silence.
+      expect(setupVoice.saySetupLine.mock.calls).toEqual(
+        states.some((state) => state === 'connected') ? [['setup_ready', 'tr']] : [],
+      );
     },
   );
+
+  it('speaks without a 3D Vie too', async () => {
+    vi.useFakeTimers();
+    stage.phase = 'off';
+    choose('claude');
+    trust = ['connected', 'notInstalled'];
+    live = ['claude'];
+    await open('celebration');
+    await act(() => vi.advanceTimersByTimeAsync(0));
+    expect(setupVoice.saySetupLine).toHaveBeenCalledWith('setup_verified', 'tr');
+  });
 
   it('says so when no tool was picked, or when the connections cannot be read', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});

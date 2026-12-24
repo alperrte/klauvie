@@ -28,6 +28,7 @@ import {
   ToastProvider,
   useToast,
 } from './components/ui';
+import { forgetSetupLines } from './vie/setupVoice';
 import { useAnnouncements } from './vie/useAnnouncements';
 import { VieDemoPanel } from './vie/VieSettingsFields';
 import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
@@ -459,6 +460,7 @@ export function App() {
   const close = useCallback((seen: boolean) => setSetup(seen ? 'left' : 'none'), []);
   const restart = useCallback(async () => {
     await api.changeOnboarding({ kind: 'restart' });
+    forgetSetupLines();
     setSetup('open');
   }, []);
   const popup = usePopupOpen();

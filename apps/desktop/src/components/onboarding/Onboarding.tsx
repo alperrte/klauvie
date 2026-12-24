@@ -14,6 +14,7 @@ import { Providers } from './steps/Providers';
 import { Verification } from './steps/Verification';
 import { Welcome } from './steps/Welcome';
 import { useOnboarding, type OnboardingFlow } from './useOnboarding';
+import { useSetupVoice } from './useSetupVoice';
 
 export interface StepProps {
   flow: OnboardingFlow;
@@ -54,6 +55,7 @@ function OnboardingScreen({ flow }: { flow: OnboardingFlow }) {
   const { step } = flow;
   const Screen = SCREENS[step];
   const vie = useVieStage({ mood: 'idle', eggs: false });
+  useSetupVoice(vie);
   const scroller = useRef<HTMLElement>(null);
   const shown = useRef(step);
 

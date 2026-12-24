@@ -164,6 +164,8 @@ function demoLine(demo: VieDemo): VoiceLine | null {
       return 'permission';
     case 'R01_ReadyToReview':
       return 'review';
+    case 'A05_Depleted':
+      return 'limit_reached';
     default:
       return null;
   }
@@ -368,14 +370,14 @@ export class DeskDirector {
     }
   }
 
-  /** A plan limit notice. A session that needs the user is more important and is not cut. */
+  /** A plan limit notice without a line. A session that needs the user is more important and is not cut. */
   limitNotice(kind: LimitKind): void {
     if (this.layer !== 'notification') this.notice(kind, null);
   }
 
   /**
    * A new notification. `speech` starts the reserved voice line (or is null for silence); it is
-   * started at the clip's voice cue so the line lands on Vie's gesture. Plan limits are silent.
+   * started at the clip's voice cue so the line lands on Vie's gesture.
    */
   notice(kind: PopupKind, speech: (() => Speech | null) | null): void {
     if (this.disposed || !this.visible) return;
@@ -483,7 +485,8 @@ export class DeskDirector {
       this.vie.hasClip(step.clip),
     );
     if (steps.length === 0) return 'unavailable';
-    this.playSteps(steps, demoLine(name), speak);
+    const line = demoLine(name);
+    this.playSteps(steps, line && speak && (() => speak(line)));
     return 'started';
   }
 
@@ -491,30 +494,26 @@ export class DeskDirector {
    * Plays a short chain of clips as Vie's answer to something the user just did on this screen (a
    * greeting, a sample of a personality). It follows the previews' rules: never over a
    * notification or the user's own hand, and a new reaction replaces a running one. Reduced
-   * motion shows the last clip's pose.
+   * motion shows the last clip's pose. `speech` starts a line at the first clip's voice cue.
    */
-  react(clips: readonly string[]): DemoResult {
+  react(clips: readonly string[], speech: (() => Speech | null) | null = null): DemoResult {
     if (this.disposed || !this.visible) return 'unavailable';
     if (this.layer === 'notification' || this.dragging || this.press) return 'busy';
     const steps = clips.filter((clip) => this.vie.hasClip(clip)).map((clip) => ({ clip }));
     if (steps.length === 0) return 'unavailable';
-    this.playSteps(this.inputs.rules.reduced ? steps.slice(-1) : steps);
+    this.playSteps(this.inputs.rules.reduced ? steps.slice(-1) : steps, speech);
     return 'started';
   }
 
-  private playSteps(
-    steps: readonly DemoStep[],
-    line: VoiceLine | null = null,
-    speak: ((line: VoiceLine) => Speech | null) | null = null,
-  ): void {
+  private playSteps(steps: readonly DemoStep[], speech: (() => Speech | null) | null): void {
     this.cut();
     this.speech?.stop();
     this.layer = 'interaction';
     const token = this.demoToken;
     const current = () => token === this.demoToken && this.layer === 'interaction';
     const say = () => {
-      if (!current() || !line || !speak) return;
-      this.speakDemo(speak(line));
+      const line = current() ? speech?.() : null;
+      if (line) this.speak(line);
     };
     if (this.inputs.rules.reduced) {
       const still = steps.find((step) => step.holdMs) ?? steps[0]!;
@@ -527,7 +526,7 @@ export class DeskDirector {
       return;
     }
     const cue = voiceCue(steps[0]!.clip);
-    if (line && speak) {
+    if (speech) {
       let cued = false;
       const first = steps[0]!.clip;
       const unhook = this.vie.addStepHook(() => {
@@ -575,9 +574,12 @@ export class DeskDirector {
     return 'started';
   }
 
-  /** A preview line: mouth follows it, and a stalled line cannot keep the speaker. */
-  private speakDemo(line: Speech | null): void {
-    if (!line) return;
+  /**
+   * Vie's mouth follows this line, whatever animation plays. A stalled line cannot keep the
+   * speaker.
+   */
+  speak(line: Speech): void {
+    if (this.disposed || !this.visible) return;
     this.speech = line;
     this.vie.setMouthSource(() => line.level());
     let over = false;

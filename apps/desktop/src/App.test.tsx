@@ -20,6 +20,7 @@ vi.mock('@tauri-apps/api/event', () => ({
 
 const { App } = await import('./App');
 const { announcer } = await import('./vie/announcer');
+const { VOICED_KEY } = await import('./vie/voice');
 
 const waiting = session({ sessionId: 's-wait', projectName: 'klauvie' });
 const EMPTY_TRUST: TrustView = {
@@ -114,6 +115,29 @@ describe('First setup', () => {
     expect(container.querySelector('.onb')).toBeNull();
     expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
     expect(container.querySelector('.app')).toHaveAttribute('data-arriving', 'true');
+  });
+
+  it.each([
+    { restarts: true, heard: [] },
+    { restarts: false, heard: ['setup:welcome', 'setup:end'] },
+  ])('lets Vie greet again only when the restart happened: $restarts', async (test) => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(VOICED_KEY, JSON.stringify(['12', 'setup:welcome', 'setup:end']));
+    let status = 'completed';
+    backend(dashboard(), {
+      onboarding: () => setup(status),
+      change_onboarding: () => {
+        if (!test.restarts) throw { kind: 'storage' };
+        status = 'inProgress';
+        return setup(status);
+      },
+    });
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Entegrasyonları kontrol et' }));
+    await user.click(await screen.findByRole('button', { name: 'Kurulumu yeniden başlat' }));
+    if (test.restarts) await screen.findByRole('heading', { name: 'Merhaba, ben Vie.' });
+    else await screen.findByText('Yerel kayıt okunamadı ya da yazılamadı.');
+    expect(JSON.parse(window.localStorage.getItem(VOICED_KEY)!)).toEqual(['12', ...test.heard]);
   });
 });
 
