@@ -147,3 +147,4 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | KL-015C, 3. bölüm | İlk gerçek etkinlikten sonra Klauvie'nin onayı, izlenebilen olaylar, isteğe bağlı deneme mesajı | Uygulandı |
 | KL-015D, 1. bölüm | Sadeleşen Entegrasyonlar ekranı, eklenti kurulumu ve kurulumu yeniden başlatma | Uygulandı |
 | KL-015D, 2. bölüm | Ayarlar'ın altı bölümü, Entegrasyonlar'ın taşınması | Uygulandı |
+| KL-015E | Gerçek uygulamada yalıtılmış verilerle kabul testi: kurulum, sağlayıcılar, bildirimler, Vie, iki dil, dört pencere boyutu, performans | Uygulandı |

@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 24 Aralık 2026 (KL-015B, 2. bölüm).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 24 Aralık 2026 (KL-015E).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -72,8 +72,9 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 - **TB-2.** `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açık. `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalı.
 - **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. Kullanıcı bugün kaldırmadan önce her araç için "Bağlantıyı kaldır…" demelidir; bu, hook'ları ve onayı birlikte kaldırır. Eklenti VS Code'un Uzantılar görünümünden kaldırılır.
 - **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
-- **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Dashboard'da aynı bekleme ölçüldü: süreyi, shader'ların ilk çizim sırasında derlenmesi alıyor. Dashboard ve ilk kurulum artık `VieRenderer`'ın `compileFirst` seçeneğiyle derlemeyi sayfayı tutmadan bekler (tarayıcıda, boş profille en uzun duraklama 1,13–1,24 sn'den 0,29–0,33 sn'ye indi). Popup bu seçeneği henüz kullanmıyor; orada ayrıca denenmeli.
 - **TB-6.** Playwright testleri yavaş bir CI makinesinde zaman aşımına uğrayabilir. PR #18'de 79 testten 2'si düştü (`language.spec.ts` dil değişimi, 20 sn test sınırı; `popup.spec.ts` pencereye sığma, 5 sn bekleme sınırı). O çalışmada ortanca test süresi 5,8 sn'ydi; karşılaştırılan diğer üç çalışmada 2,9–3,3 sn. Aynı commit yeniden çalıştırılınca 79 testin tamamı geçti. PR #23'te iki neden bulundu ve düzeltildi, sınırlar değiştirilmedi: `VieCanvas.test.tsx` geç çalışan bir etkiyi beklemeden sınıyordu; popup'ın sığma testi, ekran kartı olmayan makinede uzun süren 3B yüklemeyi bekliyordu (düzen testi artık 3B kapalı çalışır). Windows'ta disk yavaşladığında servis testlerinin zaman aşımına uğraması ve `language.spec.ts` açık kaldı.
+- **TB-7.** `two_processes_migrate_one_v2_database_only_once` testi 24 Aralık 2026'da bir kez düştü, ardından 104 tekrarda geçti. Kanıtlanmamış varsayım: göç sırasında gelen `Busy`, `StorageError::Migration` içine sarılıyor (`migrations.rs`), test ise yalnızca çıplak `Busy` hatasını yeniden deniyor. Doğrulanırsa uygulamanın bu hatayı açılışta nasıl karşıladığı da incelenmeli.
+- **TB-8.** `binaries/klauvie-hook/tests/delivery.rs` içindeki bir test PR #26'nın Windows CI çalışmasında bir kez zaman aşımına uğradı (IPC sınırı 500 ms), yeniden çalıştırılınca geçti. Sınır değiştirilmedi.
 
 ## 8. İlk kurulum (KL-015)
 
@@ -83,6 +84,8 @@ Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
 - **IK-5. 320 px genişlikte içerik kayboluyor (kabul edilmiş ihlal).** İlk kurulum ekranları 320 px genişlikte sığmaz; başlık ve seçenek metinleri kesilir (WCAG 2.2, SC 1.4.10). Karar ve gerekçe [DECISIONS.md §11](DECISIONS.md) içindedir. Asıl çözüm, bu ekranlar için ayrı bir dar düzen yazmak ve pencerenin en küçük boyutunu düşürmektir. Sorumlu: proje sahibi.
+- **IK-6. Bozuk ayar dosyasının metni kesin konuşuyor.** Sağlayıcının ayar dosyası okunamayacak kadar bozuksa kart "Eklenmiş ama onarılması gerekiyor" der; oysa hook hiç eklenmemiş olabilir. Dosya değiştirilmez, yalnızca metin düzeltilmeli.
+- **IK-7. Kimliksiz olay iki kez gelirse iki bildirim oluşur.** Sağlayıcı olay kimliği vermediğinde (`EventIdentity::Missing`) aynı `Stop` olayının ikinci teslimi yinelenen sayılmaz. Bugünkü sözleşme budur; değişirse gerçek ikinci bir olay da yutulabilir.
 
 ## 9. Ürün kararları
 
