@@ -68,7 +68,8 @@ After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e fea
 `apps/vscode-bridge` is a small VS Code extension, separate from the desktop package. From that folder:
 
 - `npm ci`, then `npm run typecheck`, `npm test` and `npm run build`.
-- `npm run package` writes `dist/klauvie-bridge.vsix`. Install it with `code --install-extension dist/klauvie-bridge.vsix`; open windows pick it up after a reload.
+- `npm run package -- ../../target/release` writes `klauvie-bridge-<version>.vsix` beside the development executable. Klauvie installs it from there after the user's consent (first setup, step 4). Without a folder the package goes to `dist/`.
+- Open VS Code windows pick it up after a reload.
 
 It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose proprietary licence blocks distribution for now (see [BACKLOG.md §6](BACKLOG.md)).
 
