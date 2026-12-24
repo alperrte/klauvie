@@ -142,7 +142,9 @@ test.describe('English layout with the longest notification content (KL-010)', (
       await expect(content.getByRole('list', { name: 'Options' })).toHaveCount(4);
       await expect(content.getByText('More than one can be chosen')).toHaveCount(2);
       await expect(content.getByText(/^Shortened\./)).toBeVisible();
-      await expect(content.getByRole('button')).toHaveCount(0);
+      // Read-only: the one control copies the text, nothing answers the question.
+      await expect(content.getByRole('button')).toHaveCount(1);
+      await expect(content.getByRole('button', { name: 'Copy' })).toBeVisible();
       const fits = await content.evaluate((el) => el.scrollWidth <= el.clientWidth);
       expect(fits).toBe(true);
       await noHorizontalOverflow(page);

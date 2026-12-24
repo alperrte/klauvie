@@ -1,8 +1,11 @@
 import { useId } from 'react';
+import { Check, Copy } from 'lucide-react';
 
 import type { NotificationContent, QuestionView } from '../../api/types';
 import { useI18n } from '../../i18n';
-import { contentLead, operationLabel, type ContentTense } from '../../lib/content';
+import { contentLead, contentText, permissionFields, type ContentTense } from '../../lib/content';
+import { useCopy } from '../../lib/useCopy';
+import { Icon } from '../ui';
 
 /** Questions a hover preview lists before it says how many more there are. */
 const COMPACT_QUESTIONS = 2;
@@ -37,12 +40,24 @@ function Question({ question }: { question: QuestionView }) {
   );
 }
 
-function Field({ label, value, mono }: { label: string; value: string | null; mono?: boolean }) {
-  if (value === null) return null;
+/** Copies the content as plain text. Nothing is sent anywhere, and nothing is answered. */
+function CopyContent({ content, leadId }: { content: NotificationContent; leadId: string }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const { state, copy } = useCopy();
   return (
-    <div>
-      <dt>{label}</dt>
-      <dd className={mono ? 'mono-text' : undefined}>{value}</dd>
+    <div className="ncontent-copy">
+      <button
+        type="button"
+        aria-describedby={leadId}
+        onClick={() => void copy(contentText(i18n, content))}
+      >
+        <Icon icon={state === 'copied' ? Check : Copy} size={14} />
+        {t('common.copy')}
+      </button>
+      <span role="status">
+        {state === 'idle' ? null : t(`common.${state === 'copied' ? 'copied' : 'copyFailed'}`)}
+      </span>
     </div>
   );
 }
@@ -87,16 +102,15 @@ export function NoteContent({
         </ol>
       ) : (
         <dl className="nperm">
-          <Field label={t('content.field.tool')} value={content.tool} mono />
-          <Field
-            label={t('content.field.operation')}
-            value={operationLabel(i18n, content.operation)}
-          />
-          <Field label={t('content.field.program')} value={content.program} mono />
-          <Field label={t('content.field.target')} value={content.target} mono />
-          <Field label={t('content.field.detail')} value={content.detail} />
+          {permissionFields(i18n, content).map(({ label, value, mono }) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className={mono ? 'mono-text' : undefined}>{value}</dd>
+            </div>
+          ))}
         </dl>
       )}
+      {!compact && <CopyContent content={content} leadId={leadId} />}
       {content.truncated && <p className="ncontent-note">{t('content.truncated')}</p>}
       {!compact && <p className="ncontent-note">{t('content.readOnly')}</p>}
     </section>

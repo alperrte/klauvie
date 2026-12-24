@@ -97,7 +97,7 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 - Dashboard bildirim listesi yalnızca masanın not adaylarını, en çok 50 öğe olarak taşır. Bu yüzden bir oturumun bildirimleri o listede olmayabilir.
 - Çekmece kendi okumasını yapar: o oturumun açık ve kapatılmış bildirimleri, gerçek toplamları ve okunmamış sayısı. Sorgular `notifications_by_session` indeksini kullanır; satır başına ayrı sorgu yoktur.
 - Başka bir oturum açılınca çekmece pencereleri 50'ye döner.
-- **Receipt doğrulaması:** Okundu ve Kapat, yalnızca son Dashboard görünümündeki ya da son çekmece görünümündeki receipt'leri kabul eder. Kapatılmış bir bildirim çekmecede kaldığı için hâlâ okundu yapılabilir. Diğer receipt'ler `NotFound` döner.
+- **Receipt doğrulaması:** Okundu ve Kapat, yalnızca son Dashboard görünümündeki ya da son çekmece görünümündeki receipt'leri kabul eder. Arayüz çekmecede yalnızca Kapat'ı sunar; okundu, çekmece açılınca `change_notifications` ile yazılır. Diğer receipt'ler `NotFound` döner.
 - Oturum girdisi (`{provider, sessionId}`) domain kurucusundan geçer. Geçersizse `InvalidInput { field: session }` döner.
 
 **Neden 256 ve 4.096.**
@@ -410,6 +410,8 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. KL-014G, 23 Aral
   - Oturuma git: VS Code oturumu gösterdikten sonra yalnızca o bildirimi okundu yapar (popup ve merkez satırı).
   - Oturum çekmecesi: açıldığında, o oturumun okunmamış notlarını açılış başına bir kez okundu yapar. Kart, masa notu ve merkez satırı aynı yolu kullanır.
   - Bir işlem sürerken gelen yeni bildirim bu okumaya girmez.
+  - Çekmecedeki notlarda bu yüzden Okundu düğmesi yoktur. Merkezdeki okundu/okunmadı eylemleri aynıdır.
+- **Kopyala:** soru ve izin içeriği, çekmecede ve merkezin açılmış satırında düz metin olarak panoya kopyalanır. Metin görünenle aynıdır (`contentText`); hiçbir yere gönderilmez.
 - **Masa:** en çok 3 not, oturum başına bir not, önce P1. Okunmuş bir P1, oturum hâlâ bekliyorsa masada kalır. Post-it ancak bekleme bitince masadan ayrılır.
 - **Genişlik:** merkez çekmecesi sol kenarından yeniden boyutlandırılır. Bu, fareyle ve klavyeyle (ok tuşları) yapılır ve ayırıcının erişilebilir değerleri vardır. Genişlik 360–720 px arasında kalır ve `localStorage` `klauvie.centerWidth` anahtarıyla yeniden başlatmadan sonra da korunur.
 - Zil ve bekleyen şerit aynı `unreadTotal` sayısını gösterir.

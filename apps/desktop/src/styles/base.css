@@ -20,8 +20,9 @@ body {
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--vie-body) 32%, transparent);
-  color: var(--text-primary);
+  /* Chromium mixes an opaque selection colour with white; 1% transparency keeps it as written. */
+  background: color-mix(in srgb, var(--selection) 99%, transparent);
+  color: var(--selection-ink);
 }
 
 button,

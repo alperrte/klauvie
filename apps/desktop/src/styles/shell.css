@@ -187,8 +187,9 @@
   padding-top: 8px;
   border-top: 1px solid var(--divider);
 }
+/* The icon and the buttons are centred on the title's line, with or without a second line. */
 .strip-icon {
-  margin-top: 2px;
+  margin-top: calc((1lh - 18px) / 2);
 }
 .strip-text {
   display: grid;
@@ -207,6 +208,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  margin-block: calc((1lh - 32px) / 2);
 }
 .strip-more {
   justify-self: start;

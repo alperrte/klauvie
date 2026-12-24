@@ -19,6 +19,9 @@ export const en = {
   'common.selected': '{label} selected',
   'common.cancel': 'Cancel',
   'common.close': 'Close',
+  'common.copy': 'Copy',
+  'common.copied': 'Copied.',
+  'common.copyFailed': "Couldn't copy. Select the text and copy it yourself.",
   'count.sessions': { one: '{count} session', other: '{count} sessions' },
 
   // ---- first setup
@@ -176,8 +179,6 @@ export const en = {
   'onboarding.test.message':
     "This is a connection test. Don't read files or run commands. Just reply “OK”.",
   'onboarding.test.copy': 'Copy message',
-  'onboarding.test.copied': 'Copied.',
-  'onboarding.test.failed': "Couldn't copy. Select the text and copy it yourself.",
   'onboarding.test.cost':
     "It uses a little of your plan. You don't have to try it: your everyday work verifies the connection too, and later is fine.",
   'onboarding.verification.note.live': 'I hear you loud and clear!',
@@ -538,18 +539,12 @@ export const en = {
   'drawer.lastKnownBanner.lead': 'Last known',
   'drawer.lastKnownBanner.rest': ' · no new events since the restart.',
   'drawer.notes': "Vie's notes",
-  'drawer.explainQuestion': 'What do Mark as read and Dismiss do?',
-  'drawer.explainRead': 'Mark as read',
-  'drawer.explainDismiss': 'Dismiss',
-  'drawer.explainAnd': 'and',
+  'drawer.explainQuestion': 'What does Dismiss do?',
   'drawer.explainRest':
-    "only affect the notification; they don't change the agent's state. They are independent: marking as read doesn't dismiss, and dismissing doesn't mark as read. Opening the folder or this panel does neither.",
+    "only closes the notification; it doesn't answer anything or change the agent's state. Opening this panel marks its notes as read. You can mark them unread again in Notifications.",
   'drawer.noOpen': 'No open notifications for this session.',
-  'drawer.hint':
-    "Mark as read: the note leaves the desk and stays in Notifications. Dismiss: closes the notification. Neither touches the agent's state.",
+  'drawer.hint': "Dismissed notes move to Dismissed. The agent isn't affected.",
   'drawer.dismissed': 'Dismissed',
-  'drawer.markRead': 'Mark as read',
-  'drawer.read': 'Read',
   'drawer.dismiss': 'Dismiss',
   'drawer.noteUnread': 'unread',
   'drawer.noteRead': 'read {when}',

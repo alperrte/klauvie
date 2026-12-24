@@ -166,8 +166,7 @@ describe('SessionDrawer', () => {
     expect(go()).toHaveAccessibleDescription(/Mesaj göndermez/);
   });
 
-  it('marks read and dismisses separately, then refreshes the dashboard', async () => {
-    // The backend keeps answering "unread", so the buttons stay usable after the opening's read.
+  it('dismisses without marking read by hand, then refreshes the dashboard', async () => {
     const unread = notification({ sessionId: 's-1', receipt: '9' });
     invoke.mockImplementation((command: string) =>
       command === 'session_notifications'
@@ -179,24 +178,21 @@ describe('SessionDrawer', () => {
     const user = userEvent.setup();
     const { onChanged } = renderDrawer();
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
-    await user.click(await screen.findByRole('button', { name: 'Okundu olarak işaretle' }));
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
-    expect(invoke).toHaveBeenCalledWith('mark_read', { receipt: '9' });
+    // Opening the panel is reading, so a slip has no button for it.
+    expect(screen.queryByRole('button', { name: /okundu/i })).toBeNull();
     expect(commands()).not.toContain('dismiss');
 
     await user.click(screen.getByRole('button', { name: 'Kapat' }));
-    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     expect(invoke).toHaveBeenCalledWith('dismiss', { receipt: '9' });
   });
 
-  it('shows a read note as read and does not send it again', async () => {
+  it('shows a read note as read and changes nothing', async () => {
     const read = notification({ sessionId: 's-1', readAt: NOW - MINUTE });
     invoke.mockResolvedValue(panel({ active: [read], activeTotal: 1 }));
     renderDrawer();
-    const button = await screen.findByRole('button', { name: 'Okundu' });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(button);
-    expect(commands()).not.toContain('mark_read');
+    expect(await screen.findByText(/P1 · İzin isteği · .* · okundu /)).toBeVisible();
+    expect(commands()).toEqual(['session_notifications']);
   });
 
   it('tells a failed mutation and leaves the dashboard alone', async () => {
@@ -299,11 +295,30 @@ describe('SessionDrawer notification content (KL-010)', () => {
     expect(within(content).getAllByText('Tek seçenek seçilebilir')).toHaveLength(1);
     expect(within(content).getByText(/^Kısaltıldı\./)).toBeVisible();
     expect(within(content).getByText(/^Yalnızca bilgi için\./)).toBeVisible();
-    // Read-only: nothing in the content answers.
-    expect(within(content).queryAllByRole('button')).toHaveLength(0);
+    // Read-only: nothing in the content answers; the one button copies.
+    expect(within(content).getAllByRole('button')).toHaveLength(1);
+    expect(within(content).getByRole('button', { name: 'Kopyala' })).toBeVisible();
     expect(within(content).queryAllByRole('checkbox')).toHaveLength(0);
     expect(screen.getByText(/^Sana bir sorusu var\./)).toBeVisible();
     await expectNoAxeViolations(container);
+  });
+
+  it.each([
+    [() => Promise.resolve(), 'Kopyalandı.'],
+    [() => Promise.reject(new Error('denied')), 'Kopyalanamadı. Metni seçip kendin kopyala.'],
+  ])('copies the questions and says how it went', async (write, message) => {
+    const writeText = vi.fn(write);
+    const user = userEvent.setup();
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    invoke.mockResolvedValue(panel({ session: asking, active: [asked()], activeTotal: 1 }));
+    renderDrawer({ fallback: asking });
+    const content = await screen.findByRole('region', { name: 'Yanıtını bekleyen 2 soru' });
+    await user.click(within(content).getByRole('button', { name: 'Kopyala' }));
+    expect(await within(content).findByText(message)).toBeVisible();
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Which checks should run?\n- Lint'),
+    );
+    Reflect.deleteProperty(navigator, 'clipboard');
   });
 
   it('speaks in the past tense once the session has moved on', async () => {

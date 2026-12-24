@@ -127,7 +127,6 @@ export const api = {
   changeNotifications: (change: NotificationChange) =>
     call<ChangeOutcome>('change_notifications', { change }),
   health: () => call<HealthView>('health'),
-  markRead: (receipt: Receipt) => call<MutationOutcome>('mark_read', { receipt }),
   dismiss: (receipt: Receipt) => call<MutationOutcome>('dismiss', { receipt }),
   /** The user's own name for a session; null or blank text removes it. Checked in Rust. */
   renameSession: (session: SessionRef, name: string | null) =>

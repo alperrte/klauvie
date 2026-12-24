@@ -99,7 +99,7 @@ export function Menu({ label, items, onOpenChange, className }: MenuProps) {
           tabIndex={-1}
           aria-label={label}
           data-state={open ? 'open' : 'closed'}
-          className="popover popover-menu scroll"
+          className="popover popover-menu"
           onKeyDown={onMenuKeyDown}
         >
           {items.map((item, index) => (

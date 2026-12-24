@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { Check, FolderOpen, History, X } from 'lucide-react';
+import { FolderOpen, History, X } from 'lucide-react';
 
 import { api, errorMessage, toAppError } from '../../api/client';
 import { isStale } from '../../api/useDashboard';
@@ -147,7 +147,6 @@ function NoteSlip({
   now,
   busy,
   session,
-  onRead,
   onDismiss,
 }: {
   item: NotificationItem;
@@ -155,7 +154,6 @@ function NoteSlip({
   busy: boolean;
   /** The note's session, to tell a waiting note from a resolved one. */
   session?: SessionView | undefined;
-  onRead: (item: NotificationItem) => void;
   onDismiss?: (item: NotificationItem) => void;
 }) {
   const i18n = useI18n();
@@ -163,7 +161,6 @@ function NoteSlip({
   const toneOf = usePaperTone();
   const kind = notificationStatus(item.kind);
   const says = noteSays(i18n, kind);
-  const read = item.readAt !== null;
   const tense = contentTense(item, session);
   // Vie speaks only while the wait is current; a session from the previous run gets no sentence.
   const speaks =
@@ -175,17 +172,8 @@ function NoteSlip({
       <PaperFoot status={kind}>
         <span className="paper-time tnum">{noteLine(i18n, item, now)}</span>
       </PaperFoot>
-      <PaperActions>
-        <PaperButton
-          icon={Check}
-          aria-disabled={read || busy || undefined}
-          onClick={() => {
-            if (!read && !busy) onRead(item);
-          }}
-        >
-          {read ? t('drawer.read') : t('drawer.markRead')}
-        </PaperButton>
-        {onDismiss && (
+      {onDismiss && (
+        <PaperActions>
           <PaperButton
             icon={X}
             aria-disabled={busy || undefined}
@@ -195,8 +183,8 @@ function NoteSlip({
           >
             {t('drawer.dismiss')}
           </PaperButton>
-        )}
-      </PaperActions>
+        </PaperActions>
+      )}
     </PaperSlip>
   );
 }
@@ -255,7 +243,7 @@ function DrawerActions({ target, hasFolder }: { target: SessionRef; hasFolder: b
 /**
  * Session detail panel (DASHBOARD §11–§12, D.4). Opening it marks the session's unread notes read,
  * once per opening (KL-014G.2): reading is not answering, so a waiting request stays on the desk.
- * Mark as read and Dismiss touch only the notification, never the agent.
+ * The slips need no button for it. Dismiss touches only the notification, never the agent.
  */
 export function SessionDrawer({
   target,
@@ -317,7 +305,7 @@ export function SessionDrawer({
   }, [settle, provider, sessionId, revision]);
 
   // Opening the panel is reading its notes. Only the opening's first view counts, so a note the
-  // user marks unread here stays unread, and a note that arrives later waits to be read.
+  // user marks unread later stays unread, and a note that arrives later waits to be read.
   const opening = `${key}#${openCount}`;
   useEffect(() => {
     if (data === null || readFor.current === opening) return;
@@ -412,8 +400,7 @@ export function SessionDrawer({
         <InfoButton question={t('drawer.explainQuestion')} {...notesInfo.triggerProps} />
       </div>
       <InfoText {...notesInfo.panelProps}>
-        <b>{t('drawer.explainRead')}</b> {t('drawer.explainAnd')}{' '}
-        <b>{t('drawer.explainDismiss')}</b> {t('drawer.explainRest')}
+        <b>{t('drawer.dismiss')}</b> {t('drawer.explainRest')}
       </InfoText>
       {data && data.active.length === 0 && <p className="dr-empty">{t('drawer.noOpen')}</p>}
       {data && data.active.length > 0 && (
@@ -426,7 +413,6 @@ export function SessionDrawer({
                   now={now}
                   busy={busy}
                   session={session}
-                  onRead={(note) => void mutate(() => api.markRead(note.receipt))}
                   onDismiss={(note) => void mutate(() => api.dismiss(note.receipt))}
                 />
               </li>
@@ -457,12 +443,7 @@ export function SessionDrawer({
           <ul className="slips">
             {data.dismissed.map((item) => (
               <li key={item.receipt}>
-                <NoteSlip
-                  item={item}
-                  now={now}
-                  busy={busy}
-                  onRead={(note) => void mutate(() => api.markRead(note.receipt))}
-                />
+                <NoteSlip item={item} now={now} busy={busy} />
               </li>
             ))}
           </ul>
