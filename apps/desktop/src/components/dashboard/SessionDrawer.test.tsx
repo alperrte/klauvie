@@ -338,6 +338,8 @@ describe('SessionDrawer notification content (KL-010)', () => {
     renderDrawer({ fallback: waiting });
     expect(await screen.findByRole('region', { name: 'Sorduğu 2 soru' })).toBeVisible();
     expect(screen.getByRole('region', { name: 'Beklediği izin' })).toBeVisible();
+    expect(screen.queryByText('Yanıtını bekliyor')).toBeNull();
+    expect(screen.getByText(/^P1 · Soru · /)).toBeVisible();
     expect(screen.queryByText(/Sana bir sorusu var/)).toBeNull();
     expect(screen.getByText(/^İznini bekliyor\./)).toBeVisible();
   });

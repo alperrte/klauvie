@@ -145,15 +145,24 @@ export function PaperSays({ children }: { children: ReactNode }) {
   return <p className="paper-says">{children}</p>;
 }
 
-export function PaperFoot({ status, children }: { status: StatusKind; children?: ReactNode }) {
+/** Without a `status` only the children show: a note of a finished wait has no current status. */
+export function PaperFoot({
+  status,
+  children,
+}: {
+  status?: StatusKind | undefined;
+  children?: ReactNode;
+}) {
   const i18n = useI18n();
-  const spec = STATUS[status];
+  const spec = status && STATUS[status];
   return (
     <div className="paper-foot">
-      <span className="paper-status">
-        <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
-        <span>{statusLabel(i18n, status)}</span>
-      </span>
+      {status && spec && (
+        <span className="paper-status">
+          <Icon icon={spec.icon} size={14} className={PAPER_TONE_CLASS[spec.tone]} />
+          <span>{statusLabel(i18n, status)}</span>
+        </span>
+      )}
       {children}
     </div>
   );

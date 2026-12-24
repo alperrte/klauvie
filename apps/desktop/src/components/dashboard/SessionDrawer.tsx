@@ -167,6 +167,8 @@ function NoteSlip({
   const says = noteSays(i18n, kind);
   const described = contentTense(item, session);
   const tense = superseded && described === 'waiting' ? 'past' : described;
+  // "Waiting for your answer" is a current status; the line beside it still names the kind.
+  const waitIsOver = item.kind.kind === 'needsAttention' && tense !== 'waiting';
   // Vie speaks only while the wait is current; a session from the previous run gets no sentence.
   const speaks =
     isUnread(item) &&
@@ -178,7 +180,7 @@ function NoteSlip({
     <PaperSlip tone={toneOf(item.receipt)}>
       {speaks && <PaperSays>{`${says} ${t('vie.assurance')}`}</PaperSays>}
       {item.content && <NoteContent content={item.content} tense={tense} />}
-      <PaperFoot status={kind}>
+      <PaperFoot status={waitIsOver ? undefined : kind}>
         <span className="paper-time tnum">{noteLine(i18n, item, now)}</span>
       </PaperFoot>
       {onDismiss && (
