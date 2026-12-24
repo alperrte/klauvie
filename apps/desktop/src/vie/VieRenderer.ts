@@ -1026,6 +1026,9 @@ export class VieRenderer {
   };
 
   private readonly onRestored = (): void => {
+    // What was drawn into the old context (the environment light) is gone, so all of it is rebuilt.
+    this.destroyContext();
+    this.createContext();
     if (this.active) this.loop.resume();
     this.opts.onContextRestored?.();
   };

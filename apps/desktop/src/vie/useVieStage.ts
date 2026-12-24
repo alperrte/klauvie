@@ -101,7 +101,14 @@ export function useVieStage({ mood, eggs = true }: VieStageOptions): VieStageHan
     };
     const observer = new ResizeObserver(() => director.current?.layout());
 
-    VieRenderer.create({ container, modelUrl, compileFirst: true })
+    VieRenderer.create({
+      container,
+      modelUrl,
+      compileFirst: true,
+      // The graphics driver can take the context away: the still image stands in until it is back.
+      onContextLost: () => setPhase('failed'),
+      onContextRestored: () => setPhase('ready'),
+    })
       .then((created) => {
         if (cancelled) {
           created.dispose();

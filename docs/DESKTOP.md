@@ -325,7 +325,9 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 ## Vie entegrasyonu (KL-014G, kabul edildi)
 
-**Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 hiçbir zaman kendiliğinden oynamaz; A05 yalnızca plan limiti gerçekten dolduğunda oynar (KL-014G.3). Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
+**Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 hiçbir zaman kendiliğinden oynamaz; A05 yalnızca plan limiti gerçekten dolduğunda oynar (KL-014G.3). Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Popup da `compileFirst` kullanır: shader'lar derlenirken sayfa yanıt verir ve bu sınır gerçekten tutulur. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
+
+**Hareketsiz resim 3D ile aynı yerdedir.** 3D kapalıyken gösterilen resim Vie'nin sahnedeki boyutunda ve konumundadır. WebGL bağlamı kaybolursa da bu resim görünür; bağlam geri gelince 3D sürer. Tek WebGL bağlamı kuralı değişmedi.
 
 **Popup başlığı kesilmez.** Başlık popup'ın asıl mesajıdır; sığmazsa ikinci satıra geçer (KL-014G.4). `e2e/popup.spec.ts` bütün türleri iki dilde ölçer.
 
@@ -485,6 +487,20 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 
 - GPU sürecinin belleği aynı durumda bile 113–208 MB arasında oynadı; 3D farkı bu yüzden yaklaşıktır.
 - Ölçüm tuzağı: pencere küçültülünce .NET `MainWindowHandle` Klauvie'nin yardımcı bir penceresini verir. Ana pencere sınıf ve başlıkla (`Tauri Window`, `Klauvie`) bulunmalıdır.
+
+**KL-015E (24 Aralık 2026, normal release exe, yalıtılmış veri, RTX 5070)**
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| İlk ekran | 0,64 sn (derlemeden sonraki ilk açılış 1,25 sn) |
+| Popup'ta ilk içerik, izin | 1375–1458 ms → 473–562 ms |
+| Popup'ta ilk içerik, soru | 1614–1649 ms → 823–859 ms |
+| CPU (bir çekirdeğin yüzdesi): 3D boşta / animasyonda / tray / 3D kapalı | %1,72 / %10,15 / %0,26 / %0,39 |
+| Toplam bellek: 3D açık / 3D kapalı | 272 / 220 MB |
+| 15 popup açılıp kapanması | 308 → 348 → 345 MB; ilk turdan sonra artış yok |
+| 180 kez kesilen animasyon, 4 tur, turlardan 22 sn sonra | 339, 361, 359, 374 MB (başlangıç 258 MB) |
+
+- Son satırda bellek başlangıç değerine dönmedi; 4 turda sınırsız bir artış görülmedi, saatler süren bir test yapılmadı.
 
 **KL-014G.4 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 240 Hz ekran)**
 

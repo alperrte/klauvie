@@ -83,12 +83,16 @@
   user-select: none;
   touch-action: none;
 }
+/* The still image has wide empty edges. This puts its Vie exactly where the 3D one appears. */
 .desk-vie img {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-  object-position: bottom;
+  position: absolute;
+  bottom: calc(var(--desk-vie-h) * -0.41);
+  left: 50%;
+  width: calc(var(--desk-vie-h) * 1.73);
+  max-width: none;
+  height: auto;
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 .desk-vie[data-dragging] {
   cursor: grabbing;
@@ -393,6 +397,8 @@
 }
 .pgroups {
   display: grid;
+  /* A long project name is cut instead of widening the list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .pgroup-h {
