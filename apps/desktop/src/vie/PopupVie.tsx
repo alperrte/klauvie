@@ -102,7 +102,7 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
     const observer = new ResizeObserver(frame);
     setPhase('loading');
 
-    VieRenderer.create({ container, modelUrl })
+    VieRenderer.create({ container, modelUrl, compileFirst: true })
       .then((created) => {
         if (cancelled) {
           created.dispose();

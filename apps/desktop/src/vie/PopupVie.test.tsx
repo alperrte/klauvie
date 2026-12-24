@@ -1,5 +1,5 @@
 import { act, render, screen } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PopupView } from '../api/types';
 
@@ -130,5 +130,27 @@ describe('PopupVie without WebGL', () => {
     );
     expect(line.stop).toHaveBeenCalled();
     expect(container.querySelector('.pop-stage')).toHaveAttribute('data-closing', 'true');
+  });
+});
+
+describe('PopupVie with WebGL', () => {
+  beforeEach(() => vi.stubGlobal('WebGLRenderingContext', class {}));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('compiles the shaders beside the page, so the panel is not held back', () => {
+    create.mockReturnValue(new Promise(() => {}));
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        disconnect() {}
+      },
+    );
+    render(
+      <PopupVie view={view({ kind: 'permission' })} closing={false}>
+        <button type="button">panel</button>
+      </PopupVie>,
+    );
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ compileFirst: true }));
+    expect(screen.getByRole('button', { name: 'panel' })).toBeVisible();
   });
 });
