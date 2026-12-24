@@ -10,7 +10,7 @@ use klauvie_core::{NotificationEvent, RegistryLimits};
 use klauvie_domain::{ConfigurationId, Provider, Session, SessionKey};
 use klauvie_storage::{
     BulkAction, BulkOutcome, BulkTarget, CenterFilter, DeleteConsent, DismissalFilter,
-    HistoryFilter, NotificationCursor, NotificationHistoryFilter, PanelTrustRecord, ProjectCount,
+    NotificationCursor, NotificationHistoryFilter, PanelTrustRecord, ProjectCount,
     RaisedUsageNotice, RuntimeLease, Sections, SessionCursor, Storage, StorageError,
     WaitingNotification,
 };
@@ -347,25 +347,14 @@ impl RuntimeHost {
 
     /// One consistent dashboard read of the first `windows` sessions of each section. The
     /// result replaces any earlier overview; ask again with larger windows to see more.
-    /// Notifications are the active ones of the same provider filter.
+    /// Notifications are the desk's, of the same provider filter.
     pub async fn dashboard_overview(
         &self,
         provider: Option<Provider>,
         windows: Sections<u32>,
     ) -> Result<OverviewSnapshot, RuntimeError> {
-        let notification_filter = NotificationHistoryFilter {
-            history: HistoryFilter {
-                provider,
-                ..Default::default()
-            },
-            ..pending_filter()
-        };
         match self
-            .maintenance(MaintenanceAction::DashboardOverview {
-                provider,
-                windows,
-                notification_filter,
-            })
+            .maintenance(MaintenanceAction::DashboardOverview { provider, windows })
             .await?
         {
             MaintenanceResult::DashboardOverview(overview) => Ok(overview),
