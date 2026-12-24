@@ -9,6 +9,7 @@ import type {
   CenterView,
   ChangeOutcome,
   NotificationChange,
+  SessionRef,
 } from '../../api/types';
 import { setLanguagePreference } from '../../i18n';
 import { expectNoAxeViolations } from '../../test/axe';
@@ -71,6 +72,9 @@ interface Backend {
   queries: CenterQuery[];
   changes: NotificationChange[];
   outcome: ChangeOutcome;
+  /** The sessions asked for, and what the backend answers. */
+  opened: SessionRef[];
+  openSession: () => Promise<unknown>;
 }
 
 function backend(view: CenterView = centerView()): Backend {
@@ -79,6 +83,8 @@ function backend(view: CenterView = centerView()): Backend {
     queries: [],
     changes: [],
     outcome: { affected: 1, complete: true },
+    opened: [],
+    openSession: () => Promise.resolve(null),
   };
   invoke.mockImplementation((command: string, args: Record<string, unknown>) => {
     if (command === 'notification_center') {
@@ -88,6 +94,10 @@ function backend(view: CenterView = centerView()): Backend {
     if (command === 'change_notifications') {
       state.changes.push(args.change as NotificationChange);
       return Promise.resolve(state.outcome);
+    }
+    if (command === 'open_session') {
+      state.opened.push(args.session as SessionRef);
+      return state.openSession();
     }
     return Promise.reject(new Error(`unexpected command ${command}`));
   });
@@ -651,5 +661,89 @@ describe('Notifications: bringing a popup notification forward', () => {
     expect(await screen.findByText('That notification is no longer in the list.')).toBeVisible();
     expect(state.queries.map((query) => query.filter.status)).toContain('unread');
     expect(state.queries.length).toBeLessThanOrEqual(13);
+  });
+});
+
+describe('Go to session from a notification', () => {
+  // Two sessions of the same project and one of the other provider, new, read and dismissed.
+  const first = entry('klauvie', { receipt: '31', sessionId: 'one' });
+  const second = entry('klauvie', { receipt: '32', sessionId: 'two', readAt: NOW - MINUTE });
+  const codex = entry('klauvie', {
+    receipt: '33',
+    provider: 'codex',
+    sessionId: 'one',
+    dismissedAt: NOW - MINUTE,
+  });
+  const list = () => backend(centerView({ items: [first, second, codex] }));
+  const go = (index: number) =>
+    screen.getAllByRole('button', { name: 'Go to session: klauvie' })[index] as HTMLElement;
+
+  it('is on every row, and goes to the exact session of that row, never by project', async () => {
+    const { state, user } = await renderCenter(list());
+    for (const index of [0, 1, 2]) {
+      expect(go(index)).toHaveTextContent('Go to session');
+      await user.click(go(index));
+      await waitFor(() => expect(go(index)).not.toHaveAttribute('aria-disabled'));
+    }
+    expect(state.opened).toEqual([
+      { provider: 'claude', sessionId: 'one' },
+      { provider: 'claude', sessionId: 'two' },
+      { provider: 'codex', sessionId: 'one' },
+    ]);
+  });
+
+  it('marks only an unread note read, and only after its session was shown', async () => {
+    const { state, user, onChanged } = await renderCenter(list());
+    let shown: (value: null) => void = () => {};
+    state.openSession = () => new Promise((resolve) => (shown = resolve));
+    await user.click(go(0));
+    expect(screen.getByText('Looking for the chat in VS Code…')).toBeInTheDocument();
+    // One at a time: the other rows wait.
+    await user.click(go(1));
+    expect(state.opened).toHaveLength(1);
+    expect(state.changes).toEqual([]);
+    await act(async () => shown(null));
+    expect(state.changes).toEqual([
+      { action: 'markRead', target: { kind: 'receipts', receipts: ['31'] } },
+    ]);
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    // A read and a dismissed note change nothing.
+    state.openSession = () => Promise.resolve(null);
+    await user.click(go(1));
+    await user.click(go(2));
+    expect(state.changes).toHaveLength(1);
+  });
+
+  it.each([
+    [{ kind: 'session', reason: 'noBridge' }, /No open VS Code window has Klauvie's extension/],
+    [{ kind: 'session', reason: 'noWindow' }, /isn't open in VS Code/],
+    [{ kind: 'session', reason: 'ambiguous' }, /Nothing was opened, to avoid the wrong chat/],
+    [{ kind: 'session', reason: 'notFound' }, /no longer in the provider's history/],
+    [{ kind: 'session', reason: 'elsewhere' }, /runs in a terminal/],
+    [{ kind: 'invalidInput', field: 'session' }, /no longer valid/],
+    [{ kind: 'timeout' }, /No response in time/],
+  ])('says why in the row when the answer is %j, and marks nothing', async (error, text) => {
+    const { state, user, container, onChanged } = await renderCenter(list());
+    state.openSession = () => Promise.reject(error);
+    await user.click(go(0));
+    const row = go(0).closest('li') as HTMLElement;
+    expect(await within(row).findByRole('alert')).toHaveTextContent(text);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(state.changes).toEqual([]);
+    expect(onChanged).not.toHaveBeenCalled();
+    await expectNoAxeViolations(container);
+    // The next try, on any row, clears the reason.
+    state.openSession = () => Promise.resolve(null);
+    await user.click(go(1));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('keeps the selection and the open rows', async () => {
+    const { user } = await renderCenter(list());
+    await user.click(rowBoxes()[1] as HTMLElement);
+    await user.click(screen.getAllByRole('button', { name: /^Show content/ })[2] as HTMLElement);
+    await user.click(go(0));
+    expect(rowBoxes()[1]).toBeChecked();
+    expect(screen.getAllByRole('button', { name: /^Hide content/ })).toHaveLength(1);
   });
 });

@@ -183,6 +183,11 @@ export const api = {
   popupCurrent: () => call<PopupView | null>('popup_current'),
   /** Closes the popup and brings what it is about forward in the main window. Marks nothing. */
   popupOpen: (id: PopupId) => call<null>('popup_open', { id }),
+  /**
+   * Shows the conversation the popup is about in its VS Code window, without the main window. Then
+   * the notification is read and the popup closes; when it fails, nothing is opened or marked.
+   */
+  popupGo: (id: PopupId) => call<null>('popup_go', { id }),
   /** Closes the popup. The notification stays unread. */
   popupClose: (id: PopupId) => call<null>('popup_close', { id }),
   /** The pointer is over the popup (held) or has left it: its timer pauses or restarts. */

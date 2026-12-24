@@ -141,6 +141,8 @@ describe('popup api', () => {
     invoke.mockResolvedValue(null);
     await api.popupOpen('7');
     expect(invoke).toHaveBeenLastCalledWith('popup_open', { id: '7' });
+    await api.popupGo('7');
+    expect(invoke).toHaveBeenLastCalledWith('popup_go', { id: '7' });
     await api.popupClose('7');
     expect(invoke).toHaveBeenLastCalledWith('popup_close', { id: '7' });
     await api.popupHold('7', true);

@@ -51,6 +51,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 
 - **OG-1. Codex için belgelenmiş bir bağlantı yok.** Kullanılan yol eklentinin güncellemesiyle bozulabilir. Bozulursa Klauvie sohbet açmaz ve nedenini söyler.
 - **OG-2. Yalnızca pencerenin ilk klasörü aranır.** Çok klasörlü bir çalışma alanında ikinci klasördeki Claude sohbeti bulunmayabilir. Yanlış sohbet açılmaz.
+- **OG-3. VS Code'un izin sorusu görünmüyor.** VS Code bir eklentinin bağlantısını ilk açışta sorarsa Klauvie bunu ancak süre dolunca, genel bir ipucuyla söyleyebilir. VS Code bu soruyu eklentilere bildirmez.
 
 ## 6. Dağıtım engelleri
 

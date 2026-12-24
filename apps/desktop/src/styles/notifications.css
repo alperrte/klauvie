@@ -260,6 +260,22 @@
   align-items: center;
   gap: 2px;
 }
+/* The way to the session is the row's one action with words: rows share the surface colour. */
+.crow-go {
+  margin-right: 4px;
+  background: var(--border);
+}
+.crow-go:hover:not([aria-disabled='true']) {
+  background: color-mix(in srgb, var(--border) 85%, var(--text-primary));
+}
+.crow-going {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+.crow-failed {
+  color: var(--status-warning);
+}
 .crow-expander svg {
   transition: transform var(--duration-chevron) var(--ease-out);
 }
@@ -277,7 +293,8 @@
   }
   .crow-acts {
     grid-column: 3;
-    margin: 6px 0 0 -8px;
+    flex-wrap: wrap;
+    margin: 6px 0 0;
   }
 }
 

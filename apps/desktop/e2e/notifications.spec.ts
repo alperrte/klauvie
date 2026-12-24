@@ -90,6 +90,64 @@ test.describe('Notification history drawer', () => {
     await expect(drawer(page).getByRole('button', { name: /^Sağlayıcı/ })).toHaveCount(0);
   });
 
+  test('goes to the session of a new note and of old ones, without opening the row', async ({
+    page,
+  }) => {
+    await openCenter(page);
+    const go = (project: string) =>
+      drawer(page).getByRole('button', { name: `Oturuma git: ${project}` });
+    await go('klauvie').first().click();
+    // Shown, so it is read: the bell follows and the note moves to Earlier.
+    await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 2 okunmamış bildirim$/);
+    await earlierTab(page).click();
+    await expect(rows(page)).toHaveCount(4);
+    await go('eski-proje').click();
+    await expect
+      .poll(async () =>
+        (await callsOf(page)).filter((c) => c.cmd === 'open_session').map((c) => c.args),
+      )
+      .toEqual([
+        { session: { provider: 'claude', sessionId: 's-wait' } },
+        { session: { provider: 'claude', sessionId: 's-stale' } },
+      ]);
+    const marks = (await callsOf(page)).filter((c) => c.cmd === 'change_notifications');
+    expect(marks.map((c) => c.args)).toEqual([
+      { change: { action: 'markRead', target: { kind: 'receipts', receipts: ['11'] } } },
+    ]);
+  });
+
+  // One page per test: four of them in one test used up the time limit on a slow CI machine.
+  for (const width of [320, 480, 800, 1280]) {
+    test(`a session that was not shown says why in its row at ${width}px and leaves the note unread`, async ({
+      page,
+    }) => {
+      await open(
+        page,
+        { ...setup(), failures: { open_session: { kind: 'session', reason: 'ambiguous' } } },
+        { width, height: 760 },
+      );
+      await tab(page).click();
+      await drawer(page).getByRole('button', { name: 'Oturuma git: klauvie' }).first().click();
+      await expect(drawer(page).getByRole('alert')).toHaveText(/birden çok pencerede açık/);
+      await expect(tab(page)).toHaveAccessibleName(/^Bildirimler\s*, 3 okunmamış bildirim$/);
+      // At 320 px the Sessions screen behind the drawer is already wider than the window (the app
+      // itself never gets below 800 px), so there only the rows are measured.
+      if (width > 320) await noHorizontalOverflow(page);
+      // Nothing in a row sticks out of it.
+      const cut = await page.locator('.crow').evaluateAll((list) =>
+        list.flatMap((row) => {
+          const box = row.getBoundingClientRect();
+          return [...row.querySelectorAll('button, .crow-main > *')]
+            .map((el) => el.getBoundingClientRect())
+            .filter((r) => r.left < box.left - 0.5 || r.right > box.right + 0.5)
+            .map((r) => [r.left, r.right]);
+        }),
+      );
+      expect(cut, `${width} px`).toEqual([]);
+      await expectNoAxeViolations(page);
+    });
+  }
+
   test('searches project names', async ({ page }) => {
     await openCenter(page);
     await page.getByRole('searchbox', { name: 'Bildirimlerde ara' }).fill('notlar');
