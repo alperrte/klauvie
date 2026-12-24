@@ -61,7 +61,8 @@ describe('VieCanvas', () => {
       expect(screen.getByRole('img', { name: 'Vie' })).toHaveAttribute('data-vie-phase', 'ready'),
     );
     expect(container.querySelector('img')).toBeNull();
-    expect(vie.showPose).toHaveBeenCalledWith('EXP_Happy');
+    // The pose follows in an effect, which React may run a moment after "ready" is in the page.
+    await waitFor(() => expect(vie.showPose).toHaveBeenCalledWith('EXP_Happy'));
     expect(vie.play).not.toHaveBeenCalled();
   });
 
@@ -72,8 +73,8 @@ describe('VieCanvas', () => {
     await waitFor(() =>
       expect(screen.getByRole('img', { name: 'Vie' })).toHaveAttribute('data-vie-phase', 'ready'),
     );
+    await waitFor(() => expect(vie.showPose).toHaveBeenCalledWith('REST'));
     expect(vie.play).not.toHaveBeenCalled();
-    expect(vie.showPose).toHaveBeenCalledWith('REST');
     expect(vie.setGaze).toHaveBeenLastCalledWith(null);
   });
 
