@@ -9,14 +9,17 @@ use std::{
 };
 
 use klauvie_integrations::{
-    BridgeState, Discovery, Environment, EnvironmentInput, HookState, Presence,
+    BridgeState, BridgeTarget, Discovery, Environment, EnvironmentInput, HookState, Presence,
 };
 use tokio::{sync::Mutex, task::spawn_blocking, time::timeout};
 
 use crate::{
     AppError,
-    dto::{BridgeView, EnvironmentView, FoundConfigurationView, HookView, PresenceView},
-    mapping::provider_view,
+    dto::{
+        BridgeTargetView, BridgeView, EnvironmentView, FoundConfigurationView, HookView,
+        PresenceView,
+    },
+    mapping::{editor_view, provider_view},
     trust,
 };
 
@@ -81,12 +84,14 @@ fn view(input: &EnvironmentInput, discovered: &Discovery, forwarder: &Path) -> E
         codex: presence(found.codex),
         codex_extension: presence(found.codex_extension),
         vs_code: presence(found.vs_code),
-        bridge: match found.bridge {
-            BridgeState::Current => BridgeView::Current,
-            BridgeState::Outdated => BridgeView::Outdated,
-            BridgeState::Missing => BridgeView::Missing,
-            BridgeState::Undetermined => BridgeView::Undetermined,
-        },
+        bridge: bridge(found.bridge),
+        bridge_targets: BridgeTarget::all(input)
+            .iter()
+            .map(|target| BridgeTargetView {
+                editor: editor_view(target.editor),
+                state: bridge(target.state),
+            })
+            .collect(),
         configurations: configurations
             .iter()
             .map(|config| FoundConfigurationView {
@@ -111,6 +116,15 @@ fn view(input: &EnvironmentInput, discovered: &Discovery, forwarder: &Path) -> E
     }
 }
 
+fn bridge(state: BridgeState) -> BridgeView {
+    match state {
+        BridgeState::Current => BridgeView::Current,
+        BridgeState::Outdated => BridgeView::Outdated,
+        BridgeState::Missing => BridgeView::Missing,
+        BridgeState::Undetermined => BridgeView::Undetermined,
+    }
+}
+
 fn presence(found: Presence) -> PresenceView {
     match found {
         Presence::Found => PresenceView::Found,
@@ -119,7 +133,7 @@ fn presence(found: Presence) -> PresenceView {
     }
 }
 
-fn input() -> EnvironmentInput {
+pub(crate) fn input() -> EnvironmentInput {
     let folder = trust::env_dir;
     EnvironmentInput {
         home: trust::user_home(),

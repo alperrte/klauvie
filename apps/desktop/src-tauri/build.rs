@@ -31,6 +31,8 @@ const COMMANDS: &[&str] = &[
     "revoke_panel_trust",
     "plan_provider_setup",
     "apply_provider_setup",
+    "install_bridge",
+    "bridge_connected",
     "onboarding",
     "change_onboarding",
     "environment",

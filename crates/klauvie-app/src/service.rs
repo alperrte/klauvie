@@ -37,14 +37,15 @@ mod titles;
 
 use crate::{
     AppError, InputField, TrustProblem,
+    bridge_setup::{self, BridgeSetup},
     center::{self, Projects},
     dto::{
         CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, DashboardView, EnvironmentView, ForgetTarget, HealthView, MAX_SELECTION,
-        MutationOutcome, NotificationChange, NotificationList, OnboardingChange, OnboardingView,
-        PopupEvent, PopupId, PopupView, ProviderFilter, Receipt, Retention, Revision, SectionKind,
-        SessionNotificationsView, SessionRef, SetupKind, SetupPlanView, TrustApproval, TrustView,
-        UsageView,
+        ConfigurationRef, DashboardView, EditorView, EnvironmentView, ForgetTarget, HealthView,
+        MAX_SELECTION, MutationOutcome, NotificationChange, NotificationList, OnboardingChange,
+        OnboardingView, PopupEvent, PopupId, PopupView, ProviderFilter, Receipt, Retention,
+        Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind, SetupPlanView,
+        TrustApproval, TrustView, UsageView,
     },
     environment::{self, Scans},
     folder::{FolderProblem, LocalDirectory, local_directory},
@@ -316,6 +317,14 @@ pub trait DashboardBackend: Send + Sync + 'static {
         &self,
         plan_id: u32,
     ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static;
+    /// Lets the VS Codes the user agreed to install Klauvie's extension from the package that
+    /// came with Klauvie. `Ok` only when it is there afterwards. Can take over a minute.
+    fn install_bridge(
+        &self,
+        editors: Vec<EditorView>,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static;
+    /// Whether an open VS Code window answers through that extension right now.
+    fn bridge_connected(&self) -> impl Future<Output = Result<bool, AppError>> + Send + 'static;
 }
 
 type Reply<T> = oneshot::Sender<Result<T, AppError>>;
@@ -423,6 +432,7 @@ pub struct RuntimeService {
     stop: watch::Sender<bool>,
     config: ServiceConfig,
     scans: Scans,
+    bridge_setup: BridgeSetup,
     report: Mutex<Report>,
     actor: Mutex<Option<JoinHandle<()>>>,
 }
@@ -493,6 +503,7 @@ impl RuntimeService {
             stop,
             config,
             scans: Scans::default(),
+            bridge_setup: BridgeSetup::default(),
             report: Mutex::new(Report {
                 receiver,
                 outcome: None,
@@ -857,6 +868,25 @@ impl DashboardBackend for RuntimeService {
             scans.forget(limit).await;
             result
         }
+    }
+
+    fn install_bridge(
+        &self,
+        editors: Vec<EditorView>,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        let editors = editors.into_iter().map(mapping::editor).collect();
+        let installed = self.bridge_setup.clone().install(editors);
+        let (scans, limit) = (self.scans.clone(), self.config.maintenance_timeout);
+        async move {
+            let result = installed.await;
+            // One of two VS Codes may have the extension although the other one refused.
+            scans.forget(limit).await;
+            result
+        }
+    }
+
+    fn bridge_connected(&self) -> impl Future<Output = Result<bool, AppError>> + Send + 'static {
+        bridge_setup::connected()
     }
 }
 

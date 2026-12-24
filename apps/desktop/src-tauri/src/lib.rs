@@ -94,6 +94,8 @@ pub fn run() -> tauri::Result<()> {
             commands::revoke_panel_trust,
             commands::plan_provider_setup,
             commands::apply_provider_setup,
+            commands::install_bridge,
+            commands::bridge_connected,
             commands::onboarding,
             commands::change_onboarding,
             commands::environment,
