@@ -52,6 +52,8 @@ struct Check {
     configuration: Configuration,
     check: HealthCheck,
     started: Instant,
+    /// It started with the receipt of a real delivery, the only way it can end verified.
+    with_evidence: bool,
 }
 
 /// Connection checks started from the trust screen, keyed by provider and configuration id.
@@ -72,6 +74,7 @@ impl TrustChecks {
         let evidence = host.panel_delivery(&configuration).and_then(|delivery| {
             ConnectionEvidence::from_confirmed_panel_delivery(&configuration, delivery).ok()
         });
+        let with_evidence = evidence.is_some();
         let check = HealthCheck::start(
             configuration.clone(),
             forwarder(),
@@ -87,6 +90,7 @@ impl TrustChecks {
                 configuration,
                 check,
                 started: Instant::now(),
+                with_evidence,
             },
         );
         Ok(())
@@ -110,30 +114,52 @@ impl TrustChecks {
         .then_some(report)
     }
 
-    /// Starts a silent check of every discovered configuration that has a valid stored
-    /// approval and no recent check, so a restart shows the connection again without the user
-    /// asking. Read-only like `start`; it approves nothing and never widens an approval.
-    /// A refused start (too many checks) leaves that configuration unchecked: the user can
+    /// Starts a silent check of every discovered configuration that is `due` one: a restart
+    /// shows an approved connection again, and the first real delivery is noticed, without the
+    /// user asking. Read-only like `start`; it approves nothing and never widens an approval.
+    /// A refused start (too many checks) leaves that configuration as it was: the user can
     /// still check it by hand.
-    pub fn verify_approved(&mut self, host: &RuntimeHost, discovered: &[Configuration]) -> usize {
-        let approved: Vec<Configuration> = discovered
+    pub fn verify_due(&mut self, host: &RuntimeHost, discovered: &[Configuration]) {
+        let due: Vec<Configuration> = discovered
             .iter()
             .filter(|config| {
-                self.checks
+                let last = self
+                    .checks
                     .get(&(config.provider, config.wire_id()))
-                    .is_none_or(|check| check.started.elapsed() >= CHECK_VALIDITY)
-                    && approved(host.panel_trust_status(), config)
+                    .map(|check| LastCheck {
+                        age: check.started.elapsed(),
+                        with_evidence: check.with_evidence,
+                    });
+                due(
+                    last,
+                    approved(host.panel_trust_status(), config),
+                    host.panel_delivery(config).is_some(),
+                )
             })
             .cloned()
             .collect();
-        approved
-            .into_iter()
-            .filter(|config| self.start(host, config.clone(), discovered).is_ok())
-            .count()
+        for config in due {
+            let _ = self.start(host, config, discovered);
+        }
     }
 
     pub fn forget(&mut self, provider: Provider, configuration_id: &str) {
         self.checks.remove(&(provider, configuration_id.to_owned()));
+    }
+}
+
+#[derive(Clone, Copy)]
+struct LastCheck {
+    age: Duration,
+    with_evidence: bool,
+}
+
+/// Whether a configuration should be checked without the user asking. A recent check is
+/// repeated only when it could not know about a delivery that has arrived since.
+fn due(last: Option<LastCheck>, approved: bool, delivered: bool) -> bool {
+    match last {
+        Some(check) if check.age < CHECK_VALIDITY => delivered && !check.with_evidence,
+        _ => approved || delivered,
     }
 }
 
@@ -546,6 +572,25 @@ mod tests {
         let mut codex = valid;
         codex.provider = Provider::Codex;
         assert!(!approved(&[codex], &config));
+    }
+
+    #[test]
+    fn a_delivery_is_checked_once_and_nothing_is_checked_without_a_reason() {
+        let last = |age, with_evidence| Some(LastCheck { age, with_evidence });
+        let recent = Duration::from_secs(1);
+
+        assert!(!due(None, false, false));
+        assert!(due(None, true, false));
+        assert!(due(None, false, true));
+
+        // The check ran before the first delivery, so it could not see it.
+        assert!(due(last(recent, false), false, true));
+        assert!(!due(last(recent, true), false, true));
+        assert!(!due(last(recent, false), true, false));
+
+        // An approval needs a fresh report.
+        assert!(due(last(CHECK_VALIDITY, true), false, true));
+        assert!(!due(last(CHECK_VALIDITY, false), false, false));
     }
 
     fn reference(id: &str) -> ConfigurationRef {
