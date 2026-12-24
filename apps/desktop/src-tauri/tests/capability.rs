@@ -53,6 +53,8 @@ fn main_capability_matches_snapshot() {
             "allow-onboarding",
             "allow-change-onboarding",
             "allow-environment",
+            "allow-app-info",
+            "allow-third-party-notices",
             "allow-set-tray-language"
         ])
     );

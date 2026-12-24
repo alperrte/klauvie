@@ -39,6 +39,8 @@
     "allow-onboarding",
     "allow-change-onboarding",
     "allow-environment",
+    "allow-app-info",
+    "allow-third-party-notices",
     "allow-set-tray-language"
   ]
 }

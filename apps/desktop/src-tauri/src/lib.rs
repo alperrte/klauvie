@@ -99,6 +99,8 @@ pub fn run() -> tauri::Result<()> {
             commands::onboarding,
             commands::change_onboarding,
             commands::environment,
+            commands::app_info,
+            commands::third_party_notices,
             commands::set_tray_language,
             commands::popup_current,
             commands::popup_open,
