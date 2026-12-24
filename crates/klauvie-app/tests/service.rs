@@ -19,7 +19,8 @@ use klauvie_app::{
         NotificationChange, NotificationKindView, NotificationList, OnboardingChange,
         OnboardingStatusView, OnboardingStepView, OnboardingView, PopupEvent, PopupId,
         PriorityView, ProviderFilter, ProviderView, Receipt, Retention, Revision, ScopeView,
-        SectionKind, SectionView, SessionRef, SessionView, SurfaceView, TrustApproval, UsageGap,
+        SectionKind, SectionView, SessionRef, SessionView, SetupKind, SurfaceView, TrustApproval,
+        TrustView, UsageGap,
     },
     local_directory,
 };
@@ -28,7 +29,9 @@ use klauvie_domain::{
     AgentState, AttentionKind, EventIdentity, EventKind, NormalizedEvent, Provider, Session,
     SessionId, SessionKey, SessionLifecycle, SessionMetadata, WorkspaceId,
 };
-use klauvie_integrations::{EventCoordinator, Launch, RuntimeHost, Submission};
+use klauvie_integrations::{
+    Action, Configuration, EventCoordinator, HookPlan, Launch, RuntimeHost, Scope, Submission,
+};
 use klauvie_storage::Storage;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -1076,6 +1079,54 @@ fn trust_lists_workspace_configurations_and_refuses_approval_without_a_verified_
         })
     );
     assert!(block_on(service.trust()).unwrap().records.is_empty());
+}
+
+#[test]
+fn removing_the_hooks_of_a_configuration_leaves_the_users_own_settings() {
+    let (temp, path) = fixture();
+    let workspace = temp.path().join("repo");
+    let folder = workspace.join(".claude");
+    std::fs::create_dir_all(&folder).unwrap();
+    let settings = folder.join("settings.json");
+    let own = serde_json::json!({
+        "model": "opus",
+        "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine"}]}]}
+    });
+    std::fs::write(&settings, own.to_string()).unwrap();
+    let forwarder = temp.path().join("klauvie-hook.exe");
+    std::fs::write(&forwarder, b"synthetic forwarder").unwrap();
+    let configuration =
+        Configuration::from_directory(Provider::Claude, Scope::Project, &folder).unwrap();
+    HookPlan::prepare(&configuration, Action::Install, &forwarder, &[])
+        .unwrap()
+        .apply(true)
+        .unwrap();
+    seed_workspaces(&path, &workspace);
+    let (service, _) = service(&path);
+    dashboard(&service);
+    let status_of = |view: TrustView| {
+        view.candidates
+            .into_iter()
+            .find(|candidate| candidate.configuration_id == configuration.wire_id())
+            .unwrap()
+            .status
+    };
+    // The hooks call a program that is not the one beside this test.
+    let before = status_of(block_on(service.trust()).unwrap());
+    assert_ne!(before, ConnectionStatusView::NotInstalled);
+
+    let plan = block_on(service.plan_setup(
+        reference(ProviderView::Claude, &configuration.wire_id()),
+        SetupKind::RemoveHooks,
+    ))
+    .unwrap();
+    assert!(plan.removed.contains(&"Stop".to_owned()));
+    // Never approved, so there is no approval to withdraw; that is not an error.
+    let after = block_on(service.apply_setup(plan.plan_id)).unwrap();
+    assert_eq!(status_of(after), ConnectionStatusView::NotInstalled);
+    let left: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&settings).unwrap()).unwrap();
+    assert_eq!(left, own);
 }
 
 #[test]

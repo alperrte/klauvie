@@ -28,6 +28,14 @@ const REUSE: Duration = Duration::from_secs(2);
 pub struct Scans(Arc<Mutex<Option<(Instant, EnvironmentView)>>>);
 
 impl Scans {
+    /// Makes the next question look again, for a caller that just changed what a scan finds.
+    /// Waits for a running scan first: its answer may be from before the change.
+    pub async fn forget(self, limit: Duration) {
+        if let Ok(mut last) = timeout(limit, self.0.lock()).await {
+            *last = None;
+        }
+    }
+
     /// A scan that outlives `limit` ends on its own and still keeps a second one from starting.
     pub async fn run(
         self,
@@ -177,10 +185,17 @@ mod tests {
         });
         assert_eq!(count.load(Ordering::SeqCst), 1);
 
+        // Nor is one from before a change to a settings file.
+        block_on(async {
+            scans.clone().forget(Duration::from_secs(10)).await;
+            assert!(ask().await.is_ok());
+        });
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+
         // An older result is not reused.
         *scans.0.blocking_lock() = Instant::now().checked_sub(REUSE).map(|at| (at, nothing()));
         block_on(async { assert!(ask().await.is_ok()) });
-        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 3);
     }
 
     #[test]

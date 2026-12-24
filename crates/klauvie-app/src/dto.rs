@@ -719,6 +719,8 @@ pub struct TrustApproval {
 pub enum SetupKind {
     /// Adds missing Klauvie hooks and replaces outdated ones.
     RepairHooks,
+    /// Takes Klauvie's own hooks out of the file and withdraws the approval that used them.
+    RemoveHooks,
     /// Lets Claude's status line report plan limits. The user's own status line keeps working.
     InstallStatusLine,
     /// Puts the status line back as it was before Klauvie.
@@ -737,6 +739,7 @@ pub struct SetupPlanView {
     /// Provider event names, as the provider writes them.
     pub added: Vec<String>,
     pub updated: Vec<String>,
+    pub removed: Vec<String>,
     pub keeps_backup: bool,
     /// The provider asks the user to trust changed hooks again.
     pub provider_review_required: bool,

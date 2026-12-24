@@ -46,6 +46,7 @@ impl Plan {
             file: trust::shown_directory(&target.display().to_string()),
             added: Vec::new(),
             updated: Vec::new(),
+            removed: Vec::new(),
             keeps_backup,
             provider_review_required: false,
             keeps_own_status_line: false,
@@ -54,7 +55,10 @@ impl Plan {
             Self::Hooks(plan) => {
                 view.added = names(&plan.changes().added);
                 view.updated = names(&plan.changes().updated);
-                view.provider_review_required = provider == Provider::Codex;
+                view.removed = names(&plan.changes().removed);
+                // Codex trusts a hook by its content, so taking one away needs no new review.
+                view.provider_review_required =
+                    provider == Provider::Codex && kind == SetupKind::RepairHooks;
             }
             Self::StatusLine(plan) => view.keeps_own_status_line = plan.keeps_own_status_line(),
         }
@@ -72,6 +76,7 @@ impl Plan {
 struct Pending {
     id: u32,
     configuration: Configuration,
+    kind: SetupKind,
     plan: Plan,
     prepared: Instant,
 }
@@ -101,13 +106,13 @@ impl Setup {
         forwarder: &std::path::Path,
     ) -> Result<SetupPlanView, AppError> {
         self.pending = None;
+        let hooks = |action| {
+            let overlapping = configuration.overlapping(discovered);
+            HookPlan::prepare(&configuration, action, forwarder, &overlapping).map(Plan::Hooks)
+        };
         let plan = match kind {
-            SetupKind::RepairHooks => Plan::Hooks(HookPlan::prepare(
-                &configuration,
-                Action::Repair,
-                forwarder,
-                &configuration.overlapping(discovered),
-            )?),
+            SetupKind::RepairHooks => hooks(Action::Repair)?,
+            SetupKind::RemoveHooks => hooks(Action::Uninstall)?,
             SetupKind::InstallStatusLine => Plan::StatusLine(StatusLinePlan::prepare(
                 &configuration,
                 StatusLineAction::Install,
@@ -127,15 +132,16 @@ impl Setup {
         self.pending = Some(Pending {
             id: self.last_id,
             configuration,
+            kind,
             plan,
             prepared: Instant::now(),
         });
         Ok(view)
     }
 
-    /// Applies the plan with this id and returns the configuration it changed. The plan is used
-    /// up either way: after a failure the user is shown a new one.
-    pub fn apply(&mut self, id: u32) -> Result<Configuration, AppError> {
+    /// Applies the plan with this id and returns what it changed. The plan is used up either
+    /// way: after a failure the user is shown a new one.
+    pub fn apply(&mut self, id: u32) -> Result<(Configuration, SetupKind), AppError> {
         let pending = self
             .pending
             .take_if(|pending| pending.id == id)
@@ -144,7 +150,7 @@ impl Setup {
         // Sent only by the confirm button of the dialog that showed this plan.
         let user_approved = true;
         pending.plan.apply(user_approved)?;
-        Ok(pending.configuration)
+        Ok((pending.configuration, pending.kind))
     }
 }
 
@@ -206,7 +212,10 @@ mod tests {
         assert!(view.updated.is_empty() && view.keeps_backup);
         assert!(!view.provider_review_required);
 
-        assert_eq!(setup.apply(view.plan_id), Ok(f.configuration.clone()));
+        assert_eq!(
+            setup.apply(view.plan_id),
+            Ok((f.configuration.clone(), SetupKind::RepairHooks))
+        );
         let written: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
         assert_eq!(written["model"], "opus");
         assert_eq!(written["hooks"]["Stop"][0]["hooks"][0]["command"], "mine");
@@ -219,6 +228,122 @@ mod tests {
             plan(&mut setup, &f),
             Err(problem(SetupProblem::NothingToChange))
         );
+    }
+
+    #[test]
+    fn removing_the_hooks_leaves_everything_that_is_not_klauvies() {
+        for (provider, folder) in [
+            (Provider::Claude, "Özel klasör 'x' & y"),
+            (Provider::Codex, "Çalışma Alanı"),
+        ] {
+            let f = fixture(provider, folder);
+            let path = f.configuration.hooks_path();
+            let original = serde_json::json!({
+                "model": "opus",
+                "permissions": {"allow": ["Bash(git status)"], "deny": ["Read(.env)"]},
+                "enabledPlugins": {"one@market": true},
+                "mcpServers": {"docs": {"command": "docs-server"}},
+                "hooks": {
+                    "Stop": [{"hooks": [{"type": "command", "command": "mine"}]}],
+                    "Unknown": [{"matcher": "x", "hooks": []}]
+                }
+            });
+            fs::write(&path, original.to_string()).unwrap();
+            let read = || -> serde_json::Value {
+                serde_json::from_slice(&fs::read(&path).unwrap()).unwrap()
+            };
+            let mut setup = Setup::default();
+            assert_eq!(
+                plan_of(&mut setup, &f, SetupKind::RemoveHooks),
+                Err(problem(SetupProblem::NothingToChange))
+            );
+            let view = plan(&mut setup, &f).unwrap();
+            let added = view.added;
+            setup.apply(view.plan_id).unwrap();
+            assert_ne!(read(), original);
+
+            // The hook program may already be gone when the user disconnects.
+            fs::remove_file(&f.forwarder).unwrap();
+            let view = plan_of(&mut setup, &f, SetupKind::RemoveHooks).unwrap();
+            assert_eq!(view.removed, added);
+            assert!(view.added.is_empty() && view.updated.is_empty() && view.keeps_backup);
+            assert!(!view.provider_review_required);
+            assert_eq!(
+                setup.apply(view.plan_id),
+                Ok((f.configuration.clone(), SetupKind::RemoveHooks))
+            );
+            assert_eq!(read(), original);
+        }
+    }
+
+    #[test]
+    fn a_hand_edited_klauvie_hook_is_neither_replaced_nor_removed() {
+        let f = fixture(Provider::Claude, ".claude");
+        let path = f.configuration.hooks_path();
+        let mut setup = Setup::default();
+        let view = plan(&mut setup, &f).unwrap();
+        setup.apply(view.plan_id).unwrap();
+        let mut edited: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        edited["hooks"]["Stop"][0]["hooks"][0]["command"] = "something-else.exe".into();
+        fs::write(&path, edited.to_string()).unwrap();
+        for kind in [SetupKind::RepairHooks, SetupKind::RemoveHooks] {
+            assert_eq!(
+                plan_of(&mut setup, &f, kind),
+                Err(problem(SetupProblem::Conflict))
+            );
+        }
+        assert_eq!(fs::read_to_string(&path).unwrap(), edited.to_string());
+    }
+
+    /// Providers are set up one after the other: a failure of one leaves the other as it is.
+    #[test]
+    fn a_failure_of_one_provider_does_not_undo_the_other() {
+        let claude = fixture(Provider::Claude, ".claude");
+        let codex = fixture(Provider::Codex, ".codex");
+        let mut setup = Setup::default();
+        let view = plan(&mut setup, &claude).unwrap();
+        setup.apply(view.plan_id).unwrap();
+        let installed = fs::read(claude.configuration.hooks_path()).unwrap();
+
+        fs::write(codex.configuration.hooks_path(), b"{ not json").unwrap();
+        assert_eq!(
+            plan(&mut setup, &codex),
+            Err(problem(SetupProblem::InvalidSettings))
+        );
+        assert_eq!(
+            fs::read(claude.configuration.hooks_path()).unwrap(),
+            installed
+        );
+        fs::write(codex.configuration.hooks_path(), b"{}").unwrap();
+        let view = plan(&mut setup, &codex).unwrap();
+        setup.apply(view.plan_id).unwrap();
+    }
+
+    /// An installer that puts Klauvie somewhere else needs one repair and leaves no duplicate.
+    #[test]
+    fn a_moved_klauvie_points_its_hooks_at_the_new_place() {
+        let mut f = fixture(Provider::Claude, ".claude");
+        let mut setup = Setup::default();
+        let view = plan(&mut setup, &f).unwrap();
+        let events = view.added.clone();
+        setup.apply(view.plan_id).unwrap();
+
+        let moved = f.forwarder.parent().unwrap().join("Program Files");
+        fs::create_dir(&moved).unwrap();
+        f.forwarder = moved.join("klauvie-hook.exe");
+        fs::write(&f.forwarder, b"synthetic forwarder path").unwrap();
+        let view = plan(&mut setup, &f).unwrap();
+        assert!(view.added.is_empty());
+        assert_eq!(view.updated, events);
+        setup.apply(view.plan_id).unwrap();
+        let written: serde_json::Value =
+            serde_json::from_slice(&fs::read(f.configuration.hooks_path()).unwrap()).unwrap();
+        for event in &events {
+            let groups = written["hooks"][event].as_array().unwrap();
+            assert_eq!(groups.len(), 1, "{event}");
+            assert!(groups[0].to_string().contains("Program Files"));
+        }
     }
 
     #[test]
