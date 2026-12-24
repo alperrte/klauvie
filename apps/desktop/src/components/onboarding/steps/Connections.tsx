@@ -14,7 +14,7 @@ import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { useProviderChoice } from '../providerChoice';
 import { StepActions } from '../StepActions';
-import { useEnvironment, type EnvironmentScan } from '../useEnvironment';
+import { useEnvironment, type EnvironmentScan } from '../../integrations/useEnvironment';
 import { Group, type HookPart, type HookSetup } from './ConnectionRows';
 
 const GROUPS: readonly { group: keyof ConnectionParts; icon: LucideIcon }[] = [

@@ -85,7 +85,7 @@ export const en = {
   'onboarding.connections.group.ready': 'In place',
   'onboarding.connections.group.missing': 'Missing',
   'onboarding.connections.group.unknown': "Couldn't be checked",
-  'onboarding.connections.optional': 'Optional',
+  'bridge.optional': 'Optional',
   'onboarding.connections.detail': 'Technical details',
   'onboarding.connections.hookName': '{provider} hook',
   'onboarding.connections.hook.installed':
@@ -104,25 +104,21 @@ export const en = {
     "Adding the hook only changes Claude Code's settings.json file, or settings.local.json for a single project. If the file already exists, a backup is kept in the same folder. Your other settings and hooks stay as they are.",
   'onboarding.connections.hookDetail.codex':
     "Adding the hook only changes Codex's hooks.json file. If the file already exists, a backup is kept in the same folder. Your other settings and hooks stay as they are.",
-  'onboarding.connections.bridge.current':
-    'Installed. “Go to session” can open the right VS Code window.',
-  'onboarding.connections.bridge.connected':
-    'Installed, and an open VS Code window is talking to Klauvie.',
-  'onboarding.connections.bridge.waiting':
+  'bridge.state.current': 'Installed. “Go to session” can open the right VS Code window.',
+  'bridge.state.connected': 'Installed, and an open VS Code window is talking to Klauvie.',
+  'bridge.state.waiting':
     'Installed. It connects once you open VS Code, or reload a window that is already open.',
-  'onboarding.connections.bridge.updated':
-    'Updated. Open VS Code windows use the new version after a reload.',
-  'onboarding.connections.bridge.noEditor':
+  'bridge.state.updated': 'Updated. Open VS Code windows use the new version after a reload.',
+  'bridge.state.noEditor':
     "VS Code's own folder wasn't found, so the extension can't be added from here. Klauvie can watch without it.",
-  'onboarding.connections.bridge.missing':
+  'bridge.state.missing':
     'A VS Code extension. “Go to session” uses it to open the right window. Klauvie can watch without it.',
-  'onboarding.connections.bridge.outdated':
-    'An old version is installed. “Go to session” may not work as expected.',
-  'onboarding.connections.bridge.undetermined':
+  'bridge.state.outdated': 'An old version is installed. “Go to session” may not work as expected.',
+  'bridge.state.undetermined':
     "The VS Code extensions couldn't be checked. Klauvie can watch without the Bridge.",
-  'onboarding.connections.bridgeDetail':
+  'bridge.detail':
     'Klauvie Bridge is installed from this computer as a local VS Code extension. It finds the window a session belongs to and reads the chat titles there.',
-  'onboarding.connections.reloadDetail':
+  'bridge.reloadDetail':
     'To reload a VS Code window, press Ctrl+Shift+P there, type “Reload Window” and press Enter. Let running work finish first, because a reload can interrupt it.',
   'onboarding.connections.asksFirst': 'No file changes until you confirm it.',
   'onboarding.connections.later': 'You can also add hooks later in Integrations.',
@@ -141,7 +137,7 @@ export const en = {
   'onboarding.approval.klauvie.body':
     'Once the connection is verified, you choose which events Klauvie watches.',
   'onboarding.approve.action': 'Choose events for {provider}…',
-  'onboarding.approve.title': "Klauvie's approval for {provider}",
+  'integrations.form.title': "Klauvie's approval for {provider}",
   'onboarding.watch.action': 'What can be watched?',
   'onboarding.watch.title': 'What can Klauvie watch?',
   'onboarding.watch.where':
@@ -575,6 +571,11 @@ export const en = {
   'integrations.notFound': 'No {provider} configuration was found on this computer.',
   'integrations.unreadable':
     "The {provider} configuration folder couldn't be read, so Klauvie can't tell its status.",
+  'integrations.installed.both': 'The program and the VS Code extension are installed',
+  'integrations.installed.program': 'The program is installed',
+  'integrations.installed.extension': 'The VS Code extension is installed',
+  'integrations.installed.none': 'Not found on this computer',
+  'integrations.installed.unknown': "Klauvie couldn't tell whether it is installed",
   'integrations.state.notInstalled': 'Not set up',
   'integrations.state.undetermined': 'Status unknown',
   'integrations.state.waitingForActivity': 'Waiting for first activity',
@@ -587,7 +588,7 @@ export const en = {
   'integrations.stateHint.undetermined':
     "Klauvie can't tell yet whether this connection works. Check the connection.",
   'integrations.stateHint.waitingForActivity':
-    'The hook is in place. Klauvie verifies the connection with the first real activity; you approve it after that.',
+    'The hook is in place. Klauvie verifies the connection when a panel conversation finishes a reply; you approve it after that.',
   'integrations.stateHint.checking': 'Reading the hook settings. This takes a few seconds.',
   'integrations.stateHint.approvalNeeded':
     'The hook reaches Klauvie. Connect to choose which events Klauvie may turn into status and notifications.',
@@ -598,15 +599,16 @@ export const en = {
   'integrations.stateHint.reapproval':
     'The approval no longer matches this configuration or the current contract, so nothing is monitored. Approve again to resume.',
   'integrations.facts.surface': 'Supported surface',
-  'integrations.facts.monitored': 'Monitored events',
   'integrations.facts.allowed': 'Events that can be allowed',
   'integrations.declared': '{surface} (declared)',
   'integrations.action.connect': 'Connect…',
   'integrations.action.reapprove': 'Approve again…',
-  'integrations.action.update': 'Update approval…',
+  'integrations.permissions.title': 'Allowed events',
+  'integrations.permissions.none': 'No event is allowed right now.',
+  'integrations.permissions.change': 'Change permissions…',
+  'integrations.permissions.verifyFirst':
+    'To change permissions, let a panel conversation finish a reply first, then check again.',
   'integrations.addable': 'Not monitored: {events}.',
-  'integrations.addableCheck':
-    'To add them, let a panel conversation finish a reply first, then check again.',
   'integrations.timeLimit':
     'The hooks work with an older time limit, so an event can get lost when the computer is busy. If you renew it, Codex asks you to trust the hooks again.',
   'integrations.action.renewTimeLimit': 'Renew time limit…',
@@ -614,6 +616,9 @@ export const en = {
   'integrations.action.addHook': 'Add hook…',
   'bridge.add': 'Add to VS Code…',
   'bridge.update': 'Update…',
+  'bridge.looking': 'Looking at the VS Code extensions…',
+  'bridge.lookAgain': 'Look again',
+  'bridge.reloadHow': 'How do I reload a window?',
   'bridge.setup.title': 'Add Klauvie Bridge to VS Code',
   'bridge.setup.updateTitle': 'Update Klauvie Bridge',
   'bridge.setup.body':
@@ -647,7 +652,7 @@ export const en = {
     'Codex asks you to trust changed hooks again. You give that approval in Codex.',
   'integrations.setup.approvals': 'The approvals you gave in Klauvie stay as they are.',
   'integrations.setup.confirm': 'Update file',
-  'integrations.limits.title': 'Plan limits.',
+  'integrations.limits.title': 'Plan limits',
   'integrations.limits.accountOff':
     'Klauvie can show how much of your Claude plan is left, whether you chat in VS Code or in the terminal.',
   'integrations.limits.accountOn':
@@ -662,7 +667,7 @@ export const en = {
     'It asks once now, then only while Claude is in use, at most every 5 minutes. You can stop it here at any time.',
   'integrations.limits.accountExperimental':
     'Claude calls this query experimental. If it changes, limits may stop showing up until Klauvie is updated.',
-  'integrations.limits.terminal': 'From the terminal only.',
+  'integrations.limits.terminal': 'Plan limits from the terminal',
   'integrations.limits.notInstalled':
     "Claude's status line can also report limits, but only in terminal sessions.",
   'integrations.limits.installed':
@@ -687,6 +692,10 @@ export const en = {
   'integrations.remove.body':
     "This only removes Klauvie's approval to monitor this configuration. New events won't produce status or notifications; past records and open notifications stay. Hook files are not touched.",
   'integrations.others': 'Project-specific configurations',
+  'integrations.restart.title': 'First setup',
+  'integrations.restart.body':
+    'Go through the setup steps again. Your approvals, hook settings, session history and preferences stay as they are.',
+  'integrations.restart.action': 'Restart setup',
   'integrations.advanced': 'Advanced details',
   'integrations.detail.directory': 'Folder',
   'integrations.detail.scope': 'Scope',

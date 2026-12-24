@@ -1,7 +1,7 @@
 // Sorts what the scan found into what is in place and what is still missing. It says nothing about
 // a working connection: only Rust can, once a real event has arrived.
 import type { BridgePresence, EnvironmentView, HookPresence, ProviderId } from '../../api/types';
-import { hookConfiguration, hookPresence, isFound, providerParts } from './findings';
+import { hookConfiguration, hookPresence, isFound, providerParts } from '../integrations/findings';
 
 /**
  * `noProgram`: there is no hook, and no program to add one to either. `noSettings`: the program

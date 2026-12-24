@@ -7,12 +7,12 @@ import { useI18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
 import type { ProviderGroup } from '../../integrations/connection';
 import { Button, PaperSays, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
-import { ApprovalDialog } from '../ApprovalDialog';
+import { ApprovalDialog } from '../../integrations/ApprovalDialog';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
 import { TestMessage } from '../TestMessage';
-import { approvable, useApproval } from '../useApproval';
+import { approvable, useApproval } from '../../integrations/useApproval';
 import {
   awaitsActivity,
   isConnected,

@@ -992,20 +992,6 @@ dl.onb-permit-foot dd {
 }
 
 /* ---------- Dialogs of steps 5 and 6 ---------- */
-/* The dialog frames the form already. */
-.modal .intg-form {
-  padding-top: 4px;
-  border-top: 0;
-}
-.onb-dialog-error {
-  margin: 0;
-  scroll-margin-bottom: 20px;
-  color: var(--status-error);
-  line-height: 1.5;
-}
-.onb-dialog-error:not(:empty) {
-  margin-top: 12px;
-}
 .onb-watch {
   gap: 16px;
   line-height: 1.5;

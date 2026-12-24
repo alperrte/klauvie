@@ -5,7 +5,7 @@ import { errorMessage } from '../../../api/client';
 import type { AppError, BridgePresence, ProviderId } from '../../../api/types';
 import { Clover } from '../../../assets/provisional/Clover';
 import { useI18n } from '../../../i18n';
-import { isOutdated, type BridgeSetup } from '../../integrations/useBridgeSetup';
+import { bridgeState, isOutdated, type BridgeSetup } from '../../integrations/useBridgeSetup';
 import { Button, Disclosure, Icon, PROVIDER_NAME, ProviderMark } from '../../ui';
 import type { ConnectionPart, ConnectionParts } from '../connectionParts';
 
@@ -60,15 +60,6 @@ function Part({ part, setups }: { part: ConnectionPart; setups: Setups }) {
   );
 }
 
-/** What is known about the extension beyond being installed: only an answer counts as connected. */
-function bridgeState(state: BridgePresence, { targets, connected, updated }: BridgeSetup) {
-  if (state === 'missing' && targets.length === 0) return 'noEditor';
-  if (state !== 'current') return state;
-  if (updated) return 'updated';
-  if (connected === null) return state;
-  return connected ? 'connected' : 'waiting';
-}
-
 function BridgeRow({ state, setup }: { state: BridgePresence; setup: BridgeSetup }) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -80,13 +71,13 @@ function BridgeRow({ state, setup }: { state: BridgePresence; setup: BridgeSetup
     <Row
       mark={<Icon icon={Puzzle} size={20} />}
       name={name}
-      tag={t('onboarding.connections.optional')}
-      state={t(`onboarding.connections.bridge.${shown}`)}
+      tag={t('bridge.optional')}
+      state={t(`bridge.state.${shown}`)}
       detail={
         reload
-          ? t('onboarding.connections.reloadDetail')
+          ? t('bridge.reloadDetail')
           : state === 'missing' || state === 'outdated'
-            ? t('onboarding.connections.bridgeDetail')
+            ? t('bridge.detail')
             : null
       }
       action={

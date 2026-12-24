@@ -64,4 +64,4 @@ The project owner is **learning Rust**. Before implementing a task, explain its 
 
 ## Current engineering focus
 
-KL-015 first setup, one stage at a time. KL-015A (foundation and detection) and KL-015B (the guided screens) are implemented, KL-015C (setup from the app) is in progress; later stages need their own approved plan. Follow [docs/ONBOARDING.md](docs/ONBOARDING.md), [docs/DESKTOP.md](docs/DESKTOP.md) and the current step in [docs/DECISIONS.md](docs/DECISIONS.md) §11. Work one approved task at a time. Do **not** build screens whose design has not been approved.
+KL-015 first setup, one stage at a time. KL-015A (foundation and detection) and KL-015B (the guided screens) are implemented, KL-015C (setup from the app) is implemented too, KL-015D (Settings and Integrations) is in progress; later stages need their own approved plan. Follow [docs/ONBOARDING.md](docs/ONBOARDING.md), [docs/DESKTOP.md](docs/DESKTOP.md) and the current step in [docs/DECISIONS.md](docs/DECISIONS.md) §11. Work one approved task at a time. Do **not** build screens whose design has not been approved.

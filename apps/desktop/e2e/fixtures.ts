@@ -1,5 +1,5 @@
 // Test data for the E2E specs. Test environment only; production code never imports it.
-import type { CenterItem, TrustView } from '../src/api/types';
+import type { CenterItem, EnvironmentView, TrustView } from '../src/api/types';
 import {
   counts,
   dashboard,
@@ -73,6 +73,23 @@ export function trustView(): TrustView {
         ],
       },
     ],
+  };
+}
+
+/** Claude Code with VS Code, no Codex, and Klauvie Bridge still to be added. */
+export function environmentView(): EnvironmentView {
+  return {
+    claudeCode: 'found',
+    claudeCodeExtension: 'found',
+    codex: 'notFound',
+    codexExtension: 'notFound',
+    vsCode: 'found',
+    bridge: 'missing',
+    bridgeTargets: [{ editor: 'stable', state: 'missing' }],
+    configurations: [
+      { provider: 'claude', configurationId: 'cfg-user', scope: 'user', hooks: 'installed' },
+    ],
+    unreadable: [],
   };
 }
 

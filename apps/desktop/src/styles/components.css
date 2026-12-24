@@ -952,6 +952,15 @@ button.paper-note:hover {
   gap: 8px;
   color: var(--text-secondary);
 }
+.modal-error {
+  margin: 0;
+  scroll-margin-bottom: 20px;
+  color: var(--status-error);
+  line-height: 1.5;
+}
+.modal-error:not(:empty) {
+  margin-top: 12px;
+}
 .modal-actions {
   display: flex;
   flex-wrap: wrap;

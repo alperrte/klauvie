@@ -136,9 +136,10 @@ interface ShellProps {
   /** The first setup has just ended, so the shell fades in. */
   arriving: boolean;
   popup: FocusRequest | null;
+  onRestartSetup: () => Promise<void>;
 }
 
-function Shell({ arriving, popup }: ShellProps) {
+function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
   const { view, error, refresh, selectProvider, showMore } = useDashboard();
   const trust = useTrust();
   const i18n = useI18n();
@@ -281,7 +282,8 @@ function Shell({ arriving, popup }: ShellProps) {
   if (error) strip.unshift(view ? staleView(t) : loadFailed(t));
 
   const content = () => {
-    if (screen === 'integrations') return <Integrations state={trust} />;
+    if (screen === 'integrations')
+      return <Integrations state={trust} onRestartSetup={onRestartSetup} />;
     if (screen === 'settings') return <Settings onTryAnimations={tryAnimations} />;
     if (view && isStartupFailure(view)) {
       return (
@@ -434,13 +436,17 @@ export function App() {
   useTrayLanguage(useI18n().locale);
   const [setup, setSetup] = useState<'open' | 'left' | 'none'>('open');
   const close = useCallback((seen: boolean) => setSetup(seen ? 'left' : 'none'), []);
+  const restart = useCallback(async () => {
+    await api.changeOnboarding({ kind: 'restart' });
+    setSetup('open');
+  }, []);
   const popup = usePopupOpen();
   return (
     <ToastProvider>
       {setup === 'open' ? (
         <Onboarding onClose={close} />
       ) : (
-        <Shell arriving={setup === 'left'} popup={popup} />
+        <Shell arriving={setup === 'left'} popup={popup} onRestartSetup={restart} />
       )}
     </ToastProvider>
   );
