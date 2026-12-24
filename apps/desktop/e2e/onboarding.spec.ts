@@ -2,7 +2,7 @@ import { expect, test, type Page, type ViewportSize } from '@playwright/test';
 
 import type { EnvironmentView, OnboardingStep, OnboardingView } from '../src/api/types';
 import { populated, trustView } from './fixtures';
-import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open, withoutVie3d } from './helpers';
 import { callsOf, emitEvent, type MockSetup } from './tauri-mock';
 
 const environment: EnvironmentView = {
@@ -57,6 +57,7 @@ const changes = (page: Page) =>
   );
 
 test('a new user goes through all seven screens, also over a restart', async ({ page }) => {
+  await withoutVie3d(page);
   await open(page, setup('notStarted'));
   await press(page, 'Başlayalım');
   await title(page, 'Birbirimizi tanıyalım');
