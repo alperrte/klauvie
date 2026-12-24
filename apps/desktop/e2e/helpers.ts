@@ -13,6 +13,18 @@ export async function open(page: Page, setup: MockSetup, size = { width: 1280, h
 }
 
 /**
+ * For a test that loads the app several times and looks at something else than Vie. Without a GPU
+ * every load compiles the 3D model again and holds the page for seconds; 3D has its own tests.
+ */
+export async function withoutVie3d(page: Page) {
+  await page.addInitScript(() => {
+    const key = 'klauvie.vie.settings';
+    // What the test itself changed before a reload stays.
+    if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ threeD: false }));
+  });
+}
+
+/**
  * Waits for the entrance animations that are running (a panel sliding in, notes fading in). A
  * colour measured halfway through a fade is not the colour the user reads. Looping animations
  * never finish, so they are left alone.

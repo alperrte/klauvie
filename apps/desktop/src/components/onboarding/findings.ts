@@ -26,6 +26,9 @@ export function isFound(environment: EnvironmentView, provider: ProviderId): boo
 /** What needs care comes first; a hook that is there matters more than one that is not. */
 const HOOK_ORDER: readonly HookPresence[] = ['broken', 'installed', 'unreadable', 'absent'];
 
+/** The user's own settings cover every project, so they speak before a single project's. */
+const scopeOrder = ({ scope }: FoundConfigurationView) => (scope === 'user' ? 0 : 1);
+
 /** The configuration that speaks for a provider's hooks; undefined when it has none. */
 export function hookConfiguration(
   environment: EnvironmentView,
@@ -33,7 +36,10 @@ export function hookConfiguration(
 ): FoundConfigurationView | undefined {
   return environment.configurations
     .filter((item) => item.provider === provider)
-    .sort((a, b) => HOOK_ORDER.indexOf(a.hooks) - HOOK_ORDER.indexOf(b.hooks))[0];
+    .sort(
+      (a, b) =>
+        HOOK_ORDER.indexOf(a.hooks) - HOOK_ORDER.indexOf(b.hooks) || scopeOrder(a) - scopeOrder(b),
+    )[0];
 }
 
 export function hookPresence(environment: EnvironmentView, provider: ProviderId): HookPresence {

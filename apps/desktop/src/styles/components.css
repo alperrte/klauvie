@@ -971,6 +971,14 @@ button.paper-note:hover {
   color: var(--text-secondary);
 }
 
+.modal-body .disclosure-trigger {
+  width: auto;
+  height: var(--control-height);
+  margin-left: -4px;
+  padding-right: 12px;
+  font-size: var(--font-size-sm);
+}
+
 /* ---------- Rename dialog (KL-014G.2 §8) ---------- */
 .rename-label {
   color: var(--text-primary);

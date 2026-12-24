@@ -1,8 +1,8 @@
 // Development-only page for the first setup (KL-015B). Reached with `#onboarding`; production
 // removes it. The commands are answered here, so no database, hook or running Klauvie is touched.
-// `?step=preferences` starts on a step; `?fail=read`, `change`, `environment` or `trust` makes that
-// command fail. `?env=` picks what is installed (ENVIRONMENTS); its default is a new computer with
-// both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex;
+// `?step=preferences` starts on a step; `?fail=read`, `change`, `environment`, `trust`,
+// `plan` or `apply` makes that command fail. `?env=` picks what is installed (ENVIRONMENTS); its
+// default is a new computer with both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex;
 // `?live=claude,codex` names the connections a real event has verified.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useCallback, useState } from 'react';
@@ -14,7 +14,9 @@ import type {
   OnboardingChange,
   OnboardingStep,
   OnboardingView,
+  ConfigurationRef,
   ProviderId,
+  SetupPlanView,
   TrustCandidateView,
   TrustView,
 } from '../api/types';
@@ -93,6 +95,22 @@ function trustOf([claude, codex]: string[], live: string[]): TrustView {
   };
 }
 
+const planOf = (provider: ProviderId): SetupPlanView => ({
+  planId: 1,
+  kind: 'repairHooks',
+  provider,
+  file:
+    provider === 'codex'
+      ? 'C:\\Users\\deniz\\.codex\\hooks.json'
+      : 'C:\\Users\\deniz\\.claude\\settings.json',
+  added: ['SessionStart', 'UserPromptSubmit', 'PermissionRequest', 'Stop'],
+  updated: [],
+  removed: [],
+  keepsBackup: provider === 'claude',
+  providerReviewRequired: provider === 'codex',
+  keepsOwnStatusLine: false,
+});
+
 function fakeSetup(params: URLSearchParams) {
   const asked = params.get('step') as OnboardingStep | null;
   const fail = params.get('fail');
@@ -114,7 +132,19 @@ function fakeSetup(params: URLSearchParams) {
       skipped: action.kind === 'skipStep' ? [...view.skipped, view.step] : view.skipped,
     };
   };
+  let asking: ConfigurationRef | null = null;
   mockIPC((command, args) => {
+    if (command === 'plan_provider_setup' && fail !== 'plan') {
+      asking = (args as { configuration: ConfigurationRef }).configuration;
+      return planOf(asking.provider);
+    }
+    if (command === 'apply_provider_setup') {
+      if (fail === 'apply') throw { kind: 'setup', reason: 'changed' };
+      environment.configurations = environment.configurations.map((item) =>
+        item.configurationId === asking?.configurationId ? { ...item, hooks: 'installed' } : item,
+      );
+      return trustOf([], []);
+    }
     if (command === 'onboarding' && fail !== 'read') return view;
     if (command === 'change_onboarding' && fail !== 'change') {
       view = change((args as { change: OnboardingChange }).change);

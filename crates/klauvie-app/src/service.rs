@@ -48,7 +48,7 @@ use crate::{
     },
     environment::{self, Scans},
     folder::{FolderProblem, LocalDirectory, local_directory},
-    mapping,
+    mapping::{self, provider_view},
     setup::Setup,
     show_session::SessionTarget,
     trust::{self, TrustChecks},
@@ -848,9 +848,15 @@ impl DashboardBackend for RuntimeService {
         &self,
         plan_id: u32,
     ) -> impl Future<Output = Result<TrustView, AppError>> + Send + 'static {
-        self.send(self.config.maintenance_timeout, move |reply| {
-            Request::ApplySetup(plan_id, reply)
-        })
+        let limit = self.config.maintenance_timeout;
+        let applied = self.send(limit, move |reply| Request::ApplySetup(plan_id, reply));
+        let scans = self.scans.clone();
+        async move {
+            let result = applied.await;
+            // Even a failed answer may come after the file has changed.
+            scans.forget(limit).await;
+            result
+        }
     }
 }
 
@@ -1178,7 +1184,7 @@ impl Actor {
                 let _ = reply.send(self.plan_setup(&configuration, kind));
             }
             Request::ApplySetup(plan_id, reply) => {
-                let _ = reply.send(self.apply_setup(plan_id));
+                let _ = reply.send(self.apply_setup(plan_id, deadline).await);
             }
             Request::PopupCurrent(reply) => {
                 let _ = reply.send(Ok(self.popup_current()));
@@ -1816,14 +1822,35 @@ impl Actor {
 
     /// The file is changed when this returns, whatever happens to the check that follows: a
     /// check that cannot start leaves the configuration unchecked for the user to check.
-    fn apply_setup(&mut self, plan_id: u32) -> Result<TrustView, AppError> {
+    ///
+    /// Taking the hooks out also withdraws the approval, as the dialog says. It comes second, so
+    /// a file that cannot be changed leaves the working connection alone.
+    async fn apply_setup(
+        &mut self,
+        plan_id: u32,
+        deadline: Instant,
+    ) -> Result<TrustView, AppError> {
         if self.host.is_none() {
             return Err(self.unavailable);
         }
-        let configuration = self.setup.apply(plan_id)?;
+        let (configuration, kind) = self.setup.apply(plan_id)?;
+        let id = configuration.wire_id();
+        self.checks.forget(configuration.provider, &id);
+        if kind == SetupKind::RemoveHooks {
+            let reference = ConfigurationRef {
+                provider: provider_view(configuration.provider),
+                configuration_id: id,
+            };
+            return match self.revoke_trust(&reference, deadline).await {
+                // Hooks the user never approved have nothing to withdraw.
+                Err(AppError::NotFound) => {
+                    let discovered = self.discovered();
+                    self.trust_view(&discovered)
+                }
+                result => result,
+            };
+        }
         let discovered = self.discovered();
-        self.checks
-            .forget(configuration.provider, &configuration.wire_id());
         if let Some(host) = self.host.as_deref() {
             let _ = self
                 .checks

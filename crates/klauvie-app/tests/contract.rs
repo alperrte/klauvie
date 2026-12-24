@@ -361,6 +361,7 @@ fn setup_plans_use_the_shape_the_ui_expects() {
         file: r"C:\Users\dev\.claude\settings.json".into(),
         added: vec!["SessionEnd".into()],
         updated: Vec::new(),
+        removed: Vec::new(),
         keeps_backup: true,
         provider_review_required: false,
         keeps_own_status_line: true,
@@ -374,6 +375,7 @@ fn setup_plans_use_the_shape_the_ui_expects() {
             "file": r"C:\Users\dev\.claude\settings.json",
             "added": ["SessionEnd"],
             "updated": [],
+            "removed": [],
             "keepsBackup": true,
             "providerReviewRequired": false,
             "keepsOwnStatusLine": true

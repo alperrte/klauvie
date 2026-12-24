@@ -386,7 +386,7 @@ export interface TrustApproval {
 }
 
 /** A change to a provider's settings file the user can ask for. */
-export type SetupKind = 'repairHooks' | 'installStatusLine' | 'removeStatusLine';
+export type SetupKind = 'repairHooks' | 'removeHooks' | 'installStatusLine' | 'removeStatusLine';
 
 /** What a prepared change would do. Nothing has changed until its `planId` is confirmed. */
 export interface SetupPlanView {
@@ -397,6 +397,7 @@ export interface SetupPlanView {
   /** Provider event names, shown as the provider writes them. */
   added: string[];
   updated: string[];
+  removed: string[];
   keepsBackup: boolean;
   /** The provider asks the user to trust changed hooks again. */
   providerReviewRequired: boolean;

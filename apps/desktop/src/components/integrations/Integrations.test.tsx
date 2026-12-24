@@ -228,6 +228,57 @@ describe('Integrations', () => {
     ).toBeVisible();
   });
 
+  const removal: SetupPlanView = {
+    planId: 3,
+    kind: 'removeHooks',
+    provider: 'claude',
+    file: `${DIRECTORY}\\settings.json`,
+    added: [],
+    updated: [],
+    removed: ['Stop', 'SessionEnd'],
+    keepsBackup: true,
+    providerReviewRequired: false,
+    keepsOwnStatusLine: false,
+  };
+
+  it('takes its hooks out together with the approval, after one dialog', async () => {
+    const user = userEvent.setup();
+    const { baseElement } = renderScreen(
+      trust({
+        records: [record()],
+        candidates: [candidate({ status: 'connected', trusted: true, statusLine: 'installed' })],
+      }),
+    );
+    invoke.mockResolvedValueOnce(removal);
+    await user.click(await screen.findByRole('button', { name: 'Bağlantıyı kaldır…' }));
+    expect(invoke).toHaveBeenLastCalledWith('plan_provider_setup', {
+      configuration: { provider: 'claude', configurationId: 'cfg-user' },
+      kind: 'removeHooks',
+    });
+    const dialog = await screen.findByRole('alertdialog', { name: 'Bağlantıyı kaldır' });
+    expect(dialog).toHaveTextContent('izleme onayın geri alınır');
+    expect(dialog).toHaveTextContent('Geçmiş kayıtlar ve açık bildirimler kalır');
+    expect(dialog).toHaveTextContent('Terminalden gelen plan limitleri açık kalır');
+    expect(dialog).toHaveTextContent('Kaldırılacak hook’lar: Stop, SessionEnd');
+    await expectNoAxeViolations(baseElement as HTMLElement);
+
+    const gone = candidate({ status: 'notInstalled', liveVerified: false, health: 'disconnected' });
+    invoke.mockResolvedValueOnce(trust({ candidates: [gone] }));
+    await user.click(within(dialog).getByRole('button', { name: 'Bağlantıyı kaldır' }));
+    expect(invoke).toHaveBeenLastCalledWith('apply_provider_setup', { planId: 3 });
+    expect(await screen.findByText('Bağlantı kaldırıldı.')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Bağlantıyı kaldır…' })).toBeNull();
+  });
+
+  it('can still withdraw the approval where no hook can be taken out', async () => {
+    const user = userEvent.setup();
+    renderScreen(trust({ records: [record()], candidates: [candidate({ trusted: true })] }));
+    invoke.mockRejectedValueOnce({ kind: 'setup', reason: 'nothingToChange' });
+    await user.click(await screen.findByRole('button', { name: 'Bağlantıyı kaldır…' }));
+    expect(await screen.findByRole('group', { name: 'Bağlantıyı kaldır' })).toBeVisible();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+  });
+
   it('shows a typed trust error and keeps the screen', async () => {
     const user = userEvent.setup();
     renderScreen(trust());
@@ -251,6 +302,7 @@ describe('Integrations', () => {
     file: `${DIRECTORY}\\settings.json`,
     added: ['SubagentStart', 'SessionEnd'],
     updated: ['Stop'],
+    removed: [],
     keepsBackup: true,
     providerReviewRequired: false,
     keepsOwnStatusLine: false,

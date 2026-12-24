@@ -2,8 +2,8 @@ import { expect, test, type Page, type ViewportSize } from '@playwright/test';
 
 import type { EnvironmentView, OnboardingStep, OnboardingView } from '../src/api/types';
 import { populated, trustView } from './fixtures';
-import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
-import { emitEvent, type MockSetup } from './tauri-mock';
+import { expectNoAxeViolations, noHorizontalOverflow, open, withoutVie3d } from './helpers';
+import { callsOf, emitEvent, type MockSetup } from './tauri-mock';
 
 const environment: EnvironmentView = {
   claudeCode: 'found',
@@ -57,6 +57,7 @@ const changes = (page: Page) =>
   );
 
 test('a new user goes through all seven screens, also over a restart', async ({ page }) => {
+  await withoutVie3d(page);
   await open(page, setup('notStarted'));
   await press(page, 'Başlayalım');
   await title(page, 'Birbirimizi tanıyalım');
@@ -135,6 +136,43 @@ test('connected and verified live are told apart up to the last screen', async (
   await press(page, 'Devam et');
   await title(page, /^Birlikte çalışmaya hazırız, .+!$/);
   await expect(page.getByText('Bağlantı canlı.')).toBeVisible();
+});
+
+test('a missing hook is added from the setup with the keyboard, and only after asking', async ({
+  page,
+}) => {
+  await page.addInitScript(() =>
+    localStorage.setItem('klauvie.onboarding.providers', '["claude"]'),
+  );
+  const initial = setup('inProgress', 'connections');
+  initial.environment = {
+    ...environment,
+    configurations: environment.configurations.map((item) => ({ ...item, hooks: 'absent' })),
+  };
+  await open(page, initial, { width: 800, height: 600 });
+  const add = page.getByRole('button', { name: /^Hook’u ekle….*Claude Code hook’u$/ });
+  const dialog = page.getByRole('alertdialog', { name: 'Hook ayarlarını güncelle' });
+  const applied = async () =>
+    (await callsOf(page)).filter(({ cmd }) => cmd === 'apply_provider_setup').length;
+
+  await add.focus();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeVisible();
+  await noHorizontalOverflow(page);
+  await expectNoAxeViolations(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(add).toBeFocused();
+  expect(await applied()).toBe(0);
+
+  await page.keyboard.press('Enter');
+  await dialog.getByRole('button', { name: 'Dosyayı güncelle' }).press('Enter');
+  await expect(dialog).toHaveCount(0);
+  await expect(add).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Yeniden tara' })).toBeFocused();
+  expect(await applied()).toBe(1);
+  // The hook is in place; that alone never counts as a connection.
+  await expect(page.getByText('Bağlı', { exact: true })).toHaveCount(0);
 });
 
 test('the keyboard is enough for the last two screens', async ({ page }) => {

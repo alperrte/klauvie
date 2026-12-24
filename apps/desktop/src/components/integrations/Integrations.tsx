@@ -12,6 +12,7 @@ import {
 
 import { api, errorMessage, toAppError } from '../../api/client';
 import type {
+  AppError,
   Capability,
   ConnectionHealth,
   ConnectionStatus,
@@ -38,6 +39,7 @@ import {
   useToast,
 } from '../ui';
 import { surfaceLabel } from '../dashboard/actions';
+import { SetupDialog } from './SetupDialog';
 import { providerGroups, unselectedEvents, type Entry, type ProviderGroup } from './connection';
 import type { TrustState } from './useTrust';
 
@@ -96,14 +98,23 @@ const EXPLAINED: ReadonlySet<ConnectionStatus> = new Set([
 
 const SETUP_DONE = {
   repairHooks: 'toast.repaired',
+  removeHooks: 'toast.revoked',
   installStatusLine: 'toast.limitsOn',
   removeStatusLine: 'toast.limitsOff',
 } as const satisfies Record<SetupKind, MessageKey>;
 
+/** Statuses that show a hook may be there to take out, also without an approval. */
+const REMOVABLE: ReadonlySet<ConnectionStatus> = new Set([
+  'waitingForActivity',
+  'approvalNeeded',
+  'connected',
+  'problem',
+]);
+
 /** Runs one trust request. On success it shows `done` and calls `onSuccess` (a form closes). */
 type Run = (
   request: () => Promise<TrustView>,
-  done?: 'toast.approved' | 'toast.revoked' | (typeof SETUP_DONE)[SetupKind],
+  done?: 'toast.approved' | (typeof SETUP_DONE)[SetupKind],
   onSuccess?: () => void,
 ) => void;
 
@@ -252,57 +263,6 @@ function eventsLine(
     label: 'integrations.facts.allowed',
     value: allowed.join(', ') || t('common.none'),
   };
-}
-
-/** Names the file and the effect of one prepared change. Confirming applies exactly this plan. */
-const SETUP_TITLE = {
-  repairHooks: 'integrations.setup.title',
-  installStatusLine: 'integrations.limits.installTitle',
-  removeStatusLine: 'integrations.limits.removeTitle',
-} as const satisfies Record<SetupKind, MessageKey>;
-
-const OWN_STATUS_LINE = {
-  repairHooks: 'integrations.limits.ownKept',
-  installStatusLine: 'integrations.limits.ownKept',
-  removeStatusLine: 'integrations.limits.ownRestored',
-} as const satisfies Record<SetupKind, MessageKey>;
-
-function SetupDialog({
-  plan,
-  busy,
-  onConfirm,
-  onCancel,
-}: {
-  plan: SetupPlanView;
-  busy: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  const { t } = useI18n();
-  return (
-    <ConfirmDialog
-      title={t(SETUP_TITLE[plan.kind])}
-      confirmLabel={t('integrations.setup.confirm')}
-      busy={busy}
-      onConfirm={onConfirm}
-      onCancel={onCancel}
-    >
-      <p>{t('integrations.setup.body', { provider: PROVIDER_NAME[plan.provider] })}</p>
-      <p className="mono-text intg-dir">{plan.file}</p>
-      {plan.added.length > 0 && (
-        <p>{t('integrations.setup.added', { events: plan.added.join(', ') })}</p>
-      )}
-      {plan.updated.length > 0 && (
-        <p>{t('integrations.setup.updated', { events: plan.updated.join(', ') })}</p>
-      )}
-      {plan.kind === 'installStatusLine' && <p>{t('integrations.limits.installBody')}</p>}
-      {plan.kind === 'removeStatusLine' && <p>{t('integrations.limits.removeBody')}</p>}
-      {plan.keepsOwnStatusLine && <p>{t(OWN_STATUS_LINE[plan.kind])}</p>}
-      <p>{t(plan.keepsBackup ? 'integrations.setup.backup' : 'integrations.setup.newFile')}</p>
-      {plan.providerReviewRequired && <p>{t('integrations.setup.codexReview')}</p>}
-      <p>{t('integrations.setup.approvals')}</p>
-    </ConfirmDialog>
-  );
 }
 
 /**
@@ -460,12 +420,26 @@ function EntryBody({
   const events = eventsLine(t, entry);
   const addable = unselectedEvents(entry);
 
-  const prepareSetup = (kind: SetupKind) => {
+  const showFailure = (error: AppError) => show(errorMessage(i18n, error));
+  const prepareSetup = (kind: SetupKind, onFailure = showFailure) => {
     setPlanning(true);
     api
       .planProviderSetup(ref, kind)
-      .then(setPlan, (thrown: unknown) => show(errorMessage(i18n, toAppError(thrown))))
+      .then(setPlan, (thrown: unknown) => onFailure(toAppError(thrown)))
       .finally(() => setPlanning(false));
+  };
+  // Hooks and approval go together. Where the hooks are gone already, or their file cannot be
+  // changed, the approval alone can still be withdrawn.
+  const prepareRemoval = () => {
+    if (!candidate) {
+      setMode('remove');
+      return;
+    }
+    prepareSetup('removeHooks', (error) => {
+      const gone = error.kind === 'setup' && error.reason === 'nothingToChange';
+      if (!record || !gone) showFailure(error);
+      if (record) setMode('remove');
+    });
   };
   // A plan works once, so the dialog closes whether or not it could be applied.
   const confirmSetup = ({ planId, kind }: SetupPlanView) => {
@@ -587,8 +561,8 @@ function EntryBody({
               {t('integrations.state.checking')}
             </Button>
           )}
-          {record && (
-            <Button size="sm" variant="ghost" disabled={busy} onClick={() => setMode('remove')}>
+          {(record || (candidate && REMOVABLE.has(state))) && (
+            <Button size="sm" variant="ghost" disabled={busy || planning} onClick={prepareRemoval}>
               {t('integrations.remove.ask')}
             </Button>
           )}
@@ -611,6 +585,9 @@ function EntryBody({
         <SetupDialog
           plan={plan}
           busy={busy}
+          statusLineStays={
+            candidate?.statusLine === 'installed' || candidate?.statusLine === 'outdated'
+          }
           onConfirm={() => confirmSetup(plan)}
           onCancel={() => setPlan(null)}
         />
@@ -795,7 +772,7 @@ function ProviderCard({
 /**
  * Integrations (DECISIONS §11, DESKTOP.md "PanelTrust"): one card per provider. The user checks
  * a configuration, declares its surface and picks contract-allowed events. A missing or outdated
- * hook is repaired only after the dialog that names the file and the hooks was confirmed. Only
+ * hook is repaired, and a connection removed, only after its dialog was confirmed. Only
  * configuration ids and plan ids leave the UI, never paths.
  */
 export function Integrations({ state }: { state: TrustState }) {

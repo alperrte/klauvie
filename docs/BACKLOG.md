@@ -63,22 +63,22 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 | DE-3 | Ad ve görünüm | Ürünler "Claude Code" adını taşıyamaz ve Claude Code gibi görünemez | Yayından önce ad, metin ve mağaza açıklamalarını kontrol etmek |
 | DE-4 | Vie'nin sesi | Yerel ElevenLabs kayıtları lisanslı değildir. Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Lisanslı kayıt. Yedek dal hiçbir zaman push edilmez |
 | DE-5 | Geçici varlıklar | `assets/provisional/` içindeki Vie kırpmaları, yonca ve harf rozetleri yayın varlığı değildir | Son varlıklar |
-| DE-6 | İmza ve kurulum | İmzalı kurulum paketi yok | Yayın aşaması |
+| DE-6 | İmza ve kurulum | İmzalı kurulum paketi yok. `tauri.conf.json` paketlemeyi kapalı tutar ve `klauvie-hook.exe` dosyasını içermez; hook'lar bu dosyayı uygulamanın yanında arar | Yayın aşaması. Kurulum paketi `klauvie-hook.exe` dosyasını uygulamanın yanına koymalı |
 
 ## 7. Teknik borç
 
 - **TB-1.** `finish_batch` geri çekme yolu deterministik bir testle sınanmadı.
 - **TB-2.** `Storage::upsert_panel_trust` ve `delete_panel_trust` crate dışına açık. `klauvie-app`'in SQLite'a doğrudan erişmediği bir testle korunmalı.
-- **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. "Bağlantıyı kaldır" yalnızca izleme onayını siler, hook dosyalarına dokunmaz. Hook grupları bugün elle ya da yedekten geri alınır.
+- **TB-3.** Klauvie'yi kaldırırken hook'ları ve VS Code eklentisini de temizleyen bir akış yok. Kullanıcı bugün kaldırmadan önce her araç için "Bağlantıyı kaldır…" demelidir; bu, hook'ları ve onayı birlikte kaldırır. Eklenti elle kaldırılır.
 - **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
 - **TB-5.** Popup penceresi açılırken Vie'nin modeli yüklenir ve sayfa yaklaşık 1,2 sn yanıt vermez. Soru ve izin popup'ında panel bu yüzden 600 ms'lik bekleme sınırına rağmen yaklaşık 1,3 sn sonra kaymaya başlar (ölçüm). Dashboard'da aynı bekleme ölçüldü: süreyi, shader'ların ilk çizim sırasında derlenmesi alıyor. Dashboard ve ilk kurulum artık `VieRenderer`'ın `compileFirst` seçeneğiyle derlemeyi sayfayı tutmadan bekler (tarayıcıda, boş profille en uzun duraklama 1,13–1,24 sn'den 0,29–0,33 sn'ye indi). Popup bu seçeneği henüz kullanmıyor; orada ayrıca denenmeli.
-- **TB-6.** Playwright testleri yavaş bir CI makinesinde zaman aşımına uğrayabilir. PR #18'de 79 testten 2'si düştü (`language.spec.ts` dil değişimi, 20 sn test sınırı; `popup.spec.ts` pencereye sığma, 5 sn bekleme sınırı). O çalışmada ortanca test süresi 5,8 sn'ydi; karşılaştırılan diğer üç çalışmada 2,9–3,3 sn. Aynı commit yeniden çalıştırılınca 79 testin tamamı geçti. Testlerin CI'da neden bu sınırlara yaklaştığı incelenmedi; sınırlar değiştirilmedi.
+- **TB-6.** Playwright testleri yavaş bir CI makinesinde zaman aşımına uğrayabilir. PR #18'de 79 testten 2'si düştü (`language.spec.ts` dil değişimi, 20 sn test sınırı; `popup.spec.ts` pencereye sığma, 5 sn bekleme sınırı). O çalışmada ortanca test süresi 5,8 sn'ydi; karşılaştırılan diğer üç çalışmada 2,9–3,3 sn. Aynı commit yeniden çalıştırılınca 79 testin tamamı geçti. PR #23'te iki neden bulundu ve düzeltildi, sınırlar değiştirilmedi: `VieCanvas.test.tsx` geç çalışan bir etkiyi beklemeden sınıyordu; popup'ın sığma testi, ekran kartı olmayan makinede uzun süren 3B yüklemeyi bekliyordu (düzen testi artık 3B kapalı çalışır). Windows'ta disk yavaşladığında servis testlerinin zaman aşımına uğraması ve `language.spec.ts` açık kaldı.
 
 ## 8. İlk kurulum (KL-015)
 
 Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 
-- **IK-1. Kurulum ekranları henüz bir şey kurmuyor.** Yedi ekran da ilk açılışta gösterilir, ama hook ve Klauvie Bridge kurulumu ile güven onayı için kullanıcıyı Entegrasyonlar'a yönlendirir. Bu işler KL-015C'dedir.
+- **IK-1. Kurulum ekranları her şeyi kurmuyor.** Hook ekleme ve onarma 4. ekrandadır. Klauvie Bridge kurulumu ve güven onayı için kullanıcı hâlâ Entegrasyonlar'a gider. Bu işler KL-015C'nin sonraki bölümlerindedir.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
 - **IK-4. Alan kenarlığı soluk.** Ortak `--border` rengi zeminle 1,57:1 karşıtlık verir; metin alanları için hedef 3:1. İlk kurulumdaki takma ad alanı düzeltildi (3,87:1), Ayarlar'daki aynı alan ve diğer metin alanları düzeltilmedi.

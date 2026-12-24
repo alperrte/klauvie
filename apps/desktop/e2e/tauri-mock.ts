@@ -217,24 +217,35 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         });
         return state.trust;
       },
-      plan_provider_setup: ({ configuration, kind }) => ({
-        planId: 1,
-        kind,
-        provider: configuration.provider,
-        file: 'C:\\Users\\dev\\settings.json',
-        added: kind === 'repairHooks' ? ['SubagentStart', 'SubagentStop'] : [],
-        updated: [],
-        keepsBackup: true,
-        providerReviewRequired: configuration.provider === 'codex',
-        keepsOwnStatusLine: false,
-      }),
+      plan_provider_setup: ({ configuration, kind }) => {
+        const removed = kind === 'removeHooks' ? ['Stop', 'SessionEnd'] : [];
+        state.plan = { kind, ...configuration };
+        return {
+          planId: 1,
+          kind,
+          provider: configuration.provider,
+          file: 'C:\\Users\\dev\\settings.json',
+          added: kind === 'repairHooks' ? ['SubagentStart', 'SubagentStop'] : [],
+          updated: [],
+          removed,
+          keepsBackup: true,
+          providerReviewRequired: kind === 'repairHooks' && configuration.provider === 'codex',
+          keepsOwnStatusLine: false,
+        };
+      },
       apply_provider_setup: () => {
-        for (const c of state.trust.candidates) {
-          if (c.health === 'needsRepair') {
-            c.health = 'configured';
-            c.status = 'waitingForActivity';
-          }
+        const { kind, configurationId } = state.plan;
+        const same = (item: Json) => item.configurationId === configurationId;
+        const removal = kind === 'removeHooks';
+        for (const found of (state.environment?.configurations ?? []).filter(same)) {
+          found.hooks = removal ? 'absent' : 'installed';
         }
+        for (const c of state.trust.candidates.filter(same)) {
+          c.health = removal ? 'disconnected' : 'configured';
+          c.status = removal ? 'notInstalled' : 'waitingForActivity';
+          if (removal) c.trusted = false;
+        }
+        if (removal) state.trust.records = state.trust.records.filter((r: Json) => !same(r));
         return state.trust;
       },
       revoke_panel_trust: ({ configuration }) => {
