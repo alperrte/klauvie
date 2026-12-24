@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { setVieSettings } from './settings';
-import { playLine, SPEAKING_KEY, speakerFreeAt } from './voice';
+import { mayHear, playingLine, playLine, SPEAKING_KEY, speakerFreeAt } from './voice';
 
 class FakeAudio extends EventTarget {
   static last: FakeAudio;
@@ -48,6 +48,37 @@ describe('a playing line', () => {
     expect(FakeAudio.last.removeAttribute).toHaveBeenCalledWith('src');
     expect(window.localStorage.getItem(SPEAKING_KEY)).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('ends when its own topic is switched off, not when another one is', async () => {
+    const line = playLine('a.ogg', ENVELOPE, 'voiceLimits')!;
+    setVieSettings({ voiceReviews: false });
+    expect(FakeAudio.last.pause).not.toHaveBeenCalled();
+    setVieSettings({ voiceLimits: false });
+    await line.done;
+    expect(FakeAudio.last.pause).toHaveBeenCalled();
+  });
+
+  it('hears a topic only with the voice on, a sample whatever the topics say', () => {
+    setVieSettings({ voiceReviews: false });
+    expect(mayHear('voiceReviews')).toBe(false);
+    expect(mayHear('voiceRequests')).toBe(true);
+    expect(mayHear(null)).toBe(true);
+    setVieSettings({ voice: false });
+    expect(mayHear('voiceRequests')).toBe(false);
+    expect(mayHear(null)).toBe(false);
+  });
+
+  it('can be joined by a Vie that comes later, which cannot cut it', () => {
+    expect(playingLine()).toBeNull();
+    const line = playLine('a.ogg', ENVELOPE)!;
+    FakeAudio.last.currentTime = 0.6;
+    const joined = playingLine()!;
+    expect(joined.level()).toBe(0.8);
+    joined.stop();
+    expect(FakeAudio.last.pause).not.toHaveBeenCalled();
+    line.stop();
+    expect(playingLine()).toBeNull();
   });
 
   it('follows the volume at once, and the voice switch ends it', async () => {

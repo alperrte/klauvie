@@ -212,6 +212,24 @@ describe('Settings', () => {
     expect(screen.getByText('Turn on voice lines to hear a sample.')).toBeInTheDocument();
   });
 
+  it('silences one topic, keeps it across voice off and on, and never turns the voice on', async () => {
+    setLanguagePreference('en');
+    renderSettings('notifications');
+    const topics = within(screen.getByRole('group', { name: 'When Vie speaks' }));
+    const limits = topics.getByRole('switch', { name: 'Plan limits' });
+    expect(topics.getAllByRole('switch')).toHaveLength(4);
+    await userEvent.click(limits);
+    expect(getVieSettings()).toMatchObject({ voice: true, voiceLimits: false, voiceReviews: true });
+
+    const master = screen.getByRole('switch', { name: /Voice lines/ });
+    await userEvent.click(master);
+    for (const topic of topics.getAllByRole('switch')) expect(topic).toBeDisabled();
+    expect(getVieSettings()).toMatchObject({ voice: false, voiceReviews: true });
+    await userEvent.click(master);
+    expect(limits).toBeEnabled();
+    expect(limits).not.toBeChecked();
+  });
+
   it('plays no sample without recordings and says why', () => {
     setLanguagePreference('en');
     renderSettings('notifications');

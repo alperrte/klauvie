@@ -32,6 +32,7 @@ import {
   DEFAULT_VOLUME,
   NICKNAME_MAX,
   VIE_SETTINGS_KEY,
+  VOICE_TOPICS,
   cleanNickname,
   cleanVolume,
   getVieSettings,
@@ -80,6 +81,18 @@ describe('Vie settings', () => {
     expect(cleanVolume(Number.NaN)).toBe(DEFAULT_VOLUME);
     expect(parseVieSettings('{"volume":0.8}').volume).toBe(0.8);
     expect(parseVieSettings('{"volume":"loud"}').volume).toBe(DEFAULT_VOLUME);
+  });
+
+  it('keeps what an older version stored and speaks about everything until told otherwise', () => {
+    expect(parseVieSettings('{"voice":false,"volume":0.8}')).toEqual({
+      ...DEFAULT_VIE_SETTINGS,
+      voice: false,
+      volume: 0.8,
+    });
+    for (const topic of VOICE_TOPICS) {
+      expect(DEFAULT_VIE_SETTINGS[topic]).toBe(true);
+      expect(parseVieSettings(JSON.stringify({ [topic]: false }))[topic]).toBe(false);
+    }
   });
 
   it('stores changes locally and reads them back', () => {

@@ -6,12 +6,12 @@
 // Only setting Klauvie up again on purpose (`forgetSetupLines`) does.
 import type { Receipt } from '../api/types';
 import type { Locale } from '../i18n';
-import { shared } from './announcer';
-import { getVieSettings } from './settings';
 import {
   forgetVoiced,
   markVoiced,
+  mayHear,
   playRecording,
+  shared,
   wasVoiced,
   type SetupLine,
   type Speech,
@@ -26,7 +26,7 @@ const RECEIPTS: Record<SetupLine, Receipt> = {
 let playing: { line: SetupLine; locale: Locale; speech: Speech } | null = null;
 
 function play(line: SetupLine, locale: Locale): Speech | null {
-  const speech = playRecording(`vie_${locale}_${line}`);
+  const speech = playRecording(`vie_${locale}_${line}`, 'voiceSetup');
   if (!speech) return null;
   const mine = { line, locale, speech };
   playing = mine;
@@ -39,7 +39,7 @@ function play(line: SetupLine, locale: Locale): Speech | null {
 /** Starts a setup line unless this setup has heard it. It replaces an earlier one still playing. */
 export function saySetupLine(line: SetupLine, locale: Locale): Speech | null {
   const receipt = RECEIPTS[line];
-  if (!getVieSettings().voice || wasVoiced(receipt)) return null;
+  if (!mayHear('voiceSetup') || wasVoiced(receipt)) return null;
   playing?.speech.stop();
   const speech = play(line, locale);
   if (speech) markVoiced(receipt);

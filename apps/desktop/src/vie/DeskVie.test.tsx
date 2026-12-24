@@ -5,14 +5,19 @@ import { NOW, session } from '../test/factories';
 
 const attach = vi.hoisted(() => vi.fn());
 vi.mock('./announcer', () => ({ announcer: { attach } }));
+const playingLine = vi.hoisted(() => vi.fn());
+vi.mock('./voice', () => ({ playingLine }));
 const create = vi.hoisted(() => vi.fn());
 vi.mock('./VieRenderer', () => ({ VieRenderer: { create } }));
 const notice = vi.hoisted(() => vi.fn());
 const limitNotice = vi.hoisted(() => vi.fn());
+const speak = vi.hoisted(() => vi.fn());
 vi.mock('./deskDirector', () => ({
   DeskDirector: class {
     notice = notice;
     limitNotice = limitNotice;
+    speak = speak;
+    setVisible = vi.fn();
     update = vi.fn();
     layout = vi.fn();
     trackPointer = vi.fn();
@@ -27,6 +32,9 @@ beforeEach(() => {
   attach.mockReturnValue(() => undefined);
   notice.mockReset();
   limitNotice.mockReset();
+  speak.mockReset();
+  playingLine.mockReset();
+  playingLine.mockReturnValue(null);
   create.mockReset();
 });
 
@@ -84,6 +92,30 @@ describe('DeskVie and the voice queue', () => {
 
 describe('DeskVie with WebGL', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('speaks along with a line that started without it, and again when the window is back', async () => {
+    vi.stubGlobal('WebGLRenderingContext', class {});
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    create.mockResolvedValue({ dispose: vi.fn(), restoreGpu: vi.fn(), releaseGpu: vi.fn() });
+    const line = { durationMs: 2000 };
+    playingLine.mockReturnValue(line);
+    render(<DeskVie sessions={[]} now={NOW} />);
+    await act(async () => {});
+    expect(speak).toHaveBeenCalledExactlyOnceWith(line);
+
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(speak).toHaveBeenCalledTimes(1);
+    hidden.mockRestore();
+    document.dispatchEvent(new Event('visibilitychange'));
+    expect(speak).toHaveBeenCalledTimes(2);
+  });
 
   it('shows the still picture while the graphics context is lost, then 3D again', async () => {
     vi.stubGlobal('WebGLRenderingContext', class {});

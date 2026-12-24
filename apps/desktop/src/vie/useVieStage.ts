@@ -14,6 +14,7 @@ import { DeskDirector, type DeskInputs } from './deskDirector';
 import { motionRules, type Mood } from './director';
 import { useVieSettings } from './settings';
 import { VieRenderer } from './VieRenderer';
+import { playingLine } from './voice';
 
 /** A hidden window frees its GPU context after this long and gets it back when it shows again. */
 const RELEASE_AFTER_HIDDEN_MS = 30_000;
@@ -88,6 +89,11 @@ export function useVieStage({ mood, eggs = true }: VieStageOptions): VieStageHan
     let releaseTimer: number | undefined;
     setPhase('loading');
 
+    // The voice does not wait for a stage: a Vie that appears in mid-sentence speaks along.
+    const joinLine = () => {
+      const line = playingLine();
+      if (line) director.current?.speak(line);
+    };
     const onVisibility = () => {
       if (!renderer) return;
       window.clearTimeout(releaseTimer);
@@ -97,6 +103,7 @@ export function useVieStage({ mood, eggs = true }: VieStageOptions): VieStageHan
       } else {
         renderer.restoreGpu();
         director.current?.setVisible(true);
+        joinLine();
       }
     };
     const observer = new ResizeObserver(() => director.current?.layout());
@@ -124,6 +131,7 @@ export function useVieStage({ mood, eggs = true }: VieStageOptions): VieStageHan
         observer.observe(hit);
         document.addEventListener('visibilitychange', onVisibility);
         if (document.hidden) onVisibility();
+        else joinLine();
         setPhase('ready');
       })
       .catch(() => {

@@ -233,6 +233,20 @@
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
+.vset-topics {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.vset-topics .vset-switch {
+  align-items: center;
+  min-height: 32px;
+  font-size: var(--font-size-sm);
+}
+.vset-switch:has(input:disabled) {
+  cursor: default;
+}
 .vset-sample {
   display: flex;
   flex-wrap: wrap;
