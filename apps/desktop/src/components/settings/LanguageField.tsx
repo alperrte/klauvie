@@ -1,4 +1,4 @@
-import { Languages } from 'lucide-react';
+import { Monitor } from 'lucide-react';
 
 import {
   LANGUAGE_NAMES,
@@ -8,7 +8,7 @@ import {
   useLanguagePreference,
   type LanguagePreference,
 } from '../../i18n';
-import { Icon, Select, type SelectOption } from '../ui';
+import { Flag, Icon, Select, type SelectOption } from '../ui';
 
 /** The language of Klauvie's windows and tray menu. */
 export function LanguageField() {
@@ -21,7 +21,12 @@ export function LanguageField() {
   const options = LANGUAGE_PREFERENCES.map((value): SelectOption<LanguagePreference> => ({
     value,
     label: names[value],
-    leading: <Icon icon={Languages} size={18} className="text-ink-muted" />,
+    leading:
+      value === 'system' ? (
+        <Icon icon={Monitor} size={18} className="text-ink-muted" />
+      ) : (
+        <Flag locale={value} />
+      ),
   }));
   return (
     <div className="vset-group">

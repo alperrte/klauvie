@@ -2,7 +2,7 @@ import { useEffect, useId, useRef } from 'react';
 
 import { LANGUAGE_NAMES, LOCALES, setLanguagePreference, useI18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
-import { PaperSays, PaperSlip } from '../../ui';
+import { Flag, PaperSays, PaperSlip } from '../../ui';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
 
@@ -53,6 +53,7 @@ function LanguageChoice() {
             checked={value === locale}
             onChange={() => setLanguagePreference(value)}
           />
+          <Flag locale={value} />
           {LANGUAGE_NAMES[value]}
         </label>
       ))}

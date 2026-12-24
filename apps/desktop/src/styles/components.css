@@ -543,6 +543,14 @@ button.paper-note:hover {
   outline-color: var(--paper-ink);
 }
 
+/* ---------- Flag ---------- */
+.flag {
+  flex: none;
+  width: 18px;
+  height: 12px;
+  border-radius: 2px;
+}
+
 /* ---------- Brand ---------- */
 .brand {
   display: flex;

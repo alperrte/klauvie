@@ -212,6 +212,7 @@
   position: relative;
   display: inline-flex;
   align-items: center;
+  gap: 8px;
   height: var(--control-height);
   padding: 0 14px;
   /* The whole height answers a click; only the part inside this edge is painted. */
