@@ -448,6 +448,7 @@ Eski başlıktaki Vie düğmesi ve Vie ayarları paneli kaldırıldı.
   2. Claude için eklenti, sohbetin o klasörde var olduğunu Agent SDK ile, nerede çalıştığını süreç bilgisiyle doğrular. Codex için sohbetin varlığını Klauvie App Server'a sorar.
   3. Tek bir pencere kesinleşirse Klauvie onu öne getirir. Eklenti, pencere gerçekten odağı aldıktan sonra sağlayıcının kendi bağlantısını açar: `vscode://anthropic.claude-code/open?session=<kimlik>` ya da `vscode://openai.chatgpt/local/<kimlik>`. Açık bir Codex editör sekmesi varsa o öne gelir.
   - Doğru sohbet kesin değilse hiçbir şey açılmaz ve nedeni yazar: eklenti yok, proje açık değil, sohbet başka yerde çalışıyor, birden çok pencere uygun, sohbet bulunamadı, pencere öne gelmedi.
+  - VS Code, bir eklentinin bağlantısını ilk açışta kullanıcıya sorabilir ("Allow … extension to open this URI?"). Klauvie bu soruyu yanıtlamaz. Süre dolunca "VS Code sohbeti açmadı" der ve soruyu hatırlatır; bildirim okunmamış kalır. Soru yanıtlanana kadar o pencerede başka bir sohbet de açılmaz.
   - İstem parametresi hiç kullanılmaz; mesaj gönderilmez.
   - Claude bağlantısı [belgelidir](https://code.claude.com/docs/en/vs-code-settings.md). Codex bağlantısı için resmi bir belge sayfası bulunamadı; kurulu eklentinin (`openai.chatgpt-26.1215.61830`) incelenmesine dayanır ve bir güncellemeyle değişebilir.
   - Sınırlar: bir pencerenin yalnızca ilk klasörü aranır. Panelde başlayıp sonra terminalde sürdürülen bir Codex sohbeti hâlâ editörde sayılır.

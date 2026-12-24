@@ -783,7 +783,8 @@ export const tr: Record<MessageKey, Message> = {
     'Bu sohbet sağlayıcının geçmişinde artık yok. Klauvie’deki kaydı duruyor.',
   'error.session.notFocused':
     'Doğru VS Code penceresi öne gelmedi. O pencereye geçip yeniden dene.',
-  'error.session.notOpened': 'VS Code sohbeti açmadı. Yeniden dene.',
+  'error.session.notOpened':
+    'VS Code sohbeti açmadı. Orada bir izin sorusu varsa yanıtla, sonra yeniden dene.',
   'error.session.unsupported': 'Bu tür bir oturum VS Code’da gösterilemiyor.',
   'error.trust.notApproved': 'Onaylamak için yetenekleri seçmen gerekiyor.',
   'error.trust.healthNotVerified':

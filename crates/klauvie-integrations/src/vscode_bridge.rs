@@ -439,7 +439,9 @@ impl ProvenWindow<'_> {
                 Some(Answer::Ready { .. }) => return Err(ShowError::NotOpened),
                 None if Instant::now() >= deadline => {
                     self.bridge.withdraw(&message);
-                    return Err(ShowError::NoAnswer);
+                    // The window is known by now. VS Code may be asking the user whether the
+                    // provider may open the link, and it waits for that as long as it takes.
+                    return Err(ShowError::NotOpened);
                 }
                 None => thread::sleep(waits.poll),
             }

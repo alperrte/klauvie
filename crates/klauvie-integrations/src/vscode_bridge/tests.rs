@@ -285,7 +285,8 @@ fn an_answer_to_the_question_is_no_proof_of_opening() {
     assert_eq!(open(ready(true)), Err(ShowError::NotOpened));
     assert_eq!(open(refused("notFocused")), Err(ShowError::NotFocused));
     assert_eq!(open(refused("notOpened")), Err(ShowError::NotOpened));
-    assert_eq!(open(None), Err(ShowError::NoAnswer));
+    // VS Code may still be asking the user whether the link may be opened.
+    assert_eq!(open(None), Err(ShowError::NotOpened));
 }
 
 #[test]

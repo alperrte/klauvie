@@ -792,7 +792,8 @@ export const en = {
     "This chat is no longer in the provider's history. Klauvie still has its own record.",
   'error.session.notFocused':
     "The right VS Code window didn't come to the front. Switch to it, then try again.",
-  'error.session.notOpened': "VS Code didn't open the chat. Try again.",
+  'error.session.notOpened':
+    "VS Code didn't open the chat. If it asks for permission, answer it and try again.",
   'error.session.unsupported': "This kind of session can't be shown in VS Code.",
   'error.trust.notApproved': 'Pick the events to approve first.',
   'error.trust.healthNotVerified': 'Check the connection first. Approval needs a verified check.',
