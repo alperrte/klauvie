@@ -6,14 +6,14 @@
 // - A notification is voiced at most once, in whichever window shows it first (the main window
 //   and the popup share this record), and two lines never overlap.
 // - In the main window `announcer.ts` decides what is said and when; the popup says its own line.
-// - The volume is the user's setting (default 35 %). The user's voice switch turns all of it off.
-//   Both also apply to the line that is playing.
+// - The volume is the user's setting (default 35 %). The user's voice switch turns all of it off,
+//   and each topic has a switch of its own. All of them also apply to the line that is playing.
 //
 // The recordings live in a git-ignored folder (licence: local development and testing only). When
 // the folder is missing, as in CI and in any distributed build, Vie is simply silent.
 import type { PopupView, ProviderId, Receipt } from '../api/types';
 import type { Locale } from '../i18n';
-import { getVieSettings, subscribeVieSettings } from './settings';
+import { getVieSettings, subscribeVieSettings, type VoiceTopic } from './settings';
 import { HIGH_USAGE } from './voiceQueue';
 
 /** What Vie says about a provider. */
@@ -68,6 +68,22 @@ export function voiceLine({ kind, limit }: Pick<PopupView, 'kind' | 'limit'>): V
     case 'otherAttention':
       return null;
   }
+}
+
+const TOPIC: Record<VoiceLine, VoiceTopic> = {
+  question: 'voiceRequests',
+  permission: 'voiceRequests',
+  review: 'voiceReviews',
+  limit_75: 'voiceLimits',
+  limit_90: 'voiceLimits',
+  limit_reached: 'voiceLimits',
+  limit_renewed: 'voiceLimits',
+};
+
+/** The user wants to hear this topic. Null: a line they asked for, only the voice switch counts. */
+export function mayHear(topic: VoiceTopic | null): boolean {
+  const settings = getVieSettings();
+  return settings.voice && (topic === null || settings[topic]);
 }
 
 export function voiceName(locale: Locale, provider: ProviderId, line: VoiceLine): string {
@@ -193,11 +209,11 @@ export function reserveSpeech(request: SpeechRequest): { start: () => Speech | n
   const { notice, locale, enabled } = request;
   if (!enabled) return null;
   const line = voiceLine(notice);
-  if (!line) return null;
+  if (!line || !mayHear(TOPIC[line])) return null;
   const name = voiceName(locale, notice.provider, line);
   if (!URLS[name] || wasVoiced(notice.id)) return null;
   markVoiced(notice.id);
-  return { start: () => playRecording(name) };
+  return { start: () => playRecording(name, TOPIC[line]) };
 }
 
 /**
@@ -212,17 +228,36 @@ export function previewSpeech(request: {
   enabled: boolean;
 }): Speech | null {
   if (!request.enabled) return null;
-  return playRecording(voiceName(request.locale, request.provider, request.line));
+  return playRecording(voiceName(request.locale, request.provider, request.line), null);
 }
 
 /** Plays a recording by its line name. Null when this build does not carry it. */
-export function playRecording(name: string): Speech | null {
+export function playRecording(name: string, topic: VoiceTopic | null): Speech | null {
   const url = URLS[name];
-  return url ? playLine(url, ENVELOPES[name]) : null;
+  return url ? playLine(url, ENVELOPES[name], topic) : null;
+}
+
+let current: Speech | null = null;
+
+/**
+ * The line that plays in this window now. A Vie that comes on stage in the middle of a sentence
+ * moves its mouth along; it does not own the line.
+ */
+export function playingLine(): Speech | null {
+  return current && shared(current);
+}
+
+/** The line as a performer sees it: leaving the stage does not cut the voice. */
+export function shared(line: Speech): Speech {
+  return { ...line, stop: () => undefined };
 }
 
 /** Plays a recording now. Null while another line plays. A file that cannot play just ends. */
-export function playLine(url: string, envelope: Envelope | undefined): Speech | null {
+export function playLine(
+  url: string,
+  envelope: Envelope | undefined,
+  topic: VoiceTopic | null = null,
+): Speech | null {
   const durationMs = envelope?.durationMs ?? UNKNOWN_DURATION_MS;
   const now = Date.now();
   const until = now + durationMs + 250;
@@ -238,6 +273,7 @@ export function playLine(url: string, envelope: Envelope | undefined): Speech | 
   const end = () => {
     if (over) return;
     over = true;
+    if (current === speech) current = null;
     audio.removeEventListener('ended', end);
     audio.removeEventListener('error', end);
     window.clearTimeout(watchdog);
@@ -251,14 +287,12 @@ export function playLine(url: string, envelope: Envelope | undefined): Speech | 
   };
   const watchdog = window.setTimeout(end, durationMs + PLAYBACK_GRACE_MS);
   const unsubscribe = subscribeVieSettings(() => {
-    const { voice, volume } = getVieSettings();
-    if (voice) audio.volume = volume;
+    if (mayHear(topic)) audio.volume = getVieSettings().volume;
     else end();
   });
   audio.addEventListener('ended', end);
   audio.addEventListener('error', end);
-  audio.play().catch(end);
-  return {
+  const speech: Speech = {
     durationMs,
     level: () => {
       if (over || !envelope) return 0;
@@ -268,4 +302,7 @@ export function playLine(url: string, envelope: Envelope | undefined): Speech | 
     stop: end,
     done,
   };
+  current = speech;
+  audio.play().catch(end);
+  return speech;
 }

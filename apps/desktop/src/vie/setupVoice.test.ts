@@ -44,7 +44,9 @@ it('never says both closing lines in one setup', () => {
 it('is silent with the voice off, and may still speak once it is on', () => {
   setVieSettings({ voice: false });
   expect(saySetupLine('setup_welcome', 'tr')).toBeNull();
-  setVieSettings({ voice: true });
+  setVieSettings({ voice: true, voiceSetup: false });
+  expect(saySetupLine('setup_welcome', 'tr')).toBeNull();
+  setVieSettings({ voiceSetup: true });
   expect(saySetupLine('setup_welcome', 'tr')).not.toBeNull();
 });
 
