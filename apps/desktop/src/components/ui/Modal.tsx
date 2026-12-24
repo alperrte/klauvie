@@ -10,6 +10,15 @@ import {
 
 const FOCUSABLE = 'button:not([aria-disabled="true"]), [href], input, select, [tabindex="0"]';
 
+/** Radios with one name are a single Tab stop, whichever of them holds the focus. */
+const sameStop = (a: Element | null, b: HTMLElement) =>
+  a === b ||
+  (a instanceof HTMLInputElement &&
+    b instanceof HTMLInputElement &&
+    a.type === 'radio' &&
+    b.type === 'radio' &&
+    a.name === b.name);
+
 export interface ModalProps {
   /** `alertdialog` for confirmations, `dialog` for a small form. */
   role: 'dialog' | 'alertdialog';
@@ -70,10 +79,10 @@ export function Modal({
     const first = items[0];
     const last = items[items.length - 1];
     if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
+    if (event.shiftKey && sameStop(document.activeElement, first)) {
       event.preventDefault();
       last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
+    } else if (!event.shiftKey && sameStop(document.activeElement, last)) {
       event.preventDefault();
       first.focus();
     }
