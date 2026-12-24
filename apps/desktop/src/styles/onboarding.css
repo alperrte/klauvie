@@ -62,17 +62,6 @@
   margin: 0 0 calc(var(--desk-vie-h) * 0.03);
   transform-origin: 50% 100%;
 }
-/* The still image has wide empty edges. This puts its Vie exactly where the 3D one appears. */
-.onb-scene .desk-vie img {
-  position: absolute;
-  bottom: calc(var(--desk-vie-h) * -0.41);
-  left: 50%;
-  width: calc(var(--desk-vie-h) * 1.73);
-  max-width: none;
-  height: auto;
-  transform: translateX(-50%);
-  pointer-events: none;
-}
 .onb-title {
   z-index: 1;
   margin: 0;

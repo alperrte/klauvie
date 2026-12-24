@@ -1,5 +1,5 @@
-import { render } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, render } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { NOW, notification, session } from '../test/factories';
 
@@ -8,6 +8,14 @@ const markVoiced = vi.hoisted(() => vi.fn());
 vi.mock('./voice', () => ({ reserveSpeech, markVoiced, previewSpeech: vi.fn() }));
 const create = vi.hoisted(() => vi.fn());
 vi.mock('./VieRenderer', () => ({ VieRenderer: { create } }));
+vi.mock('./deskDirector', () => ({
+  DeskDirector: class {
+    update = vi.fn();
+    layout = vi.fn();
+    trackPointer = vi.fn();
+    dispose = vi.fn();
+  },
+}));
 
 import { DeskVie } from './DeskVie';
 
@@ -71,5 +79,34 @@ describe('DeskVie without WebGL', () => {
     const read = notification({ createdAt: Date.now(), readAt: Date.now() });
     rerender(<DeskVie notifications={[stale, read]} sessions={[]} now={NOW} />);
     expect(reserveSpeech).not.toHaveBeenCalled();
+  });
+});
+
+describe('DeskVie with WebGL', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('shows the still picture while the graphics context is lost, then 3D again', async () => {
+    vi.stubGlobal('WebGLRenderingContext', class {});
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    create.mockResolvedValue({ dispose: vi.fn() });
+    const { container } = render(<DeskVie notifications={[]} sessions={[]} now={NOW} />);
+    await act(async () => {});
+    const vie = container.querySelector('.desk-vie');
+    expect(vie).toHaveAttribute('data-vie-phase', 'ready');
+    expect(vie?.querySelector('img')).toBeNull();
+
+    const options = create.mock.calls[0]![0];
+    act(() => options.onContextLost());
+    expect(vie?.querySelector('img')).not.toBeNull();
+    act(() => options.onContextRestored());
+    expect(vie).toHaveAttribute('data-vie-phase', 'ready');
+    expect(vie?.querySelector('img')).toBeNull();
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });
