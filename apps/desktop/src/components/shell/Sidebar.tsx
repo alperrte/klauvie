@@ -1,21 +1,20 @@
-import { History, LayoutList, Plug, Settings, type LucideIcon } from 'lucide-react';
+import { History, LayoutList, Settings, type LucideIcon } from 'lucide-react';
 
 import { useI18n } from '../../i18n';
 import { BrandMark, Icon } from '../ui';
 
 /** The notification history is not a screen: it opens from the bell on the Sessions screen. */
-export type ShellView = 'sessions' | 'history' | 'integrations' | 'settings';
+export type ShellView = 'sessions' | 'history' | 'settings';
 
 interface NavItem {
   value: ShellView;
-  labelKey: 'nav.sessions' | 'nav.history' | 'nav.integrations' | 'nav.settings';
+  labelKey: 'nav.sessions' | 'nav.history' | 'nav.settings';
   icon: LucideIcon;
 }
 
 const NAV: readonly NavItem[] = [
   { value: 'sessions', labelKey: 'nav.sessions', icon: LayoutList },
   { value: 'history', labelKey: 'nav.history', icon: History },
-  { value: 'integrations', labelKey: 'nav.integrations', icon: Plug },
 ];
 
 /** Kept apart at the bottom of the rail (KL-014G.2 §14). */

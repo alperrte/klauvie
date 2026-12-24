@@ -89,7 +89,7 @@
   font-size: var(--font-size-sm);
   line-height: 1.5;
 }
-.intg-row > h3 {
+.intg-row > h4 {
   flex: 0 0 148px;
   font-size: inherit;
   font-weight: 600;

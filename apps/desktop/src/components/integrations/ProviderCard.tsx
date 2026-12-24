@@ -85,9 +85,9 @@ export function ProviderCard({
       <header className="intg-head">
         <ProviderMark provider={provider} size={24} />
         <div className="intg-who">
-          <h2 id={titleId} className="intg-title">
+          <h3 id={titleId} className="intg-title">
             {PROVIDER_NAME[provider]}
-          </h2>
+          </h3>
           {environment && (
             <p className="intg-sub">
               {t(`integrations.installed.${installedParts(environment, provider)}`)}

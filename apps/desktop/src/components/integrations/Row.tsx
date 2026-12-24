@@ -11,7 +11,7 @@ export function Row({ title, action, children }: RowProps) {
   const id = useId();
   return (
     <section className="intg-row" aria-labelledby={id}>
-      <h3 id={id}>{title}</h3>
+      <h4 id={id}>{title}</h4>
       <div className="intg-row-body">{children}</div>
       {action ? <div className="intg-row-act">{action}</div> : null}
     </section>
