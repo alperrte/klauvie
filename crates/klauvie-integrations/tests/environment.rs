@@ -8,8 +8,8 @@ use std::{
 
 use klauvie_domain::Provider::{Claude, Codex};
 use klauvie_integrations::{
-    Action, BridgeState, Configuration, DiscoveryInput, Environment, EnvironmentInput, HookPlan,
-    HookState, Presence::*, Scope, discover,
+    Action, BridgeState, BridgeTarget, Configuration, DiscoveryInput, Editor, Environment,
+    EnvironmentInput, HookPlan, HookState, Presence::*, Scope, discover,
 };
 use tempfile::TempDir;
 
@@ -291,6 +291,56 @@ fn several_installations_are_looked_at_together() {
     assert_eq!(computer.detect().bridge, BridgeState::Outdated);
 }
 
+fn targets(computer: &Computer) -> Vec<(Editor, BridgeState)> {
+    BridgeTarget::all(&computer.input())
+        .iter()
+        .map(|target| (target.editor, target.state))
+        .collect()
+}
+
+#[test]
+fn every_installed_vs_code_is_a_target_of_its_own() {
+    let computer = Computer::new();
+    computer.vs_code();
+    // Without its command line nothing can be added to it.
+    assert_eq!(targets(&computer), []);
+
+    computer.file("local/Programs/Microsoft VS Code/bin/code.cmd");
+    computer.file("Program Files/Microsoft VS Code Insiders/Code - Insiders.exe");
+    computer.file("Program Files/Microsoft VS Code Insiders/bin/code-insiders.cmd");
+    computer.extension(BRIDGE);
+    assert_eq!(
+        targets(&computer),
+        [
+            (Editor::Stable, BridgeState::Current),
+            (Editor::Insiders, BridgeState::Missing)
+        ]
+    );
+    // A VS Code without the extension does not take it from the one that has it.
+    assert_eq!(computer.detect().bridge, BridgeState::Current);
+}
+
+#[test]
+fn a_vs_code_that_is_only_on_the_path_is_no_target() {
+    let computer = Computer::new();
+    computer.file("tools/editor/Code.exe");
+    computer.file("tools/editor/bin/code.cmd");
+    let mut input = computer.input();
+    input.path = vec![computer.at("tools/editor/bin")];
+    assert_eq!(Environment::detect(&input).vs_code, Found);
+    assert_eq!(BridgeTarget::all(&input), []);
+}
+
+#[test]
+fn an_old_bridge_of_a_vs_code_that_is_gone_is_nothing_to_update() {
+    let computer = Computer::new();
+    computer.vs_code();
+    computer.file("local/Programs/Microsoft VS Code/bin/code.cmd");
+    computer.extension(BRIDGE);
+    computer.file("home/.vscode-insiders/extensions/klauvie.klauvie-bridge-0.0.1/package.json");
+    assert_eq!(computer.detect().bridge, BridgeState::Current);
+}
+
 #[test]
 fn extensions_kept_elsewhere_are_found() {
     let computer = Computer::new();
@@ -315,6 +365,12 @@ fn an_uninstalled_extension_is_not_installed_although_its_folder_stays() {
     .unwrap();
     let found = computer.detect();
     assert_eq!(found.claude_code_extension, NotFound);
+    assert_eq!(found.bridge, BridgeState::Current);
+
+    // VS Code's command line sometimes leaves the list empty after an update.
+    fs::write(&list, "").unwrap();
+    let found = computer.detect();
+    assert_eq!(found.claude_code_extension, Found);
     assert_eq!(found.bridge, BridgeState::Current);
 
     fs::write(&list, "{ broken").unwrap();

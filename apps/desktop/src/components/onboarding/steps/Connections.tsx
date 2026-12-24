@@ -1,25 +1,21 @@
-import { useEffect, useId, type ReactNode } from 'react';
-import { Check, CircleHelp, Minus, Puzzle, RefreshCw, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { Check, CircleHelp, Minus, RefreshCw, type LucideIcon } from 'lucide-react';
 
-import { errorMessage } from '../../../api/client';
-import { Clover } from '../../../assets/provisional/Clover';
+import { api, errorMessage, toAppError } from '../../../api/client';
+import type { ProviderId, SetupPlanView } from '../../../api/types';
 import { useI18n, type I18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
-import {
-  Button,
-  Disclosure,
-  Icon,
-  PaperSays,
-  PaperSlip,
-  PROVIDER_NAME,
-  ProviderMark,
-} from '../../ui';
-import { connectionParts, type ConnectionPart, type ConnectionParts } from '../connectionParts';
+import { BridgeDialog } from '../../integrations/BridgeDialog';
+import { SetupDialog } from '../../integrations/SetupDialog';
+import { useBridgeSetup } from '../../integrations/useBridgeSetup';
+import { Button, PaperSays, PaperSlip } from '../../ui';
+import { connectionParts, type ConnectionParts } from '../connectionParts';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { useProviderChoice } from '../providerChoice';
 import { StepActions } from '../StepActions';
-import { useEnvironment, type EnvironmentScan } from '../useEnvironment';
+import { useEnvironment, type EnvironmentScan } from '../../integrations/useEnvironment';
+import { Group, type HookPart, type HookSetup } from './ConnectionRows';
 
 const GROUPS: readonly { group: keyof ConnectionParts; icon: LucideIcon }[] = [
   { group: 'missing', icon: Minus },
@@ -27,7 +23,7 @@ const GROUPS: readonly { group: keyof ConnectionParts; icon: LucideIcon }[] = [
   { group: 'ready', icon: Check },
 ];
 
-/** Step 4: what is in place for a connection and what is not. It shows; it installs nothing. */
+/** Step 4: what is in place for a connection and what is not. Missing hooks are added here. */
 export function Connections({ flow, vie }: StepProps) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -39,6 +35,48 @@ export function Connections({ flow, vie }: StepProps) {
   const parts = environment && !none ? connectionParts(environment, chosen) : null;
   const complete = !error && parts !== null && !parts.missing.length && !parts.unknown.length;
   const looked = environment !== null;
+  const [plan, setPlan] = useState<SetupPlanView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<HookSetup['failure']>(null);
+  const rescan = useRef<HTMLButtonElement>(null);
+
+  // The row's own button goes away with its part in place.
+  const lookAgain = () => {
+    look.scan();
+    requestAnimationFrame(() => rescan.current?.focus({ preventScroll: true }));
+  };
+  const bridge = useBridgeSetup(environment, lookAgain);
+
+  const attempt = async (provider: ProviderId, action: () => Promise<void>) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await action();
+    } catch (thrown) {
+      setFailure({ provider, error: toAppError(thrown) });
+    }
+    setBusy(false);
+  };
+  const prepare = ({ provider, fixable }: HookPart) => {
+    // The button stays enabled, or the dialog could not give the focus back to it.
+    if (busy || fixable === null) return;
+    void attempt(provider, async () => {
+      const configuration = { provider, configurationId: fixable };
+      setPlan(await api.planProviderSetup(configuration, 'repairHooks'));
+    });
+  };
+  // A plan works once, so the dialog closes whether or not it could be applied. The scan then
+  // tells what is there: also after an error, which may have come once the file had changed.
+  const confirm = ({ planId, provider }: SetupPlanView) => {
+    void attempt(provider, async () => {
+      try {
+        await api.applyProviderSetup(planId);
+      } finally {
+        setPlan(null);
+        lookAgain();
+      }
+    });
+  };
 
   // Vie holds its list up once there is something to show on it.
   useEffect(() => {
@@ -67,7 +105,13 @@ export function Connections({ flow, vie }: StepProps) {
           <>
             {parts
               ? GROUPS.map(({ group, icon }) => (
-                  <Group key={group} group={group} icon={icon} parts={parts[group]} />
+                  <Group
+                    key={group}
+                    group={group}
+                    icon={icon}
+                    parts={parts[group]}
+                    setups={{ hook: { failure, prepare }, bridge }}
+                  />
                 ))
               : null}
             <p className="onb-scan-error" role="status">
@@ -75,10 +119,10 @@ export function Connections({ flow, vie }: StepProps) {
             </p>
             <div className="onb-list-foot">
               <p>
-                {t('onboarding.connections.readOnly')}{' '}
+                {t('onboarding.connections.asksFirst')}{' '}
                 {parts && needsHook(parts) ? t('onboarding.connections.later') : null}
               </p>
-              <Button variant="ghost" icon={RefreshCw} onClick={look.scan}>
+              <Button ref={rescan} variant="ghost" icon={RefreshCw} onClick={look.scan}>
                 {t('onboarding.rescan')}
               </Button>
             </div>
@@ -88,6 +132,15 @@ export function Connections({ flow, vie }: StepProps) {
       <div className="onb-floor onb-footer">
         <StepActions flow={flow} nextLabel={t('onboarding.next')} unfinished={!complete} />
       </div>
+      {plan ? (
+        <SetupDialog
+          plan={plan}
+          busy={busy}
+          onConfirm={() => confirm(plan)}
+          onCancel={() => setPlan(null)}
+        />
+      ) : null}
+      <BridgeDialog setup={bridge} />
     </>
   );
 }
@@ -105,102 +158,5 @@ function note({ t }: I18n, look: EnvironmentScan, parts: ConnectionParts | null)
   );
 }
 
-/** A hook that Integrations can add or repair today. */
 const needsHook = ({ missing }: ConnectionParts) =>
-  missing.some(({ state }) => state === 'absent' || state === 'broken');
-
-interface GroupProps {
-  group: keyof ConnectionParts;
-  icon: LucideIcon;
-  parts: readonly ConnectionPart[];
-}
-
-function Group({ group, icon, parts }: GroupProps) {
-  const { t } = useI18n();
-  const id = useId();
-  if (parts.length === 0) return null;
-  return (
-    <section className="onb-group" data-group={group} aria-labelledby={id}>
-      <h2 id={id}>
-        <Icon icon={icon} size={18} />
-        {t(`onboarding.connections.group.${group}`)}
-      </h2>
-      <ul>
-        {parts.map((part) => (
-          <Part key={part.kind === 'hook' ? part.provider : part.kind} part={part} />
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function Part({ part }: { part: ConnectionPart }) {
-  const { t } = useI18n();
-  if (part.kind === 'bridge') {
-    return (
-      <Row
-        mark={<Icon icon={Puzzle} size={20} />}
-        name="Klauvie Bridge"
-        tag={t('onboarding.connections.optional')}
-        state={t(`onboarding.connections.bridge.${part.state}`)}
-        detail={
-          part.state === 'missing' || part.state === 'outdated'
-            ? t('onboarding.connections.bridgeDetail')
-            : null
-        }
-      />
-    );
-  }
-  const { provider, state } = part;
-  const name = { provider: PROVIDER_NAME[provider] };
-  return (
-    <Row
-      mark={<ProviderMark provider={provider} size={36} />}
-      name={t('onboarding.connections.hookName', name)}
-      state={t(`onboarding.connections.hook.${state}`, name)}
-      detail={
-        state === 'absent' || state === 'broken'
-          ? t(`onboarding.connections.hookDetail.${provider}`)
-          : null
-      }
-    />
-  );
-}
-
-interface RowProps {
-  mark: ReactNode;
-  name: string;
-  tag?: string;
-  state: string;
-  detail: string | null;
-}
-
-function Row({ mark, name, tag, state, detail }: RowProps) {
-  const { t } = useI18n();
-  return (
-    <li className="onb-part">
-      <span className="onb-part-mark">{mark}</span>
-      <div className="onb-part-line">
-        <h3>
-          {name}
-          {tag ? <span className="onb-tag">{tag}</span> : null}
-        </h3>
-        <span className="onb-wire" aria-hidden="true" />
-        <Clover size={20} />
-      </div>
-      <p>{state}</p>
-      {detail ? (
-        <Disclosure
-          summary={
-            <>
-              {t('onboarding.connections.detail')}
-              <span className="sr-only">: {name}</span>
-            </>
-          }
-        >
-          <p>{detail}</p>
-        </Disclosure>
-      ) : null}
-    </li>
-  );
-}
+  missing.some((part) => part.kind === 'hook' && part.fixable !== null);

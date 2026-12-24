@@ -21,6 +21,7 @@ import type {
   CenterView,
   PopupView,
   DashboardView,
+  BridgeTargetView,
   EnvironmentView,
   FoundConfigurationView,
   HealthView,
@@ -201,9 +202,11 @@ const ENVIRONMENT = keys<EnvironmentView>({
   codexExtension: true,
   vsCode: true,
   bridge: true,
+  bridgeTargets: true,
   configurations: true,
   unreadable: true,
 });
+const BRIDGE_TARGET = keys<BridgeTargetView>({ editor: true, state: true });
 const FOUND_CONFIGURATION = keys<FoundConfigurationView>({
   provider: true,
   configurationId: true,
@@ -364,6 +367,8 @@ describe('contract samples match the TypeScript types', () => {
     expect(found.configurations.length).toBeGreaterThan(0);
     for (const config of found.configurations)
       expect(fieldsOf(config)).toEqual(FOUND_CONFIGURATION);
+    expect(found.bridgeTargets.length).toBeGreaterThan(0);
+    for (const target of found.bridgeTargets) expect(fieldsOf(target)).toEqual(BRIDGE_TARGET);
   });
 
   it('panel trust', () => {

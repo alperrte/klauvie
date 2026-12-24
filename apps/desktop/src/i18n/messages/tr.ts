@@ -17,6 +17,7 @@ export const tr: Record<MessageKey, Message> = {
   'common.selectEmpty': 'Seçilebilecek değer yok.',
   'common.selected': '{label} seçildi',
   'common.cancel': 'Vazgeç',
+  'common.close': 'Kapat',
   'count.sessions': { one: '{count} oturum', other: '{count} oturum' },
 
   // ---- first setup
@@ -81,7 +82,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.connections.group.ready': 'Yerinde olanlar',
   'onboarding.connections.group.missing': 'Eksik olanlar',
   'onboarding.connections.group.unknown': 'Kontrol edilemeyenler',
-  'onboarding.connections.optional': 'İsteğe bağlı',
+  'bridge.optional': 'İsteğe bağlı',
   'onboarding.connections.detail': 'Teknik ayrıntı',
   'onboarding.connections.hookName': '{provider} hook’u',
   'onboarding.connections.hook.installed':
@@ -94,25 +95,34 @@ export const tr: Record<MessageKey, Message> = {
     '{provider} ayarları okunamadı, bu yüzden hook’un durumu bilinmiyor.',
   'onboarding.connections.hook.noProgram':
     '{provider} bu bilgisayarda bulunamadı. Hook, kurulumdan sonra eklenebilir.',
+  'onboarding.connections.hook.noSettings':
+    '{provider} ayarlarını henüz oluşturmamış. Onu bir kez aç, sonra yeniden tara.',
   'onboarding.connections.hookDetail.claude':
     'Hook eklenirken yalnızca Claude Code’un settings.json dosyası değişir; tek bir proje için bu dosya settings.local.json olur. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
   'onboarding.connections.hookDetail.codex':
     'Hook eklenirken yalnızca Codex’in hooks.json dosyası değişir. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
-  'onboarding.connections.bridge.current':
-    'Kurulu. “Oturuma git” doğru VS Code penceresini açabilir.',
-  'onboarding.connections.bridge.missing':
+  'bridge.state.current': 'Kurulu. “Oturuma git” doğru VS Code penceresini açabilir.',
+  'bridge.state.connected': 'Kurulu ve açık bir VS Code penceresi Klauvie ile konuşuyor.',
+  'bridge.state.waiting':
+    'Kurulu. VS Code’u açtığında bağlanır; zaten açıksa pencereyi yeniden yükle.',
+  'bridge.state.updated':
+    'Güncellendi. Açık VS Code pencereleri yeni sürümü yeniden yüklenince kullanır.',
+  'bridge.state.noEditor':
+    'VS Code’un kurulu olduğu klasör bulunamadı, bu yüzden eklenti buradan eklenemiyor. Klauvie onsuz da izleyebilir.',
+  'bridge.state.missing':
     'Bir VS Code eklentisi. “Oturuma git” doğru pencereyi onunla açar. Klauvie onsuz da izleyebilir.',
-  'onboarding.connections.bridge.outdated':
-    'Eski bir sürümü kurulu. “Oturuma git” beklediğin gibi çalışmayabilir.',
-  'onboarding.connections.bridge.undetermined':
+  'bridge.state.outdated': 'Eski bir sürümü kurulu. “Oturuma git” beklediğin gibi çalışmayabilir.',
+  'bridge.state.undetermined':
     'VS Code eklentilerine bakılamadı. Klauvie, Bridge olmadan da izleyebilir.',
-  'onboarding.connections.bridgeDetail':
+  'bridge.detail':
     'Klauvie Bridge, bu bilgisayardan kurulan yerel bir VS Code eklentisidir. Oturumun açık olduğu pencereyi bulur ve sohbet başlıklarını oradan okur.',
-  'onboarding.connections.readOnly': 'Bu adım yalnızca kontrol eder, hiçbir dosyayı değiştirmez.',
-  'onboarding.connections.later': 'Eksik hook’ları sonra Entegrasyonlar’dan tamamlayabilirsin.',
+  'bridge.reloadDetail':
+    'Bir VS Code penceresini yeniden yüklemek için orada Ctrl+Shift+P’ye bas, “Reload Window” yaz ve Enter’a bas. Yeniden yükleme süren işi kesebilir; önce bitmesini bekle.',
+  'onboarding.connections.asksFirst': 'Sen onaylamadan hiçbir dosya değişmez.',
+  'onboarding.connections.later': 'Hook’ları sonra Entegrasyonlar’dan da ekleyebilirsin.',
   'onboarding.approval.title': 'İzinler senin elinde',
   'onboarding.approval.body':
-    'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Bu ekran yalnızca sırayı gösterir, hiçbir şeyi onaylamaz.',
+    'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Sen seçmeden hiçbir şey onaylanmaz.',
   'onboarding.approval.provider.title': 'Sağlayıcının onayı',
   'onboarding.approval.provider.claude': 'Klauvie hook’u için ayrı bir onay istemez.',
   'onboarding.approval.provider.codex':
@@ -123,7 +133,82 @@ export const tr: Record<MessageKey, Message> = {
     'Aracınla her zamanki gibi çalış. Klauvie bağlantıyı o anda doğrular.',
   'onboarding.approval.klauvie.title': 'Klauvie onayı',
   'onboarding.approval.klauvie.body':
-    'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini Entegrasyonlar’da sen seçersin.',
+    'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini sen seçersin.',
+  'onboarding.approve.action': '{provider} için olayları seç…',
+  'integrations.form.title': '{provider} için Klauvie onayı',
+  'onboarding.watch.action': 'Neler izlenebilir?',
+  'onboarding.watch.title': 'Klauvie neleri izleyebilir?',
+  'onboarding.watch.where':
+    'VS Code panelindeki oturumlarda, yalnızca senin seçtiklerin izlenir. Terminal oturumları henüz desteklenmiyor.',
+  'onboarding.watch.unknown':
+    'Klauvie bu araca ait bir ayar klasörü bulamadı. Bulunca olaylar burada listelenir.',
+  'onboarding.watch.limits.claude':
+    'Plan limitleri kapalı gelir. İstersen onaydan sonra Entegrasyonlar’dan açarsın.',
+  'onboarding.watch.limits.codex': 'Plan limitleri, onayından sonra Codex’in kendisinden okunur.',
+  'onboarding.watch.gaps.codex':
+    'İzin istekleri henüz izlenemiyor. Alt ajanların bittiği haberi bazen gelmeyebilir.',
+  'onboarding.verification.title': 'Bağlantılarına bakalım',
+  'onboarding.verification.body':
+    'Bağlı bir araç Klauvie’ye ulaşabilir ve onayın geçerlidir. Canlı doğrulama, Klauvie açıldığından beri gerçek bir etkinliğin geldiğini gösterir.',
+  'onboarding.verification.live': 'Bu açılışta canlı doğrulandı',
+  'onboarding.verification.notLive': 'Bu açılışta henüz etkinlik gelmedi',
+  'onboarding.verification.review': '{provider} önce hook’a güvenmeni isteyebilir.',
+  'onboarding.verification.next.notInstalled':
+    'Klauvie’nin hook’u {provider} ayarlarında yok. Entegrasyonlar’dan ekleyebilirsin.',
+  'onboarding.verification.next.undetermined':
+    'Bağlantının çalışıp çalışmadığı henüz bilinmiyor. Yeniden kontrol et.',
+  'onboarding.verification.next.checking': 'Bağlantıya bakılıyor, birkaç saniye sürer.',
+  'onboarding.verification.next.waitingForActivity':
+    'Hook yerinde. {provider} ile her zamanki gibi çalış; bağlantı ilk gerçek etkinlikte doğrulanır.',
+  'onboarding.verification.next.approvalNeeded':
+    '{provider} Klauvie’ye ulaşıyor. Sırada senin onayın var: hangi olayların izleneceğini seç.',
+  'onboarding.verification.next.approvalLater':
+    'Onayın yenilenmeli. Önce {provider} ile her zamanki gibi çalış; ilk gerçek etkinlikten sonra burada seçebilirsin.',
+  'onboarding.verification.next.connected':
+    '{provider} oturumlarında onayladığın olaylar izleniyor.',
+  'onboarding.verification.next.problem':
+    'Klauvie şu an {provider} oturumlarından haber alamıyor. Entegrasyonlar’dan onarabilirsin.',
+  'onboarding.test.summary': 'Beklemeden denemek ister misin?',
+  'onboarding.test.how':
+    'Bu mesajı aracının sohbetine kendin yapıştırıp gönder. Klauvie mesaj göndermez.',
+  'onboarding.test.message':
+    'Bu bir bağlantı denemesi. Dosya okuma, komut çalıştırma; yalnızca “Tamam” yaz.',
+  'onboarding.test.copy': 'Mesajı kopyala',
+  'onboarding.test.copied': 'Kopyalandı.',
+  'onboarding.test.failed': 'Kopyalanamadı. Metni seçip kendin kopyala.',
+  'onboarding.test.cost':
+    'Kullanım hakkından küçük bir pay harcar. Denemek zorunda değilsin: her zamanki çalışman da bağlantıyı doğrular, daha sonra da olur.',
+  'onboarding.verification.note.live': 'Seni net duyuyorum!',
+  'onboarding.verification.note.connected': 'Bağlıyız. İlk etkinliği bekliyorum.',
+  'onboarding.verification.note.almost': 'Az kaldı, acelesi yok.',
+  'onboarding.verification.note.missing': 'Henüz duyamıyorum. Sonra da bağlanabiliriz.',
+  'onboarding.verification.note.problem': 'Bir yerde kopukluk var.',
+  'onboarding.verification.note.unsure': 'Emin olamadım. Bir daha bakalım mı?',
+  'onboarding.verification.note.failed': 'Bu kez bakamadım. Yeniden deneyelim mi?',
+  'onboarding.celebration.ready.start': 'Birlikte çalışmaya',
+  'onboarding.celebration.ready.end': 'hazırız, {nickname}!',
+  'onboarding.celebration.almost.start': 'Neredeyse',
+  'onboarding.celebration.almost.end': 'hazırız, {nickname}.',
+  'onboarding.celebration.tools': 'Araçların',
+  'onboarding.celebration.noTools': 'Araç seçilmedi',
+  'onboarding.celebration.activity': 'Vie: {activity}',
+  'onboarding.celebration.voiceOn': 'Seslendirmeler açık',
+  'onboarding.celebration.voiceOff': 'Seslendirmeler kapalı',
+  'onboarding.celebration.lead.live': 'Bağlantı canlı. Bir şey olduğunda sana haber veririm.',
+  'onboarding.celebration.lead.liveSome':
+    'Biri canlı, diğeri eksik. Eksik olanı Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.celebration.lead.connected':
+    'Bağlantı kuruldu. İlk gerçek etkinlikte canlı olduğunu da göreceğiz.',
+  'onboarding.celebration.lead.connectedSome':
+    'Biri bağlandı, diğeri eksik. Eksik olanı Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.celebration.lead.none':
+    'Henüz çalışan bir bağlantı yok, bu yüzden şimdilik haber veremem. Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.celebration.lead.noTools':
+    'İzleyeceğim bir araç seçmedin, bu yüzden şimdilik haber veremem. Entegrasyonlar’dan bağlayabilirsin.',
+  'onboarding.celebration.lead.unreadable':
+    'Bağlantıların durumunu okuyamadım. Entegrasyonlar’dan yeniden bakabilirsin.',
+  'onboarding.celebration.open': 'Klauvie’yi aç',
+  'onboarding.celebration.later': 'Vie ile ilgili her şeyi sonra Ayarlar’dan değiştirebilirsin.',
 
   // ---- language selector (header)
   'language.label': 'Dil',
@@ -479,6 +564,11 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.notFound': 'Bu bilgisayarda {provider} yapılandırması bulunamadı.',
   'integrations.unreadable':
     '{provider} yapılandırma klasörü okunamadı; Klauvie durumunu belirleyemiyor.',
+  'integrations.installed.both': 'Program ve VS Code eklentisi kurulu',
+  'integrations.installed.program': 'Program kurulu',
+  'integrations.installed.extension': 'VS Code eklentisi kurulu',
+  'integrations.installed.none': 'Bu bilgisayarda bulunamadı',
+  'integrations.installed.unknown': 'Kurulu olup olmadığı anlaşılamadı',
   'integrations.state.notInstalled': 'Kurulmadı',
   'integrations.state.undetermined': 'Durum belirlenemedi',
   'integrations.state.waitingForActivity': 'İlk etkinlik bekleniyor',
@@ -491,7 +581,7 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.stateHint.undetermined':
     'Klauvie bu bağlantının çalışıp çalışmadığını henüz bilmiyor. Bağlantıyı kontrol et.',
   'integrations.stateHint.waitingForActivity':
-    'Hook yerinde. Klauvie bağlantıyı ilk gerçek etkinlikle doğrular; onayı ondan sonra verirsin.',
+    'Hook yerinde. Panelde bir sohbet yanıtını bitirdiğinde Klauvie bağlantıyı doğrular; sonra onayını verirsin.',
   'integrations.stateHint.checking': 'Hook ayarı okunuyor. Birkaç saniye sürer.',
   'integrations.stateHint.approvalNeeded':
     'Hook Klauvie’ye ulaşıyor. Klauvie’nin hangi olaylardan durum ve bildirim üreteceğini seçmek için bağlan.',
@@ -501,24 +591,53 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.stateHint.reapproval':
     'Onay artık bu yapılandırmaya veya güncel sözleşmeye uymuyor; hiçbir şey izlenmiyor. Sürdürmek için yeniden onayla.',
   'integrations.facts.surface': 'Desteklenen yüzey',
-  'integrations.facts.monitored': 'İzlenen olaylar',
   'integrations.facts.allowed': 'İzin verilebilecek olaylar',
   'integrations.declared': '{surface} (beyan)',
   'integrations.action.connect': 'Bağlan…',
   'integrations.action.reapprove': 'Yeniden onayla…',
-  'integrations.action.update': 'Onayı güncelle…',
+  'integrations.permissions.title': 'İzin verilen olaylar',
+  'integrations.permissions.none': 'Şu an izin verilen olay yok.',
+  'integrations.permissions.change': 'İzinleri değiştir…',
+  'integrations.permissions.verifyFirst':
+    'İzinleri değiştirmek için önce panelde bir sohbet yanıtını bitirsin, sonra yeniden kontrol et.',
   'integrations.addable': 'İzlemediğin olaylar: {events}.',
-  'integrations.addableCheck':
-    'Eklemek için önce panelde bir sohbet yanıtını bitirsin, sonra yeniden kontrol et.',
   'integrations.timeLimit':
     'Hook’lar eski süre sınırıyla çalışıyor. Bilgisayar yoğunken bir olay kaçabilir. Süreyi yenilersen Codex hook onayını yeniden ister.',
   'integrations.action.renewTimeLimit': 'Süreyi yenile…',
   'integrations.action.repair': 'Onar…',
   'integrations.action.addHook': 'Hook’u ekle…',
+  'bridge.add': 'VS Code’a ekle…',
+  'bridge.update': 'Güncelle…',
+  'bridge.looking': 'VS Code eklentilerine bakılıyor…',
+  'bridge.lookAgain': 'Yeniden bak',
+  'bridge.reloadHow': 'Pencere nasıl yeniden yüklenir?',
+  'bridge.setup.title': 'Klauvie Bridge’i VS Code’a ekle',
+  'bridge.setup.updateTitle': 'Klauvie Bridge’i güncelle',
+  'bridge.setup.body':
+    'Klauvie Bridge, Klauvie’nin kendi küçük eklentisidir. “Oturuma git” doğru pencereyi ve sohbeti onunla açar.',
+  'bridge.setup.where': 'Ekleneceği yer: {editors}',
+  'bridge.setup.source':
+    'Eklenti bu bilgisayardaki Klauvie klasöründen gelir. Klauvie internetten bir şey indirmez.',
+  'bridge.setup.reload':
+    'Şu an açık olan VS Code pencerelerini sonra yeniden yüklemen gerekebilir.',
+  'bridge.setup.reloadUpdate':
+    'Şu an açık olan VS Code pencereleri, sen yeniden yükleyene kadar eski sürümle çalışır.',
+  'bridge.setup.technical':
+    'klauvie.klauvie-bridge eklentisini VS Code’un kendi komut satırı kurar. Sonradan kaldırmak için VS Code’daki Uzantılar görünümünü kullan.',
+  'bridge.setup.confirm': 'Eklentiyi ekle',
+  'bridge.setup.updateConfirm': 'Eklentiyi güncelle',
+  'bridge.setup.busy': 'VS Code çalışıyor…',
   'integrations.setup.title': 'Hook ayarlarını güncelle',
-  'integrations.setup.body': 'Klauvie, {provider} için bu dosyayı değiştirecek:',
+  'integrations.setup.body':
+    'Klauvie, tek bir {provider} ayar dosyasına küçük bir kayıt ekleyecek. {provider} bir şey olduğunda bu kayıtla Klauvie’ye haber verir.',
+  'integrations.setup.removeBody':
+    'Klauvie’nin kendi kayıtları {provider} ayar dosyasından çıkarılır ve izleme onayın geri alınır. Yeni olaylar durum veya bildirim üretmez. Geçmiş kayıtlar ve açık bildirimler kalır.',
+  'integrations.setup.statusLineStays':
+    'Terminalden gelen plan limitleri açık kalır. Onu ayrıca kaldırabilirsin.',
+  'integrations.setup.technical': 'Teknik ayrıntı',
   'integrations.setup.added': 'Eklenecek hook’lar: {events}',
   'integrations.setup.updated': 'Yenilenecek hook’lar: {events}',
+  'integrations.setup.removed': 'Kaldırılacak hook’lar: {events}',
   'integrations.setup.backup':
     'Dosyanın yedeği aynı klasörde saklanır. Diğer ayarlara ve hook’lara dokunulmaz.',
   'integrations.setup.newFile': 'Dosya henüz yok, oluşturulacak.',
@@ -526,7 +645,7 @@ export const tr: Record<MessageKey, Message> = {
     'Codex, değişen hook’lar için güven onayını yeniden ister. O onayı Codex’te sen verirsin.',
   'integrations.setup.approvals': 'Klauvie’de verdiğin onaylar değişmez.',
   'integrations.setup.confirm': 'Dosyayı güncelle',
-  'integrations.limits.title': 'Plan limitleri.',
+  'integrations.limits.title': 'Plan limitleri',
   'integrations.limits.accountOff':
     'Klauvie, Claude planından ne kadar kaldığını gösterebilir. VS Code’da ya da terminalde sohbet etmen fark etmez.',
   'integrations.limits.accountOn':
@@ -541,7 +660,7 @@ export const tr: Record<MessageKey, Message> = {
     'Şimdi bir kez, sonra yalnızca Claude kullanıldıkça ve en sık 5 dakikada bir sorar. İstediğin an buradan durdurabilirsin.',
   'integrations.limits.accountExperimental':
     'Claude bu sorguyu deneysel sayıyor. Değişirse Klauvie güncellenene kadar limitler görünmeyebilir.',
-  'integrations.limits.terminal': 'Yalnızca terminalden.',
+  'integrations.limits.terminal': 'Terminalden plan limitleri',
   'integrations.limits.notInstalled':
     'Claude’un durum satırı da limitleri bildirebilir, ama yalnızca terminal oturumlarında.',
   'integrations.limits.installed':
@@ -567,6 +686,10 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.remove.body':
     'Bu yalnızca Klauvie’nin bu yapılandırmayı izleme onayını kaldırır. Yeni olaylar durum veya bildirim üretmez; geçmiş kayıtlar ve açık bildirimler kalır. Hook dosyalarına dokunulmaz.',
   'integrations.others': 'Projeye özel yapılandırmalar',
+  'integrations.restart.title': 'İlk kurulum',
+  'integrations.restart.body':
+    'Kurulum adımlarından yeniden geçersin. Bağlantı onayların, hook ayarların, oturum geçmişin ve tercihlerin olduğu gibi kalır.',
+  'integrations.restart.action': 'Kurulumu yeniden başlat',
   'integrations.advanced': 'Gelişmiş ayrıntılar',
   'integrations.detail.directory': 'Klasör',
   'integrations.detail.scope': 'Kapsam',
@@ -625,7 +748,7 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.codex.step1Done':
     'Adım 1 tamam: Codex hook’u Klauvie’ye ulaşıyor. Adım 2: aşağıdan Klauvie onayını ver. Onay olmadan olaylar yalnız gözlemlenir, durum ve bildirim üretilmez.',
   'integrations.codex.twoApprovals':
-    'Codex iki ayrı onay ister. 1) Codex Hooks ekranında yalnız “Klauvie managed local hook” kayıtlarını güven; hook komutu değişirse Codex yeniden güven ister. 2) Sonra Klauvie onayını ver. Klauvie Codex güvenini vermez ve değiştirmez.',
+    'Codex iki ayrı onay ister. 1) Codex Hooks ekranında yalnız Klauvie klasöründeki klauvie-hook.exe’yi çalıştıran hook’lara güven; hook komutu değişirse Codex yeniden güven ister. 2) Sonra Klauvie onayını ver. Klauvie Codex güvenini vermez ve değiştirmez.',
 
   // ---- notification centre (KL-011)
   'center.search.label': 'Bildirimlerde ara',
@@ -805,6 +928,13 @@ export const tr: Record<MessageKey, Message> = {
     'Ayar dosyası bir bağlantı ya da desteklenmeyen bir konumda; değiştirilmedi.',
   'error.setup.fileAccess':
     'Ayar dosyasına yazılamadı. Dosyanın başka bir programda açık olmadığını kontrol et.',
+  'error.bridge.packageMissing':
+    'Eklentinin dosyası Klauvie’nin yanında yok, bu yüzden bir şey eklenmedi. Klauvie onsuz da izleyebilir.',
+  'error.bridge.noEditor': 'VS Code az önceki yerinde değil, bir şey eklenmedi. Yeniden tara.',
+  'error.bridge.refused':
+    'VS Code eklentiyi ekleyemedi. Süren bir VS Code güncellemesi varsa bitmesini bekleyip yeniden dene.',
+  'error.bridge.unfinished':
+    'VS Code işini bitirdi ama eklenti yerinde yok. VS Code’u bir kez açıp yeniden dene.',
   // ---- masaüstü popup (KL-012). Yalnızca tür ve yer; soru ya da komut uygulamada kalır.
   'popup.region': 'Klauvie bildirimi',
   'popup.title.question': '{provider} bir soru soruyor',

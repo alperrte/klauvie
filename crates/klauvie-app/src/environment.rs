@@ -9,14 +9,17 @@ use std::{
 };
 
 use klauvie_integrations::{
-    BridgeState, Discovery, Environment, EnvironmentInput, HookState, Presence,
+    BridgeState, BridgeTarget, Discovery, Environment, EnvironmentInput, HookState, Presence,
 };
 use tokio::{sync::Mutex, task::spawn_blocking, time::timeout};
 
 use crate::{
     AppError,
-    dto::{BridgeView, EnvironmentView, FoundConfigurationView, HookView, PresenceView},
-    mapping::provider_view,
+    dto::{
+        BridgeTargetView, BridgeView, EnvironmentView, FoundConfigurationView, HookView,
+        PresenceView,
+    },
+    mapping::{editor_view, provider_view},
     trust,
 };
 
@@ -28,6 +31,14 @@ const REUSE: Duration = Duration::from_secs(2);
 pub struct Scans(Arc<Mutex<Option<(Instant, EnvironmentView)>>>);
 
 impl Scans {
+    /// Makes the next question look again, for a caller that just changed what a scan finds.
+    /// Waits for a running scan first: its answer may be from before the change.
+    pub async fn forget(self, limit: Duration) {
+        if let Ok(mut last) = timeout(limit, self.0.lock()).await {
+            *last = None;
+        }
+    }
+
     /// A scan that outlives `limit` ends on its own and still keeps a second one from starting.
     pub async fn run(
         self,
@@ -73,12 +84,14 @@ fn view(input: &EnvironmentInput, discovered: &Discovery, forwarder: &Path) -> E
         codex: presence(found.codex),
         codex_extension: presence(found.codex_extension),
         vs_code: presence(found.vs_code),
-        bridge: match found.bridge {
-            BridgeState::Current => BridgeView::Current,
-            BridgeState::Outdated => BridgeView::Outdated,
-            BridgeState::Missing => BridgeView::Missing,
-            BridgeState::Undetermined => BridgeView::Undetermined,
-        },
+        bridge: bridge(found.bridge),
+        bridge_targets: BridgeTarget::all(input)
+            .iter()
+            .map(|target| BridgeTargetView {
+                editor: editor_view(target.editor),
+                state: bridge(target.state),
+            })
+            .collect(),
         configurations: configurations
             .iter()
             .map(|config| FoundConfigurationView {
@@ -103,6 +116,15 @@ fn view(input: &EnvironmentInput, discovered: &Discovery, forwarder: &Path) -> E
     }
 }
 
+fn bridge(state: BridgeState) -> BridgeView {
+    match state {
+        BridgeState::Current => BridgeView::Current,
+        BridgeState::Outdated => BridgeView::Outdated,
+        BridgeState::Missing => BridgeView::Missing,
+        BridgeState::Undetermined => BridgeView::Undetermined,
+    }
+}
+
 fn presence(found: Presence) -> PresenceView {
     match found {
         Presence::Found => PresenceView::Found,
@@ -111,7 +133,7 @@ fn presence(found: Presence) -> PresenceView {
     }
 }
 
-fn input() -> EnvironmentInput {
+pub(crate) fn input() -> EnvironmentInput {
     let folder = trust::env_dir;
     EnvironmentInput {
         home: trust::user_home(),
@@ -177,10 +199,17 @@ mod tests {
         });
         assert_eq!(count.load(Ordering::SeqCst), 1);
 
+        // Nor is one from before a change to a settings file.
+        block_on(async {
+            scans.clone().forget(Duration::from_secs(10)).await;
+            assert!(ask().await.is_ok());
+        });
+        assert_eq!(count.load(Ordering::SeqCst), 2);
+
         // An older result is not reused.
         *scans.0.blocking_lock() = Instant::now().checked_sub(REUSE).map(|at| (at, nothing()));
         block_on(async { assert!(ask().await.is_ok()) });
-        assert_eq!(count.load(Ordering::SeqCst), 2);
+        assert_eq!(count.load(Ordering::SeqCst), 3);
     }
 
     #[test]

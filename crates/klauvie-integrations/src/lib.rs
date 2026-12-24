@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 
+mod bridge_install;
 mod claude_usage;
 mod codex_server;
 mod contract;
@@ -15,6 +16,7 @@ mod status_line;
 mod storage;
 mod vscode_bridge;
 
+pub use bridge_install::{BridgePackage, without_editor_variables};
 pub use claude_usage::{ClaudeRead, find_claude_program};
 pub use codex_server::{
     CodexRead, CodexReading, MAX_CODEX_TITLES, find_codex_program, read_codex_thread,
@@ -28,7 +30,7 @@ pub use coordinator::{
     ProviderReport, QUEUE_CAPACITY, SHUTDOWN_BUDGET, StorageHealth, Submission, UsageOverview,
 };
 pub use discovery::{Configuration, Discovery, DiscoveryInput, Scope, discover};
-pub use environment::{BridgeState, Environment, EnvironmentInput, Presence};
+pub use environment::{BridgeState, BridgeTarget, Environment, EnvironmentInput, Presence};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
 pub use hooks::{Action, Change, HookChanges, HookError, HookPlan, HookState};
 pub use provider_read::{NoLimits, ProviderRead, ProviderReadError};

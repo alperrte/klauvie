@@ -2,7 +2,15 @@
 // bundle runs, so the bundle under test is the one that ships. Never imported by src/.
 import type { Page } from '@playwright/test';
 
-import type { CenterItem, DashboardView, PopupView, TrustView, UsageView } from '../src/api/types';
+import type {
+  CenterItem,
+  DashboardView,
+  EnvironmentView,
+  OnboardingView,
+  PopupView,
+  TrustView,
+  UsageView,
+} from '../src/api/types';
 
 export interface MockSetup {
   dashboard: DashboardView;
@@ -13,6 +21,10 @@ export interface MockSetup {
   popup?: PopupView | null;
   /** Stored plan limits (KL-014G.3); absent: none read and nothing connected. */
   usage?: UsageView;
+  /** The stored first setup (KL-015); absent: it cannot be read, so the Dashboard opens. */
+  onboarding?: OnboardingView;
+  /** What the scan for tools finds (KL-015). */
+  environment?: EnvironmentView;
   /** Commands that reject, with the typed error the backend would send. */
   failures?: Record<string, unknown>;
 }
@@ -102,6 +114,23 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       for (const id of listeners[event] ?? []) callbacks.get(id)?.({ event, id, payload });
     };
 
+    // The setup survives a reload, as the stored one survives a restart.
+    const SETUP = 'e2e.onboarding';
+    const STEPS = [
+      'welcome',
+      'preferences',
+      'providers',
+      'connections',
+      'providerApproval',
+      'verification',
+      'celebration',
+    ];
+    const ENDED: Record<string, string> = { skipAll: 'skipped', complete: 'completed' };
+    const setup = () => {
+      if (!state.onboarding) throw { kind: 'internal' };
+      const stored = sessionStorage.getItem(SETUP);
+      return stored ? JSON.parse(stored) : state.onboarding;
+    };
     const handlers: Record<string, (args: Json) => unknown> = {
       dashboard: () => state.dashboard,
       health: () => state.dashboard.health,
@@ -188,24 +217,35 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         });
         return state.trust;
       },
-      plan_provider_setup: ({ configuration, kind }) => ({
-        planId: 1,
-        kind,
-        provider: configuration.provider,
-        file: 'C:\\Users\\dev\\settings.json',
-        added: kind === 'repairHooks' ? ['SubagentStart', 'SubagentStop'] : [],
-        updated: [],
-        keepsBackup: true,
-        providerReviewRequired: configuration.provider === 'codex',
-        keepsOwnStatusLine: false,
-      }),
+      plan_provider_setup: ({ configuration, kind }) => {
+        const removed = kind === 'removeHooks' ? ['Stop', 'SessionEnd'] : [];
+        state.plan = { kind, ...configuration };
+        return {
+          planId: 1,
+          kind,
+          provider: configuration.provider,
+          file: 'C:\\Users\\dev\\settings.json',
+          added: kind === 'repairHooks' ? ['SubagentStart', 'SubagentStop'] : [],
+          updated: [],
+          removed,
+          keepsBackup: true,
+          providerReviewRequired: kind === 'repairHooks' && configuration.provider === 'codex',
+          keepsOwnStatusLine: false,
+        };
+      },
       apply_provider_setup: () => {
-        for (const c of state.trust.candidates) {
-          if (c.health === 'needsRepair') {
-            c.health = 'configured';
-            c.status = 'waitingForActivity';
-          }
+        const { kind, configurationId } = state.plan;
+        const same = (item: Json) => item.configurationId === configurationId;
+        const removal = kind === 'removeHooks';
+        for (const found of (state.environment?.configurations ?? []).filter(same)) {
+          found.hooks = removal ? 'absent' : 'installed';
         }
+        for (const c of state.trust.candidates.filter(same)) {
+          c.health = removal ? 'disconnected' : 'configured';
+          c.status = removal ? 'notInstalled' : 'waitingForActivity';
+          if (removal) c.trusted = false;
+        }
+        if (removal) state.trust.records = state.trust.records.filter((r: Json) => !same(r));
         return state.trust;
       },
       revoke_panel_trust: ({ configuration }) => {
@@ -319,6 +359,30 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         state.trust.claudeLimits = enabled;
         return state.trust;
       },
+      onboarding: () => setup(),
+      // Like Rust: a change counts only from the step that is stored.
+      change_onboarding: ({ change }) => {
+        const view = setup();
+        if ('from' in change && change.from !== view.step) throw { kind: 'onboardingMoved' };
+        if (change.kind === 'complete' && view.step !== 'celebration') {
+          throw { kind: 'onboardingMoved' };
+        }
+        const next = { ...view, status: ENDED[change.kind] ?? 'inProgress' };
+        if ('from' in change) next.step = STEPS[STEPS.indexOf(view.step) + 1];
+        if (change.kind === 'restart') Object.assign(next, { step: STEPS[0], skipped: [] });
+        if (change.kind === 'skipStep') next.skipped = [...view.skipped, change.from];
+        sessionStorage.setItem(SETUP, JSON.stringify(next));
+        return next;
+      },
+      environment: () => state.environment,
+      install_bridge: ({ editors }) => {
+        for (const target of state.environment.bridgeTargets) {
+          if (editors.includes(target.editor)) target.state = 'current';
+        }
+        state.environment.bridge = 'current';
+        return null;
+      },
+      bridge_connected: () => false,
       retry_runtime: () => null,
       set_tray_language: () => null,
       popup_current: () => state.popup ?? null,

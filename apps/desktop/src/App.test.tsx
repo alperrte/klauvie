@@ -64,6 +64,51 @@ beforeEach(() => {
   invoke.mockReset();
 });
 
+describe('First setup', () => {
+  const setup = (status: string, step = 'welcome') => ({
+    status,
+    step,
+    skipped: [],
+    newerAvailable: false,
+  });
+
+  it.each(['completed', 'skipped', 'notRequired'])(
+    'goes straight to the Dashboard when %s',
+    async (status) => {
+      backend(populated(), { onboarding: () => setup(status) });
+      const { container } = render(<App />);
+      expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+      expect(container.querySelector('.app')).not.toHaveAttribute('data-arriving');
+    },
+  );
+
+  it('goes to the Dashboard when the setup cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    backend(populated(), {
+      onboarding: () => {
+        throw { kind: 'storage' };
+      },
+    });
+    render(<App />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(log.mock.calls).toEqual([['Klauvie could not read the first setup: storage']]);
+    log.mockRestore();
+  });
+
+  it('continues an interrupted setup alone, and gives its place to the Dashboard', async () => {
+    const user = userEvent.setup();
+    backend(populated(), {
+      onboarding: () => setup('interrupted', 'preferences'),
+      change_onboarding: () => setup('skipped', 'preferences'),
+    });
+    const { container } = render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Kurulumu atla' }));
+    expect(container.querySelector('.onb')).toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    expect(container.querySelector('.app')).toHaveAttribute('data-arriving', 'true');
+  });
+});
+
 describe('App shell', () => {
   it('shows a skeleton while the runtime starts, then the Dashboard', async () => {
     backend(populated({ health: health({ phase: 'starting' }) }));
@@ -268,7 +313,7 @@ describe('Language', () => {
     });
     const { container } = render(<App />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();
-    expect(screen.getByRole('article', { name: 'klauvie' })).toBeVisible();
+    expect(await screen.findByRole('article', { name: 'klauvie' })).toBeVisible();
     await expectNoAxeViolations(container);
   });
 

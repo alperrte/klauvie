@@ -1,0 +1,19 @@
+import { useId, type ReactNode } from 'react';
+
+interface RowProps {
+  title: string;
+  action?: ReactNode;
+  children: ReactNode;
+}
+
+/** One subject of a card: its name, how it stands now and the way to change it. */
+export function Row({ title, action, children }: RowProps) {
+  const id = useId();
+  return (
+    <section className="intg-row" aria-labelledby={id}>
+      <h3 id={id}>{title}</h3>
+      <div className="intg-row-body">{children}</div>
+      {action ? <div className="intg-row-act">{action}</div> : null}
+    </section>
+  );
+}

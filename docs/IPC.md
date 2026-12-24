@@ -141,3 +141,15 @@ Klauvie ile VS Code pencereleri port açmadan, `%LOCALAPPDATA%\Klauvie\bridge` a
 - Zamanı Rust belirler, arayüzden alınmaz.
 - `environment` yol, kullanıcı adı veya dosya içeriği döndürmez. Yapılandırma, `panel_trust` ile aynı kimliği taşır.
 - `panel_trust` yanıtındaki her yapılandırma artık hazır bir bağlantı durumu ve ayrı bir `liveVerified` alanı içerir ([ONBOARDING.md](ONBOARDING.md)).
+
+## KL-015C · Klauvie Bridge komutları
+
+İkisi de yalnızca ana pencereye açıktır.
+
+| Komut | Girdi | Yanıt |
+| --- | --- | --- |
+| `install_bridge` | `editors`: `stable`, `insiders` | Boş yanıt veya `bridge` hatası: `packageMissing`, `noEditor`, `refused`, `unfinished` |
+| `bridge_connected` | Yok | Açık bir VS Code penceresi şu an yanıt veriyorsa `true` |
+
+- Arayüz yol, komut veya paket adı gönderemez; bunları Rust bulur.
+- `environment` yanıtındaki `bridgeTargets`, kurulumun yapılabileceği VS Code'ları ve eklentilerinin durumunu verir.

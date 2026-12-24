@@ -517,3 +517,26 @@ fn a_file_in_place_of_the_folder_is_refused() {
     // Klauvie's own folder is made and sealed elsewhere, never here.
     assert!(VsCodeBridge::open(&home.path().join("missing/bridge")).is_err());
 }
+
+#[test]
+fn any_window_that_answers_is_a_connection() {
+    let (_home, bridge) = bridge();
+    assert!(!bridge.answers(), "no window at all");
+
+    // The record of a window that has crashed is no proof.
+    publish(&bridge, 1, &record(1, &[]));
+    assert!(!bridge.answers());
+    assert_eq!(files(&bridge, REQUESTS), 0);
+
+    publish(&bridge, 2, &record(2, &[r"C:\work"]));
+    let windows = Windows::play(&bridge, |window, _, _| {
+        (window == 2).then(|| json!({ "state": "titles", "titles": [] }))
+    });
+    assert!(bridge.answers());
+    let taken = windows.taken();
+    assert_eq!(taken.len(), 1);
+    // The question names no conversation.
+    assert_eq!(taken[0].2["sessions"], json!([]));
+    assert_eq!(files(&bridge, REQUESTS), 0);
+    assert_eq!(files(&bridge, REPLIES), 0);
+}

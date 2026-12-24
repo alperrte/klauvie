@@ -48,6 +48,8 @@ fn main_capability_matches_snapshot() {
             "allow-revoke-panel-trust",
             "allow-plan-provider-setup",
             "allow-apply-provider-setup",
+            "allow-install-bridge",
+            "allow-bridge-connected",
             "allow-onboarding",
             "allow-change-onboarding",
             "allow-environment",

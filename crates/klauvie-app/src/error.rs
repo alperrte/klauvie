@@ -4,7 +4,7 @@ use klauvie_integrations::{HookError, PipelineError, RuntimeError, TrustRejectio
 use klauvie_storage::StorageError;
 use serde::Serialize;
 
-use crate::{folder::FolderProblem, show_session::SessionProblem};
+use crate::{bridge_setup::BridgeProblem, folder::FolderProblem, show_session::SessionProblem};
 
 /// Which command argument failed validation. Never carries the rejected value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -102,6 +102,10 @@ pub enum AppError {
     Setup {
         reason: SetupProblem,
     },
+    /// Klauvie's extension is not in every VS Code the user agreed to.
+    Bridge {
+        reason: BridgeProblem,
+    },
     /// The first setup is at another step than the action expected, for example after a repeated
     /// click. Nothing changed; the UI reads the progress again.
     OnboardingMoved,
@@ -126,6 +130,7 @@ impl fmt::Display for AppError {
             Self::Session { .. } => "the session was not shown",
             Self::Trust { .. } => "the trust change was refused",
             Self::Setup { .. } => "the provider settings were not changed",
+            Self::Bridge { .. } => "the VS Code extension was not installed",
             Self::OnboardingMoved => "the first setup is at another step",
             Self::Storage => "local storage failed",
             Self::Internal => "internal error",

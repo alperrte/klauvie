@@ -127,6 +127,35 @@ impl VsCodeBridge {
         })
     }
 
+    /// Whether an open window with Klauvie's extension answers. Asks for nothing but the answer.
+    /// Blocks for a few seconds when none does.
+    pub fn answers(&self) -> bool {
+        let Some(expires) = expires(self.waits.lifetime) else {
+            return false;
+        };
+        let request = new_id();
+        let windows = self.windows();
+        let mut asked: Vec<Message<'_>> = windows
+            .iter()
+            .map(|window| Message::ask(&request, &window.id))
+            .collect();
+        // Without a conversation in it, the question for titles only says "are you there?".
+        let content = json!({ "action": "titles", "sessions": [], "expires": expires });
+        asked.retain(|message| self.send(message, content.clone()).is_ok());
+        let deadline = Instant::now() + self.waits.ask;
+        let answered = loop {
+            let answered = asked.iter().any(|message| self.reply(message).is_some());
+            if answered || asked.is_empty() || Instant::now() >= deadline {
+                break answered;
+            }
+            thread::sleep(self.waits.poll);
+        };
+        for message in &asked {
+            self.withdraw(message);
+        }
+        answered
+    }
+
     /// The windows that could show the conversation. Asks and opens nothing.
     pub fn candidates(
         &self,

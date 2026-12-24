@@ -73,6 +73,17 @@ describe('api', () => {
     }
   });
 
+  it('has a message for every reason the Bridge was not added', async () => {
+    const reasons = ['packageMissing', 'noEditor', 'refused', 'unfinished'] as const;
+    for (const language of ['tr', 'en'] as const) {
+      const messages = reasons.map((reason) =>
+        errorMessage(i18nFor(language), { kind: 'bridge', reason }),
+      );
+      expect(new Set(messages).size).toBe(reasons.length);
+      expect(messages.join()).not.toMatch(/error\.bridge/);
+    }
+  });
+
   it('maps anything unknown to internal', async () => {
     invoke.mockRejectedValue('IPC broke at C:\\secret\\path');
     const error = await api.dashboard().catch((thrown: unknown) => thrown);

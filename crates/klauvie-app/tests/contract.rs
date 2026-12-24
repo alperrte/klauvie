@@ -5,15 +5,15 @@
 use std::path::PathBuf;
 
 use klauvie_app::{
-    AppError, FolderProblem, InputField, SessionProblem, SetupProblem, TrustProblem,
+    AppError, BridgeProblem, FolderProblem, InputField, SessionProblem, SetupProblem, TrustProblem,
     dto::{
         AccountUsageView, ActivityCategoryView, ActivityView, AgentKindView, AgentStateView,
-        AttentionView, BridgeView, CapabilityOptionView, CapabilityView, CenterCounts,
-        CenterFilterInput, CenterItem, CenterKind, CenterProject, CenterQuery, CenterStatus,
-        CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
-        ConnectionHealthView, ConnectionStatusView, DashboardView, EnvironmentView, ForgetTarget,
-        FoundConfigurationView, FreshnessView, HealthView, HookView, IpcHealthView, LifecycleView,
-        LimitKind, LimitNoticeView, Millis, MutationOutcome, NotificationChange,
+        AttentionView, BridgeTargetView, BridgeView, CapabilityOptionView, CapabilityView,
+        CenterCounts, CenterFilterInput, CenterItem, CenterKind, CenterProject, CenterQuery,
+        CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
+        ConnectionHealthView, ConnectionStatusView, DashboardView, EditorView, EnvironmentView,
+        ForgetTarget, FoundConfigurationView, FreshnessView, HealthView, HookView, IpcHealthView,
+        LifecycleView, LimitKind, LimitNoticeView, Millis, MutationOutcome, NotificationChange,
         NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
         NotificationList, OnboardingChange, OnboardingStatusView, OnboardingStepView,
         OnboardingView, PendingSummaryView, PermissionOperationView, PhaseView, PopupId, PopupKind,
@@ -361,6 +361,7 @@ fn setup_plans_use_the_shape_the_ui_expects() {
         file: r"C:\Users\dev\.claude\settings.json".into(),
         added: vec!["SessionEnd".into()],
         updated: Vec::new(),
+        removed: Vec::new(),
         keeps_backup: true,
         provider_review_required: false,
         keeps_own_status_line: true,
@@ -374,6 +375,7 @@ fn setup_plans_use_the_shape_the_ui_expects() {
             "file": r"C:\Users\dev\.claude\settings.json",
             "added": ["SessionEnd"],
             "updated": [],
+            "removed": [],
             "keepsBackup": true,
             "providerReviewRequired": false,
             "keepsOwnStatusLine": true
@@ -410,6 +412,17 @@ fn folder_and_trust_errors_carry_only_a_reason() {
         })
         .unwrap(),
         serde_json::json!({ "kind": "setup", "reason": "nothingToChange" })
+    );
+    assert_eq!(
+        serde_json::to_value(AppError::Bridge {
+            reason: BridgeProblem::PackageMissing
+        })
+        .unwrap(),
+        serde_json::json!({ "kind": "bridge", "reason": "packageMissing" })
+    );
+    assert_eq!(
+        serde_json::from_str::<Vec<EditorView>>(r#"["stable","insiders"]"#).unwrap(),
+        [EditorView::Stable, EditorView::Insiders]
     );
     assert_eq!(
         serde_json::to_value(AppError::RateLimited).unwrap(),
@@ -701,6 +714,16 @@ fn first_setup_matches_the_shared_samples() {
             codex_extension: PresenceView::Undetermined,
             vs_code: PresenceView::Found,
             bridge: BridgeView::Outdated,
+            bridge_targets: vec![
+                BridgeTargetView {
+                    editor: EditorView::Stable,
+                    state: BridgeView::Outdated,
+                },
+                BridgeTargetView {
+                    editor: EditorView::Insiders,
+                    state: BridgeView::Missing,
+                },
+            ],
             configurations: vec![FoundConfigurationView {
                 provider: ProviderView::Claude,
                 configuration_id: "a".repeat(64),

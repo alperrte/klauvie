@@ -12,6 +12,7 @@ use std::{
 use klauvie_domain::{Provider, SessionKey};
 use klauvie_integrations::{
     Editor, EditorWindow, ShowError, VsCodeBridge, find_codex_program, read_codex_thread,
+    without_editor_variables,
 };
 use serde::Serialize;
 
@@ -159,13 +160,7 @@ fn bring_to_front(window: &EditorWindow) -> Result<(), SessionProblem> {
     let place = place(window).ok_or(SessionProblem::NotFocused)?;
     let program = program(window.editor).ok_or(SessionProblem::NotFocused)?;
     let mut command = Command::new(program);
-    // Set when Klauvie itself was started from VS Code; they would turn it into plain Node.
-    for (name, _) in std::env::vars_os() {
-        let text = name.to_string_lossy().to_uppercase();
-        if text == "ELECTRON_RUN_AS_NODE" || text.starts_with("VSCODE_") {
-            command.env_remove(name);
-        }
-    }
+    without_editor_variables(&mut command);
     command
         .arg(place)
         .stdin(Stdio::null())

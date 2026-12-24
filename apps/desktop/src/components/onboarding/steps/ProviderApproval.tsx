@@ -1,39 +1,38 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../../../api/client';
 import type { ProviderId } from '../../../api/types';
 import { useI18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
-import { providerGroups, type ProviderGroup } from '../../integrations/connection';
-import { useTrust, type TrustState } from '../../integrations/useTrust';
+import type { ProviderGroup } from '../../integrations/connection';
+import type { TrustState } from '../../integrations/useTrust';
 import { PaperButton, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
+import { ApprovalDialog } from '../../integrations/ApprovalDialog';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
-import { useProviderChoice } from '../providerChoice';
 import { StepActions } from '../StepActions';
+import { approvable, useApproval } from '../../integrations/useApproval';
+import { isConnected, useChosenConnections, useFollowed } from '../useChosenConnections';
+import { WatchDialog } from '../WatchDialog';
 
-/** Step 5: who has to approve what, and in which order. It explains; it approves nothing. */
+/** Step 5: who has to approve what, and in which order. Klauvie's own approval opens
+ * here once a real event has verified the connection; nothing is approved without the dialog. */
 export function ProviderApproval({ flow, vie }: StepProps) {
   const { t } = useI18n();
   const { phase, director } = vie;
-  const state = useTrust();
-  const chosen = useProviderChoice() ?? [];
-  const groups = state.trust
-    ? providerGroups(state.trust).filter(({ provider }) => chosen.includes(provider))
-    : [];
-  const complete = groups.length > 0 && groups.every((group) => group.state === 'connected');
-  const failure = state.error?.kind;
+  const connections = useChosenConnections();
+  const { chosen, groups, trust } = connections;
+  useFollowed(connections);
+  const watch = useRef<HTMLButtonElement>(null);
+  const approval = useApproval(trust, watch);
+  const [watching, setWatching] = useState(false);
+  const complete = groups !== null && groups.length > 0 && groups.every(isConnected);
 
   useEffect(() => {
     if (phase === 'ready') {
       director.current?.react([CLIPS.thinkIn, CLIPS.thinkHold, CLIPS.thinkOut]);
     }
   }, [phase, director]);
-
-  useEffect(() => {
-    // The kind only: no path, no payload.
-    if (failure) console.error(`Klauvie could not read the approvals: ${failure}`);
-  }, [failure]);
 
   return (
     <>
@@ -75,7 +74,22 @@ export function ProviderApproval({ flow, vie }: StepProps) {
               <PaperSlip tone="lavender">
                 <Stop number={2} title={t('onboarding.approval.klauvie.title')} />
                 <p>{t('onboarding.approval.klauvie.body')}</p>
-                <States providers={chosen} groups={groups} {...state} />
+                <States providers={chosen} groups={groups ?? []} {...trust} />
+                <div className="onb-permit-acts">
+                  {(groups ?? []).map((group) => {
+                    const candidate = approvable(group);
+                    return candidate ? (
+                      <PaperButton key={group.provider} onClick={() => approval.ask(candidate)}>
+                        {t('onboarding.approve.action', {
+                          provider: PROVIDER_NAME[group.provider],
+                        })}
+                      </PaperButton>
+                    ) : null;
+                  })}
+                  <PaperButton ref={watch} onClick={() => setWatching(true)}>
+                    {t('onboarding.watch.action')}
+                  </PaperButton>
+                </div>
               </PaperSlip>
             </li>
           </ol>
@@ -84,6 +98,10 @@ export function ProviderApproval({ flow, vie }: StepProps) {
       <div className="onb-floor onb-footer">
         <StepActions flow={flow} nextLabel={t('onboarding.next')} unfinished={!complete} />
       </div>
+      <ApprovalDialog approval={approval} />
+      {watching ? (
+        <WatchDialog providers={chosen} groups={groups ?? []} onClose={() => setWatching(false)} />
+      ) : null}
     </>
   );
 }

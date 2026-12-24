@@ -116,6 +116,31 @@ describe('useOnboarding', () => {
     expect(result.current.status).toBe('closed');
   });
 
+  it('completes from the last step, also in a setup that was interrupted there', async () => {
+    const last = { step: 'celebration' } as const;
+    backend(
+      [view({ ...last, status: 'interrupted' })],
+      [view(last), view({ ...last, status: 'completed' })],
+    );
+    const { result } = await opened();
+    await act(async () => result.current.complete());
+    expect(sent()).toEqual([{ kind: 'start' }, { kind: 'complete' }]);
+    expect(result.current.status).toBe('closed');
+  });
+
+  it('lets the user out even when skipping the setup cannot be saved', async () => {
+    backend([view()], [{ kind: 'storage' }]);
+    const { result } = await opened();
+    await act(async () => result.current.skipAll());
+    expect(result.current.status).toBe('closed');
+  });
+
+  it.each(['busy', 'timeout'])('reads once more when the first answer is %s', async (kind) => {
+    backend([{ kind }, view({ step: 'providers' })]);
+    const { result } = await opened();
+    expect(result.current).toMatchObject({ status: 'open', step: 'providers' });
+  });
+
   it.each(['completed', 'skipped', 'notRequired'] as const)(
     'never opens when %s',
     async (status) => {

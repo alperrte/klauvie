@@ -10,16 +10,19 @@ Installer herhangi bir sağlayıcı hook’u kurmaz. İlk açılışta **Connect
 - Codex komutu Windows’ta sistem dizinindeki Windows PowerShell’i mutlak yoldan çağırır. Aynı komut PowerShell oturum kabuğunda ve `cmd.exe` yedeğinde çalıştığı için ayrı `commandWindows` alanı gerekmez. Kabukta güvenle temsil edilemeyen yol reddedilir. Eski komut biçimi yalnızca tanınan Klauvie grubunda ve açık onaylı onarım sırasında taşınır. Codex, değişen hook tanımının yeniden incelenmesini ister. [Codex hook şeması ve Trust](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)
 - Codex hook'larının süre sınırı 10 saniyedir (23 Aralık 2026'ya kadar 2 saniyeydi). Hook'un kendi gönderim sınırı 0,5 saniyedir; kalan pay, hook'u başlatan PowerShell içindir. Boştaki bilgisayarda yalnızca bu başlangıç 0,7–1 saniye ölçüldü. Eski 2 saniyelik kurulum çalışmaya devam eder ve bağlı görünür (`timeLimitOutdated`). Entegrasyonlar ekranındaki "Süreyi yenile…" isteğe bağlıdır: yalnızca onaylı onarımla yenilenir ve Codex yeniden inceleme ister. Başka bir fark varsa kurulum "onarılmalı" görünür. Claude hook'larının sınırı 2 saniyede kaldı.
 
-## Uygulama içinden onarım (KL-014G.3)
+## Uygulama içinden kurulum, onarım ve kaldırma (KL-014G.3, KL-015C)
 
-Entegrasyonlar ekranı iki adımlı çalışır. Onaysız hiçbir dosya değişmez.
+Entegrasyonlar ekranı ve ilk kurulumun 4. ekranı aynı iki adımı kullanır. Onaysız hiçbir dosya değişmez.
 
-1. **Onar…** veya **Hook'u ekle…** bir plan hazırlar (`plan_provider_setup`). Pencere hedef dosyayı, eklenecek ve yenilenecek hook'ları, yedek alınıp alınmayacağını ve Codex'in yeniden inceleme isteyeceğini gösterir.
+1. **Hook'u ekle…**, **Onar…** (`repairHooks`) veya **Bağlantıyı kaldır…** (`removeHooks`) bir plan hazırlar (`plan_provider_setup`). Pencere ne olacağını, yedek alınıp alınmayacağını ve Codex'in yeniden inceleme isteyeceğini düz dille yazar. Dosya yolu ile eklenecek, yenilenecek ve kaldırılacak hook'lar "Teknik ayrıntı" altındadır.
 2. Kullanıcı onaylayınca plan uygulanır (`apply_provider_setup`). Arayüz yalnızca plan kimliğini gönderir, dosya yolu veya içerik gönderemez.
 
 - Plan 10 dakika geçerlidir ve bir kez kullanılır. Dosya plandan sonra değiştiyse işlem durur.
 - Uygulamadan sonra bağlantı kontrolü yeniden çalışır. Kayıtlı güven onayı genişlemez.
 - Klauvie, Codex hook incelemesini kullanıcı adına onaylamaz.
+- **Kaldırma:** yalnızca Klauvie'nin tanınan hook grupları çıkarılır; diğer hook, izin, eklenti ve MCP ayarları kalır. Önce dosya değişir, sonra izleme onayı silinir. Dosya değiştirilemezse onay ve çalışan bağlantı olduğu gibi kalır. Durum satırı ayrı bir ayardır ve kaldırılmaz; pencere bunu söyler. Geçmiş ve bildirimler silinmez.
+- Çıkarılacak hook yoksa veya yapılandırma artık bulunamıyorsa ekran yalnızca izleme onayını geri almayı önerir.
+- **Taşınma:** hook'lar, çalışan uygulamanın yanındaki `klauvie-hook.exe` dosyasını gösterir. Klauvie başka bir klasöre taşınırsa (örneğin installer ile) **Onar…** aynı grupları yeni yola çevirir ve yinelenen kayıt bırakmaz. Installer bu dosyayı uygulamanın yanına koymalıdır ([BACKLOG.md](BACKLOG.md), DE-6).
 
 ## Claude durum satırı (KL-014G.3)
 

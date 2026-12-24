@@ -11,8 +11,9 @@
 }
 .intg-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  padding: 16px;
+  padding: 20px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -63,6 +64,59 @@
   font-weight: 600;
   white-space: nowrap;
 }
+/* How the connection stands: the one sentence to read first. */
+.intg-status {
+  max-width: 62ch;
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+.intg-next {
+  justify-self: start;
+}
+.intg-failed {
+  color: var(--status-error);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+/* One subject per row: name, how it stands, the way to change it. */
+.intg-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--divider);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+}
+.intg-row > h3 {
+  flex: 0 0 148px;
+  font-size: inherit;
+  font-weight: 600;
+}
+/* Goes below its name where both no longer fit side by side. */
+.intg-row-body {
+  display: grid;
+  flex: 1 1 300px;
+  min-width: 0;
+  gap: 6px;
+  max-width: 62ch;
+  color: var(--text-secondary);
+}
+.intg-row-act {
+  display: flex;
+  margin-block: -4px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.intg-events {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  color: var(--text-primary);
+  list-style: none;
+}
 .intg-hint {
   max-width: 62ch;
   color: var(--text-secondary);
@@ -90,6 +144,9 @@
 }
 .intg-more > summary:hover {
   color: var(--text-primary);
+}
+.intg-more[open] > summary .disclosure-chevron {
+  transform: rotate(90deg);
 }
 .intg-more[open] > summary {
   margin-bottom: 8px;
@@ -139,12 +196,23 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* A card has the colour of a plain button, so its own buttons stand one step above it. */
+.intg-card :is(.intg-next, .intg-acts > *, .intg-row-act > *).btn-base {
+  background: var(--hover);
+}
+.intg-card
+  :is(.intg-next, .intg-acts > *, .intg-row-act > *).btn-base:hover:not([aria-disabled='true']) {
+  background: var(--border);
+}
+/* A button without a fill lines up by its text. */
+.intg-acts > .btn-ghost:first-child {
+  margin-inline-start: -10px;
+}
 .intg-form {
   display: grid;
   gap: 14px;
   justify-items: start;
-  padding-top: 12px;
-  border-top: 1px solid var(--divider);
+  padding-top: 4px;
 }
 .intg-form fieldset {
   display: grid;
@@ -188,38 +256,14 @@
   font-size: var(--font-size-sm);
   line-height: 1.5;
 }
-.intg-limits {
+/* Klauvie Bridge and the way back into the setup follow the providers. */
+.intg-providers + .intg-card {
+  margin-top: 12px;
+}
+.intg-restart {
   display: grid;
   gap: 8px;
-  border-top: 1px solid var(--divider);
-  padding-top: 10px;
-}
-.intg-limits b {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.intg-facts {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 8px 16px;
-  margin: 0;
-  font-size: var(--font-size-sm);
-}
-.intg-facts dt {
-  color: var(--text-secondary);
-}
-.intg-facts dd {
-  margin: 2px 0 0;
-  font-weight: 600;
-}
-.intg-confirm {
-  display: grid;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--radius-control);
-  background: var(--sidebar);
-  font-size: var(--font-size-sm);
-  line-height: 1.5;
+  margin-top: 32px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
