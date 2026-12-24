@@ -29,6 +29,7 @@ Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden
 - 5. ve 6. ekran, kullanıcı pencereye dönünce durumu yeniden okur. İlk gerçek etkinlik beklenirken 3 saniyede bir de okur; ekran gizliyken veya sıra kullanıcıdayken (eksik hook, sorun) okumaz. Okuma sağlayıcıya istek göndermez.
 - 6. ekrandaki deneme mesajı isteğe bağlıdır. Klauvie yalnızca panoya kopyalar, mesaj göndermez; kullanım hakkından küçük bir pay harcadığını söyler. Yeşil "canlı doğrulandı" yalnızca gerçek bir teslimle çıkar.
 - 7. ekranda Vie'nin kutlama animasyonu yalnızca seçilen araçlardan en az biri bu açılışta canlı doğrulandıysa oynar. "Birlikte çalışmaya hazırız" başlığı en az bir "Bağlı" araç ister; yoksa başlık "Neredeyse hazırız" olur. Eksik kalan her durumda söylenir.
+- Kurulum, Entegrasyonlar ekranından yeniden başlatılabilir. Yalnızca kurulumun ilerlemesi başa döner: hook'lar, izleme onayları, oturumlar ve tercihler olduğu gibi kalır.
 - Entegrasyonlar ekranı ileride Ayarlar'ın içine taşınacak.
 
 ## Ne zaman açılır
@@ -145,4 +146,5 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | KL-015C, 1. bölüm | Kurulumdan hook ekleme ve onarma, bağlantı kaldırırken hook'ları da çıkarma | Uygulandı |
 | KL-015C, 2. bölüm | Kurulumdan Klauvie Bridge ekleme ve güncelleme | Uygulandı |
 | KL-015C, 3. bölüm | İlk gerçek etkinlikten sonra Klauvie'nin onayı, izlenebilen olaylar, isteğe bağlı deneme mesajı | Uygulandı |
-| Sonrakiler | Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |
+| KL-015D, 1. bölüm | Sadeleşen Entegrasyonlar ekranı, eklenti kurulumu ve kurulumu yeniden başlatma | Uygulandı |
+| KL-015D, 2. bölüm | Ayarlar'ın altı bölümü, Entegrasyonlar'ın taşınması | Sırada |
