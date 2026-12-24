@@ -1,29 +1,15 @@
 import { expect, test, type Page, type ViewportSize } from '@playwright/test';
 
-import type { EnvironmentView, OnboardingStep, OnboardingView } from '../src/api/types';
-import { populated, trustView } from './fixtures';
+import type { OnboardingStep, OnboardingView } from '../src/api/types';
+import { environmentView, populated, trustView } from './fixtures';
 import { expectNoAxeViolations, noHorizontalOverflow, open, withoutVie3d } from './helpers';
 import { callsOf, emitEvent, type MockSetup } from './tauri-mock';
-
-const environment: EnvironmentView = {
-  claudeCode: 'found',
-  claudeCodeExtension: 'found',
-  codex: 'notFound',
-  codexExtension: 'notFound',
-  vsCode: 'found',
-  bridge: 'missing',
-  bridgeTargets: [{ editor: 'stable', state: 'missing' }],
-  configurations: [
-    { provider: 'claude', configurationId: 'cfg-user', scope: 'user', hooks: 'installed' },
-  ],
-  unreadable: [],
-};
 
 function setup(status: OnboardingView['status'], step: OnboardingStep = 'welcome'): MockSetup {
   return {
     dashboard: populated(),
     trust: trustView(),
-    environment,
+    environment: environmentView(),
     onboarding: { status, step, skipped: [], newerAvailable: false },
   };
 }
@@ -146,6 +132,7 @@ test('a missing hook is added from the setup with the keyboard, and only after a
     localStorage.setItem('klauvie.onboarding.providers', '["claude"]'),
   );
   const initial = setup('inProgress', 'connections');
+  const environment = environmentView();
   initial.environment = {
     ...environment,
     configurations: environment.configurations.map((item) => ({ ...item, hooks: 'absent' })),

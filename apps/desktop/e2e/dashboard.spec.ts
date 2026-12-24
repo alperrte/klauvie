@@ -163,6 +163,8 @@ test.describe('IPC contract and security', () => {
       'acknowledge_pending_summary',
       'retry_runtime',
       'open_workspace_folder',
+      'environment',
+      'bridge_connected',
       'panel_trust',
       'check_panel_trust',
       'approve_panel_trust',

@@ -1,11 +1,15 @@
 import { expect, test } from '@playwright/test';
 
-import { trustView } from './fixtures';
+import { environmentView, trustView } from './fixtures';
 import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
 import { callsOf, type MockSetup } from './tauri-mock';
 import { dashboard } from '../src/test/factories';
 
-const setup = (): MockSetup => ({ dashboard: dashboard(), trust: trustView() });
+const setup = (): MockSetup => ({
+  dashboard: dashboard(),
+  trust: trustView(),
+  environment: environmentView(),
+});
 
 test.describe('PanelTrust', () => {
   test('approval needs a verified check and a deliberate choice', async ({ page }) => {
@@ -86,7 +90,7 @@ test.describe('PanelTrust', () => {
     await open(page, base, { width: 800, height: 600 });
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await expect(page.getByText(/^İzlemediğin olaylar: Alt ajanların/)).toBeVisible();
-    await page.getByRole('button', { name: 'Onayı güncelle…' }).click();
+    await page.getByRole('button', { name: 'İzinleri değiştir…' }).click();
     const form = page.getByRole('form', { name: 'Bağlantıyı onayla' });
     await expect(form.getByRole('checkbox', { name: 'İzin istekleri' })).toBeChecked();
     const added = form.getByRole('checkbox', { name: 'Alt ajanların başlaması ve bitmesi' });
@@ -166,5 +170,44 @@ test.describe('PanelTrust', () => {
       page.getByText('Önce bağlantıyı kontrol et. Onay için doğrulanmış bir kontrol gerekiyor.'),
     ).toBeVisible();
     await expect(form).toBeVisible();
+  });
+
+  test('says what is installed and adds Klauvie Bridge after a question', async ({ page }) => {
+    await open(page, setup(), { width: 800, height: 600 });
+    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    const bridge = page.getByRole('region', { name: 'Klauvie Bridge' });
+    await expect(bridge).toBeVisible();
+    await noHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+    await bridge.getByRole('button', { name: 'VS Code’a ekle…' }).click();
+    const confirm = page.getByRole('alertdialog', { name: 'Klauvie Bridge’i VS Code’a ekle' });
+    await expectNoAxeViolations(page);
+    expect((await callsOf(page)).map((c) => c.cmd)).not.toContain('install_bridge');
+    await confirm.getByRole('button', { name: 'Eklentiyi ekle' }).click();
+    await expect(confirm).toHaveCount(0);
+    expect((await callsOf(page)).find((c) => c.cmd === 'install_bridge')?.args).toEqual({
+      editors: ['stable'],
+    });
+  });
+
+  test('restarting the setup opens it and changes nothing else', async ({ page }) => {
+    const base = setup();
+    base.onboarding = {
+      status: 'completed',
+      step: 'celebration',
+      skipped: [],
+      newerAvailable: false,
+    };
+    await open(page, base);
+    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
+    const before = (await callsOf(page)).length;
+    await page.getByRole('button', { name: 'Kurulumu yeniden başlat' }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const after = (await callsOf(page)).slice(before);
+    expect(after.find((c) => c.cmd === 'change_onboarding')?.args).toEqual({
+      change: { kind: 'restart' },
+    });
+    const writes = /^(approve|revoke|apply|install|set|clear|purge|delete)_/;
+    expect(after.map((c) => c.cmd).filter((cmd) => writes.test(cmd))).toEqual([]);
   });
 });

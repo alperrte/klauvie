@@ -369,6 +369,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         }
         const next = { ...view, status: ENDED[change.kind] ?? 'inProgress' };
         if ('from' in change) next.step = STEPS[STEPS.indexOf(view.step) + 1];
+        if (change.kind === 'restart') Object.assign(next, { step: STEPS[0], skipped: [] });
         if (change.kind === 'skipStep') next.skipped = [...view.skipped, change.from];
         sessionStorage.setItem(SETUP, JSON.stringify(next));
         return next;
