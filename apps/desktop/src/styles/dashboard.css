@@ -397,6 +397,8 @@
 }
 .pgroups {
   display: grid;
+  /* A long project name is cut instead of widening the list. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 .pgroup-h {

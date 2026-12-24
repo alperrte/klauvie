@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { environmentView, populated, trustView } from './fixtures';
+import { centerHistory, environmentView, populated, trustView } from './fixtures';
 import {
   expectNoAxeViolations,
   noHorizontalOverflow,
@@ -17,14 +17,36 @@ const SIZES = [
   { width: 1920, height: 1080 },
 ];
 const LANGUAGES = {
-  tr: { start: 'Başlayalım', next: /^(Devam et|Şimdilik geç)$/, settings: 'Ayarlar' },
-  en: { start: "Let's go", next: /^(Continue|Skip for now)$/, settings: 'Settings' },
+  tr: {
+    start: 'Başlayalım',
+    next: /^(Devam et|Şimdilik geç)$/,
+    settings: 'Ayarlar',
+    bell: /^Bildirimler/,
+    history: 'Geçmiş oturumlar',
+  },
+  en: {
+    start: "Let's go",
+    next: /^(Continue|Skip for now)$/,
+    settings: 'Settings',
+    bell: /^Notifications/,
+    history: 'Session history',
+  },
 } as const;
 const STEPS = 7;
+const LONG_NAME = 'a-very-long-project-name-that-has-no-space-to-wrap-at'.repeat(3);
 
-/** Text that is cut without an ellipsis, and controls that lie under something else. */
+/** The same data with every project named {@link LONG_NAME}. */
+const withLongNames = <T>(data: T): T =>
+  JSON.parse(JSON.stringify(data), (key, value: unknown) =>
+    key === 'projectName' ? LONG_NAME : value,
+  ) as T;
+
+/** Text cut without an ellipsis, areas that scroll sideways, and controls under something else. */
 const layoutFaults = (page: Page) =>
   page.evaluate(() => {
+    // On a narrow window the open panel lies over the page, whose controls are then out of reach.
+    const panel = document.querySelector('.drawer');
+    const overlay = panel && ['fixed', 'absolute'].includes(getComputedStyle(panel).position);
     const faults: string[] = [];
     const name = (el: Element) =>
       `${el.tagName}.${String(el.className)} "${(el.textContent ?? '').trim().slice(0, 40)}"`;
@@ -34,6 +56,9 @@ const layoutFaults = (page: Page) =>
       return width > 1 && height > 1 && el.checkVisibility({ opacityProperty: true });
     };
     for (const el of document.querySelectorAll('body *')) {
+      const scrolls = /auto|scroll/.test(getComputedStyle(el).overflowX);
+      if (scrolls && shown(el) && el.scrollWidth > el.clientWidth + 1)
+        faults.push(`scrolls sideways: ${name(el)}`);
       const text = [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim());
       if (!text || !shown(el)) continue;
       const style = getComputedStyle(el);
@@ -41,7 +66,7 @@ const layoutFaults = (page: Page) =>
       if (cuts && el.scrollWidth > el.clientWidth + 1) faults.push(`cut: ${name(el)}`);
     }
     for (const el of document.querySelectorAll('button, input, [role="button"]')) {
-      if (!shown(el)) continue;
+      if (!shown(el) || (overlay && !panel.contains(el))) continue;
       el.scrollIntoView({ block: 'center' });
       const box = el.getBoundingClientRect();
       const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
@@ -112,6 +137,37 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
         await fits(page, axe);
         await page.screenshot({ path: testInfo.outputPath(shot(`settings-${index + 1}`)) });
       }
+    });
+
+    test(`${language} ${size.width}px: long project names fit on every session screen`, async ({
+      page,
+    }, testInfo) => {
+      await withoutVie3d(page);
+      await page.addInitScript((l) => localStorage.setItem('klauvie.language', l), language);
+      await open(
+        page,
+        {
+          dashboard: withLongNames(populated()),
+          history: withLongNames(centerHistory()),
+          trust: trustView(),
+        },
+        size,
+      );
+      const check = async (screen: string) => {
+        await fits(page, false);
+        await page.screenshot({ path: testInfo.outputPath(shot(`long-${screen}`)) });
+      };
+      await expect(page.locator('.pgroup-title').first()).toBeVisible();
+      await check('sessions');
+      await page.locator('.card-open').first().click();
+      await expect(page.getByRole('complementary').last()).toBeVisible();
+      await check('session');
+      await page.getByRole('button', { name: words.bell }).click();
+      await expect(page.locator('.crow').first()).toBeVisible();
+      await check('notifications');
+      await page.getByRole('button', { name: words.history, exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: words.history })).toBeVisible();
+      await check('history');
     });
   }
 }
