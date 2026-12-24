@@ -1,0 +1,22 @@
+{
+  "comment": "Vie's 16 voice lines per language. `text` is what the recording says and also how its source file is named (emotion tags, case and punctuation are ignored). `fileText` is only for a source file whose name differs from what is heard. No recording is kept in the repository.",
+  "target": { "lufs": -20, "truePeakDb": -1.5, "sampleRate": 48000, "bitrateKbps": 48 },
+  "lines": {
+    "claude_question": { "tr": { "text": "Heyy! Claude sana bir soru soruyor!" }, "en": { "text": "Heyy! Claude has a question for you!" } },
+    "codex_question": { "tr": { "text": "Heyy! Codex sana bir soru soruyor!" }, "en": { "text": "Heyy! Codex has a question for you!" } },
+    "claude_permission": { "tr": { "text": "Hımm... Claude senden onay bekliyor!" }, "en": { "text": "Hmm... Claude needs your approval!" } },
+    "claude_review": { "tr": { "text": "Heyy! Claude cevabını bitirdi!" }, "en": { "text": "Heyy! Claude's reply is ready for review!" } },
+    "codex_review": { "tr": { "text": "Heyy! Codex cevabını bitirdi!" }, "en": { "text": "Heyy! Codex's reply is ready for review!" } },
+    "claude_limit_75": { "tr": { "text": "Heyy! Claude limitinin yüzde yetmiş beşini kullandın." }, "en": { "text": "Heyy! You've used seventy-five percent of your Claude limit." } },
+    "codex_limit_75": { "tr": { "text": "Heyy! Codex limitinin yüzde yetmiş beşini kullandın." }, "en": { "text": "Heyy! You've used seventy-five percent of your Codex limit." } },
+    "claude_limit_90": { "tr": { "text": "Hımm... Claude limitinin yüzde doksanı doldu. Sona yaklaşıyoruz!" }, "en": { "text": "Hmm... You've used ninety percent of your Claude limit. We're getting close!" } },
+    "codex_limit_90": { "tr": { "text": "Hımm... Codex limitinin yüzde doksanı doldu. Sona yaklaşıyoruz!" }, "en": { "text": "Hmm... You've used ninety percent of your Codex limit. We're getting close!" } },
+    "claude_limit_reached": { "tr": { "text": "Claude limitin doldu. Biraz mola verelim mi?", "fileText": "Tüh! Claude limitin doldu. Biraz mola verelim mi" }, "en": { "text": "I think it's time for a little break. You've reached your Claude limit." } },
+    "codex_limit_reached": { "tr": { "text": "Codex limitin doldu. Biraz mola verelim mi?" }, "en": { "text": "I think it's time for a little break. You've reached your Codex limit." } },
+    "claude_limit_renewed": { "tr": { "text": "Yaşasın! Claude limitin yenilendi!" }, "en": { "text": "Yay! Your Claude limit has reset!" } },
+    "codex_limit_renewed": { "tr": { "text": "Yaşasın! Codex limitin yenilendi!" }, "en": { "text": "Yay! Your Codex limit has reset!" } },
+    "setup_welcome": { "tr": { "text": "Merhabaa! Ben Vie, senin minik kodlama arkadaşın! Hadi tanışalım!" }, "en": { "text": "Hiii! I'm Vie, your little coding buddy! Let's get to know each other!" } },
+    "setup_verified": { "tr": { "text": "Yaşasın! Bağlantımız hazır! Artık seni gelişmelerden haberdar edeceğim!" }, "en": { "text": "Yay! We're connected! I'll keep you updated!" } },
+    "setup_ready": { "tr": { "text": "Artık hazırım! Bir şey olduğunda sana haber vereceğim!" }, "en": { "text": "I'm ready! I'll let you know whenever something comes up!" } }
+  }
+}
