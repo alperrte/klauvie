@@ -7,10 +7,10 @@
  * - permission: A04 thinking; review: R01 (a calm "have a look", never A03: Stop is not success).
  * - plan limits: A02 when one runs low, A05 when nothing is left, R01 when it starts again.
  *
- * The voice line (question, permission, review only) starts at the clip's voice cue; a hold loops
- * while it plays, then freezes (0 FPS). Hovering the panel fast-forwards the entrance, and the
- * panel's buttons work at every moment. Reduced motion shows a still pose; with 3D off (or no
- * WebGL) a still picture stands in and the voice still plays.
+ * The voice line starts at the clip's voice cue; a hold loops while it plays, then freezes
+ * (0 FPS). `onSpeaking` lets the window stay until the sentence is over. Hovering the panel
+ * fast-forwards the entrance, and the panel's buttons work at every moment. Reduced motion shows a
+ * still pose; with 3D off (or no WebGL) a still picture stands in and the voice still plays.
  *
  * KL-014G.1: `onSettled` tells the window whether Vie is still flying in (`false`, only A02's
  * entrance crosses the strip above the panel) or has arrived (`true`). Once she has, the native
@@ -50,9 +50,11 @@ interface PopupVieProps {
   children: ReactNode;
   /** Vie has arrived (`true`) or is flying in (`false`); called on changes only. */
   onSettled?: (settled: boolean) => void;
+  /** Vie's line begins (`true`) or is over (`false`). */
+  onSpeaking?: (speaking: boolean) => void;
 }
 
-export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) {
+export function PopupVie({ view, closing, children, onSettled, onSpeaking }: PopupVieProps) {
   const settings = useVieSettings();
   const systemReduced = useReducedMotion();
   const { locale } = useI18n();
@@ -71,13 +73,15 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
   const hurry = useRef<() => void>(() => undefined);
   const settledSent = useRef<boolean | null>(null);
   const onSettledRef = useRef(onSettled);
+  const onSpeakingRef = useRef(onSpeaking);
   useLayoutEffect(() => {
     onSettledRef.current = onSettled;
-  }, [onSettled]);
-  const latest = useRef({ voice: settings.voice, reduced, locale, closing });
+    onSpeakingRef.current = onSpeaking;
+  }, [onSettled, onSpeaking]);
+  const latest = useRef({ view, voice: settings.voice, reduced, locale, closing });
   useLayoutEffect(() => {
-    latest.current = { voice: settings.voice, reduced, locale, closing };
-  }, [settings.voice, reduced, locale, closing]);
+    latest.current = { view, voice: settings.voice, reduced, locale, closing };
+  }, [view, settings.voice, reduced, locale, closing]);
 
   // Renderer: created with 3D on, everything released in the cleanup (the window is destroyed
   // when no popup is left, so this lives only while a popup shows).
@@ -141,11 +145,15 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
   }, [phase, waited]);
 
   // A new notification's voice is stopped only when the next one replaces it or the window ends.
-  const { id, kind, provider } = view;
-  useEffect(
+  // Layout effect: it ends before the next entrance below may start its own line.
+  const { id, kind } = view;
+  useLayoutEffect(
     () => () => {
-      speech.current?.stop();
+      if (!speech.current) return;
+      speech.current.stop();
       speech.current = null;
+      onSpeakingRef.current?.(false);
+      vie.current?.setMouthSource(null);
     },
     [id],
   );
@@ -159,9 +167,9 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
     const renderer = ready ? vie.current : null;
     const panelEl = panel.current;
     const entry = noticeEntry(kind);
-    const { voice, locale: lang } = latest.current;
+    const { view: notice, voice, locale: lang } = latest.current;
     if (reservation.current?.id !== id) {
-      const reserved = reserveSpeech({ receipt: id, kind, provider, locale: lang, enabled: voice });
+      const reserved = reserveSpeech({ notice, locale: lang, enabled: voice });
       reservation.current = { id, start: reserved?.start ?? null };
     }
     const timers: number[] = [];
@@ -202,11 +210,15 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
       if (!line) return;
       speech.current = line;
       speaking = true;
+      onSpeakingRef.current?.(true);
       renderer?.setMouthSource(() => line.level());
       void line.done.then(() => {
-        if (speech.current === line) speech.current = null;
-        renderer?.setMouthSource(null);
         speaking = false;
+        // Stopped: another line, or none, has taken over.
+        if (speech.current !== line) return;
+        speech.current = null;
+        onSpeakingRef.current?.(false);
+        renderer?.setMouthSource(null);
         freeze();
       });
     };
@@ -290,7 +302,7 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
       // Re-run for the same popup (development double effects): start the entrance over.
       if (entered.current?.id === id && !entered.current.flat) entered.current = null;
     };
-  }, [settled, ready, id, kind, provider]);
+  }, [settled, ready, id, kind]);
 
   // Leaving: the voice stops, Vie plays its exit, the panel fades (CSS). The backend closes the
   // window shortly after.

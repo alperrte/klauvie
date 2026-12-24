@@ -65,6 +65,24 @@ Kurallar `klauvie-domain::onboarding` içindedir. Kayıt tek satırdır ([STORAG
 - **Biten adım kanıt değildir.** Hook, onay ve bağlantı durumu her zaman kendi kaynağından okunur. Ekranda geri gitmek yalnızca görüntüdür, kayıtlı ilerlemeyi değiştirmez.
 - **Sürüm:** her kayıt akış sürümünü taşır (`ONBOARDING_FLOW`, şu an 1). Akış ileride değişirse bitirmiş, atlamış veya muaf kullanıcı yalnızca `newerAvailable` görür; kurulum kendiliğinden açılmaz.
 
+## Kurulum sesleri (KL-016C)
+
+Kurallar `vie/setupVoice.ts` ve `components/onboarding/useSetupVoice.ts` içindedir. Ses tercihi kapalıysa üçü de susar.
+
+| Satır | Ne zaman |
+| --- | --- |
+| `setup_welcome` | İlk ekranda, Vie'nin selamıyla |
+| `setup_verified` | Son ekranda, seçilen araçlardan en az biri gerçek bir olayla doğrulandıysa, kutlama (A03) ile |
+| `setup_ready` | Son ekranda, bağlantı kurulduysa ama henüz gerçek olay gelmediyse |
+
+- Bağlantı yoksa veya kurulum atlandıysa son ekran sessizdir.
+- Son iki satır tek makbuzu paylaşır: bir kurulumda yalnızca biri söylenir.
+- Her satır kurulum başına bir kez söylenir. Geri dönmek, yeniden çizim veya uygulamayı yeniden açmak onu tekrarlamaz.
+- Entegrasyonlar'daki "yeniden kur" bilinçli bir başlangıçtır: makbuzlar silinir ve Vie yeniden selamlar.
+- Satır çalarken dil değişirse yeni dilde baştan başlar. Çalan satır yoksa dil değişimi ses üretmez.
+- Kurulumdan çıkınca selam kesilir, kapanış satırı panoda biter.
+- 3D kapalıysa ya da Vie'nin hareketi kesildiyse satır kendiliğinden başlar.
+
 ## Dört ayrı soru
 
 | Soru | Cevabı veren |

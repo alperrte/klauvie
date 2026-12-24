@@ -13,6 +13,7 @@ import {
   useChosenConnections,
   type ChosenConnections,
 } from '../useChosenConnections';
+import { useSetupLine } from '../useSetupVoice';
 import { WIRE } from '../wire';
 
 /** Above this many characters the greeting is set smaller, so that names do not break. */
@@ -32,12 +33,14 @@ export function Celebration({ flow, vie }: StepProps) {
   const live = groups?.some(isLive) ?? false;
   const ready = groups?.some(isConnected) ?? false;
   const reacted = useRef(false);
+  // Without a connection there is nothing to promise: Vie waves and stays silent.
+  const say = useSetupLine(vie, live ? 'setup_verified' : ready ? 'setup_ready' : null);
 
   useEffect(() => {
     if (phase !== 'ready' || !known || reacted.current) return;
     reacted.current = true;
-    director.current?.react([live ? CLIPS.celebrate : CLIPS.wave]);
-  }, [phase, known, live, director]);
+    director.current?.react([live ? CLIPS.celebrate : CLIPS.wave], say);
+  }, [phase, known, live, director, say]);
 
   const title = ready ? 'ready' : 'almost';
   return (

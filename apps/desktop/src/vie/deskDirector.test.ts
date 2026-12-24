@@ -962,3 +962,30 @@ describe('DeskDirector reactions (a screen answering the user)', () => {
     expect(vie.plays).toEqual([]);
   });
 });
+
+describe('a line of the first setup', () => {
+  it('starts on the cue, and the mouth keeps following it through the next reaction', async () => {
+    const { vie, desk } = director();
+    vi.spyOn(vie, 'setMouthSource');
+    vie.finish();
+    let finish: () => void = () => undefined;
+    const line: Speech = {
+      durationMs: 5_000,
+      level: () => 0.5,
+      stop: vi.fn(),
+      done: new Promise<void>((done) => (finish = done)),
+    };
+    const start = vi.fn(() => line);
+    desk.react([CLIPS.wakeUp, CLIPS.wave], start);
+    expect(start).not.toHaveBeenCalled();
+    vie.finish();
+    vie.finish();
+    desk.speak(line);
+    desk.react([CLIPS.tickle]);
+    expect(vie.setMouthSource).toHaveBeenCalled();
+    expect(vie.setMouthSource).not.toHaveBeenLastCalledWith(null);
+    finish();
+    await line.done;
+    expect(vie.setMouthSource).toHaveBeenLastCalledWith(null);
+  });
+});

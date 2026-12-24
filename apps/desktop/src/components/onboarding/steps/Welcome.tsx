@@ -5,6 +5,7 @@ import { CLIPS } from '../../../vie/director';
 import { Flag, PaperSays, PaperSlip } from '../../ui';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
+import { useSetupLine } from '../useSetupVoice';
 
 /** Step 1: Vie stands inside its own greeting. */
 export function Welcome({ flow, vie }: StepProps) {
@@ -12,11 +13,12 @@ export function Welcome({ flow, vie }: StepProps) {
   const { phase, director } = vie;
   // Vie wakes up only the first time; back on this step the wave is enough.
   const awake = useRef(phase === 'ready');
+  const greet = useSetupLine(vie, 'setup_welcome');
 
   useEffect(() => {
     if (phase !== 'ready') return;
-    director.current?.react(awake.current ? [CLIPS.wave] : [CLIPS.wakeUp, CLIPS.wave]);
-  }, [phase, director]);
+    director.current?.react(awake.current ? [CLIPS.wave] : [CLIPS.wakeUp, CLIPS.wave], greet);
+  }, [phase, director, greet]);
 
   return (
     <>

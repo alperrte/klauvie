@@ -77,9 +77,7 @@ describe('PopupVie without WebGL', () => {
     );
     expect(reserveSpeech).toHaveBeenCalledTimes(1);
     expect(reserveSpeech).toHaveBeenCalledWith({
-      receipt: '7',
-      kind: 'question',
-      provider: 'claude',
+      notice: view(),
       locale: 'tr',
       enabled: true,
     });
@@ -102,7 +100,9 @@ describe('PopupVie without WebGL', () => {
     expect(line.stop).toHaveBeenCalled();
     expect(reserveSpeech).toHaveBeenCalledTimes(2);
     expect(reserveSpeech).toHaveBeenLastCalledWith(
-      expect.objectContaining({ receipt: '8', kind: 'readyToReview', provider: 'codex' }),
+      expect.objectContaining({
+        notice: view({ id: '8', kind: 'readyToReview', provider: 'codex' }),
+      }),
     );
   });
 
@@ -148,6 +148,30 @@ describe('PopupVie without WebGL', () => {
     expect(line.stop).toHaveBeenCalled();
     expect(container.querySelector('.pop-stage')).toHaveAttribute('data-closing', 'true');
   });
+});
+
+it('says when a line begins and when it is over, also for a line that is replaced', async () => {
+  const onSpeaking = vi.fn();
+  let finish: () => void = () => undefined;
+  const lines = [speech(), { ...speech(), done: new Promise<void>((done) => (finish = done)) }];
+  reserveSpeech.mockImplementation(() => {
+    const line = lines.shift()!;
+    return { start: () => line };
+  });
+  const popup = (id: string) => (
+    <PopupVie view={view({ id })} closing={false} onSpeaking={onSpeaking}>
+      <span>panel</span>
+    </PopupVie>
+  );
+  const [first, second] = lines as [ReturnType<typeof speech>, ReturnType<typeof speech>];
+  const { rerender } = render(popup('21'));
+  rerender(popup('22'));
+  // The replaced line ends before the next one begins, and does not take it along.
+  expect(first.stop).toHaveBeenCalled();
+  expect(second.stop).not.toHaveBeenCalled();
+  expect(onSpeaking.mock.calls).toEqual([[true], [false], [true]]);
+  await act(async () => finish());
+  expect(onSpeaking).toHaveBeenLastCalledWith(false);
 });
 
 describe('PopupVie with WebGL', () => {
