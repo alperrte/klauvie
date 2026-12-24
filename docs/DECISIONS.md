@@ -319,16 +319,26 @@ Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [
 - **Existing users** are never sent into the setup. Only an explicit restart resets its progress, and it changes nothing else.
 - **Detection** is read-only, starts no program, runs only on request and never makes a finding trusted.
 
+**ACCEPTED (2026-12-25, KL-016, Vie's voice):**
+- **One voice:** the first release has one voice, Vie, in Turkish and English: 32 recordings made by the owner. No voice packs and no pack picker.
+- **What speaks:** questions, permissions, ready to review, the plan limits (75 %, 90 %, reached, renewed) and three lines of the first setup. Claude and Codex have their own lines. Everything else stays silent.
+- **One queue, one place:** a live notice is spoken once, by the main window or by the popup, whichever shows it. Lines never overlap and old notices are not spoken after a restart.
+- **Limits speak from evidence only:** each threshold once per account, provider, window and period, from the provider's own reading. A failed turn is never announced as a used-up limit.
+- **Setup:** the greeting plays on the first screen, "connected" only after a live event in this run, and "ready" when the setup ends connected without one. Nothing is said when no tool was connected.
+- **Settings:** the voice is on at 35 % for new users; the switch, the volume and four topic switches are the user's, and an existing "off" is kept.
+- **Not distributable yet:** the recordings stay out of Git and out of every distribution build until the owner has confirmed their licence. See [AUDIO.md](../assets/vie/audio/AUDIO.md).
+
+Details: [DESKTOP.md](DESKTOP.md), [ONBOARDING.md](ONBOARDING.md).
+
 ## 12. Open decisions (do not silently decide)
 
-- Vie's greeting sound. (Her artwork, animation and interactions were approved with KL-014G on 2026-12-23.)
-- Default history selection (7 days recommended), automatic launch with Windows, default audio state and volume.
+- Default history selection (7 days recommended), automatic launch with Windows.
 - Whether notification dismiss times and multiple-display behavior should be configurable in v0.1.0.
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
 - Before distribution: whether Anthropic's terms allow a third-party app to start the user's Claude program for a `get_usage` request ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). The request is experimental and its answer may change.
 - Distribution of the VS Code bridge: the licence of the bundled `@anthropic-ai/claude-agent-sdk` was reviewed on 2026-12-23. The package is proprietary ("All rights reserved") and governed by Anthropic's Commercial Terms, so distribution stays blocked until Anthropic confirms it in writing. Sources and all other blockers: [BACKLOG.md §6](BACKLOG.md).
-- Licensed voice recordings for distribution (the local ElevenLabs recordings are dev-only).
+- Distribution of Vie's recordings: the owner's plan at the time of generation, the model and the voice's terms must be confirmed, and whether the files may be public in the repository or only inside the installer ([AUDIO.md](../assets/vie/audio/AUDIO.md)).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
 
 ## 13. Branding, website, and AI development workflow (updated 2026-12-04)

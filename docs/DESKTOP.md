@@ -363,7 +363,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 - **Ağız sesi izler, ses ağzı beklemez.** Ağız açıklığı her karede kaydın çaldığı andan (`audio.currentTime`) ve o kaydın kendi zarfından okunur; satır bitince ya da kesilince ağız kapanır. Vie cümlenin ortasında sahneye gelirse (Ayarlar'dan Oturumlar'a dönüş, küçültülmüş pencerenin açılması) `useVieStage`, çalan satırı `playingLine()` ile alır ve ağız kaldığı yerden katılır.
 - **Konular.** `voice` ana anahtardır. `voiceRequests`, `voiceReviews`, `voiceLimits` ve `voiceSetup` yalnızca onu daraltır; hiçbiri kapalı sesi açamaz. Eski kayıtta bu alanlar yoktur ve açık sayılır; `voice` ile ses düzeyi olduğu gibi kalır. Konusu kapatılan satır çalıyorsa hemen susar. "Örnek dinle" yalnızca ana anahtara bakar.
 
-**Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta sesin otomatik başlaması gerçek uygulamada doğrulanmalıdır.
+**Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta ses kendiliğinden başlar; bu, gerçek uygulamada doğrulandı (KL-016E).
 
 ## KL-014G.1 kararlılık ve arayüz düzeltmeleri (kabul edildi)
 
@@ -536,6 +536,22 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 
 - Son satırda bellek başlangıç değerine dönmedi; 4 turda sınırsız bir artış görülmedi, saatler süren bir test yapılmadı.
 
+**KL-016E (25 Aralık 2026, Vie'nin sesiyle, normal release exe, yalıtılmış veri, RTX 5070)**
+
+| Ölçüm | Önce (KL-016 öncesi exe) | Sonra |
+| --- | --- | --- |
+| İlk ekran | 0,49–0,73 sn (derlemeden sonraki ilk açılış 1,35 sn) | 0,69–0,76 sn (ilk açılış 1,01 sn) |
+| CPU (bir çekirdeğin yüzdesi): ana pencere boşta / tray | %0,00–2,93 / %0,52–1,04 | %0,20–4,10 / %0,52–1,04 |
+| Toplam bellek: ana pencere / tray / tray'de üç cümleden sonra | 267–280 / 277–293 / 365–386 MB | 307–310 / 277–285 / 355–363 MB |
+| Olaydan sese, ana pencere: soru / izin / inceleme | 2,38 / 0,74 / 0,47 sn | 2,45 / 0,86 / 0,50 sn |
+| Olaydan sese, popup: soru / izin / inceleme | 3,44 / 1,82 / 1,68 sn | 3,43 / 1,87 / 1,71 sn |
+| Popup penceresi, olaydan sonra | 103–146 ms | 119–135 ms |
+
+- Boştaki CPU'nun üst değerleri, ölçüm penceresine Vie'nin kendi hareketi denk geldiğinde görülür; hemen ardından alınan ölçüm %0,20 idi.
+- Sorunun sesi bilerek geç başlar: cümle, animasyonun ses anını bekler.
+- Üretim paketi tarayıcıda 100 cümleyi art arda çaldı: hata yok, aynı anda en çok bir ses var, `AudioContext` açılmadı, olay dinleyicisi ve DOM düğümü sayısı değişmedi, JS belleği 5,98 → 6,26 MB oldu.
+- Kayıp veya bozuk ses dosyası ve WebGL bağlamı kaybı yalnızca tarayıcıda denendi. Exe'de dosyalar gömülü olduğu için bu durum dışarıdan oluşturulamaz.
+
 **KL-014G.4 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 240 Hz ekran)**
 
 | Ölçüm (50 sn) | Önce | Sonra |
@@ -565,7 +581,7 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 
 ### Yayın engelleri
 
-- Yerel ElevenLabs ses kayıtları (`src/assets/vie/voice-local/`, gitignored) lisanslı değildir. Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
+- Yerel ElevenLabs ses kayıtlarının (`src/assets/vie/voice-local/`, gitignored) dağıtım hakkı doğrulanmadı ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Codex alt ajanları sahip kararıyla ertelendi (23 Aralık 2026). Kalan canlı doğrulamalar [BACKLOG.md §2](BACKLOG.md) içindedir.
 - Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisans incelendi: paket tescillidir ve dağıtımı engeller. Ayrıntılar ve diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir. Eklenti yalnızca yerel kurulumdur.
