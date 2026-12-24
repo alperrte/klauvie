@@ -871,6 +871,36 @@
   font-size: var(--font-size-xs);
   font-weight: 600;
 }
+/* Copying sits under the text it copies, on paper and in the notification centre's dark rows. */
+.ncontent-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-top: 8px;
+  font-size: var(--font-size-xs);
+}
+.ncontent-copy button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, currentColor 45%, transparent);
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform var(--duration-chevron) var(--ease-out);
+}
+.ncontent-copy button:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.ncontent-copy button:active {
+  transform: scale(0.97);
+}
 
 /* ---------- Hover and focus preview of a desk note (KL-010): compact, read-only, paper ---------- */
 .note-preview {

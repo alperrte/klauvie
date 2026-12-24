@@ -14,6 +14,7 @@ import {
   contentLead,
   contentPreview,
   contentTense,
+  contentText,
   moreQuestions,
   operationLabel,
 } from './content';
@@ -55,6 +56,31 @@ describe('contentPreview', () => {
       expect(operationLabel(en, operation)).not.toMatch(/content\./);
       expect(operationLabel(tr, operation)).not.toMatch(/content\./);
     }
+  });
+});
+
+describe('contentText', () => {
+  it('writes every question with its options, as received', () => {
+    const content = questions([
+      question({
+        header: 'Storage',
+        text: 'Which one?',
+        options: [
+          { label: 'SQLite', description: 'One local file' },
+          { label: 'Memory', description: null },
+        ],
+      }),
+      question({ header: null, text: 'Second?', options: [] }),
+    ]);
+    const text = 'Storage\nWhich one?\n- SQLite: One local file\n- Memory\n\nSecond?';
+    expect(contentText(en, content)).toBe(text);
+    expect(contentText(tr, content)).toBe(text);
+  });
+
+  it('writes only the permission fields that are known', () => {
+    const content = permission({ program: null, target: 'a.rs', detail: null });
+    expect(contentText(en, content)).toBe('Tool: Bash\nAction: Run a command\nFile: a.rs');
+    expect(contentText(tr, content)).toBe('Araç: Bash\nİşlem: Komut çalıştırma\nDosya: a.rs');
   });
 });
 

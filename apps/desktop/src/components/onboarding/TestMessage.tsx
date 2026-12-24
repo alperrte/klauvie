@@ -1,35 +1,26 @@
-import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 import { useI18n } from '../../i18n';
+import { useCopy } from '../../lib/useCopy';
 import { Button, Disclosure } from '../ui';
 
 /** An optional message the user can send themselves. Klauvie copies it and sends nothing. */
 export function TestMessage() {
   const { t } = useI18n();
-  const [copied, setCopied] = useState<boolean | null>(null);
+  const { state, copy } = useCopy();
   const message = t('onboarding.test.message');
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(message);
-      setCopied(true);
-    } catch {
-      setCopied(false); // The text stays selectable, and the status says so.
-    }
-  };
 
   return (
     <Disclosure className="onb-test" summary={t('onboarding.test.summary')}>
       <p>{t('onboarding.test.how')}</p>
       <div className="onb-test-line">
         <q>{message}</q>
-        <Button icon={copied ? Check : Copy} onClick={() => void copy()}>
+        <Button icon={state === 'copied' ? Check : Copy} onClick={() => void copy(message)}>
           {t('onboarding.test.copy')}
         </Button>
       </div>
       <p role="status">
-        {copied === null ? null : t(copied ? 'onboarding.test.copied' : 'onboarding.test.failed')}
+        {state === 'idle' ? null : t(`common.${state === 'copied' ? 'copied' : 'copyFailed'}`)}
       </p>
       <p>{t('onboarding.test.cost')}</p>
     </Disclosure>

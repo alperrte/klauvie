@@ -31,8 +31,8 @@ describe('api', () => {
     expect(invoke).toHaveBeenCalledWith('open_workspace_folder', {
       session: { provider: 'claude', sessionId: 's1' },
     });
-    await api.markRead('18446744073709551615');
-    expect(invoke).toHaveBeenLastCalledWith('mark_read', { receipt: '18446744073709551615' });
+    await api.dismiss('18446744073709551615');
+    expect(invoke).toHaveBeenLastCalledWith('dismiss', { receipt: '18446744073709551615' });
   });
 
   it('wraps a typed backend error', async () => {

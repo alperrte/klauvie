@@ -18,6 +18,9 @@ export const tr: Record<MessageKey, Message> = {
   'common.selected': '{label} seçildi',
   'common.cancel': 'Vazgeç',
   'common.close': 'Kapat',
+  'common.copy': 'Kopyala',
+  'common.copied': 'Kopyalandı.',
+  'common.copyFailed': 'Kopyalanamadı. Metni seçip kendin kopyala.',
   'count.sessions': { one: '{count} oturum', other: '{count} oturum' },
 
   // ---- first setup
@@ -175,8 +178,6 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.test.message':
     'Bu bir bağlantı denemesi. Dosya okuma, komut çalıştırma; yalnızca “Tamam” yaz.',
   'onboarding.test.copy': 'Mesajı kopyala',
-  'onboarding.test.copied': 'Kopyalandı.',
-  'onboarding.test.failed': 'Kopyalanamadı. Metni seçip kendin kopyala.',
   'onboarding.test.cost':
     'Kullanım hakkından küçük bir pay harcar. Denemek zorunda değilsin: her zamanki çalışman da bağlantıyı doğrular, daha sonra da olur.',
   'onboarding.verification.note.live': 'Seni net duyuyorum!',
@@ -533,18 +534,12 @@ export const tr: Record<MessageKey, Message> = {
   'drawer.lastKnownBanner.lead': 'Son bilinen',
   'drawer.lastKnownBanner.rest': ' · yeniden başlatmadan beri yeni olay yok.',
   'drawer.notes': "Vie'nin notu",
-  'drawer.explainQuestion': 'Okundu ve Kapat ne yapar?',
-  'drawer.explainRead': 'Okundu',
-  'drawer.explainDismiss': 'Kapat',
-  'drawer.explainAnd': 've',
+  'drawer.explainQuestion': 'Kapat ne yapar?',
   'drawer.explainRest':
-    'yalnızca bildirimi etkiler; ajanın durumunu değiştirmez. İkisi birbirinden bağımsızdır: okundu işaretlemek kapatmaz, kapatmak okundu işaretlemez. Klasörü açmak veya bu paneli açmak hiçbirini yapmaz.',
+    "yalnızca bildirimi kapatır; hiçbir şeye yanıt vermez, ajanın durumunu değiştirmez. Bu paneli açınca notlar okundu sayılır. Bildirimler'den yeniden okunmadı yapabilirsin.",
   'drawer.noOpen': 'Bu oturum için açık bildirim yok.',
-  'drawer.hint':
-    "Okundu: not masadan kalkar, Bildirimler'de durur. Kapat: bildirimi kapatır. İkisi de ajanın durumuna dokunmaz.",
+  'drawer.hint': "Kapattığın notlar Kapatılanlar'a geçer. Ajan etkilenmez.",
   'drawer.dismissed': 'Kapatılanlar',
-  'drawer.markRead': 'Okundu olarak işaretle',
-  'drawer.read': 'Okundu',
   'drawer.dismiss': 'Kapat',
   'drawer.noteUnread': 'okunmadı',
   'drawer.noteRead': 'okundu {when}',

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
-import { populated, richContent, trustView } from './fixtures';
+import { centerHistory, populated, richContent, trustView } from './fixtures';
 import { callsOf, commandsOf, type MockSetup } from './tauri-mock';
 import {
   dashboard,
@@ -105,30 +105,21 @@ test.describe('Vie desk (post-it selection)', () => {
   });
 });
 
-test.describe('Read and Dismiss are independent', () => {
-  test('marking read does not dismiss, dismissing does not mark read', async ({ page }) => {
-    await open(page, setup());
+test.describe('Opening reads, only Dismiss dismisses', () => {
+  test('opening the panel marks its notes read once and leaves them open', async ({ page }) => {
+    // The stored history holds the same notes, so the change reaches the panel as in the real app.
+    await open(page, { ...setup(), history: centerHistory() });
     await page.getByRole('button', { name: 'klauvie', exact: true }).click();
     const drawer = page.getByRole('complementary', { name: 'klauvie' });
-    await drawer.getByRole('button', { name: 'Okundu olarak işaretle' }).click();
-    await expect(drawer.getByRole('button', { name: 'Okundu', exact: true })).toBeVisible();
-    expect(await commandsOf(page)).toContain('mark_read');
+    await expect(drawer.getByText(/· okundu /)).toBeVisible();
+    await expect(drawer.getByRole('button', { name: /okundu/i })).toHaveCount(0);
     expect(await commandsOf(page)).not.toContain('dismiss');
 
     await drawer.getByRole('button', { name: 'Kapat', exact: true }).click();
     await expect(drawer.getByText('Bu oturum için açık bildirim yok.')).toBeVisible();
     const calls = await callsOf(page);
-    expect(calls.filter((c) => c.cmd === 'mark_read')).toHaveLength(1);
+    expect(calls.filter((c) => c.cmd === 'change_notifications')).toHaveLength(1);
     expect(calls.filter((c) => c.cmd === 'dismiss')).toHaveLength(1);
-  });
-
-  test('dismissing an unread note does not mark it read', async ({ page }) => {
-    await open(page, setup());
-    await page.getByRole('button', { name: 'klauvie', exact: true }).click();
-    const drawer = page.getByRole('complementary', { name: 'klauvie' });
-    await drawer.getByRole('button', { name: 'Kapat', exact: true }).click();
-    await expect(drawer.getByText('Bu oturum için açık bildirim yok.')).toBeVisible();
-    expect(await commandsOf(page)).not.toContain('mark_read');
   });
 });
 
