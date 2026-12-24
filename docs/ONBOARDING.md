@@ -1,6 +1,6 @@
 # KL-015 · İlk kurulum
 
-> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. Ekranlar yalnızca gösterir ve sorar: hook veya eklenti kurmaz, onay vermez.
+> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. KL-015C'nin ilk bölümüyle 4. ekran eksik hook'u, kullanıcının onayladığı pencereden sonra ekler veya onarır. Ekranlar eklenti kurmaz ve onay vermez.
 
 Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden kurulabilmeli.
 
@@ -19,6 +19,7 @@ Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden
 - Tam pencere, minimal ilerleme göstergesi, atlanabilir adımlar, kaldığı yerden devam.
 - Klauvie'nin onayı 5. değil 6. adımdadır, çünkü onay canlı bir teslim ister (`HealthCheck=Verified`, DEC-023). Bu kural değişmedi.
 - 3. ekrandaki araç seçimi yalnızca bir ekran tercihidir ve arayüzün yerel kaydında durur. Hiçbir aracı bağlamaz veya onaylamaz. Adım geçilse bile işaretli araçlar saklanır; 4. ve 5. ekran yalnızca bu kayda bakar. Hiçbir araç işaretli değilse ikisi de "Henüz bir araç seçmedin" der.
+- 4. ekrandaki **Hook'u ekle…** ve **Onar…**, Entegrasyonlar'daki planı ve pencereyi kullanır ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). Her seferinde tek bir aracın tek bir ayar dosyası değişir; birinin hatası diğerini etkilemez ve kendi satırında yazılır. Araç kurulu ama ayar klasörü yoksa ekran, aracı bir kez açmayı ister. Bir araçta birden çok yapılandırma eksikse önce kullanıcı yapılandırması önerilir.
 - 5. ekran, Codex hook'una görünen adına bakarak güvenilmesini önermez. Ölçüt komuttur: yalnızca Klauvie klasöründeki `klauvie-hook.exe` çalışmalıdır.
 - 4. ve 5. ekranda eksik bir şey varken yalnızca "Şimdilik geç" sunulur, adım `skipped` olarak kaydedilir. "Devam et" ancak seçilen her şey yerindeyse çıkar.
 - 6. ekran durumu Rust'tan okur ve "Bağlı" ile "bu açılışta canlı doğrulandı" bilgisini ayrı yazar. Durum açılışta ve "Yeniden kontrol et" ile sorulur; sürekli yoklama yoktur.
@@ -122,4 +123,5 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | KL-015B, 1. bölüm | Ekranların ortak kabuğu, `welcome` ve `preferences` ekranları | Uygulandı |
 | KL-015B, 2. bölüm | `providers`, `connections` ve `providerApproval` ekranları | Uygulandı |
 | KL-015B, 3. bölüm | Son iki ekran, ilk açılışta kurulumun gösterilmesi | Uygulandı |
-| Sonrakiler | Hook ve eklenti kurulumu, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |
+| KL-015C, 1. bölüm | Kurulumdan hook ekleme ve onarma, bağlantı kaldırırken hook'ları da çıkarma | Uygulandı |
+| Sonrakiler | Eklenti kurulumu, sağlayıcı onayı ve doğrulama, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |

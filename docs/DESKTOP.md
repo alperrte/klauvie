@@ -179,7 +179,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 - Onay ekranı izinli olmayan yetenekleri seçilebilir göstermez. Bunlar "henüz doğrulanmadı" bilgisiyle listelenir.
 - `HealthCheck=Verified` onay için ön koşuldur, tek başına güven vermez.
 - Yüzey (VS Code paneli / CLI) kullanıcının beyanıdır. Sözleşme satırı bu beyana göre seçilir. UI bunu yalnızca teknik ayrıntılarda "(beyan)" etiketiyle gösterir.
-- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği ayrı bir eylemdir: `plan_provider_setup` değişikliği gösterir, `apply_provider_setup` kullanıcı onayından sonra uygular ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). İki komut da yalnızca ana pencereye açıktır.
+- Güven akışı hook kurmaz, onarmaz ve hook dosyası değiştirmez. Hook değişikliği ayrı bir eylemdir: `plan_provider_setup` değişikliği gösterir, `apply_provider_setup` kullanıcı onayından sonra uygular ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). Tek birleşik eylem bağlantıyı kaldırmaktır (`removeHooks`): Klauvie'nin hook'ları dosyadan çıkarılır, ancak bu başarılı olursa izleme onayı da silinir. İki komut da yalnızca ana pencereye açıktır.
 
 **Kullanıcıya gösterilen durum (KL-015A):** üç kavramdan tek bir bağlantı durumunu Rust üretir (`klauvie-app::connection`). Entegrasyonlar ekranı bu değeri yalnızca çevirir, kendi kuralı yoktur. Tablo [ONBOARDING.md](ONBOARDING.md) belgesindedir.
 
