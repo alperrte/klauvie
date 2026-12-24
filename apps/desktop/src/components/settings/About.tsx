@@ -1,9 +1,13 @@
 import { useState } from 'react';
+import { SquareArrowOutUpRight } from 'lucide-react';
 
-import { api } from '../../api/client';
+import { api, errorMessage, toAppError } from '../../api/client';
+import type { ProjectPage } from '../../api/types';
+import { Clover } from '../../assets/provisional';
 import { useI18n } from '../../i18n';
-import { Button, Disclosure } from '../ui';
+import { Button, Disclosure, PaperSays, PaperSlip, useToast } from '../ui';
 import { ReadFailed } from './ReadFailed';
+import { UpdateCheck } from './UpdateCheck';
 import { useStored } from './useStored';
 
 /** A legal text as it was written, never translated. Focusable, so the keyboard can scroll it. */
@@ -24,7 +28,31 @@ function Notices() {
   return value === null ? null : <LegalText label={t('settings.about.notices')} text={value} />;
 }
 
-/** The version, the licence and the notices of the packages in this copy of Klauvie. */
+const PAGES: readonly ProjectPage[] = ['releaseNotes', 'repository', 'newIssue'];
+
+function ProjectPages() {
+  const i18n = useI18n();
+  const { show } = useToast();
+  const open = (page: ProjectPage) =>
+    api
+      .openProjectPage(page)
+      .catch((error: unknown) => show(errorMessage(i18n, toAppError(error))));
+  return (
+    <div className="vset-group">
+      <h3 className="vset-legend">{i18n.t('settings.about.links')}</h3>
+      <p className="vset-hint">{i18n.t('settings.about.linksHint')}</p>
+      <div className="settings-pages">
+        {PAGES.map((page) => (
+          <Button key={page} icon={SquareArrowOutUpRight} onClick={() => void open(page)}>
+            {i18n.t(`settings.about.${page}`)}
+          </Button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** What this copy of Klauvie is, whether a newer one exists, and the licences in it. */
 export function About() {
   const { t } = useI18n();
   const { value: info, failed, retry } = useStored(api.appInfo);
@@ -32,12 +60,28 @@ export function About() {
   return (
     <div className="settings-group vset">
       <div className="vset-group settings-facts">
-        <h3 className="vset-legend">
-          Klauvie {info && <span className="tnum settings-version">{info.version}</span>}
-        </h3>
+        <div className="about-brand">
+          <Clover size={56} className="about-clover" />
+          <h3 className="about-name">Klauvie</h3>
+          <div lang="en">
+            <PaperSlip tone="peach">
+              <PaperSays>{t('onboarding.welcome.slogan')}</PaperSays>
+            </PaperSlip>
+          </div>
+        </div>
         <p>{t('settings.about.body')}</p>
+        {info && (
+          <dl className="about-facts">
+            <dt>{t('settings.about.version')}</dt>
+            <dd className="tnum">{info.version}</dd>
+            <dt>{t('settings.about.channel')}</dt>
+            <dd>{t(`settings.about.channel.${info.channel}`)}</dd>
+          </dl>
+        )}
         {failed && <ReadFailed text={t('settings.about.failed')} onRetry={retry} />}
       </div>
+      <UpdateCheck />
+      <ProjectPages />
       {info && (
         <div className="vset-group">
           <Disclosure summary={t('settings.about.license')}>

@@ -500,9 +500,24 @@ export interface FoundConfigurationView {
 /** This copy of Klauvie. */
 export interface AppInfo {
   version: string;
+  channel: ReleaseChannel;
   /** The licence text, in English. */
   license: string;
 }
+
+/** Which versions this copy is told about; `development` was built from source, not published. */
+export type ReleaseChannel = 'stable' | 'prerelease' | 'development';
+
+/** What a check for a newer version found out. Never "up to date", only that nothing is newer. */
+export type UpdateView =
+  | { kind: 'noReleases' }
+  | { kind: 'nothingNewer' }
+  | { kind: 'newer'; version: string; prerelease: boolean };
+
+export type UpdateProblem = 'unreachable' | 'tooManyRequests' | 'unexpectedAnswer' | 'unsupported';
+
+/** One of Klauvie's own pages. The backend knows the addresses. */
+export type ProjectPage = 'repository' | 'releaseNotes' | 'newIssue';
 
 /** What is installed. Says nothing about approval or a working connection. */
 export interface EnvironmentView {
@@ -532,6 +547,8 @@ export type AppError =
   | { kind: 'trust'; reason: TrustProblem }
   | { kind: 'setup'; reason: SetupProblem }
   | { kind: 'bridge'; reason: BridgeProblem }
+  | { kind: 'update'; reason: UpdateProblem }
+  | { kind: 'pageNotOpened' }
   | { kind: 'onboardingMoved' }
   | { kind: 'storage' }
   | { kind: 'internal' };

@@ -73,6 +73,17 @@ describe('api', () => {
     }
   });
 
+  it('has a message for every reason a check for updates failed', () => {
+    const reasons = ['unreachable', 'tooManyRequests', 'unexpectedAnswer', 'unsupported'] as const;
+    for (const language of ['tr', 'en'] as const) {
+      const messages = reasons.map((reason) =>
+        errorMessage(i18nFor(language), toAppError({ kind: 'update', reason })),
+      );
+      expect(new Set(messages).size).toBe(reasons.length);
+      expect(messages.join()).not.toMatch(/error\.update/);
+    }
+  });
+
   it('has a message for every reason the Bridge was not added', async () => {
     const reasons = ['packageMissing', 'noEditor', 'refused', 'unfinished'] as const;
     for (const language of ['tr', 'en'] as const) {

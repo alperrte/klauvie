@@ -24,6 +24,7 @@ import type {
   OnboardingView,
   PopupId,
   PopupView,
+  ProjectPage,
   ProviderFilter,
   Receipt,
   Retention,
@@ -34,6 +35,7 @@ import type {
   SetupPlanView,
   TrustApproval,
   TrustView,
+  UpdateView,
   UsageView,
 } from './types';
 
@@ -66,6 +68,8 @@ const ERROR_KINDS: Record<AppError['kind'], true> = {
   trust: true,
   setup: true,
   bridge: true,
+  update: true,
+  pageNotOpened: true,
   onboardingMoved: true,
   storage: true,
   internal: true,
@@ -146,8 +150,12 @@ export const api = {
     call<OnboardingView>('change_onboarding', { change }),
   /** Looks once at what is installed. Ask when a screen needs it, never on a timer. */
   environment: () => call<EnvironmentView>('environment'),
-  /** The version and licence of this copy. */
+  /** The version, channel and licence of this copy. */
   appInfo: () => call<AppInfo>('app_info'),
+  /** Asks GitHub for the published versions. Only on the user's request; downloads none of them. */
+  checkForUpdates: () => call<UpdateView>('check_for_updates'),
+  /** Opens one of Klauvie's own pages in the browser. */
+  openProjectPage: (page: ProjectPage) => call<null>('open_project_page', { page }),
   /** The licences of the packages in Klauvie. Long: ask only when the user opens them. */
   thirdPartyNotices: () => call<string>('third_party_notices'),
   /** The plan limits the providers reported. Reads what is stored; asks no provider. */
@@ -305,6 +313,8 @@ export function errorMessage(i18n: I18n, error: AppError): string {
       return i18n.t(`error.setup.${error.reason}`);
     case 'bridge':
       return i18n.t(`error.bridge.${error.reason}`);
+    case 'update':
+      return i18n.t(`error.update.${error.reason}`);
     case 'invalidInput':
       return i18n.t(error.field === 'name' ? 'error.invalidName' : 'error.invalidInput');
     default:

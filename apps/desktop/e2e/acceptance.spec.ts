@@ -171,3 +171,17 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
     });
   }
 }
+
+test('About asks GitHub only when the button is pressed and shows the answer', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await withoutVie3d(page);
+  await open(page, { dashboard: populated(), trust: trustView() });
+  await page.getByRole('button', { name: LANGUAGES.tr.settings, exact: true }).click();
+  await page.getByRole('button', { name: 'Hakkında', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Klauvie', exact: true })).toBeVisible();
+  await expect(page.getByText('Henüz kontrol edilmedi.')).toBeVisible();
+  await page.getByRole('button', { name: 'Güncellemeleri kontrol et' }).click();
+  await expect(page.getByText('Klauvie’nin henüz yayınlanmış bir sürümü yok.')).toBeVisible();
+  await expect(page.getByText(/^Son kontrol: /)).toBeVisible();
+  await expectNoAxeViolations(page);
+});

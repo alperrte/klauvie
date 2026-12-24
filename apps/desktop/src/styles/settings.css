@@ -77,10 +77,12 @@
   justify-items: start;
 }
 /* The card has the colour of a plain button, so its buttons stand one step above it. */
-.settings-action > .btn-base {
+.settings-action > .btn-base,
+.settings-pages > .btn-base {
   background: var(--hover);
 }
-.settings-action > .btn-base:hover:not([aria-disabled='true']) {
+.settings-action > .btn-base:hover:not([aria-disabled='true']),
+.settings-pages > .btn-base:hover {
   background: var(--border);
 }
 .settings-group .disclosure-trigger {
@@ -95,9 +97,49 @@
   color: var(--text-secondary);
   line-height: 1.5;
 }
-.settings-version {
+/* The clover is the app icon's; the slogan stands on the same paper as in the first setup. */
+.about-brand {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin-bottom: 8px;
+}
+.about-clover {
+  flex-shrink: 0;
+  color: var(--vie-body);
+}
+.about-name {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-section-title);
+  font-weight: 700;
+}
+.about-brand .paper-says {
+  margin: 0;
+  color: inherit;
+}
+.about-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 4px 16px;
+  margin: 8px 0 0;
+}
+.about-facts dt {
   color: var(--text-secondary);
-  font-weight: 400;
+}
+.about-facts dd {
+  margin: 0;
+}
+.settings-answer {
+  max-width: 65ch;
+  margin: 0;
+  line-height: 1.5;
+}
+.settings-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 /* Long legal texts scroll in their own box; the keyboard reaches it (tabindex). */
 .settings-legal {
