@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { api, toAppError } from '../../api/client';
 import type {
+  AppError,
   OnboardingChange,
   OnboardingStatus,
   OnboardingStep,
@@ -20,6 +21,11 @@ export const ONBOARDING_STEPS: readonly OnboardingStep[] = [
 
 const UNFINISHED: readonly OnboardingStatus[] = ['notStarted', 'inProgress', 'interrupted'];
 
+/** Klauvie may still be opening its database: worth one more try before the setup is left out. */
+const PASSING: readonly AppError['kind'][] = ['busy', 'timeout'];
+
+const ENDING: readonly OnboardingChange['kind'][] = ['skipAll', 'complete'];
+
 export interface OnboardingFlow {
   /** `closed`: the setup is over, was never needed, or could not be read. */
   status: 'loading' | 'open' | 'closed';
@@ -35,6 +41,8 @@ export interface OnboardingFlow {
   /** Shows an earlier step again. The stored progress stays where it is. */
   revisit: (step: OnboardingStep) => void;
   skipAll: () => void;
+  /** Ends the setup from its last step. */
+  complete: () => void;
 }
 
 /** The first setup's progress. Rust owns it and checks every move; this hook asks and shows. */
@@ -43,6 +51,7 @@ export function useOnboarding(): OnboardingFlow {
   const [step, setStep] = useState<OnboardingStep>('welcome');
   const [unreadable, setUnreadable] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [left, setLeft] = useState(false);
   const pending = useRef(false);
 
   const show = useCallback((next: OnboardingView) => {
@@ -52,11 +61,17 @@ export function useOnboarding(): OnboardingFlow {
 
   const read = useCallback(
     () =>
-      api.onboarding().then(show, (error: unknown) => {
-        // The kind only: no path, no payload.
-        console.error(`Klauvie could not read the first setup: ${toAppError(error).kind}`);
-        setUnreadable(true);
-      }),
+      api
+        .onboarding()
+        .catch((error: unknown) => {
+          if (PASSING.includes(toAppError(error).kind)) return api.onboarding();
+          throw error;
+        })
+        .then(show, (error: unknown) => {
+          // The kind only: no path, no payload.
+          console.error(`Klauvie could not read the first setup: ${toAppError(error).kind}`);
+          setUnreadable(true);
+        }),
     [show],
   );
 
@@ -76,12 +91,18 @@ export function useOnboarding(): OnboardingFlow {
         await read();
       } else {
         console.error(`Klauvie could not save the first setup: ${kind}`);
-        setFailed(true);
+        // The way out always works: a setup that could not be saved as over is offered again.
+        if (changes.some((item) => ENDING.includes(item.kind))) setLeft(true);
+        else setFailed(true);
       }
     } finally {
       pending.current = false;
     }
   };
+
+  /** Rust takes a change only from a setup that was opened in this run. */
+  const send = (item: OnboardingChange) =>
+    void (view?.status === 'inProgress' ? change(item) : change({ kind: 'start' }, item));
 
   const leave = (kind: 'advance' | 'skipStep') => {
     if (!view) return;
@@ -89,8 +110,7 @@ export function useOnboarding(): OnboardingFlow {
       setStep(ONBOARDING_STEPS[ONBOARDING_STEPS.indexOf(step) + 1]!);
       return;
     }
-    const move: OnboardingChange = { kind, from: step };
-    void (view.status === 'inProgress' ? change(move) : change({ kind: 'start' }, move));
+    send({ kind, from: step });
   };
 
   const revisit = (earlier: OnboardingStep) => {
@@ -99,7 +119,7 @@ export function useOnboarding(): OnboardingFlow {
   };
 
   const previous = ONBOARDING_STEPS[ONBOARDING_STEPS.indexOf(step) - 1];
-  const open = view !== null && UNFINISHED.includes(view.status);
+  const open = !left && view !== null && UNFINISHED.includes(view.status);
   return {
     status: unreadable ? 'closed' : view === null ? 'loading' : open ? 'open' : 'closed',
     step,
@@ -110,5 +130,6 @@ export function useOnboarding(): OnboardingFlow {
     back: previous ? () => revisit(previous) : null,
     revisit,
     skipAll: () => void change({ kind: 'skipAll' }),
+    complete: () => send({ kind: 'complete' }),
   };
 }

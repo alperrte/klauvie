@@ -150,7 +150,7 @@ function demoSteps(demo: VieDemo, idle: string): DemoStep[] {
     case 'I03_HeadPat':
       return [{ clip: CLIPS.pat }];
     default:
-      // A03_Celebration is never automatic; A05_Depleted belongs to a used-up plan limit.
+      // A03_Celebration: see NEVER_AUTOMATIC; A05_Depleted belongs to a used-up plan limit.
       return [{ clip: demo }];
   }
 }

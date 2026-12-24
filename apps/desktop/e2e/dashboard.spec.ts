@@ -151,6 +151,7 @@ test.describe('IPC contract and security', () => {
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
     const known = new Set([
+      'onboarding',
       'dashboard',
       'select_provider',
       'show_more_sessions',

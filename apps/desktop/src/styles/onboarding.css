@@ -630,13 +630,17 @@ input:checked ~ .onb-tool-name .onb-check {
     var(--text-secondary) 0
   );
 }
-.onb-group[data-group='ready'] .onb-wire {
+.onb-group[data-group='ready'] .onb-wire,
+[data-wire='whole'] > .onb-wire,
+[data-wire='whole'] > .onb-part-line .onb-wire {
   background: var(--vie-body);
 }
 .onb-group[data-group='ready'] .onb-part-line svg {
   color: var(--vie-body);
 }
-.onb-group[data-group='unknown'] .onb-wire {
+.onb-group[data-group='unknown'] .onb-wire,
+[data-wire='open'] > .onb-wire,
+[data-wire='open'] > .onb-part-line .onb-wire {
   background: repeating-linear-gradient(90deg, var(--text-secondary) 0 2px, transparent 0 8px);
 }
 .onb-part h3 {
@@ -835,6 +839,186 @@ dl.onb-permit-foot dd {
   justify-self: center;
   text-align: center;
   text-wrap: balance;
+}
+
+/* ---------- 6 · Connection check ---------- */
+/* Every tool's line runs into Vie: whole when it is connected, cut when it cannot work, dotted
+   while something is still open. */
+.onb-scene[data-step='verification'] {
+  --onb-gap: clamp(16px, 3vw, 56px);
+  --desk-vie-h: clamp(188px, min(52vh, 30vw), 560px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  grid-template:
+    '. .' minmax(12px, 1fr)
+    'intro found' auto
+    'lines vie' auto
+    '. .' minmax(12px, 1fr)
+    'floor floor' auto / minmax(0, clamp(420px, 48vw, 800px)) calc(var(--desk-vie-h) * 1.1);
+  column-gap: var(--onb-gap);
+  justify-content: center;
+  font-size: var(--font-size-base);
+}
+.onb-scene[data-step='verification'] .onb-found {
+  justify-self: center;
+  margin-bottom: calc(var(--desk-vie-h) * 0.12 + 8px);
+}
+/* High enough that the first wire already meets Vie's head. */
+.onb-scene[data-step='verification'] .desk-vie {
+  align-self: start;
+  margin-top: calc(var(--desk-vie-h) * -0.12);
+}
+.onb-lines {
+  grid-area: lines;
+  align-self: center;
+}
+.onb-lines ul {
+  display: grid;
+  gap: clamp(16px, 4.4vh, 44px);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.onb-line h2 {
+  margin: 0;
+  font-size: var(--font-size-card-title);
+  font-weight: 700;
+}
+/* The wire ends behind Vie, not at the edge of the text. */
+.onb-line .onb-wire {
+  margin-right: calc((var(--onb-gap) + var(--desk-vie-h) * 0.5) * -1);
+}
+.onb-line p {
+  max-width: 62ch;
+  margin: 2px 0 0;
+  padding-left: 48px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.onb-line .onb-line-state {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 16px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+.onb-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+.onb-live::before {
+  width: 9px;
+  height: 9px;
+  box-sizing: border-box;
+  border: 1.5px solid currentcolor;
+  border-radius: 50%;
+  content: '';
+}
+.onb-live[data-live] {
+  color: var(--status-success);
+  font-weight: 600;
+}
+.onb-live[data-live]::before {
+  background: currentcolor;
+}
+.onb-recheck {
+  height: var(--control-height);
+  margin: clamp(16px, 4vh, 36px) 0 0 48px;
+}
+.onb-lines > .onb-scan-error:not(:empty) {
+  margin-top: 16px;
+  padding-left: 48px;
+  font-size: inherit;
+}
+
+/* ---------- 7 · Ready ---------- */
+/* The greeting of the first step again, with what came in between: the tools at one end of the
+   wire, the user at the other, Vie in the middle. */
+.onb-scene[data-step='celebration'] {
+  --desk-vie-h: clamp(236px, min(50vh, 32vw), 540px);
+  --desk-vie-w: calc(var(--desk-vie-h) * 0.88);
+  grid-template:
+    '. . .' minmax(8px, 1fr)
+    'hello vie name' auto
+    'start start start' auto
+    '. . .' minmax(16px, 1fr) / minmax(0, 1fr) calc(var(--desk-vie-h) * 1.1) minmax(0, 1fr);
+  column-gap: clamp(8px, 2vw, 40px);
+  padding: 0 24px;
+  font-size: var(--font-size-base);
+}
+.onb-together {
+  margin-bottom: max(calc(var(--desk-vie-h) * 0.52), 168px);
+  font-size: clamp(30px, min(4.4vw, 8.4vh), 76px);
+  line-height: 1.05;
+  white-space: normal;
+}
+.onb-together[data-long] {
+  font-size: clamp(22px, min(2.9vw, 5.6vh), 50px);
+}
+/* Which of the two greetings is true is known a moment later; the wrong one never shows. */
+.onb-together:not([data-known]) {
+  visibility: hidden;
+}
+.onb-together > span {
+  align-self: end;
+}
+.onb-together > :first-child {
+  max-width: 7.5em;
+  text-align: right;
+}
+.onb-together > :last-child {
+  max-width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.onb-ends {
+  display: grid;
+  grid-area: hello;
+  align-self: end;
+  gap: 12px;
+  margin: 0 0 calc(var(--desk-vie-h) * 0.1);
+  padding: 0;
+  list-style: none;
+}
+.onb-ends li,
+.onb-ends[data-side] {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.onb-ends[data-side] {
+  grid-area: name;
+}
+.onb-ends li {
+  justify-content: flex-end;
+}
+.onb-ends svg {
+  flex: none;
+}
+.onb-ends li > span:not(.onb-wire),
+.onb-ends[data-side] > span:not(.onb-wire) {
+  display: grid;
+  min-width: 0;
+  color: var(--text-secondary);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.onb-ends strong {
+  color: var(--text-primary);
+}
+.onb-ends .onb-wire {
+  flex: 0 1 clamp(40px, 9vw, 200px);
+  min-width: 32px;
+}
+.onb-ends li .onb-wire {
+  margin-right: calc(var(--desk-vie-h) * -0.26);
+}
+.onb-ends[data-side] .onb-wire {
+  margin-left: calc(var(--desk-vie-h) * -0.26);
 }
 
 /* A big window gets a bigger group, not the same one with more space in it. */

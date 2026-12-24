@@ -1,7 +1,14 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AppError, ConnectionStatus, EnvironmentView, OnboardingStep } from '../../api/types';
+import type {
+  AppError,
+  ConnectionStatus,
+  EnvironmentView,
+  OnboardingStep,
+  ProviderId,
+} from '../../api/types';
+import { CLIPS } from '../../vie/director';
 import { setLanguagePreference } from '../../i18n';
 import { expectNoAxeViolations } from '../../test/axe';
 import { DEFAULT_VIE_SETTINGS, getVieSettings, setVieSettings } from '../../vie/settings';
@@ -52,14 +59,21 @@ const NO_CODEX = { codex: 'notFound', codexExtension: 'notFound' } as const;
 let environment: Partial<EnvironmentView> | AppError;
 /** What Rust says about Claude Code and Codex, or why it could not be read. */
 let trust: [ConnectionStatus, ConnectionStatus] | AppError;
+/** The providers whose connection a real event has verified in this run. */
+let live: ProviderId[];
 const trustView = (states: ConnectionStatus[]) => ({
   records: [],
-  candidates: states.map((status, index) => ({
-    provider: index === 0 ? 'claude' : 'codex',
-    configurationId: 'c',
-    scope: 'user',
-    status,
-  })),
+  candidates: states.map((status, index) => {
+    const provider = index === 0 ? 'claude' : 'codex';
+    return {
+      provider,
+      configurationId: `${provider}-user`,
+      scope: 'user',
+      status,
+      liveVerified: live.includes(provider),
+      providerReviewMayBeRequired: provider === 'codex',
+    };
+  }),
   unreadable: [],
   loadFailed: false,
 });
@@ -81,7 +95,7 @@ async function open(step: OnboardingStep, after?: OnboardingStep) {
         ? Promise.reject(environment)
         : Promise.resolve({ ...BOTH, ...environment });
     }
-    if (command === 'panel_trust') {
+    if (command === 'panel_trust' || command === 'check_panel_trust') {
       return 'kind' in trust ? Promise.reject(trust) : Promise.resolve(trustView(trust));
     }
     return after ? Promise.resolve(view(after)) : Promise.reject({ kind: 'storage' });
@@ -107,6 +121,7 @@ beforeEach(() => {
   stage.phase = 'ready';
   environment = {};
   trust = ['notInstalled', 'notInstalled'];
+  live = [];
   window.localStorage.removeItem(PROVIDER_CHOICE_KEY);
   setVieSettings(DEFAULT_VIE_SETTINGS);
 });
@@ -193,11 +208,12 @@ describe('Preferences', () => {
     expect(director.react.mock.calls).toEqual([[['E09_ClickWave']]]);
   });
 
-  it('skips only this step, and closes when the next one has no screen yet', async () => {
+  it('skips only this step and shows the next one', async () => {
     const { onClose } = await open('providerApproval', 'verification');
     await press('Şimdilik geç');
     expectSent('skipStep', 'providerApproval');
-    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(screen.getByRole('heading', { level: 1, name: 'Bağlantılarına bakalım' })).toHaveFocus();
+    expect(onClose).not.toHaveBeenCalled();
   });
 });
 
@@ -471,7 +487,7 @@ describe('Provider approval', () => {
     trust = { kind: 'timeout' };
     await open('providerApproval');
     expect(screen.getByText('Yanıt zamanında gelmedi. Yeniden dene.')).toBeInTheDocument();
-    expect(log.mock.calls).toEqual([['Klauvie could not read the approvals: timeout']]);
+    expect(log.mock.calls).toEqual([['Klauvie could not read the connections: timeout']]);
     log.mockRestore();
     trust = ['notInstalled', 'waitingForActivity'];
     await press('Yeniden dene');
@@ -504,5 +520,145 @@ describe('accessibility', () => {
     setLanguagePreference(language);
     const { container } = await open(step);
     await expectNoAxeViolations(container);
+  });
+});
+
+describe('Verification', () => {
+  const both = () => window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
+  const rows = () => within(screen.getByRole('list')).getAllByRole('listitem');
+
+  it('keeps "connected" apart from "verified live"', async () => {
+    both();
+    trust = ['connected', 'connected'];
+    live = ['claude'];
+    const { container } = await open('verification', 'celebration');
+    const [claude, codex] = rows();
+    expect(claude).toHaveTextContent('Bağlı Bu açılışta canlı doğrulandı');
+    expect(codex).toHaveTextContent('Bağlı Bu açılışta henüz etkinlik gelmedi');
+    expect(codex).not.toHaveTextContent('canlı doğrulandı');
+    expect(screen.getByText('Bağlıyız. İlk etkinliği bekliyorum.')).toBeInTheDocument();
+    expect(director.react).toHaveBeenLastCalledWith([CLIPS.wave]);
+    await expectNoAxeViolations(container);
+    await press('Devam et');
+    expectSent('advance', 'verification');
+  });
+
+  it.each([
+    [['connected', 'problem'], 'Bir yerde kopukluk var.'],
+    [['undetermined', 'connected'], 'Emin olamadım. Bir daha bakalım mı?'],
+    [['connected', 'waitingForActivity'], 'Az kaldı, acelesi yok.'],
+    [['notInstalled', 'notInstalled'], 'Henüz duyamıyorum. Sonra da bağlanabiliriz.'],
+  ] as const)('never sounds better than the worst connection: %j', async (states, note) => {
+    both();
+    trust = [...states];
+    live = ['claude', 'codex'];
+    await open('verification', 'celebration');
+    expect(screen.getByText(note)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Devam et' })).not.toBeInTheDocument();
+    await press('Şimdilik geç');
+    expectSent('skipStep', 'verification');
+  });
+
+  it('says what comes next, and warns only for Codex about its own review', async () => {
+    both();
+    trust = ['waitingForActivity', 'waitingForActivity'];
+    await open('verification');
+    const [claude, codex] = rows();
+    expect(claude).toHaveTextContent('Claude Code ile her zamanki gibi çalış');
+    expect(claude).not.toHaveTextContent('güvenmeni');
+    expect(codex).toHaveTextContent('Codex önce hook’a güvenmeni isteyebilir.');
+  });
+
+  it('checks each chosen connection again on request, and only then', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    trust = ['undetermined', 'undetermined'];
+    await open('verification');
+    const checks = () => invoke.mock.calls.filter(([command]) => command === 'check_panel_trust');
+    expect(checks()).toEqual([]);
+    trust = ['connected', 'undetermined'];
+    live = ['claude'];
+    await press('Yeniden kontrol et');
+    expect(checks().map(([, args]) => args)).toEqual([
+      { configuration: { provider: 'claude', configurationId: 'claude-user' } },
+    ]);
+    expect(rows()[0]).toHaveTextContent('Bu açılışta canlı doğrulandı');
+    expect(screen.getByText('Seni net duyuyorum!')).toBeInTheDocument();
+  });
+
+  it('claims nothing when the connections cannot be read, and can try again', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    both();
+    trust = { kind: 'storage' };
+    await open('verification');
+    expect(screen.getByText('Bu kez bakamadım. Yeniden deneyelim mi?')).toBeInTheDocument();
+    expect(screen.queryByRole('list')).not.toBeInTheDocument();
+    expect(log.mock.calls).toEqual([['Klauvie could not read the connections: storage']]);
+    trust = ['connected', 'connected'];
+    await press('Yeniden kontrol et');
+    expect(rows()).toHaveLength(2);
+    log.mockRestore();
+  });
+});
+
+describe('Celebration', () => {
+  const title = () => screen.getByRole('heading', { level: 1 });
+  // The save error of the buttons is a second status.
+  const lead = () => screen.getAllByRole('status')[0];
+  const choose = (...providers: ProviderId[]) =>
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, JSON.stringify(providers));
+
+  it('celebrates a connection that a real event has verified', async () => {
+    choose('claude');
+    trust = ['connected', 'notInstalled'];
+    live = ['claude'];
+    const { container } = await open('celebration');
+    expect(title()).toHaveTextContent('Birlikte çalışmaya hazırız, Boss!');
+    expect(lead()).toHaveTextContent('Bağlantı canlı.');
+    expect(director.react.mock.calls).toEqual([[[CLIPS.celebrate]]]);
+    const tools = screen.getByRole('list', { name: 'Araçların' });
+    expect(within(tools).getAllByRole('listitem')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'Kurulumu atla' })).not.toBeInTheDocument();
+    await expectNoAxeViolations(container);
+  });
+
+  it.each([
+    [['connected', 'connected'], [], 'hazırız, Boss!', 'İlk gerçek etkinlikte canlı olduğunu'],
+    [['connected', 'problem'], [], 'hazırız, Boss!', 'Biri bağlandı, diğeri eksik.'],
+    [['approvalNeeded', 'notInstalled'], ['claude'], 'Neredeyse', 'Henüz çalışan bir bağlantı yok'],
+  ] as const)(
+    'never celebrates without a live one: %j',
+    async (states, verified, words, detail) => {
+      choose('claude', 'codex');
+      trust = [...states];
+      live = [...verified];
+      await open('celebration');
+      expect(title()).toHaveTextContent(words);
+      expect(lead()).toHaveTextContent(detail);
+      expect(director.react.mock.calls).toEqual([[[CLIPS.wave]]]);
+    },
+  );
+
+  it('says so when no tool was picked, or when the connections cannot be read', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    choose();
+    const { unmount } = await open('celebration');
+    expect(title()).toHaveTextContent('Neredeyse hazırız, Boss.');
+    expect(lead()).toHaveTextContent('bir araç seçmedin');
+    unmount();
+    choose('claude');
+    trust = { kind: 'storage' };
+    await open('celebration');
+    expect(title()).toHaveTextContent('Neredeyse hazırız, Boss.');
+    expect(lead()).toHaveTextContent('durumunu okuyamadım');
+    log.mockRestore();
+  });
+
+  it('ends the setup, and leaves it even when that cannot be saved', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { onClose } = await open('celebration');
+    await press('Klauvie’yi aç');
+    expect(invoke).toHaveBeenCalledWith('change_onboarding', { change: { kind: 'complete' } });
+    expect(onClose).toHaveBeenCalledExactlyOnceWith(true);
+    log.mockRestore();
   });
 });

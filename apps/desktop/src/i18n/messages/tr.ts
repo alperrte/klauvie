@@ -124,6 +124,56 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.approval.klauvie.title': 'Klauvie onayı',
   'onboarding.approval.klauvie.body':
     'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini Entegrasyonlar’da sen seçersin.',
+  'onboarding.verification.title': 'Bağlantılarına bakalım',
+  'onboarding.verification.body':
+    'Bağlı bir araç Klauvie’ye ulaşabilir ve onayın geçerlidir. Canlı doğrulama, Klauvie açıldığından beri gerçek bir etkinliğin geldiğini gösterir.',
+  'onboarding.verification.live': 'Bu açılışta canlı doğrulandı',
+  'onboarding.verification.notLive': 'Bu açılışta henüz etkinlik gelmedi',
+  'onboarding.verification.review': '{provider} önce hook’a güvenmeni isteyebilir.',
+  'onboarding.verification.next.notInstalled':
+    'Klauvie’nin hook’u {provider} ayarlarında yok. Entegrasyonlar’dan ekleyebilirsin.',
+  'onboarding.verification.next.undetermined':
+    'Bağlantının çalışıp çalışmadığı henüz bilinmiyor. Yeniden kontrol et.',
+  'onboarding.verification.next.checking': 'Bağlantıya bakılıyor, birkaç saniye sürer.',
+  'onboarding.verification.next.waitingForActivity':
+    'Hook yerinde. {provider} ile her zamanki gibi çalış; bağlantı ilk gerçek etkinlikte doğrulanır.',
+  'onboarding.verification.next.approvalNeeded':
+    '{provider} Klauvie’ye ulaşıyor. Hangi olayların izleneceğini Entegrasyonlar’da seç.',
+  'onboarding.verification.next.connected':
+    '{provider} oturumlarında onayladığın olaylar izleniyor.',
+  'onboarding.verification.next.problem':
+    'Klauvie şu an {provider} oturumlarından haber alamıyor. Entegrasyonlar’dan onarabilirsin.',
+  'onboarding.verification.note.live': 'Seni net duyuyorum!',
+  'onboarding.verification.note.connected': 'Bağlıyız. İlk etkinliği bekliyorum.',
+  'onboarding.verification.note.almost': 'Az kaldı, acelesi yok.',
+  'onboarding.verification.note.missing': 'Henüz duyamıyorum. Sonra da bağlanabiliriz.',
+  'onboarding.verification.note.problem': 'Bir yerde kopukluk var.',
+  'onboarding.verification.note.unsure': 'Emin olamadım. Bir daha bakalım mı?',
+  'onboarding.verification.note.failed': 'Bu kez bakamadım. Yeniden deneyelim mi?',
+  'onboarding.celebration.ready.start': 'Birlikte çalışmaya',
+  'onboarding.celebration.ready.end': 'hazırız, {nickname}!',
+  'onboarding.celebration.almost.start': 'Neredeyse',
+  'onboarding.celebration.almost.end': 'hazırız, {nickname}.',
+  'onboarding.celebration.tools': 'Araçların',
+  'onboarding.celebration.noTools': 'Araç seçilmedi',
+  'onboarding.celebration.activity': 'Vie: {activity}',
+  'onboarding.celebration.voiceOn': 'Seslendirmeler açık',
+  'onboarding.celebration.voiceOff': 'Seslendirmeler kapalı',
+  'onboarding.celebration.lead.live': 'Bağlantı canlı. Bir şey olduğunda sana haber veririm.',
+  'onboarding.celebration.lead.liveSome':
+    'Biri canlı, diğeri eksik. Eksik olanı Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.celebration.lead.connected':
+    'Bağlantı kuruldu. İlk gerçek etkinlikte canlı olduğunu da göreceğiz.',
+  'onboarding.celebration.lead.connectedSome':
+    'Biri bağlandı, diğeri eksik. Eksik olanı Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.celebration.lead.none':
+    'Henüz çalışan bir bağlantı yok, bu yüzden şimdilik haber veremem. Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.celebration.lead.noTools':
+    'İzleyeceğim bir araç seçmedin, bu yüzden şimdilik haber veremem. Entegrasyonlar’dan bağlayabilirsin.',
+  'onboarding.celebration.lead.unreadable':
+    'Bağlantıların durumunu okuyamadım. Entegrasyonlar’dan yeniden bakabilirsin.',
+  'onboarding.celebration.open': 'Klauvie’yi aç',
+  'onboarding.celebration.later': 'Vie ile ilgili her şeyi sonra Ayarlar’dan değiştirebilirsin.',
 
   // ---- language selector (header)
   'language.label': 'Dil',
