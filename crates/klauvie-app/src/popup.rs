@@ -9,6 +9,8 @@
 //! A hold (pointer over the popup) is a lease, not a switch: it pauses the countdown only for
 //! `HOLD_LEASE`, and every sign of life from the pointer renews it. A lost "pointer left" message
 //! can therefore never keep a popup on screen.
+//! While the user is being taken to the popup's session it stays (`GO_LEASE`), whatever the
+//! pointer does. When that did not work it stays a little longer (`stay`), so the reason can be read.
 //! While the main window is open the director is suppressed: nothing shows, the waiting queue is
 //! dropped and what arrives meanwhile is remembered as seen, so nothing replays afterwards.
 
@@ -17,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use klauvie_domain::SessionKey;
+use klauvie_domain::{SessionKey, WorkspaceId};
 
 use crate::dto::{
     LimitNoticeView, PopupId, PopupKind, PopupView, PriorityView, ProviderView, Receipt,
@@ -41,11 +43,21 @@ pub const RESUME_MIN: Duration = Duration::from_secs(3);
 /// A hold pauses the countdown for this long unless the pointer shows life again. It is what
 /// closes a popup whose "pointer left" message never arrived.
 pub const HOLD_LEASE: Duration = Duration::from_secs(12);
+/// Longest a popup waits for its session to be shown: a safety net for an answer that never
+/// comes. The steps of `SessionOpener::show` add up to 26 s at most (8 s Codex, 8 s asking the
+/// windows, 10 s opening); an answer ends the wait at once.
+pub const GO_LEASE: Duration = Duration::from_secs(30);
+/// Least time a popup stays after its session could not be shown: the reason must be readable.
+pub const REASON_VISIBLE: Duration = Duration::from_secs(8);
 
 /// Where a popup comes from, which decides when it is no longer worth showing.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PopupSource {
-    Session(SessionKey),
+    /// The session itself, and the project folder it was last seen in.
+    Session {
+        key: SessionKey,
+        workspace: Option<WorkspaceId>,
+    },
     Limit(LimitNoticeView),
 }
 
@@ -93,6 +105,8 @@ struct Shown {
     hold_until: Option<Instant>,
     /// Time that was left when the hold began.
     left: Duration,
+    /// The user is being taken to its session: neither the pointer nor a change elsewhere ends it.
+    going: bool,
 }
 
 impl Shown {
@@ -103,6 +117,14 @@ impl Shown {
             self.deadline = Some(from + self.left.max(RESUME_MIN));
         }
         self.hold_until = None;
+        self.going = false;
+    }
+
+    fn pause(&mut self, now: Instant, lease: Duration) {
+        if let Some(deadline) = self.deadline.take() {
+            self.left = deadline.saturating_duration_since(now);
+        }
+        self.hold_until = Some(now + lease);
     }
 }
 
@@ -194,6 +216,7 @@ impl PopupDirector {
                 deadline: Some(now + visible),
                 hold_until: None,
                 left: visible,
+                going: false,
             });
             self.hurry_p2(now);
         }
@@ -221,18 +244,43 @@ impl PopupDirector {
         let Some(shown) = self.current.as_mut().filter(|shown| shown.notice.id == id) else {
             return false;
         };
-        match (held, shown.deadline) {
-            (true, Some(deadline)) => {
-                shown.left = deadline.saturating_duration_since(now);
-                shown.deadline = None;
-                shown.hold_until = Some(now + HOLD_LEASE);
-            }
-            (true, None) => shown.hold_until = Some(now + HOLD_LEASE),
-            (false, None) => shown.release(now),
-            _ => {}
+        if shown.going {
+            return true;
+        }
+        if held {
+            shown.pause(now, HOLD_LEASE);
+        } else if shown.deadline.is_none() {
+            shown.release(now);
         }
         self.hurry_p2(now);
         true
+    }
+
+    /// The user wants the session of the visible popup. The popup stays until `close` or `stay`,
+    /// at most for `GO_LEASE`. None when it is not showing, has no session or is already going.
+    pub fn go(&mut self, id: PopupId, now: Instant) -> Option<PopupNotice> {
+        let shown = self
+            .current
+            .as_mut()
+            .filter(|shown| shown.notice.id == id && !shown.going)?;
+        if !matches!(shown.notice.source, PopupSource::Session { .. }) {
+            return None;
+        }
+        shown.pause(now, GO_LEASE);
+        shown.going = true;
+        Some(shown.notice.clone())
+    }
+
+    /// The session was not shown: the popup keeps its place long enough to read why.
+    pub fn stay(&mut self, id: PopupId, now: Instant) {
+        if let Some(shown) = self
+            .current
+            .as_mut()
+            .filter(|shown| shown.notice.id == id && shown.going)
+        {
+            shown.left = shown.left.max(REASON_VISIBLE);
+            shown.release(now);
+        }
     }
 
     /// The main window opened (`true`) or went away (`false`). Opening closes the visible popup
@@ -272,7 +320,7 @@ impl PopupDirector {
         if self
             .current
             .as_ref()
-            .is_some_and(|shown| !keep(&shown.notice))
+            .is_some_and(|shown| !shown.going && !keep(&shown.notice))
         {
             self.current = None;
             self.ready_at = Some(now + GAP);
@@ -295,7 +343,7 @@ impl PopupDirector {
             provider: notice.provider,
             project: notice.project.clone(),
             limit: match &notice.source {
-                PopupSource::Session(_) => None,
+                PopupSource::Session { .. } => None,
                 PopupSource::Limit(limit) => Some(limit.clone()),
             },
             more,
@@ -370,10 +418,13 @@ mod tests {
             },
             provider: ProviderView::Claude,
             project: Some("klauvie".into()),
-            source: PopupSource::Session(SessionKey {
-                provider: Provider::Claude,
-                session_id: SessionId::new("s1").expect("id"),
-            }),
+            source: PopupSource::Session {
+                key: SessionKey {
+                    provider: Provider::Claude,
+                    session_id: SessionId::new("s1").expect("id"),
+                },
+                workspace: None,
+            },
         }
     }
 
@@ -638,6 +689,48 @@ mod tests {
         );
         assert!(!director.tick(start + secs(1) + HOLD_LEASE));
         assert_eq!(shown(&director), Some(1));
+    }
+
+    #[test]
+    fn a_popup_waits_while_its_session_is_being_shown() {
+        let mut director = PopupDirector::new();
+        let start = Instant::now();
+        director.push(notice(1, PriorityView::P2), start);
+        director.tick(start);
+        assert!(director.go(id(1), start + secs(7)).is_some());
+        assert_eq!(director.go(id(1), start + secs(7)), None, "one at a time");
+        // VS Code takes the focus, so the page reports that the pointer left; a question arrives
+        // and the notification is answered elsewhere. None of it hides how this ends.
+        director.hold(id(1), false, start + secs(8));
+        director.push(p1(2), start + secs(8));
+        director.retain_all(|notice| notice.id != id(1), start + secs(20));
+        assert_eq!(shown(&director), Some(1));
+        // An answer that never comes cannot keep it either.
+        let lease_end = start + secs(7) + GO_LEASE;
+        assert_eq!(director.next_wake(start + secs(20)), Some(lease_end));
+        director.tick(lease_end);
+        assert!(director.tick(lease_end + RESUME_MIN));
+        assert_eq!(shown(&director), None);
+    }
+
+    #[test]
+    fn a_popup_stays_readable_after_its_session_was_not_shown() {
+        let mut director = PopupDirector::new();
+        let start = Instant::now();
+        director.push(p1(1), start);
+        director.tick(start);
+        director.go(id(1), start + secs(9)).expect("showing");
+        let failed = start + secs(12);
+        director.stay(id(1), failed);
+        assert_eq!(director.next_wake(failed), Some(failed + REASON_VISIBLE));
+        // The pointer works again, and so does another try.
+        assert!(director.go(id(1), failed + secs(1)).is_some());
+        director.stay(id(9), failed + secs(1));
+        assert_eq!(
+            director.next_wake(failed),
+            Some(failed + secs(1) + GO_LEASE),
+            "another popup's end changes nothing"
+        );
     }
 
     #[test]

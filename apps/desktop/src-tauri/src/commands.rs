@@ -2,7 +2,7 @@
 //! to the front end is a typed `AppError` without paths or payloads.
 
 use klauvie_app::{
-    AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener,
+    AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener, SessionTarget,
     dto::{
         AppInfoView, CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView,
         EditorView, EnvironmentView, ForgetTarget, HealthView, MutationOutcome, NotificationChange,
@@ -231,9 +231,21 @@ pub async fn open_session(
     session: SessionRef,
 ) -> Result<(), AppError> {
     let target = service.session_target(session).await?;
-    tauri::async_runtime::spawn_blocking(move || app.state::<SessionOpener>().show(&target))
-        .await
-        .map_err(|_| AppError::Internal)?
+    // The main window has the focus, so VS Code may take it from there.
+    show_session(app, target, |_| {}).await
+}
+
+async fn show_session(
+    app: AppHandle,
+    target: SessionTarget,
+    before_front: impl FnOnce(&AppHandle) + Send + 'static,
+) -> Result<(), AppError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<SessionOpener>()
+            .show(&target, || before_front(&app))
+    })
+    .await
+    .map_err(|_| AppError::Internal)?
 }
 
 #[tauri::command]
@@ -319,6 +331,23 @@ pub async fn popup_open(
     window::show_main_or_log(&app);
     app.emit_to(window::MAIN_WINDOW, POPUP_OPEN_EVENT, id)
         .map_err(|_| AppError::Internal)
+}
+
+/// The user goes from the visible popup straight to its session; the main window stays as it is.
+/// The UI names the popup, the service knows the session. The popup closes and its notification
+/// is marked read only when VS Code really showed the session. Otherwise both stay.
+#[tauri::command]
+pub async fn popup_go(
+    app: AppHandle<Wry>,
+    service: Service<'_>,
+    id: PopupId,
+) -> Result<(), AppError> {
+    let target = service.popup_go(id).await?;
+    let shown = show_session(app, target, popup::take_focus).await;
+    // A lost message only ends the wait by itself and leaves the notification unread; it does
+    // not change whether the session was shown.
+    let _ = service.popup_went(id, shown.is_ok()).await;
+    shown
 }
 
 /// The user closes the visible popup. The notification stays unread and in the centre.

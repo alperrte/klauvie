@@ -62,7 +62,7 @@ impl From<ShowError> for SessionProblem {
     }
 }
 
-/// A session the user has in view, with what is needed to find it. Only the service makes one.
+/// A session the user was shown, with what is needed to find it. Only the service makes one.
 #[derive(Clone, PartialEq, Eq)]
 pub struct SessionTarget {
     pub(crate) key: SessionKey,
@@ -103,10 +103,15 @@ impl Drop for Turn<'_> {
 }
 
 impl SessionOpener {
-    /// Blocks for up to about half a minute, normally one or two seconds.
-    pub fn show(&self, target: &SessionTarget) -> Result<(), AppError> {
+    /// Blocks for up to about half a minute, normally one or two seconds. `before_front` runs once
+    /// the right window is proven and is about to come forward, never on an earlier failure.
+    pub fn show(
+        &self,
+        target: &SessionTarget,
+        before_front: impl FnOnce(),
+    ) -> Result<(), AppError> {
         let _turn = self.turn()?;
-        show(target).map_err(|reason| AppError::Session { reason })
+        show(target, before_front).map_err(|reason| AppError::Session { reason })
     }
 
     fn turn(&self) -> Result<Turn<'_>, AppError> {
@@ -117,7 +122,7 @@ impl SessionOpener {
     }
 }
 
-fn show(target: &SessionTarget) -> Result<(), SessionProblem> {
+fn show(target: &SessionTarget, before_front: impl FnOnce()) -> Result<(), SessionProblem> {
     if !cfg!(windows) {
         return Err(SessionProblem::Unsupported);
     }
@@ -128,6 +133,7 @@ fn show(target: &SessionTarget) -> Result<(), SessionProblem> {
         codex_has(target)?;
     }
     let window = candidates.ask()?;
+    before_front();
     bring_to_front(window.window())?;
     Ok(window.open()?)
 }

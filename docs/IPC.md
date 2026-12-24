@@ -63,12 +63,13 @@ Popup ayrı bir pencere (`popup` etiketi) ve ayrı bir yetki dosyasıdır (`capa
 | Komut | Girdi | Çıktı | Not |
 | --- | --- | --- | --- |
 | `popup_current` | yok | `PopupView` ya da `null` | Pencere açılırken ilk durumu okur. |
-| `popup_open` | `id` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur. |
+| `popup_open` | `id` | `null` | Popup'ı kapatır, **yalnız o makbuzu okundu işaretler** (en iyi çaba), ana pencereyi öne getirir ve ana pencereye `popup://open` gönderir. Tek okundu yapan popup eylemi budur (`popup_go` yalnızca başarılı olursa yapar). |
+| `popup_go` | `id` | `null` ya da `open_session` ile aynı nedenli hata | O an gösterilen bildirimin **kendi oturumunu** VS Code'da gösterir; ana pencere açılmaz. Arayüz oturum kimliği göndermez, oturumu servis bilir. VS Code oturumu gerçekten gösterdiyse popup kapanır ve yalnız o makbuz okundu olur. Aksi halde popup nedeniyle kalır (en az 8 sn), bildirim okunmamış kalır. Limit bildirimleri ve görünmeyen makbuz `NotFound` alır. |
 | `popup_close` | `id` | `null` | Popup'ı kapatır. Bildirim okunmamış kalır. |
 | `popup_hold` | `id`, `held` | `null` | İşaretçi popup üzerindeyken süre durur (12 sn'lik kira; hareket ettikçe yenilenir), ayrılınca yeniden başlar. Kira dolarsa geri sayım kendiliğinden sürer. |
 
 - **Bastırma.** `RuntimeService::popup_suppress(bool)` bir IPC komutu değildir (yeni yetki yok); yalnızca kabuk tarafından çağrılır. Ana pencere ekrandayken popup yaşam döngüsünü durdurur ve kuyruğu boşaltır, geri oynatma yoktur.
-- **Yetki.** Popup penceresi yalnızca `core:event:allow-listen`, `core:event:allow-unlisten` ve bu dört komutu alır. Dosya, kabuk, pencere, yol ve diğer çekirdek yetkileri yoktur; `tests/capability.rs` bir anlık görüntüyle bunu sabitler. Komutlar yalnızca makbuz taşır. `popup_open` makbuz o an gösterilen popup'la eşleşmezse `NotFound` ile reddedilir (ana pencere hiç yönlendirilmez); gecikmiş ya da tekrarlanan `popup_close` ve `popup_hold` zararsızdır ve hiçbir şeyi değiştirmez.
+- **Yetki.** Popup penceresi yalnızca `core:event:allow-listen`, `core:event:allow-unlisten` ve bu beş komutu alır. Dosya, kabuk, pencere, yol ve diğer çekirdek yetkileri yoktur; `tests/capability.rs` bir anlık görüntüyle bunu sabitler. Komutlar yalnızca makbuz taşır. `popup_open` makbuz o an gösterilen popup'la eşleşmezse `NotFound` ile reddedilir (ana pencere hiç yönlendirilmez); gecikmiş ya da tekrarlanan `popup_close` ve `popup_hold` zararsızdır ve hiçbir şeyi değiştirmez.
 - **Olaylar.** `popup://update` yalnızca popup penceresine tam `PopupView` taşır. `popup://open` yalnızca ana pencereye makbuz dizgesi taşır. İkisi de arayüzde doğrulanır; sözleşmeye uymayan yük yok sayılır.
 - **Gizlilik.** `PopupView` yalnızca `receipt`, `priority`, `kind`, `provider`, `project` (ad, yol değil) ve `more` taşır. Soru, seçenek, komut ya da başka sağlayıcı metni popup'a hiç gönderilmez. Örnek: `crates/klauvie-app/tests/contract/popup.sample.json`; Rust ve TypeScript testleri aynı JSON'u okur.
 
@@ -103,7 +104,7 @@ Bu komutlar yalnızca ana pencerenin yetki dosyasında açıktır: `allow-rename
 
 ## KL-014G.3 · Oturuma git ve VS Code köprüsü
 
-`open_session` komutu (`SessionRef` alır, yalnızca ana pencerede açıktır) aynı anda tek bir istek yürütür. Yanıt başarı ya da nedeni belli bir hatadır.
+`open_session` komutu (`SessionRef` alır, yalnızca ana pencerede açıktır) ve popup'ın `popup_go` komutu aynı `SessionOpener`'ı kullanır; aynı anda tek bir istek yürür. `open_session` yalnızca arayüze gösterilmiş bir oturumu kabul eder: panoda, oturum çekmecesinde ya da Bildirim Merkezi'nin son okumasındaki bir bildirimde. Kimlik, bildirimle birlikte saklanan sağlayıcı ve oturum kimliğidir; proje adıyla eşleştirme yapılmaz. Merkezden bilinen oturum yalnızca buraya açılır; adlandırma ve gizleme onu kabul etmez. Yanıt başarı ya da nedeni belli bir hatadır.
 
 Klauvie ile VS Code pencereleri port açmadan, `%LOCALAPPDATA%\Klauvie\bridge` altındaki küçük dosyalarla konuşur. Klasör, Klauvie'nin yalnızca bu Windows kullanıcısına açık dizininin içindedir.
 

@@ -366,6 +366,8 @@ enum Request {
     ApplySetup(u32, Reply<TrustView>),
     PopupCurrent(Reply<Option<PopupView>>),
     PopupOpen(PopupId, Reply<()>),
+    PopupGo(PopupId, Reply<SessionTarget>),
+    PopupWent(PopupId, bool, Reply<()>),
     PopupClose(PopupId, Reply<()>),
     PopupHold(PopupId, bool, Reply<()>),
     PopupSuppress(bool, Reply<()>),
@@ -404,12 +406,13 @@ impl Envelope {
             | Request::AcknowledgePendingSummary(reply)
             | Request::Retry(reply)
             | Request::PopupOpen(_, reply)
+            | Request::PopupWent(_, _, reply)
             | Request::PopupClose(_, reply)
             | Request::PopupHold(_, _, reply)
             | Request::PopupSuppress(_, reply) => answer(reply, error),
             Request::PopupCurrent(reply) => answer(reply, error),
             Request::WorkspaceFolder(_, reply) => answer(reply, error),
-            Request::SessionTarget(_, reply) => answer(reply, error),
+            Request::SessionTarget(_, reply) | Request::PopupGo(_, reply) => answer(reply, error),
             Request::Trust(reply)
             | Request::SetClaudeLimits(_, reply)
             | Request::CheckTrust(_, reply)
@@ -526,6 +529,27 @@ impl RuntimeService {
     ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
         self.send(self.config.read_timeout, move |reply| {
             Request::PopupOpen(id, reply)
+        })
+    }
+
+    /// The user wants the session of the visible popup. The popup waits until `popup_went`.
+    pub fn popup_go(
+        &self,
+        id: PopupId,
+    ) -> impl Future<Output = Result<SessionTarget, AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PopupGo(id, reply)
+        })
+    }
+
+    /// Whether the session of `popup_go` was shown. Only then is the notification marked read.
+    pub fn popup_went(
+        &self,
+        id: PopupId,
+        shown: bool,
+    ) -> impl Future<Output = Result<(), AppError>> + Send + 'static {
+        self.send(self.config.read_timeout, move |reply| {
+            Request::PopupWent(id, shown, reply)
         })
     }
 
@@ -938,6 +962,9 @@ struct Actor {
     drawer_receipts: HashSet<i64>,
     /// Receipts in the most recent notification centre read.
     center_receipts: HashSet<i64>,
+    /// Sessions of those notifications, as stored, with their project folder. They can be older
+    /// than every session the dashboard lists, so they are known for "Go to session" only.
+    center_sessions: HashMap<SessionKey, Option<String>>,
     /// The newest receipt any centre read considered. A change on a filter cannot go past it.
     center_through: i64,
     provider: Option<Provider>,
@@ -990,6 +1017,7 @@ impl Actor {
             view_receipts: HashSet::new(),
             drawer_receipts: HashSet::new(),
             center_receipts: HashSet::new(),
+            center_sessions: HashMap::new(),
             center_through: 0,
             provider: None,
             windows: initial_windows(),
@@ -1221,6 +1249,12 @@ impl Actor {
             }
             Request::PopupOpen(id, reply) => {
                 let _ = reply.send(self.popup_open(id, deadline).await);
+            }
+            Request::PopupGo(id, reply) => {
+                let _ = reply.send(self.popup_go(id));
+            }
+            Request::PopupWent(id, shown, reply) => {
+                let _ = reply.send(self.popup_went(id, shown, deadline).await);
             }
             Request::PopupClose(id, reply) => {
                 self.popup_close(id);
@@ -1588,7 +1622,19 @@ impl Actor {
         })
         .await?;
         let revision = self.revision(snapshot.revision);
+        let sessions = snapshot
+            .entries
+            .iter()
+            .map(|entry| {
+                let workspace = entry.workspace.as_ref();
+                (
+                    entry.notification.session.clone(),
+                    workspace.map(|workspace| workspace.as_str().to_owned()),
+                )
+            })
+            .collect();
         let view = center::view(revision, snapshot, &projects, query.limit < CENTER_MAX)?;
+        self.center_sessions = sessions;
         self.center_receipts = view
             .items
             .iter()
@@ -1702,17 +1748,28 @@ impl Actor {
         local_directory(&workspace).map_err(|reason| AppError::Folder { reason })
     }
 
+    /// Only a session the UI was shown: on the dashboard, in the detail panel, or as the session
+    /// of a notification in the centre.
     fn session_target(&self, session: &SessionRef) -> Result<SessionTarget, AppError> {
         let key = mapping::session_key(session)?;
-        let workspace = self.workspaces.get(&key).ok_or(AppError::NotFound)?.clone();
-        Ok(SessionTarget {
+        let workspace = self
+            .workspaces
+            .get(&key)
+            .or_else(|| self.center_sessions.get(&key))
+            .ok_or(AppError::NotFound)?
+            .clone();
+        Ok(self.target(key, workspace))
+    }
+
+    fn target(&self, key: SessionKey, workspace: Option<String>) -> SessionTarget {
+        SessionTarget {
             codex_home: match key.provider {
                 Provider::Codex => self.codex_home(),
                 Provider::Claude => None,
             },
             key,
             workspace,
-        })
+        }
     }
 
     /// Configurations of the user and of the workspaces in view, in a stable order.

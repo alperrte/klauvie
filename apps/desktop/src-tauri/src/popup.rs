@@ -12,6 +12,9 @@
 //! out and holding never mark or dismiss anything. No popup is created while the main window
 //! is on screen.
 //!
+//! "Go to session" is the one moment the popup takes the focus: Windows lets another window come
+//! forward only from the focused application, and the popup hands it on to VS Code at once.
+//!
 //! KL-014G: the window is transparent and larger than the panel, so Vie can stand to the panel's
 //! left and above it (`VIE_LEFT`, `VIE_TOP`; `src/vie/popupPlan.ts` uses the same numbers). When a
 //! popup ends, the page gets `popup://closing` and the window stops taking clicks; it is
@@ -171,6 +174,17 @@ fn reshape(window: &tauri::WebviewWindow<Wry>) {
     };
     if let Err(error) = region::apply(window, shape) {
         eprintln!("Klauvie could not shape its popup: {error}");
+    }
+}
+
+/// Called right before VS Code is brought forward for a session the user asked for. Without the
+/// focus Windows would only let VS Code blink in the taskbar.
+pub fn take_focus(app: &AppHandle<Wry>) {
+    if let Some(window) = app.get_webview_window(POPUP_WINDOW)
+        && window.set_focus().is_ok()
+    {
+        // `set_focus` only sends a message. An answer from the same thread means it was handled.
+        let _ = window.is_focused();
     }
 }
 

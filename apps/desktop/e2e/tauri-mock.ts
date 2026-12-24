@@ -389,6 +389,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
       set_tray_language: () => null,
       popup_current: () => state.popup ?? null,
       popup_open: () => null,
+      popup_go: () => null,
       popup_close: () => null,
       popup_hold: () => null,
       popup_settled: () => null,

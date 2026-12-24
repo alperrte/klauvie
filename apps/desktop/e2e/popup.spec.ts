@@ -199,6 +199,63 @@ test.describe('Desktop popup window', () => {
     expect(all).not.toContain('change_notifications');
   });
 
+  test('goes to the session with the id only, without opening the notification', async ({
+    page,
+  }) => {
+    await openPopup(page, question);
+    await page.getByRole('button', { name: 'Oturuma git' }).click();
+    await expect.poll(() => commandsOf(page)).toContain('popup_go');
+    const calls = await callsOf(page);
+    expect(calls.filter((c) => c.cmd === 'popup_go')).toEqual([
+      { cmd: 'popup_go', args: { id: '11' } },
+    ]);
+    // The backend looks the session up, opens it and marks the note; the page asks for no more.
+    for (const other of ['popup_open', 'open_session', 'mark_read', 'change_notifications']) {
+      expect(calls.map((c) => c.cmd)).not.toContain(other);
+    }
+  });
+
+  test('every reason a session was not shown is readable in full, in Turkish and English', async ({
+    page,
+  }) => {
+    const reasons = [
+      ...[
+        'noBridge',
+        'noWindow',
+        'elsewhere',
+        'ambiguous',
+        'noAnswer',
+        'notFound',
+        'notFocused',
+        'notOpened',
+        'unsupported',
+      ].map((reason) => ({ kind: 'session', reason })),
+      { kind: 'timeout' },
+    ];
+    for (const language of ['tr', 'en']) {
+      for (const error of reasons) {
+        await page.setViewportSize(WINDOW);
+        await page.addInitScript((l) => {
+          window.localStorage.setItem('klauvie.language', l);
+          window.localStorage.setItem('klauvie.vie.settings', '{"threeD":false}');
+        }, language);
+        await installBackend(page, {
+          ...setup({ ...question, more: 12 }),
+          failures: { popup_go: error },
+        });
+        await page.goto('/popup.html');
+        await page.getByRole('button', { name: /^(Oturuma git|Go to session)$/ }).click();
+        await expect(page.locator('.pop-failed')).toBeVisible();
+        await noHorizontalOverflow(page);
+        await expectFits(page);
+        await expect(
+          page.getByRole('button', { name: /^(Oturuma git|Go to session)$/ }),
+        ).toBeEnabled();
+      }
+      await expectNoAxeViolations(page);
+    }
+  });
+
   test('reduced motion: a plain fade, no slide', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await openPopup(page, question);
@@ -296,6 +353,26 @@ test.describe('Opening a popup in the main window', () => {
     await expect(drawer(page)).toBeVisible();
     await expect(rowOf(page, '11')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+  });
+
+  test('the opened notification leads to its own session, not to another of the project', async ({
+    page,
+  }) => {
+    const history = centerHistory().map((item) =>
+      item.notification.receipt === '13'
+        ? { ...item, notification: { ...item.notification, sessionId: 's-other' } }
+        : item,
+    );
+    await open(page, { ...setup(null), history });
+    await emitEvent(page, 'popup://open', '13');
+    await rowOf(page, '13')
+      .getByRole('button', { name: /^Oturuma git: / })
+      .click();
+    await expect
+      .poll(async () => (await callsOf(page)).filter((c) => c.cmd === 'open_session'))
+      .toEqual([
+        { cmd: 'open_session', args: { session: { provider: 'claude', sessionId: 's-other' } } },
+      ]);
   });
 
   test('says so when the notification is no longer there', async ({ page }) => {

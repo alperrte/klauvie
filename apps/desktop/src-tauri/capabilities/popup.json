@@ -1,13 +1,14 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "popup",
-  "description": "Popup window only: listen for its own updates and five popup commands. No dashboard, notification, trust or folder commands.",
+  "description": "Popup window only: listen for its own updates and six popup commands. It can go to the session of the popup it shows, never to one it names. No dashboard, notification, trust or folder commands.",
   "windows": ["popup"],
   "permissions": [
     "core:event:allow-listen",
     "core:event:allow-unlisten",
     "allow-popup-current",
     "allow-popup-open",
+    "allow-popup-go",
     "allow-popup-close",
     "allow-popup-hold",
     "allow-popup-settled"
