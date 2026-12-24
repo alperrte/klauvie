@@ -1,19 +1,24 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 
 import { api, errorMessage } from '../../../api/client';
-import type { ConnectionStatus } from '../../../api/types';
+import type { ConnectionStatus, TrustCandidateView } from '../../../api/types';
 import { useI18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
 import type { ProviderGroup } from '../../integrations/connection';
 import { Button, PaperSays, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
+import { ApprovalDialog } from '../ApprovalDialog';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
+import { TestMessage } from '../TestMessage';
+import { approvable, useApproval } from '../useApproval';
 import {
+  awaitsActivity,
   isConnected,
   isLive,
   useChosenConnections,
+  useFollowed,
   type ChosenConnections,
 } from '../useChosenConnections';
 import { WIRE } from '../wire';
@@ -28,17 +33,14 @@ export function Verification({ flow, vie }: StepProps) {
   const connections = useChosenConnections();
   const { chosen, groups, trust, unreadable } = connections;
   const { apply, reload, error } = trust;
+  const again = useRef<HTMLButtonElement>(null);
+  const approval = useApproval(trust, again);
   const [asking, setAsking] = useState(false);
   const none = chosen.length === 0;
   const busy = asking || (groups?.some(({ state }) => state === 'checking') ?? false);
   const complete = groups !== null && groups.length > 0 && groups.every(isConnected);
 
-  // The user gives approvals and works in other windows: coming back is the moment to look again.
-  useEffect(() => {
-    const onFocus = () => void reload();
-    window.addEventListener('focus', onFocus);
-    return () => window.removeEventListener('focus', onFocus);
-  }, [reload]);
+  useFollowed(connections);
 
   useEffect(() => {
     if (phase !== 'ready' || none) return;
@@ -77,7 +79,7 @@ export function Verification({ flow, vie }: StepProps) {
             {groups ? (
               <ul>
                 {groups.map((group) => (
-                  <Line key={group.provider} group={group} />
+                  <Line key={group.provider} group={group} onApprove={approval.ask} />
                 ))}
               </ul>
             ) : null}
@@ -89,6 +91,7 @@ export function Verification({ flow, vie }: StepProps) {
                   : null}
             </p>
             <Button
+              ref={again}
               className="onb-recheck"
               icon={RefreshCw}
               disabled={busy}
@@ -96,12 +99,14 @@ export function Verification({ flow, vie }: StepProps) {
             >
               {t('integrations.recheck')}
             </Button>
+            {groups?.some(awaitsHook) ? <TestMessage /> : null}
           </>
         )}
       </div>
       <div className="onb-floor onb-footer">
         <StepActions flow={flow} nextLabel={t('onboarding.next')} unfinished={!complete} />
       </div>
+      <ApprovalDialog approval={approval} />
     </>
   );
 }
@@ -124,12 +129,24 @@ function noteFor({ chosen, groups, unreadable }: ChosenConnections, busy: boolea
   return 'onboarding.verification.note.missing';
 }
 
+/** The hook is known to be in place, so a message of the user's own would arrive. */
+const awaitsHook = (group: ProviderGroup) =>
+  group.state !== 'undetermined' && awaitsActivity(group);
+
 /** One tool's line to Vie: how it is, whether it was heard, and what comes next. */
-function Line({ group }: { group: ProviderGroup }) {
+function Line({
+  group,
+  onApprove,
+}: {
+  group: ProviderGroup;
+  onApprove: (candidate: TrustCandidateView) => void;
+}) {
   const { t } = useI18n();
   const { provider, state, main } = group;
   const name = { provider: PROVIDER_NAME[provider] };
   const live = isLive(group);
+  const candidate = approvable(group);
+  const next = state === 'approvalNeeded' && !candidate ? 'approvalLater' : state;
   return (
     <li className="onb-line" data-wire={WIRE[state]}>
       <div className="onb-part-line">
@@ -146,11 +163,16 @@ function Line({ group }: { group: ProviderGroup }) {
         ) : null}
       </p>
       <p>
-        {t(`onboarding.verification.next.${state}`, name)}{' '}
+        {t(`onboarding.verification.next.${next}`, name)}{' '}
         {state === 'waitingForActivity' && main?.candidate?.providerReviewMayBeRequired
           ? t('onboarding.verification.review', name)
           : null}
       </p>
+      {candidate ? (
+        <Button className="onb-line-act" variant="primary" onClick={() => onApprove(candidate)}>
+          {t('onboarding.approve.action', name)}
+        </Button>
+      ) : null}
     </li>
   );
 }

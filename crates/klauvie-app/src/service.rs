@@ -1198,7 +1198,7 @@ impl Actor {
             }
             Request::Trust(reply) => {
                 let discovered = self.discovered();
-                self.verify_approved(&discovered.configurations);
+                self.verify_due(&discovered.configurations);
                 let _ = reply.send(self.trust_view(&discovered));
             }
             Request::CheckTrust(configuration, reply) => {
@@ -1249,7 +1249,7 @@ impl Actor {
                 // Approvals survive a restart; their connection checks do not. Check the
                 // approved configurations again now, silently and read-only.
                 let discovered = self.discovered();
-                self.verify_approved(&discovered.configurations);
+                self.verify_due(&discovered.configurations);
                 self.codex_approval_changed(true);
                 self.claude_limits_changed(true);
                 self.claude_titles_observe();
@@ -1736,10 +1736,10 @@ impl Actor {
             .collect()
     }
 
-    /// Starts the silent re-check of approved configurations that have none yet.
-    fn verify_approved(&mut self, discovered: &[Configuration]) {
+    /// Starts the silent checks of approved and newly heard configurations.
+    fn verify_due(&mut self, discovered: &[Configuration]) {
         if let Some(host) = self.host.as_deref() {
-            self.checks.verify_approved(host, discovered);
+            self.checks.verify_due(host, discovered);
         }
     }
 

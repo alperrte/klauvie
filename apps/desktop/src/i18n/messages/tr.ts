@@ -17,6 +17,7 @@ export const tr: Record<MessageKey, Message> = {
   'common.selectEmpty': 'Seçilebilecek değer yok.',
   'common.selected': '{label} seçildi',
   'common.cancel': 'Vazgeç',
+  'common.close': 'Kapat',
   'count.sessions': { one: '{count} oturum', other: '{count} oturum' },
 
   // ---- first setup
@@ -124,7 +125,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.connections.later': 'Hook’ları sonra Entegrasyonlar’dan da ekleyebilirsin.',
   'onboarding.approval.title': 'İzinler senin elinde',
   'onboarding.approval.body':
-    'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Bu ekran yalnızca sırayı gösterir, hiçbir şeyi onaylamaz.',
+    'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Sen seçmeden hiçbir şey onaylanmaz.',
   'onboarding.approval.provider.title': 'Sağlayıcının onayı',
   'onboarding.approval.provider.claude': 'Klauvie hook’u için ayrı bir onay istemez.',
   'onboarding.approval.provider.codex':
@@ -135,7 +136,20 @@ export const tr: Record<MessageKey, Message> = {
     'Aracınla her zamanki gibi çalış. Klauvie bağlantıyı o anda doğrular.',
   'onboarding.approval.klauvie.title': 'Klauvie onayı',
   'onboarding.approval.klauvie.body':
-    'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini Entegrasyonlar’da sen seçersin.',
+    'Bağlantı doğrulanınca Klauvie’nin hangi olayları izleyeceğini sen seçersin.',
+  'onboarding.approve.action': '{provider} için olayları seç…',
+  'onboarding.approve.title': '{provider} için Klauvie onayı',
+  'onboarding.watch.action': 'Neler izlenebilir?',
+  'onboarding.watch.title': 'Klauvie neleri izleyebilir?',
+  'onboarding.watch.where':
+    'VS Code panelindeki oturumlarda, yalnızca senin seçtiklerin izlenir. Terminal oturumları henüz desteklenmiyor.',
+  'onboarding.watch.unknown':
+    'Klauvie bu araca ait bir ayar klasörü bulamadı. Bulunca olaylar burada listelenir.',
+  'onboarding.watch.limits.claude':
+    'Plan limitleri kapalı gelir. İstersen onaydan sonra Entegrasyonlar’dan açarsın.',
+  'onboarding.watch.limits.codex': 'Plan limitleri, onayından sonra Codex’in kendisinden okunur.',
+  'onboarding.watch.gaps.codex':
+    'İzin istekleri henüz izlenemiyor. Alt ajanların bittiği haberi bazen gelmeyebilir.',
   'onboarding.verification.title': 'Bağlantılarına bakalım',
   'onboarding.verification.body':
     'Bağlı bir araç Klauvie’ye ulaşabilir ve onayın geçerlidir. Canlı doğrulama, Klauvie açıldığından beri gerçek bir etkinliğin geldiğini gösterir.',
@@ -150,11 +164,23 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.verification.next.waitingForActivity':
     'Hook yerinde. {provider} ile her zamanki gibi çalış; bağlantı ilk gerçek etkinlikte doğrulanır.',
   'onboarding.verification.next.approvalNeeded':
-    '{provider} Klauvie’ye ulaşıyor. Hangi olayların izleneceğini Entegrasyonlar’da seç.',
+    '{provider} Klauvie’ye ulaşıyor. Sırada senin onayın var: hangi olayların izleneceğini seç.',
+  'onboarding.verification.next.approvalLater':
+    'Onayın yenilenmeli. Önce {provider} ile her zamanki gibi çalış; ilk gerçek etkinlikten sonra burada seçebilirsin.',
   'onboarding.verification.next.connected':
     '{provider} oturumlarında onayladığın olaylar izleniyor.',
   'onboarding.verification.next.problem':
     'Klauvie şu an {provider} oturumlarından haber alamıyor. Entegrasyonlar’dan onarabilirsin.',
+  'onboarding.test.summary': 'Beklemeden denemek ister misin?',
+  'onboarding.test.how':
+    'Bu mesajı aracının sohbetine kendin yapıştırıp gönder. Klauvie mesaj göndermez.',
+  'onboarding.test.message':
+    'Bu bir bağlantı denemesi. Dosya okuma, komut çalıştırma; yalnızca “Tamam” yaz.',
+  'onboarding.test.copy': 'Mesajı kopyala',
+  'onboarding.test.copied': 'Kopyalandı.',
+  'onboarding.test.failed': 'Kopyalanamadı. Metni seçip kendin kopyala.',
+  'onboarding.test.cost':
+    'Kullanım hakkından küçük bir pay harcar. Denemek zorunda değilsin: her zamanki çalışman da bağlantıyı doğrular, daha sonra da olur.',
   'onboarding.verification.note.live': 'Seni net duyuyorum!',
   'onboarding.verification.note.connected': 'Bağlıyız. İlk etkinliği bekliyorum.',
   'onboarding.verification.note.almost': 'Az kaldı, acelesi yok.',
@@ -712,7 +738,7 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.codex.step1Done':
     'Adım 1 tamam: Codex hook’u Klauvie’ye ulaşıyor. Adım 2: aşağıdan Klauvie onayını ver. Onay olmadan olaylar yalnız gözlemlenir, durum ve bildirim üretilmez.',
   'integrations.codex.twoApprovals':
-    'Codex iki ayrı onay ister. 1) Codex Hooks ekranında yalnız “Klauvie managed local hook” kayıtlarını güven; hook komutu değişirse Codex yeniden güven ister. 2) Sonra Klauvie onayını ver. Klauvie Codex güvenini vermez ve değiştirmez.',
+    'Codex iki ayrı onay ister. 1) Codex Hooks ekranında yalnız Klauvie klasöründeki klauvie-hook.exe’yi çalıştıran hook’lara güven; hook komutu değişirse Codex yeniden güven ister. 2) Sonra Klauvie onayını ver. Klauvie Codex güvenini vermez ve değiştirmez.',
 
   // ---- notification centre (KL-011)
   'center.search.label': 'Bildirimlerde ara',

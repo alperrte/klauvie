@@ -1,6 +1,6 @@
 # KL-015 · İlk kurulum
 
-> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. KL-015C'nin ilk bölümüyle 4. ekran eksik hook'u, ikinci bölümüyle Klauvie Bridge eklentisini, kullanıcının onayladığı pencereden sonra ekler. Ekranlar onay vermez.
+> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. KL-015C'nin ilk bölümüyle 4. ekran eksik hook'u, ikinci bölümüyle Klauvie Bridge eklentisini, kullanıcının onayladığı pencereden sonra ekler. Üçüncü bölümüyle ilk gerçek etkinlikten sonra Klauvie'nin onayı da kurulumdan verilebilir. Hiçbir ekran kendiliğinden onay vermez.
 
 Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden kurulabilmeli.
 
@@ -17,13 +17,17 @@ Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden
 | 7 | `celebration` | Vie kutlar, Dashboard'a geçilir |
 
 - Tam pencere, minimal ilerleme göstergesi, atlanabilir adımlar, kaldığı yerden devam.
-- Klauvie'nin onayı 5. değil 6. adımdadır, çünkü onay canlı bir teslim ister (`HealthCheck=Verified`, DEC-023). Bu kural değişmedi.
+- Klauvie'nin onayı canlı bir teslim ister (`HealthCheck=Verified`, DEC-023). Bu kural değişmedi. Olağan yeri 6. adımdır; ilk gerçek etkinlik daha 5. ekrandayken gelirse **olayları seç…** düğmesi orada da çıkar.
+- Onay penceresi Entegrasyonlar'daki formun aynısıdır. Hiçbir seçenek işaretli gelmez, kullanıcı onaylamadan hiçbir şey gönderilmez. Reddedilen onay pencerede kalır ve nedeni yazılır.
+- 5. ekrandaki **Neler izlenebilir?** penceresi, seçilen araçların izlenebilen olaylarını Rust'taki sözleşmeden okur. İzlenemeyenleri (Codex izin istekleri, bazen gelmeyen alt ajan bitişleri, terminal oturumları) açıkça söyler.
 - 3. ekrandaki araç seçimi yalnızca bir ekran tercihidir ve arayüzün yerel kaydında durur. Hiçbir aracı bağlamaz veya onaylamaz. Adım geçilse bile işaretli araçlar saklanır; 4. ve 5. ekran yalnızca bu kayda bakar. Hiçbir araç işaretli değilse ikisi de "Henüz bir araç seçmedin" der.
 - 4. ekrandaki **Hook'u ekle…** ve **Onar…**, Entegrasyonlar'daki planı ve pencereyi kullanır ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). Her seferinde tek bir aracın tek bir ayar dosyası değişir; birinin hatası diğerini etkilemez ve kendi satırında yazılır. Araç kurulu ama ayar klasörü yoksa ekran, aracı bir kez açmayı ister. Bir araçta birden çok yapılandırma eksikse önce kullanıcı yapılandırması önerilir.
 - 4. ekrandaki **VS Code'a ekle…** ve **Güncelle…**, Klauvie Bridge'i kurar ([Klauvie Bridge kurulumu](#klauvie-bridge-kurulumu)). Bridge isteğe bağlıdır.
 - 5. ekran, Codex hook'una görünen adına bakarak güvenilmesini önermez. Ölçüt komuttur: yalnızca Klauvie klasöründeki `klauvie-hook.exe` çalışmalıdır.
 - 4. ve 5. ekranda eksik bir şey varken yalnızca "Şimdilik geç" sunulur, adım `skipped` olarak kaydedilir. "Devam et" ancak seçilen her şey yerindeyse çıkar.
-- 6. ekran durumu Rust'tan okur ve "Bağlı" ile "bu açılışta canlı doğrulandı" bilgisini ayrı yazar. Durum açılışta ve "Yeniden kontrol et" ile sorulur; sürekli yoklama yoktur.
+- 6. ekran durumu Rust'tan okur ve "Bağlı" ile "bu açılışta canlı doğrulandı" bilgisini ayrı yazar.
+- 5. ve 6. ekran, kullanıcı pencereye dönünce durumu yeniden okur. İlk gerçek etkinlik beklenirken 3 saniyede bir de okur; ekran gizliyken veya sıra kullanıcıdayken (eksik hook, sorun) okumaz. Okuma sağlayıcıya istek göndermez.
+- 6. ekrandaki deneme mesajı isteğe bağlıdır. Klauvie yalnızca panoya kopyalar, mesaj göndermez; kullanım hakkından küçük bir pay harcadığını söyler. Yeşil "canlı doğrulandı" yalnızca gerçek bir teslimle çıkar.
 - 7. ekranda Vie'nin kutlama animasyonu yalnızca seçilen araçlardan en az biri bu açılışta canlı doğrulandıysa oynar. "Birlikte çalışmaya hazırız" başlığı en az bir "Bağlı" araç ister; yoksa başlık "Neredeyse hazırız" olur. Eksik kalan her durumda söylenir.
 - Entegrasyonlar ekranı ileride Ayarlar'ın içine taşınacak.
 
@@ -140,4 +144,5 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | KL-015B, 3. bölüm | Son iki ekran, ilk açılışta kurulumun gösterilmesi | Uygulandı |
 | KL-015C, 1. bölüm | Kurulumdan hook ekleme ve onarma, bağlantı kaldırırken hook'ları da çıkarma | Uygulandı |
 | KL-015C, 2. bölüm | Kurulumdan Klauvie Bridge ekleme ve güncelleme | Uygulandı |
-| Sonrakiler | Sağlayıcı onayı ve doğrulama, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |
+| KL-015C, 3. bölüm | İlk gerçek etkinlikten sonra Klauvie'nin onayı, izlenebilen olaylar, isteğe bağlı deneme mesajı | Uygulandı |
+| Sonrakiler | Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |

@@ -18,6 +18,7 @@ export const en = {
   'common.selectEmpty': 'Nothing to choose from.',
   'common.selected': '{label} selected',
   'common.cancel': 'Cancel',
+  'common.close': 'Close',
   'count.sessions': { one: '{count} session', other: '{count} sessions' },
 
   // ---- first setup
@@ -127,7 +128,7 @@ export const en = {
   'onboarding.connections.later': 'You can also add hooks later in Integrations.',
   'onboarding.approval.title': 'Permissions are up to you',
   'onboarding.approval.body':
-    'Your tools are your space, so you decide what I can hear. This screen only shows the order. It approves nothing.',
+    'Your tools are your space, so you decide what I can hear. Nothing is approved until you choose it.',
   'onboarding.approval.provider.title': "Provider's approval",
   'onboarding.approval.provider.claude': 'Asks for no separate approval for the Klauvie hook.',
   'onboarding.approval.provider.codex':
@@ -138,7 +139,20 @@ export const en = {
     "Use your tool as usual. That's when Klauvie verifies the connection.",
   'onboarding.approval.klauvie.title': "Klauvie's approval",
   'onboarding.approval.klauvie.body':
-    'Once the connection is verified, you choose in Integrations which events Klauvie watches.',
+    'Once the connection is verified, you choose which events Klauvie watches.',
+  'onboarding.approve.action': 'Choose events for {provider}…',
+  'onboarding.approve.title': "Klauvie's approval for {provider}",
+  'onboarding.watch.action': 'What can be watched?',
+  'onboarding.watch.title': 'What can Klauvie watch?',
+  'onboarding.watch.where':
+    "In VS Code panel sessions, and only what you choose. Terminal sessions aren't supported yet.",
+  'onboarding.watch.unknown':
+    'Klauvie found no settings folder for this tool. Once it does, the events are listed here.',
+  'onboarding.watch.limits.claude':
+    'Plan limits start turned off. You can turn them on in Integrations after your approval.',
+  'onboarding.watch.limits.codex': 'Plan limits are read from Codex itself after your approval.',
+  'onboarding.watch.gaps.codex':
+    "Permission requests can't be watched yet. News that a subagent has finished may sometimes be missing.",
   'onboarding.verification.title': "Let's check your connections",
   'onboarding.verification.body':
     'A connected tool can reach Klauvie, and your approval is valid. Verified live means real activity has arrived since Klauvie was opened.',
@@ -153,11 +167,23 @@ export const en = {
   'onboarding.verification.next.waitingForActivity':
     'The hook is in place. Use {provider} as usual. The first real activity verifies the connection.',
   'onboarding.verification.next.approvalNeeded':
-    '{provider} reaches Klauvie. Choose in Integrations which events to watch.',
+    '{provider} reaches Klauvie. Your approval is next: choose which events to watch.',
+  'onboarding.verification.next.approvalLater':
+    'Your approval needs renewing. Use {provider} as usual first. After the first real activity you can choose here.',
   'onboarding.verification.next.connected':
     'The events you approved are watched in {provider} sessions.',
   'onboarding.verification.next.problem':
     "Klauvie can't hear from {provider} right now. You can repair it in Integrations.",
+  'onboarding.test.summary': "Don't want to wait?",
+  'onboarding.test.how':
+    "Paste this message into your tool's chat and send it yourself. Klauvie sends no messages.",
+  'onboarding.test.message':
+    "This is a connection test. Don't read files or run commands. Just reply “OK”.",
+  'onboarding.test.copy': 'Copy message',
+  'onboarding.test.copied': 'Copied.',
+  'onboarding.test.failed': "Couldn't copy. Select the text and copy it yourself.",
+  'onboarding.test.cost':
+    "It uses a little of your plan. You don't have to try it: your everyday work verifies the connection too, and later is fine.",
   'onboarding.verification.note.live': 'I hear you loud and clear!',
   'onboarding.verification.note.connected': "We're connected. I'm waiting for the first activity.",
   'onboarding.verification.note.almost': 'Nearly there. No rush.',
@@ -721,7 +747,7 @@ export const en = {
   'integrations.codex.step1Done':
     "Step 1 done: the Codex hook reaches Klauvie. Step 2: give Klauvie's approval below. Without approval, events are only observed; no status or notifications are produced.",
   'integrations.codex.twoApprovals':
-    'Codex asks for two separate approvals. 1) In the Codex Hooks screen, trust only the “Klauvie managed local hook” entries; if the hook command changes, Codex asks for trust again. 2) Then give Klauvie’s approval. Klauvie doesn’t grant or change Codex’s trust.',
+    'Codex asks for two separate approvals. 1) In the Codex Hooks screen, trust only hooks that run klauvie-hook.exe from Klauvie’s folder; if the hook command changes, Codex asks for trust again. 2) Then give Klauvie’s approval. Klauvie doesn’t grant or change Codex’s trust.',
 
   // ---- notification centre (KL-011)
   'center.search.label': 'Search notifications',
