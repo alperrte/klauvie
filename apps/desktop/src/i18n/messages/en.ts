@@ -105,6 +105,14 @@ export const en = {
     "Adding the hook only changes Codex's hooks.json file. If the file already exists, a backup is kept in the same folder. Your other settings and hooks stay as they are.",
   'onboarding.connections.bridge.current':
     'Installed. “Go to session” can open the right VS Code window.',
+  'onboarding.connections.bridge.connected':
+    'Installed, and an open VS Code window is talking to Klauvie.',
+  'onboarding.connections.bridge.waiting':
+    'Installed. It connects once you open VS Code, or reload a window that is already open.',
+  'onboarding.connections.bridge.updated':
+    'Updated. Open VS Code windows use the new version after a reload.',
+  'onboarding.connections.bridge.noEditor':
+    "VS Code's own folder wasn't found, so the extension can't be added from here. Klauvie can watch without it.",
   'onboarding.connections.bridge.missing':
     'A VS Code extension. “Go to session” uses it to open the right window. Klauvie can watch without it.',
   'onboarding.connections.bridge.outdated':
@@ -113,6 +121,8 @@ export const en = {
     "The VS Code extensions couldn't be checked. Klauvie can watch without the Bridge.",
   'onboarding.connections.bridgeDetail':
     'Klauvie Bridge is installed from this computer as a local VS Code extension. It finds the window a session belongs to and reads the chat titles there.',
+  'onboarding.connections.reloadDetail':
+    'To reload a VS Code window, press Ctrl+Shift+P there, type “Reload Window” and press Enter. Let running work finish first, because a reload can interrupt it.',
   'onboarding.connections.asksFirst': 'No file changes until you confirm it.',
   'onboarding.connections.later': 'You can also add hooks later in Integrations.',
   'onboarding.approval.title': 'Permissions are up to you',
@@ -576,6 +586,23 @@ export const en = {
   'integrations.action.renewTimeLimit': 'Renew time limit…',
   'integrations.action.repair': 'Repair…',
   'integrations.action.addHook': 'Add hook…',
+  'bridge.add': 'Add to VS Code…',
+  'bridge.update': 'Update…',
+  'bridge.setup.title': 'Add Klauvie Bridge to VS Code',
+  'bridge.setup.updateTitle': 'Update Klauvie Bridge',
+  'bridge.setup.body':
+    "Klauvie Bridge is Klauvie's own small extension. “Go to session” uses it to open the right window and chat.",
+  'bridge.setup.where': 'It goes into: {editors}',
+  'bridge.setup.source':
+    'The extension comes from the Klauvie folder on this computer. Klauvie downloads nothing.',
+  'bridge.setup.reload': 'VS Code windows that are open now may need a reload afterwards.',
+  'bridge.setup.reloadUpdate':
+    'VS Code windows that are open now keep the old version until you reload them.',
+  'bridge.setup.technical':
+    "VS Code's own command line installs the klauvie.klauvie-bridge extension. To remove it later, use the Extensions view in VS Code.",
+  'bridge.setup.confirm': 'Add extension',
+  'bridge.setup.updateConfirm': 'Update extension',
+  'bridge.setup.busy': 'VS Code is working…',
   'integrations.setup.title': 'Update hook settings',
   'integrations.setup.body':
     'Klauvie will put a small entry in one {provider} settings file. With it, {provider} lets Klauvie know when something happens.',
@@ -871,6 +898,14 @@ export const en = {
     "The settings file is a link or in an unsupported location, so it wasn't changed.",
   'error.setup.fileAccess':
     "The settings file couldn't be written. Check that no other program has it open.",
+  'error.bridge.packageMissing':
+    "The extension's file isn't next to Klauvie, so nothing was added. Klauvie can watch without it.",
+  'error.bridge.noEditor':
+    "VS Code isn't where it was a moment ago, so nothing was added. Scan again.",
+  'error.bridge.refused':
+    "VS Code couldn't add the extension. If VS Code is updating, let it finish, then try again.",
+  'error.bridge.unfinished':
+    "VS Code finished, but the extension isn't there. Open VS Code once, then try again.",
   // ---- desktop popup (KL-012). Kind and place only; the question or command stays in the app.
   'popup.region': 'Klauvie notification',
   'popup.title.question': '{provider} has a question',
