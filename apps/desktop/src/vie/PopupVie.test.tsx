@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PopupView } from '../api/types';
 
 const reserveSpeech = vi.hoisted(() => vi.fn());
-vi.mock('./voice', () => ({ reserveSpeech }));
+const speakerFreeAt = vi.hoisted(() => vi.fn((now: number) => now));
+vi.mock('./voice', () => ({ reserveSpeech, speakerFreeAt }));
 const create = vi.hoisted(() => vi.fn());
 vi.mock('./VieRenderer', () => ({ VieRenderer: { create } }));
 
@@ -103,6 +104,22 @@ describe('PopupVie without WebGL', () => {
     expect(reserveSpeech).toHaveBeenLastCalledWith(
       expect.objectContaining({ receipt: '8', kind: 'readyToReview', provider: 'codex' }),
     );
+  });
+
+  it('waits for the main window to finish its line instead of losing its own', () => {
+    vi.useFakeTimers();
+    speakerFreeAt.mockImplementationOnce((now) => now + 1_000);
+    const start = vi.fn(speech);
+    reserveSpeech.mockReturnValue({ start });
+    render(
+      <PopupVie view={view({ id: '11' })} closing={false}>
+        <span>panel</span>
+      </PopupVie>,
+    );
+    expect(start).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(start).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
   });
 
   it('passes the voice setting through and stops speaking when the popup closes', () => {

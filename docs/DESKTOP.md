@@ -341,7 +341,14 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Kapanış.** Popup kapanırken kabuk önce `popup://closing` olayını yollar ve pencerenin fare girdisini kapatır, 800 ms sonra pencereyi yok eder. Bu sürede Vie çıkış klibini oynar ve panel solar. Yeni bir popup gelirse sayaç (`GENERATION`) eski kapatmayı iptal eder. Pencere görünmüyorsa veya olay gönderilemiyorsa hemen kapatılır.
 
-**Ses.** Yalnızca soru, izin ve incelemeye hazır bildirimleri seslendirilir; ana ses %35. Bir makbuz bir kez seslendirilir (pencereler arası `localStorage` kaydı); aynı anda iki satır çalmaz. Takma ad hiçbir zaman seslendirilmez. Ses kayıtları (`src/assets/vie/voice-local/`) git'e girmez ve yalnızca yerel geliştirme içindir; lisans doğrulanmadan dağıtılamaz. `check:dist`, `dist` içinde ses dosyası veya ses yolu bulursa hata verir. Yerel kayıtlar varken üretilen bir derleme bu yüzden bilerek başarısız sayılır.
+**Ses.** Yalnızca soru, izin ve incelemeye hazır bildirimleri seslendirilir; ana ses %35. Bir makbuz bir kez seslendirilir (pencereler arası `localStorage` kaydı); aynı anda iki satır çalmaz. Sıra ve sahiplik kuralları aşağıdadır (KL-016B). Takma ad hiçbir zaman seslendirilmez. Ses kayıtları (`src/assets/vie/voice-local/`) git'e girmez ve yalnızca yerel geliştirme içindir; lisans doğrulanmadan dağıtılamaz. `check:dist`, `dist` içinde ses dosyası veya ses yolu bulursa hata verir. Yerel kayıtlar varken üretilen bir derleme bu yüzden bilerek başarısız sayılır.
+
+**Ses sırası (KL-016B).** Vie'nin sesi hangi ekranın açık olduğuna bağlı değildir.
+
+- **Tek yüzey.** Her canlı duyuru tek yere gider: ana pencere ekrandaysa `notice://live` ile ona, değilse popup'a. Kararı Rust verir (`PopupDirector::push`), bu yüzden iki pencere aynı duyuruyu seslendiremez. Uygulama yeniden açılınca saklanan eski bildirimler bu yoldan geçmez.
+- **Tek sahip.** Ana pencerede sırayı `vie/announcer.ts` tutar ve `App` içindeki kabukla birlikte yaşar: Oturumlar, Geçmiş, Ayarlar, Entegrasyonlar ve bildirim merkezi açıkken aynı sıra çalışır. Masadaki Vie ekrandaysa satır onun hareketine denk gelir; değilse satır hemen başlar. Ekrandan ayrılmak sesi kesmez. İlk kurulum açıkken duyuru seslendirilmez.
+- **Kurallar** (`vie/voiceQueue.ts`): soru ve izin, limit doldu, %90, incelemeye hazır, %75, limit yenilendi. En çok 4 duyuru bekler, 20 sn'den uzun bekleyen düşer. Aynı limitin yeni eşiği eskisinin yerine geçer; aynı sağlayıcıdan bekleyen "incelemeye hazır" satırları birleşir. Okunan, kapatılan, yanıtlanan veya aynı oturumdan yenisi gelen bildirim sıradan çıkar.
+- Ses kapatılınca çalan satır da sıra da hemen susar; ses düzeyi çalan satıra da uygulanır. Çalınamayan bir dosya yalnızca kendi satırını atlatır.
 
 **Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta sesin otomatik başlaması gerçek uygulamada doğrulanmalıdır.
 
@@ -458,7 +465,7 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
   - `usage_limits` yalnızca saklanan son değeri okur; ekranın açılması sağlayıcıya istek göndermez. Pano revizyonu değişince yeniden okunur, ayrı bir yoklama yoktur.
   - Değer yoksa yüzde yerine nedeni yazar. Eski değer "son bilinen" olarak işaretlenir. Sıfırlanma zamanı geçince limit dolu ya da yenilenmiş sayılmaz, yeni okuma beklenir.
   - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.
-  - %75, %90, %100 ve doğrulanmış yenilenme, hesap ve dönem başına birer kez duyurulur (`usage://notice` olayı, popup ve masadaki Vie). Aynı okumada birden çok eşik aşılırsa yalnızca en yükseği duyurulur. Ayarlardan kapatılabilir (`set_usage_notices`).
+  - %75, %90, %100 ve doğrulanmış yenilenme, hesap ve dönem başına birer kez duyurulur (ana pencere açıkken `notice://live` olayı, değilse popup). Aynı okumada birden çok eşik aşılırsa yalnızca en yükseği duyurulur. Ayarlardan kapatılabilir (`set_usage_notices`).
   - %100'de Vie A05'i oynar, süren bir oturum bildirimini kesmez. Yeni ses kaydı yoktur.
 - **Oturuma git (KL-014G.3):** etkin. VS Code'da yerel **Klauvie Bridge** eklentisini (`apps/vscode-bridge`) gerektirir. Eklenti ilk kurulumdan eklenebilir ([ONBOARDING.md](ONBOARDING.md)).
   1. Klauvie, oturumun projesini açmış pencereleri eklentinin durum kayıtlarından bulur ve her birine sohbetin orada olup olmadığını sorar.

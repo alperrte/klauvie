@@ -130,7 +130,7 @@ pub enum PopupEvent {
     Show(PopupView),
     /// Nothing is showing.
     Hide,
-    /// The main window is open, so it tells the user about this limit instead of a popup. Not
-    /// a state of the popup surface.
-    InApp(LimitNoticeView),
+    /// The main window is open, so it announces this notice instead of a popup. Not a state of
+    /// the popup surface. A notice goes to exactly one of the two, so it is never spoken twice.
+    InApp(PopupView),
 }

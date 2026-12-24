@@ -119,13 +119,21 @@ test.describe('Plan limits', () => {
   test('a notice says what is left in a toast', async ({ page }) => {
     await open(page, setup());
     await expect(limits(page)).toBeVisible();
-    await emitEvent(page, 'usage://notice', {
+    await emitEvent(page, 'notice://live', {
+      id: 'limit-5',
+      priority: 'p2',
       kind: 'limitWarning',
       provider: 'codex',
-      account: null,
-      periodMinutes: 300,
-      used: 9150,
-      resetsAt: null,
+      project: null,
+      limit: {
+        kind: 'limitWarning',
+        provider: 'codex',
+        account: null,
+        periodMinutes: 300,
+        used: 9150,
+        resetsAt: null,
+      },
+      more: 0,
     });
     await expect(page.getByText('Codex limiti azalıyor. 5 saatlik limit: %8 kaldı')).toBeVisible();
   });

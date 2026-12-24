@@ -44,9 +44,9 @@ pub const POPUP_WINDOW: &str = "popup";
 pub const POPUP_UPDATE_EVENT: &str = "popup://update";
 /// Sent to the main window when the user opens a popup. The payload is the popup's id string.
 pub const POPUP_OPEN_EVENT: &str = "popup://open";
-/// Sent to the main window when a limit runs low, is used up or starts again while that window
-/// is open. The payload is `LimitNoticeView` JSON.
-pub const USAGE_NOTICE_EVENT: &str = "usage://notice";
+/// Sent to the main window when a live notice (a session needs the user, a limit changed) arrives
+/// while that window is open. The payload is `PopupView` JSON.
+pub const LIVE_NOTICE_EVENT: &str = "notice://live";
 /// Sent to the popup window just before it closes, so Vie can leave. No payload.
 pub const POPUP_CLOSING_EVENT: &str = "popup://closing";
 
@@ -191,10 +191,10 @@ pub fn take_focus(app: &AppHandle<Wry>) {
 /// Applies one popup state: shows or updates the window, or destroys it. Called from the
 /// runtime's thread; the window work itself runs on the main thread, in order.
 pub fn apply(app: &AppHandle<Wry>, event: PopupEvent) {
-    if let PopupEvent::InApp(limit) = &event {
+    if let PopupEvent::InApp(notice) = &event {
         // Not a popup state: it must not cancel the close of a popup that is leaving.
-        if let Err(error) = app.emit_to(window::MAIN_WINDOW, USAGE_NOTICE_EVENT, limit) {
-            eprintln!("Klauvie could not tell its window about a limit: {error}");
+        if let Err(error) = app.emit_to(window::MAIN_WINDOW, LIVE_NOTICE_EVENT, notice) {
+            eprintln!("Klauvie could not tell its window about a notice: {error}");
         }
         return;
     }

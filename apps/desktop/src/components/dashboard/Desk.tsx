@@ -226,9 +226,7 @@ export function Desk({ view, sessions, now, onOpen }: DeskProps) {
   const sentenceHidden = useMediaQuery('(max-width: 899.98px) and (max-height: 640px)');
   const desk = deskNotes(view.notifications, view.moreNotifications, sessions);
   const { nickname } = useVieSettings();
-  const vie = (
-    <DeskVie notifications={view.notifications} sessions={[...sessions.values()]} now={now} />
-  );
+  const vie = <DeskVie sessions={[...sessions.values()]} now={now} />;
 
   if (desk.notes.length === 0) {
     return (

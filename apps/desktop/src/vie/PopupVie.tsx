@@ -28,7 +28,7 @@ import { useReducedMotion } from '../lib/useReducedMotion';
 import { clipSeconds, HOLD_LOOP_MS, motionRules, noticeEntry, voiceCue } from './director';
 import { PANEL_START_PX, panelBox, panelOffsetPx, popupOrtho, pullsPanel } from './popupPlan';
 import { useVieSettings } from './settings';
-import { reserveSpeech, type Speech } from './voice';
+import { reserveSpeech, speakerFreeAt, type Speech } from './voice';
 import { VieRenderer } from './VieRenderer';
 
 type Phase = 'loading' | 'ready' | 'failed' | 'off';
@@ -173,15 +173,29 @@ export function PopupVie({ view, closing, children, onSettled }: PopupVieProps) 
     let removeHook: (() => void) | null = null;
     let holdDone = false;
     let speaking = false;
+    let waiting = false;
 
     const freeze = () => {
-      if (holdDone && !speaking && renderer && entry.hold && !latest.current.closing) {
+      if (holdDone && !speaking && !waiting && renderer && entry.hold && !latest.current.closing) {
         renderer.stop();
       }
     };
     const say = () => {
       const res = reservation.current;
-      if (!res || res.id !== id || !res.start) return;
+      if (!res || res.id !== id || !res.start || waiting || latest.current.closing) return;
+      const now = Date.now();
+      const freeAt = speakerFreeAt(now);
+      if (freeAt > now) {
+        // The main window is still finishing its line: this one follows it.
+        waiting = true;
+        timers.push(
+          window.setTimeout(() => {
+            waiting = false;
+            say();
+          }, freeAt - now),
+        );
+        return;
+      }
       const start = res.start;
       res.start = null;
       const line = start();

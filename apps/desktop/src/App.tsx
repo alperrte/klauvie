@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errorMessage, isLimitPopup, onPopupOpen, toAppError } from './api/client';
 import type { DashboardView, SectionKind, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
-import { useUsage, useUsageNotice } from './api/useUsage';
+import { useLiveNotice } from './api/useLiveNotice';
+import { useUsage } from './api/useUsage';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
 import type { DrawerFocus, OpenSession } from './components/dashboard/types';
@@ -27,6 +28,7 @@ import {
   ToastProvider,
   useToast,
 } from './components/ui';
+import { useAnnouncements } from './vie/useAnnouncements';
 import { VieDemoPanel } from './vie/VieSettingsFields';
 import { useI18n, type Locale, type MessageKey, type Translate } from './i18n';
 import { unreadTotal } from './lib/center';
@@ -172,14 +174,17 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
     }
   }
   const usage = useUsage(view?.revision ?? null);
-  useUsageNotice((notice) =>
+  // A session's notice is already on the desk and in the centre; only a limit needs the toast.
+  useLiveNotice(({ limit }) => {
+    if (!limit) return;
     show(
       t('limits.toast', {
-        title: t(LIMIT_TITLE[notice.kind], { provider: PROVIDER_NAME[notice.provider] }),
-        detail: noticeText(i18n, notice),
+        title: t(LIMIT_TITLE[limit.kind], { provider: PROVIDER_NAME[limit.provider] }),
+        detail: noticeText(i18n, limit),
       }),
-    ),
-  );
+    );
+  });
+  useAnnouncements(view);
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;

@@ -96,7 +96,7 @@ Bu komutlar yalnızca ana pencerenin yetki dosyasında açıktır: `allow-rename
 | `usage_limits` | — | `UsageView`: saklanan son değerler ve değer yoksa nedeni. Sağlayıcıya istek göndermez |
 | `set_usage_notices` | `enabled: bool` | — |
 | `set_claude_limits` | `enabled: bool` | `TrustView` (`claudeLimits`). Onaylı bir Claude bağlantısı yoksa `trust/notApproved` |
-| `usage://notice` | — | Limit duyurusunun tamamı (tür, sağlayıcı, hesap sırası, dönem, kullanılan, sıfırlanma); yalnızca ana pencereye gider |
+| `notice://live` | — | Ana pencere açıkken gelen canlı bildirim veya limit duyurusu, `PopupView` biçiminde (`more: 0`); yalnızca ana pencereye gider. Bir duyuru ya buraya ya popup'a gider, ikisine birden gitmez |
 
 - Üç komut da yalnızca ana pencerenin yetki dosyasındadır (`allow-usage-limits`, `allow-set-usage-notices`, `allow-set-claude-limits`).
 - Popup artık oturum bildirimi veya limit duyurusu taşıyabilir. Popup komutları bu yüzden makbuz yerine popup kimliğini (`id`) alır. Limit popup'ı açılınca hiçbir oturum bildirimi okundu sayılmaz; ana pencere panoya geçer.
