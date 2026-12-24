@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 24 Aralık 2026 (KL-015E).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 25 Aralık 2026 (KL-016).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -46,6 +46,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 
 - **UL-1. Claude `get_usage` deneysel.** VS Code paneliyle uyumlu, terminal açmayan ve ücret üretmeyen resmi kaynak olarak yalnızca bu bulundu ([Agent SDK başvurusu](https://code.claude.com/docs/en/agent-sdk/typescript)). SDK bu yöntemi "değişebilir, güvenmeyin" diye işaretliyor. Yanıt değişirse Klauvie yüzde göstermez, nedenini yazar. Her Claude Code büyük sürümünde yeniden denenmeli.
 - **UL-2. Panelde statusLine.** [Resmi belge](https://code.claude.com/docs/en/statusline) limit alanlarını anlatıyor ama VS Code panelinde çalıştığını söylemiyor. Belgelenirse `get_usage` yerine tercih edilir.
+- **UL-3. "Limitin yenilendi" bildirimi kaçabilir.** Sağlayıcı, sıfırlanma saati geçmiş bir pencereyi yeni dönemden önce bir kez daha bildirirse Klauvie bu pencereyi geçersiz sayar ve saklanan kaydı siler (`UsageWindow::new`, `record_usage`). Sonraki okuma karşılaştırılacak bir dönem bulamaz, bildirim ve ses gelmez. Yanlış bir bildirim oluşmaz, yalnızca doğrusu kaçar. KL-016E'de Codex'in yerine geçen test sunucusuyla görüldü; gerçek sağlayıcının böyle bir yanıt verdiği görülmedi.
 
 ## 5. Oturuma Git
 
@@ -62,7 +63,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 | DE-1 | Klauvie Bridge, `@anthropic-ai/claude-agent-sdk` paketini içerir | Paket "All rights reserved" lisanslıdır ve Anthropic'in [hukuki sözleşmelerine](https://code.claude.com/docs/en/legal-and-compliance) bağlıdır. SDK, son kullanıcıya sunulan ürünlerde de Ticari Şartlara tabidir ([SDK genel bakış](https://code.claude.com/docs/en/agent-sdk/overview)). MIT lisansı bu paketi kapsamaz | Anthropic'ten yazılı yanıt ya da başlık okumayı SDK'sız, belgelenmiş bir yolla yapmak |
 | DE-2 | Klauvie, limitleri okumak için kullanıcının kendi `claude.exe` programını başlatır | Üçüncü taraf ürünler, önceden onay olmadan claude.ai girişi veya limitleri sunamaz; kullanıcı adına plan kimliğiyle istek yönlendiremez. Klauvie kimlik bilgisi okumaz ve model isteği göndermez, ancak bu kullanımın izinli olduğu açıkça yazmıyor | Anthropic'ten yazılı yanıt. O zamana kadar yalnızca kişisel, yerel kullanım; özellik varsayılan olarak kapalı |
 | DE-3 | Ad ve görünüm | Ürünler "Claude Code" adını taşıyamaz ve Claude Code gibi görünemez | Yayından önce ad, metin ve mağaza açıklamalarını kontrol etmek |
-| DE-4 | Vie'nin sesi | Yerel ElevenLabs kayıtları lisanslı değildir. Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Lisanslı kayıt. Yedek dal hiçbir zaman push edilmez |
+| DE-4 | Vie'nin sesi | 32 yeni ElevenLabs kaydının (KL-016) dağıtım hakkı doğrulanmadı. Kayıtlar Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Proje sahibinin üretim tarihindeki planı, modeli ve sesin koşullarını doğrulaması; kayıtların herkese açık depoda mı yalnızca pakette mi duracağının netleşmesi ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Yedek dal hiçbir zaman push edilmez |
 | DE-5 | Geçici varlıklar | `assets/provisional/` içindeki Vie kırpmaları, yonca ve harf rozetleri yayın varlığı değildir | Son varlıklar |
 | DE-6 | İmza ve kurulum | İmzalı kurulum paketi yok. `tauri.conf.json` paketlemeyi kapalı tutar ve `klauvie-hook.exe` dosyasını içermez; hook'lar bu dosyayı uygulamanın yanında arar | Yayın aşaması. Kurulum paketi `klauvie-hook.exe` dosyasını uygulamanın yanına koymalı. Kurulum klasörü, veri klasörü `%LOCALAPPDATA%\Klauvie` ile çakışmamalı. Mimari önerisi: [UPDATES.md](UPDATES.md) |
 

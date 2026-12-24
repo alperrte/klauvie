@@ -75,7 +75,7 @@ It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose
 
 ## Distribution check
 
-`npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, unlicensed) are present. To produce a clean candidate build without touching them, export the commit with `git archive` into a separate folder (ignored files are left out), provide `node_modules` there, build and run the check (expected result: `check-dist: ok`). Recordings are never committed or shipped.
+`npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, licence for distribution not confirmed) are present. To produce a clean candidate build without touching them, export the commit with `git archive` into a separate folder (ignored files are left out), provide `node_modules` there, build and run the check (expected result: `check-dist: ok`). Recordings are never committed or shipped. How the set is built from the owner's files, and what has to be confirmed before it may ship: [AUDIO.md](../assets/vie/audio/AUDIO.md).
 
 ## Third-party notices (KL-014G.3)
 

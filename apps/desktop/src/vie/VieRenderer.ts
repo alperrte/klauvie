@@ -203,6 +203,8 @@ const GAZE_SETTLE = 0.004;
 /** Mouth layer on top of the clip, per unit of voice envelope (0..1). */
 const MOUTH_OPEN = 0.9;
 const MOUTH_ROUND = 0.3;
+/** Depth lead of the mouth over the skin, in depth-buffer units: 2 to 8 mm in Vie's two cameras. */
+const MOUTH_DEPTH_LEAD = -2000;
 
 interface MorphMesh {
   mesh: Mesh;
@@ -293,6 +295,7 @@ export class VieRenderer {
           ? { open: dict['Open'], round: dict['RoundO'] ?? -1, closed: dict['Closed'] ?? -1 }
           : null;
       if (!look && !mouth) return;
+      if (mouth) keepMouthOnSkin(mesh);
       this.morphMeshes.push({
         mesh,
         rest: [...mesh.morphTargetInfluences],
@@ -1089,6 +1092,20 @@ function disposeTextures(material: Material, closeImages = false): void {
     const data = texture.source.data as { close?: () => void } | null;
     if (closeImages) data?.close?.();
   }
+}
+
+/**
+ * The mouth lies a hair above the skin. When the voice opens it in a slumped pose (A05), its edge
+ * would sink into the curved belly and look torn. The eyes share the material, so it gets its own.
+ */
+function keepMouthOnSkin(mesh: Mesh): void {
+  const own = (material: Material) => {
+    const copy = material.clone();
+    copy.polygonOffset = true;
+    copy.polygonOffsetUnits = MOUTH_DEPTH_LEAD;
+    return copy;
+  };
+  mesh.material = Array.isArray(mesh.material) ? mesh.material.map(own) : own(mesh.material);
 }
 
 export function disposeMaterial(material: Material): void {

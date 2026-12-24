@@ -357,4 +357,10 @@ Wake on click reuses `A06_Wake`. E03 never flies onto the cursor: the lab planne
 
 Pre-generated audio lives in `assets/vie/audio/` (78 files, 0.36 MB). Inventory, licences, cue usage, mouth-sync findings,
 reserved settings and known gaps: [audio/AUDIO.md](audio/AUDIO.md). The V5 model, `CH_Vie_anim.glb` and the approved
-choreographies were not changed. The audio is not integrated into the app yet.
+choreographies were not changed. The sound effects are not wired into the app.
+
+Vie's voice (KL-016) is a separate, local set of recordings. It needed no change to the model, the rig or the clips: the
+app starts a line on the clip's voice cue and drives the mouth's `Open`, `RoundO` and `Closed` shape keys from the
+recording's own envelope and play position. In slumped poses (A05, slightly A04) the open mouth's edge sinks up to a few
+millimetres into the belly, so the renderer draws the mouth with a small depth lead; the model itself is as approved.
+See [DESKTOP.md](../../docs/DESKTOP.md).
