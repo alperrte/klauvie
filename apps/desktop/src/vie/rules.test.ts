@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { SessionView } from '../api/types';
+import type { LimitKind, LimitNoticeView, SessionView } from '../api/types';
 import {
   CURSOR_FLIGHT_PX,
   CURSOR_MAX_TURN,
@@ -278,19 +278,40 @@ describe('Vie director', () => {
 });
 
 describe('Vie voice', () => {
-  it('speaks only for question, permission and ready-to-review', () => {
-    expect(voiceLine('question')).toBe('question');
-    expect(voiceLine('permission')).toBe('permission');
-    expect(voiceLine('readyToReview')).toBe('review');
-    expect(voiceLine('otherAttention')).toBeNull();
-    expect(voiceLine('limitReached')).toBeNull();
+  const limit = (kind: LimitKind, used: number): LimitNoticeView => ({
+    kind,
+    provider: 'codex',
+    account: null,
+    periodMinutes: 300,
+    used,
+    resetsAt: null,
+  });
+
+  it('has a line for what needs the user and for a finished answer', () => {
+    expect(voiceLine({ kind: 'question', limit: null })).toBe('question');
+    expect(voiceLine({ kind: 'permission', limit: null })).toBe('permission');
+    expect(voiceLine({ kind: 'readyToReview', limit: null })).toBe('review');
+    expect(voiceLine({ kind: 'otherAttention', limit: null })).toBeNull();
     expect(voiceName('tr', 'codex', 'review')).toBe('vie_tr_codex_review');
   });
 
+  it.each([
+    ['limitWarning', 7_500, 'limit_75'],
+    ['limitWarning', 8_999, 'limit_75'],
+    ['limitWarning', 9_000, 'limit_90'],
+    ['limitWarning', 9_999, 'limit_90'],
+    ['limitReached', 10_000, 'limit_reached'],
+    ['limitRenewed', 100, 'limit_renewed'],
+  ] as const)('picks the limit line from the reported share: %s at %i', (kind, used, line) => {
+    expect(voiceLine({ kind, limit: limit(kind, used) })).toBe(line);
+  });
+
   it('stays silent when the voice is off or the kind has no line', () => {
-    const base = { receipt: 'r1', provider: 'claude', locale: 'en' } as const;
-    expect(reserveSpeech({ ...base, kind: 'question', enabled: false })).toBeNull();
-    expect(reserveSpeech({ ...base, kind: 'otherAttention', enabled: true })).toBeNull();
+    const notice = { id: 'r1', provider: 'claude', kind: 'question', limit: null } as const;
+    expect(reserveSpeech({ notice, locale: 'en', enabled: false })).toBeNull();
+    expect(
+      reserveSpeech({ notice: { ...notice, kind: 'otherAttention' }, locale: 'en', enabled: true }),
+    ).toBeNull();
     expect(wasVoiced('r1')).toBe(false);
   });
 
@@ -299,9 +320,7 @@ describe('Vie voice', () => {
     expect(wasVoiced('r2')).toBe(true);
     expect(
       reserveSpeech({
-        receipt: 'r2',
-        kind: 'question',
-        provider: 'claude',
+        notice: { id: 'r2', kind: 'question', provider: 'claude', limit: null },
         locale: 'en',
         enabled: true,
       }),

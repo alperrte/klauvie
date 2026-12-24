@@ -69,10 +69,10 @@ beforeEach(() => {
   voiced = new Set();
   speaker.freeAt = 0;
   reserveSpeech.mockReset();
-  reserveSpeech.mockImplementation(({ receipt, enabled }: SpeechRequest) => {
-    if (!enabled || voiced.has(receipt)) return null;
-    voiced.add(receipt);
-    return { start: () => line(receipt) };
+  reserveSpeech.mockImplementation(({ notice: { id }, enabled }: SpeechRequest) => {
+    if (!enabled || voiced.has(id)) return null;
+    voiced.add(id);
+    return { start: () => line(id) };
   });
   announcer = new Announcer();
   announcer.configure({ enabled: true, locale: 'tr' });
@@ -88,9 +88,11 @@ describe('without a desk Vie on screen (Settings, History, a minimised window)',
     announcer.add(notice('1'));
     await pass(SETTLE_MS);
     expect(heard()).toEqual(['1']);
-    expect(reserveSpeech).toHaveBeenCalledWith(
-      expect.objectContaining({ receipt: '1', kind: 'question', provider: 'claude', locale: 'tr' }),
-    );
+    expect(reserveSpeech).toHaveBeenCalledWith({
+      notice: notice('1'),
+      locale: 'tr',
+      enabled: true,
+    });
     announcer.configure({ enabled: true, locale: 'en' });
     announcer.add(notice('2'));
     await pass(LINE_MS + GAP_MS);
@@ -148,10 +150,10 @@ describe('without a desk Vie on screen (Settings, History, a minimised window)',
   });
 
   it('tries again when the speaker is taken at the last moment', async () => {
-    reserveSpeech.mockImplementationOnce(({ receipt }: SpeechRequest) => ({
+    reserveSpeech.mockImplementationOnce(({ notice: { id } }: SpeechRequest) => ({
       start: () => {
         if (speaker.freeAt === 0) speaker.freeAt = Date.now() + 1_000;
-        return speaker.freeAt > Date.now() ? null : line(receipt);
+        return speaker.freeAt > Date.now() ? null : line(id);
       },
     }));
     announcer.add(notice('1'));

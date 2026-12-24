@@ -10,6 +10,7 @@ import { LANGUAGE_STORAGE_KEY, loadLanguagePreference } from '../i18n';
 import { PopupVie } from '../vie/PopupVie';
 import { Popup } from './Popup';
 import { usePopup } from './usePopup';
+import { usePopupHold } from './usePopupHold';
 
 /** The popup window's page. Its only data is `usePopup`; it asks the backend for nothing else. */
 function PopupApp() {
@@ -55,16 +56,20 @@ function PopupApp() {
     api.popupSettled(settled).catch(() => undefined);
   }, []);
 
+  const hold = usePopupHold(send);
+  const holdByPointer = useCallback((held: boolean) => hold('pointer', held), [hold]);
+  const holdByVoice = useCallback((held: boolean) => hold('voice', held), [hold]);
+
   if (view === null) return null;
   return (
-    <PopupVie view={view} closing={closing} onSettled={settle}>
+    <PopupVie view={view} closing={closing} onSettled={settle} onSpeaking={holdByVoice}>
       <Popup
         key={view.id}
         view={view}
         onOpen={() => send(api.popupOpen)}
         onGo={() => api.popupGo(view.id)}
         onClose={() => send(api.popupClose)}
-        onHold={(held) => send((current) => api.popupHold(current, held))}
+        onHold={holdByPointer}
       />
     </PopupVie>
   );

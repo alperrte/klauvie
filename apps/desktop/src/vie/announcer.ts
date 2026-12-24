@@ -111,9 +111,7 @@ export class Announcer {
     for (let queued = this.queue.shift(); queued; queued = this.queue.shift()) {
       const { notice } = queued;
       const reserved = reserveSpeech({
-        receipt: notice.id,
-        kind: notice.kind,
-        provider: notice.provider,
+        notice,
         locale: this.locale,
         enabled: this.enabled,
       });
@@ -164,7 +162,7 @@ export class Announcer {
 }
 
 /** The line as a performer sees it: leaving the stage does not cut the voice. */
-function shared(line: Speech): Speech {
+export function shared(line: Speech): Speech {
   return { ...line, stop: () => undefined };
 }
 

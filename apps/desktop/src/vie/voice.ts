@@ -1,7 +1,8 @@
 // Vie's voice (KL-014G §1–§2). One approved voice, prerecorded; no speech is generated at runtime.
 //
-// - Only question, permission and ready-to-review speak. Everything else is silent: plan limits, start,
-//   sleep, wake, idles, eggs, interactions.
+// - Question, permission, ready-to-review and the plan limits speak, and the first setup has three
+//   lines of its own (`setupVoice.ts`). Everything else is silent: start, sleep, wake, idles, eggs,
+//   interactions.
 // - A notification is voiced at most once, in whichever window shows it first (the main window
 //   and the popup share this record), and two lines never overlap.
 // - In the main window `announcer.ts` decides what is said and when; the popup says its own line.
@@ -10,11 +11,23 @@
 //
 // The recordings live in a git-ignored folder (licence: local development and testing only). When
 // the folder is missing, as in CI and in any distributed build, Vie is simply silent.
-import type { PopupKind, ProviderId, Receipt } from '../api/types';
+import type { PopupView, ProviderId, Receipt } from '../api/types';
 import type { Locale } from '../i18n';
 import { getVieSettings, subscribeVieSettings } from './settings';
+import { HIGH_USAGE } from './voiceQueue';
 
-export type VoiceLine = 'question' | 'permission' | 'review';
+/** What Vie says about a provider. */
+export type VoiceLine =
+  | 'question'
+  | 'permission'
+  | 'review'
+  | 'limit_75'
+  | 'limit_90'
+  | 'limit_reached'
+  | 'limit_renewed';
+
+/** What Vie says in the first setup; no provider is named. */
+export type SetupLine = 'setup_welcome' | 'setup_verified' | 'setup_ready';
 
 interface Envelope {
   durationMs: number;
@@ -36,7 +49,8 @@ const ENVELOPES =
     }) as Record<string, Record<string, Envelope>>,
   )[0] ?? {};
 
-export function voiceLine(kind: PopupKind): VoiceLine | null {
+/** A limit warning names the share the provider really reported, never a guess. */
+export function voiceLine({ kind, limit }: Pick<PopupView, 'kind' | 'limit'>): VoiceLine | null {
   switch (kind) {
     case 'question':
       return 'question';
@@ -44,7 +58,14 @@ export function voiceLine(kind: PopupKind): VoiceLine | null {
       return 'permission';
     case 'readyToReview':
       return 'review';
-    default:
+    case 'limitWarning':
+      if (!limit) return null;
+      return limit.used >= HIGH_USAGE ? 'limit_90' : 'limit_75';
+    case 'limitReached':
+      return 'limit_reached';
+    case 'limitRenewed':
+      return 'limit_renewed';
+    case 'otherAttention':
       return null;
   }
 }
@@ -60,10 +81,6 @@ const URLS: Record<string, string> = Object.fromEntries(
     url,
   ]),
 );
-
-function fileUrl(name: string): string | undefined {
-  return URLS[name];
-}
 
 /** True when this build carries the local voice recordings. */
 export function hasVoice(): boolean {
@@ -103,15 +120,22 @@ export function wasVoiced(receipt: Receipt): boolean {
   return voicedList().includes(receipt);
 }
 
-/** Records a receipt as voiced (bounded: the oldest entries drop out). */
-export function markVoiced(receipt: Receipt): void {
-  const list = voicedList().filter((r) => r !== receipt);
-  list.push(receipt);
+function saveVoiced(list: readonly string[]): void {
   try {
-    storage()?.setItem(VOICED_KEY, JSON.stringify(list.slice(-VOICED_LIMIT)));
+    storage()?.setItem(VOICED_KEY, JSON.stringify(list));
   } catch {
     // Storage blocked: the in-window dedup still holds.
   }
+}
+
+/** Records a receipt as voiced (bounded: the oldest entries drop out). */
+export function markVoiced(receipt: Receipt): void {
+  saveVoiced([...voicedList().filter((r) => r !== receipt), receipt].slice(-VOICED_LIMIT));
+}
+
+/** Lets these receipts be voiced again. */
+export function forgetVoiced(receipts: readonly Receipt[]): void {
+  saveVoiced(voicedList().filter((r) => !receipts.includes(r)));
 }
 
 /** When the line that plays now, in any window, ends (ms); `now` when nothing plays. */
@@ -154,9 +178,7 @@ export interface Speech {
 }
 
 export interface SpeechRequest {
-  receipt: Receipt;
-  kind: PopupKind;
-  provider: ProviderId;
+  notice: Pick<PopupView, 'id' | 'kind' | 'provider' | 'limit'>;
   locale: Locale;
   /** The user's voice setting. */
   enabled: boolean;
@@ -168,15 +190,14 @@ export interface SpeechRequest {
  * cue), or null for silence.
  */
 export function reserveSpeech(request: SpeechRequest): { start: () => Speech | null } | null {
-  if (!request.enabled) return null;
-  const line = voiceLine(request.kind);
+  const { notice, locale, enabled } = request;
+  if (!enabled) return null;
+  const line = voiceLine(notice);
   if (!line) return null;
-  const name = voiceName(request.locale, request.provider, line);
-  const url = fileUrl(name);
-  if (!url || wasVoiced(request.receipt)) return null;
-  markVoiced(request.receipt);
-  const envelope = ENVELOPES[name];
-  return { start: () => playLine(url, envelope) };
+  const name = voiceName(locale, notice.provider, line);
+  if (!URLS[name] || wasVoiced(notice.id)) return null;
+  markVoiced(notice.id);
+  return { start: () => playRecording(name) };
 }
 
 /**
@@ -191,8 +212,12 @@ export function previewSpeech(request: {
   enabled: boolean;
 }): Speech | null {
   if (!request.enabled) return null;
-  const name = voiceName(request.locale, request.provider, request.line);
-  const url = fileUrl(name);
+  return playRecording(voiceName(request.locale, request.provider, request.line));
+}
+
+/** Plays a recording by its line name. Null when this build does not carry it. */
+export function playRecording(name: string): Speech | null {
+  const url = URLS[name];
   return url ? playLine(url, ENVELOPES[name]) : null;
 }
 
