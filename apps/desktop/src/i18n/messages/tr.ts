@@ -94,6 +94,8 @@ export const tr: Record<MessageKey, Message> = {
     '{provider} ayarları okunamadı, bu yüzden hook’un durumu bilinmiyor.',
   'onboarding.connections.hook.noProgram':
     '{provider} bu bilgisayarda bulunamadı. Hook, kurulumdan sonra eklenebilir.',
+  'onboarding.connections.hook.noSettings':
+    '{provider} ayarlarını henüz oluşturmamış. Onu bir kez aç, sonra yeniden tara.',
   'onboarding.connections.hookDetail.claude':
     'Hook eklenirken yalnızca Claude Code’un settings.json dosyası değişir; tek bir proje için bu dosya settings.local.json olur. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
   'onboarding.connections.hookDetail.codex':
@@ -108,8 +110,8 @@ export const tr: Record<MessageKey, Message> = {
     'VS Code eklentilerine bakılamadı. Klauvie, Bridge olmadan da izleyebilir.',
   'onboarding.connections.bridgeDetail':
     'Klauvie Bridge, bu bilgisayardan kurulan yerel bir VS Code eklentisidir. Oturumun açık olduğu pencereyi bulur ve sohbet başlıklarını oradan okur.',
-  'onboarding.connections.readOnly': 'Bu adım yalnızca kontrol eder, hiçbir dosyayı değiştirmez.',
-  'onboarding.connections.later': 'Eksik hook’ları sonra Entegrasyonlar’dan tamamlayabilirsin.',
+  'onboarding.connections.asksFirst': 'Sen onaylamadan hiçbir dosya değişmez.',
+  'onboarding.connections.later': 'Hook’ları sonra Entegrasyonlar’dan da ekleyebilirsin.',
   'onboarding.approval.title': 'İzinler senin elinde',
   'onboarding.approval.body':
     'Araçların senin alanın, bu yüzden neyi duyabileceğime sen karar verirsin. Bu ekran yalnızca sırayı gösterir, hiçbir şeyi onaylamaz.',
@@ -566,9 +568,16 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.action.repair': 'Onar…',
   'integrations.action.addHook': 'Hook’u ekle…',
   'integrations.setup.title': 'Hook ayarlarını güncelle',
-  'integrations.setup.body': 'Klauvie, {provider} için bu dosyayı değiştirecek:',
+  'integrations.setup.body':
+    'Klauvie, tek bir {provider} ayar dosyasına küçük bir kayıt ekleyecek. {provider} bir şey olduğunda bu kayıtla Klauvie’ye haber verir.',
+  'integrations.setup.removeBody':
+    'Klauvie’nin kendi kayıtları {provider} ayar dosyasından çıkarılır ve izleme onayın geri alınır. Yeni olaylar durum veya bildirim üretmez. Geçmiş kayıtlar ve açık bildirimler kalır.',
+  'integrations.setup.statusLineStays':
+    'Terminalden gelen plan limitleri açık kalır. Onu ayrıca kaldırabilirsin.',
+  'integrations.setup.technical': 'Teknik ayrıntı',
   'integrations.setup.added': 'Eklenecek hook’lar: {events}',
   'integrations.setup.updated': 'Yenilenecek hook’lar: {events}',
+  'integrations.setup.removed': 'Kaldırılacak hook’lar: {events}',
   'integrations.setup.backup':
     'Dosyanın yedeği aynı klasörde saklanır. Diğer ayarlara ve hook’lara dokunulmaz.',
   'integrations.setup.newFile': 'Dosya henüz yok, oluşturulacak.',

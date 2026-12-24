@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { EnvironmentView, HookPresence } from '../../api/types';
 import { connectionParts } from './connectionParts';
-import { hookPresence, isFound } from './findings';
+import { hookConfiguration, hookPresence, isFound } from './findings';
 import {
   parseProviderChoice,
   PROVIDER_CHOICE_KEY,
@@ -41,7 +41,22 @@ describe('connectionParts', () => {
 
   it('names a missing program only when it looked everywhere', () => {
     expect(states({ codex: 'notFound' })).toEqual([[], ['noProgram', 'noProgram'], []]);
-    expect(states({ claudeCodeExtension: 'undetermined' })).toEqual([[], ['absent', 'absent'], []]);
+    const unsure = { claudeCodeExtension: 'undetermined' } as const;
+    expect(states(unsure)).toEqual([[], ['noSettings', 'noSettings'], []]);
+  });
+
+  it('offers a hook only where there are settings to put it in', () => {
+    const fixable = (hooks: HookPresence[], patch: Partial<EnvironmentView> = {}) =>
+      connectionParts(environment(hooks, { claudeCode: 'found', ...patch }), ['claude']);
+    expect(fixable(['absent']).missing).toMatchObject([{ state: 'absent', fixable: '0' }]);
+    expect(fixable(['installed', 'broken']).missing).toMatchObject([
+      { state: 'broken', fixable: '1' },
+    ]);
+    expect(fixable([]).missing).toMatchObject([{ state: 'noSettings', fixable: null }]);
+    expect(fixable(['installed']).ready).toMatchObject([{ state: 'installed', fixable: null }]);
+    expect(fixable(['absent'], { claudeCode: 'notFound' }).missing).toMatchObject([
+      { state: 'noProgram', fixable: null },
+    ]);
   });
 
   it('lists the Bridge where VS Code is, may be, or the Bridge itself was seen', () => {
@@ -65,6 +80,12 @@ describe('findings', () => {
     expect(hookPresence(environment(['absent', 'installed']), 'claude')).toBe('installed');
     expect(hookPresence(environment(['installed', 'broken']), 'claude')).toBe('broken');
     expect(hookPresence(environment(['installed']), 'codex')).toBe('absent');
+  });
+
+  it('prefers the settings of the user over those of one project', () => {
+    const view = environment(['absent', 'absent']);
+    view.configurations[0]!.scope = 'project';
+    expect(hookConfiguration(view, 'claude')?.configurationId).toBe('1');
   });
 
   it('does not call a hook absent where a folder could not be read', () => {

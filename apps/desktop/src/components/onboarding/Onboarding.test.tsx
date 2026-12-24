@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
@@ -7,6 +7,7 @@ import type {
   EnvironmentView,
   OnboardingStep,
   ProviderId,
+  SetupPlanView,
 } from '../../api/types';
 import { CLIPS } from '../../vie/director';
 import { setLanguagePreference } from '../../i18n';
@@ -77,6 +78,20 @@ const trustView = (states: ConnectionStatus[]) => ({
   unreadable: [],
   loadFailed: false,
 });
+const PLAN: SetupPlanView = {
+  planId: 7,
+  kind: 'repairHooks',
+  provider: 'codex',
+  file: 'C:\\Users\\deniz\\.codex\\hooks.json',
+  added: ['SessionStart', 'Stop'],
+  updated: [],
+  removed: [],
+  keepsBackup: false,
+  providerReviewRequired: true,
+  keepsOwnStatusLine: false,
+};
+/** Why a hook change fails, by command. */
+let refused: Partial<Record<'plan_provider_setup' | 'apply_provider_setup', AppError>>;
 const scans = () => invoke.mock.calls.filter(([command]) => command === 'environment').length;
 const choice = () => window.localStorage.getItem(PROVIDER_CHOICE_KEY);
 
@@ -97,6 +112,15 @@ async function open(step: OnboardingStep, after?: OnboardingStep) {
     }
     if (command === 'panel_trust' || command === 'check_panel_trust') {
       return 'kind' in trust ? Promise.reject(trust) : Promise.resolve(trustView(trust));
+    }
+    if (command === 'plan_provider_setup' || command === 'apply_provider_setup') {
+      const error = refused[command];
+      if (error) return Promise.reject(error);
+      if (command === 'plan_provider_setup') return Promise.resolve(PLAN);
+      environment = {
+        configurations: BOTH.configurations.map((item) => ({ ...item, hooks: 'installed' })),
+      };
+      return Promise.resolve(trustView(['notInstalled', 'waitingForActivity']));
     }
     return after ? Promise.resolve(view(after)) : Promise.reject({ kind: 'storage' });
   });
@@ -122,6 +146,7 @@ beforeEach(() => {
   environment = {};
   trust = ['notInstalled', 'notInstalled'];
   live = [];
+  refused = {};
   window.localStorage.removeItem(PROVIDER_CHOICE_KEY);
   setVieSettings(DEFAULT_VIE_SETTINGS);
 });
@@ -372,6 +397,57 @@ describe('Connections', () => {
     expect(screen.getByText(/hooks\.json/)).not.toBeVisible();
     await press('Teknik ayrıntı: Codex hook’u');
     expect(screen.getByText(/hooks\.json/)).toBeVisible();
+  });
+
+  it('adds a hook only after the dialog that explains it was confirmed', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
+    await open('connections');
+    expect(screen.getByText(/Sen onaylamadan hiçbir dosya değişmez/)).toBeInTheDocument();
+    await press('Hook’u ekle…: Codex hook’u');
+    const dialog = screen.getByRole('alertdialog', { name: 'Hook ayarlarını güncelle' });
+    expect(invoke).toHaveBeenLastCalledWith('plan_provider_setup', {
+      configuration: { provider: 'codex', configurationId: 'x' },
+      kind: 'repairHooks',
+    });
+    expect(dialog).toHaveTextContent('tek bir Codex ayar dosyasına küçük bir kayıt ekleyecek');
+    expect(within(dialog).getByText(/hooks\.json/)).not.toBeVisible();
+    await press('Vazgeç');
+    expect(invoke).not.toHaveBeenCalledWith('apply_provider_setup', expect.anything());
+
+    await press('Hook’u ekle…: Codex hook’u');
+    await press('Dosyayı güncelle');
+    expect(invoke).toHaveBeenCalledWith('apply_provider_setup', { planId: 7 });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(list('Yerinde olanlar').getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByText('Bağlı')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Yeniden tara' })).toHaveFocus());
+  });
+
+  it('says beside the hook why it was not added, and leaves the others alone', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
+    refused = { plan_provider_setup: { kind: 'setup', reason: 'conflict' } };
+    await open('connections');
+    await press('Hook’u ekle…: Codex hook’u');
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    const row = list('Eksik olanlar').getAllByRole('listitem')[0]!;
+    expect(within(row).getByRole('alert')).not.toBeEmptyDOMElement();
+
+    refused = { apply_provider_setup: { kind: 'setup', reason: 'changed' } };
+    const before = scans();
+    await press('Hook’u ekle…: Codex hook’u');
+    await press('Dosyayı güncelle');
+    expect(scans()).toBe(before + 1);
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(list('Yerinde olanlar').getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('asks to open a tool once that has no settings yet', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["codex"]');
+    environment = { configurations: [] };
+    await open('connections');
+    expect(screen.getByText(/Codex ayarlarını henüz oluşturmamış/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Hook’u ekle/ })).not.toBeInTheDocument();
   });
 
   it('counts as done only when everything is in place', async () => {

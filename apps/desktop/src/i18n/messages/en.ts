@@ -97,6 +97,8 @@ export const en = {
     "{provider}'s settings couldn't be read, so it's not clear whether the hook is there.",
   'onboarding.connections.hook.noProgram':
     "{provider} wasn't found on this computer. The hook can be added once it's installed.",
+  'onboarding.connections.hook.noSettings':
+    "{provider} hasn't created its settings yet. Open it once, then scan again.",
   'onboarding.connections.hookDetail.claude':
     "Adding the hook only changes Claude Code's settings.json file, or settings.local.json for a single project. If the file already exists, a backup is kept in the same folder. Your other settings and hooks stay as they are.",
   'onboarding.connections.hookDetail.codex':
@@ -111,8 +113,8 @@ export const en = {
     "The VS Code extensions couldn't be checked. Klauvie can watch without the Bridge.",
   'onboarding.connections.bridgeDetail':
     'Klauvie Bridge is installed from this computer as a local VS Code extension. It finds the window a session belongs to and reads the chat titles there.',
-  'onboarding.connections.readOnly': 'This step only checks. It changes no files.',
-  'onboarding.connections.later': 'You can finish the hooks later in Integrations.',
+  'onboarding.connections.asksFirst': 'No file changes until you confirm it.',
+  'onboarding.connections.later': 'You can also add hooks later in Integrations.',
   'onboarding.approval.title': 'Permissions are up to you',
   'onboarding.approval.body':
     'Your tools are your space, so you decide what I can hear. This screen only shows the order. It approves nothing.',
@@ -575,9 +577,16 @@ export const en = {
   'integrations.action.repair': 'Repair…',
   'integrations.action.addHook': 'Add hook…',
   'integrations.setup.title': 'Update hook settings',
-  'integrations.setup.body': 'Klauvie will change this file for {provider}:',
+  'integrations.setup.body':
+    'Klauvie will put a small entry in one {provider} settings file. With it, {provider} lets Klauvie know when something happens.',
+  'integrations.setup.removeBody':
+    "Klauvie's own entries will be taken out of the {provider} settings file, and your approval to monitor will be withdrawn. New events won't produce status or notifications. Past records and open notifications stay.",
+  'integrations.setup.statusLineStays':
+    'Plan limits from the terminal stay on. You can remove them separately.',
+  'integrations.setup.technical': 'Technical details',
   'integrations.setup.added': 'Hooks to add: {events}',
   'integrations.setup.updated': 'Hooks to renew: {events}',
+  'integrations.setup.removed': 'Hooks to remove: {events}',
   'integrations.setup.backup':
     'A backup of the file stays in the same folder. Other settings and hooks are not touched.',
   'integrations.setup.newFile': "The file doesn't exist yet and will be created.",

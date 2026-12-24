@@ -102,7 +102,7 @@ test.describe('PanelTrust', () => {
     });
   });
 
-  test('removing a connection asks first and states that hook files are untouched', async ({
+  test('removing a connection asks first, then takes out the hooks and the approval', async ({
     page,
   }) => {
     await open(page, setup());
@@ -116,17 +116,20 @@ test.describe('PanelTrust', () => {
 
     await expect(page.getByText('Bağlı', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Bağlantıyı kaldır…' }).click();
-    const confirm = page.getByRole('group', { name: 'Bağlantıyı kaldır' });
-    await expect(confirm).toContainText('Hook dosyalarına dokunulmaz.');
-    expect((await callsOf(page)).map((c) => c.cmd)).not.toContain('revoke_panel_trust');
+    const confirm = page.getByRole('alertdialog', { name: 'Bağlantıyı kaldır' });
+    await expect(confirm).toContainText('Klauvie’nin kendi kayıtları');
+    await expectNoAxeViolations(page);
+    expect((await callsOf(page)).map((c) => c.cmd)).not.toContain('apply_provider_setup');
 
     await confirm.getByRole('button', { name: 'Bağlantıyı kaldır' }).click();
     await expect(page.getByText('Bağlantı kaldırıldı.')).toBeVisible();
-    await expect(page.getByText('Onay bekliyor')).toBeVisible();
+    await expect(page.getByText('Kurulmadı').first()).toBeVisible();
     const calls = await callsOf(page);
-    expect(calls.find((c) => c.cmd === 'revoke_panel_trust')?.args).toEqual({
+    expect(calls.find((c) => c.cmd === 'plan_provider_setup')?.args).toEqual({
       configuration: { provider: 'claude', configurationId: 'cfg-user' },
+      kind: 'removeHooks',
     });
+    expect(calls.map((c) => c.cmd)).toContain('apply_provider_setup');
   });
 
   test('repairing a hook shows the exact change first', async ({ page }) => {
@@ -137,6 +140,7 @@ test.describe('PanelTrust', () => {
     await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
     await page.getByRole('button', { name: 'Onar…' }).click();
     const dialog = page.getByRole('alertdialog', { name: 'Hook ayarlarını güncelle' });
+    await dialog.getByRole('button', { name: 'Teknik ayrıntı' }).click();
     await expect(dialog).toContainText('Eklenecek hook’lar: SubagentStart, SubagentStop');
     await expectNoAxeViolations(page);
     expect((await callsOf(page)).map((c) => c.cmd)).not.toContain('apply_provider_setup');

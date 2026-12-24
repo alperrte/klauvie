@@ -1,10 +1,12 @@
-import { useEffect, useId, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Check, CircleHelp, Minus, Puzzle, RefreshCw, type LucideIcon } from 'lucide-react';
 
-import { errorMessage } from '../../../api/client';
+import { api, errorMessage, toAppError } from '../../../api/client';
+import type { AppError, ProviderId, SetupPlanView } from '../../../api/types';
 import { Clover } from '../../../assets/provisional/Clover';
 import { useI18n, type I18n } from '../../../i18n';
 import { CLIPS } from '../../../vie/director';
+import { SetupDialog } from '../../integrations/SetupDialog';
 import {
   Button,
   Disclosure,
@@ -27,7 +29,15 @@ const GROUPS: readonly { group: keyof ConnectionParts; icon: LucideIcon }[] = [
   { group: 'ready', icon: Check },
 ];
 
-/** Step 4: what is in place for a connection and what is not. It shows; it installs nothing. */
+type HookPart = Extract<ConnectionPart, { kind: 'hook' }>;
+
+/** One hook at a time: asked for by its row, changed only once the dialog was confirmed. */
+interface HookSetup {
+  failure: { provider: ProviderId; error: AppError } | null;
+  prepare: (part: HookPart) => void;
+}
+
+/** Step 4: what is in place for a connection and what is not. Missing hooks are added here. */
 export function Connections({ flow, vie }: StepProps) {
   const i18n = useI18n();
   const { t } = i18n;
@@ -39,6 +49,43 @@ export function Connections({ flow, vie }: StepProps) {
   const parts = environment && !none ? connectionParts(environment, chosen) : null;
   const complete = !error && parts !== null && !parts.missing.length && !parts.unknown.length;
   const looked = environment !== null;
+  const [plan, setPlan] = useState<SetupPlanView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<HookSetup['failure']>(null);
+  const rescan = useRef<HTMLButtonElement>(null);
+
+  const attempt = async (provider: ProviderId, action: () => Promise<void>) => {
+    setBusy(true);
+    setFailure(null);
+    try {
+      await action();
+    } catch (thrown) {
+      setFailure({ provider, error: toAppError(thrown) });
+    }
+    setBusy(false);
+  };
+  const prepare = ({ provider, fixable }: HookPart) => {
+    // The button stays enabled, or the dialog could not give the focus back to it.
+    if (busy || fixable === null) return;
+    void attempt(provider, async () => {
+      const configuration = { provider, configurationId: fixable };
+      setPlan(await api.planProviderSetup(configuration, 'repairHooks'));
+    });
+  };
+  // A plan works once, so the dialog closes whether or not it could be applied. The scan then
+  // tells what is there: also after an error, which may have come once the file had changed.
+  const confirm = ({ planId, provider }: SetupPlanView) => {
+    void attempt(provider, async () => {
+      try {
+        await api.applyProviderSetup(planId);
+      } finally {
+        setPlan(null);
+        look.scan();
+        // The row's own button goes away with its hook in place.
+        requestAnimationFrame(() => rescan.current?.focus({ preventScroll: true }));
+      }
+    });
+  };
 
   // Vie holds its list up once there is something to show on it.
   useEffect(() => {
@@ -67,7 +114,13 @@ export function Connections({ flow, vie }: StepProps) {
           <>
             {parts
               ? GROUPS.map(({ group, icon }) => (
-                  <Group key={group} group={group} icon={icon} parts={parts[group]} />
+                  <Group
+                    key={group}
+                    group={group}
+                    icon={icon}
+                    parts={parts[group]}
+                    setup={{ failure, prepare }}
+                  />
                 ))
               : null}
             <p className="onb-scan-error" role="status">
@@ -75,10 +128,10 @@ export function Connections({ flow, vie }: StepProps) {
             </p>
             <div className="onb-list-foot">
               <p>
-                {t('onboarding.connections.readOnly')}{' '}
+                {t('onboarding.connections.asksFirst')}{' '}
                 {parts && needsHook(parts) ? t('onboarding.connections.later') : null}
               </p>
-              <Button variant="ghost" icon={RefreshCw} onClick={look.scan}>
+              <Button ref={rescan} variant="ghost" icon={RefreshCw} onClick={look.scan}>
                 {t('onboarding.rescan')}
               </Button>
             </div>
@@ -88,6 +141,14 @@ export function Connections({ flow, vie }: StepProps) {
       <div className="onb-floor onb-footer">
         <StepActions flow={flow} nextLabel={t('onboarding.next')} unfinished={!complete} />
       </div>
+      {plan ? (
+        <SetupDialog
+          plan={plan}
+          busy={busy}
+          onConfirm={() => confirm(plan)}
+          onCancel={() => setPlan(null)}
+        />
+      ) : null}
     </>
   );
 }
@@ -105,17 +166,17 @@ function note({ t }: I18n, look: EnvironmentScan, parts: ConnectionParts | null)
   );
 }
 
-/** A hook that Integrations can add or repair today. */
 const needsHook = ({ missing }: ConnectionParts) =>
-  missing.some(({ state }) => state === 'absent' || state === 'broken');
+  missing.some((part) => part.kind === 'hook' && part.fixable !== null);
 
 interface GroupProps {
   group: keyof ConnectionParts;
   icon: LucideIcon;
   parts: readonly ConnectionPart[];
+  setup: HookSetup;
 }
 
-function Group({ group, icon, parts }: GroupProps) {
+function Group({ group, icon, parts, setup }: GroupProps) {
   const { t } = useI18n();
   const id = useId();
   if (parts.length === 0) return null;
@@ -127,15 +188,16 @@ function Group({ group, icon, parts }: GroupProps) {
       </h2>
       <ul>
         {parts.map((part) => (
-          <Part key={part.kind === 'hook' ? part.provider : part.kind} part={part} />
+          <Part key={part.kind === 'hook' ? part.provider : part.kind} part={part} setup={setup} />
         ))}
       </ul>
     </section>
   );
 }
 
-function Part({ part }: { part: ConnectionPart }) {
-  const { t } = useI18n();
+function Part({ part, setup }: { part: ConnectionPart; setup: HookSetup }) {
+  const i18n = useI18n();
+  const { t } = i18n;
   if (part.kind === 'bridge') {
     return (
       <Row
@@ -151,18 +213,29 @@ function Part({ part }: { part: ConnectionPart }) {
       />
     );
   }
-  const { provider, state } = part;
+  const { provider, state, fixable } = part;
   const name = { provider: PROVIDER_NAME[provider] };
+  const hook = t('onboarding.connections.hookName', name);
+  const failure = setup.failure?.provider === provider ? setup.failure.error : null;
   return (
     <Row
       mark={<ProviderMark provider={provider} size={36} />}
-      name={t('onboarding.connections.hookName', name)}
+      name={hook}
       state={t(`onboarding.connections.hook.${state}`, name)}
       detail={
         state === 'absent' || state === 'broken'
           ? t(`onboarding.connections.hookDetail.${provider}`)
           : null
       }
+      action={
+        fixable !== null ? (
+          <Button onClick={() => setup.prepare(part)}>
+            {t(state === 'broken' ? 'integrations.action.repair' : 'integrations.action.addHook')}
+            <span className="sr-only">: {hook}</span>
+          </Button>
+        ) : null
+      }
+      error={failure ? errorMessage(i18n, failure) : null}
     />
   );
 }
@@ -173,9 +246,11 @@ interface RowProps {
   tag?: string;
   state: string;
   detail: string | null;
+  action?: ReactNode;
+  error?: string | null;
 }
 
-function Row({ mark, name, tag, state, detail }: RowProps) {
+function Row({ mark, name, tag, state, detail, action = null, error = null }: RowProps) {
   const { t } = useI18n();
   return (
     <li className="onb-part">
@@ -189,6 +264,12 @@ function Row({ mark, name, tag, state, detail }: RowProps) {
         <Clover size={20} />
       </div>
       <p>{state}</p>
+      {error ? (
+        <p className="onb-scan-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {action}
       {detail ? (
         <Disclosure
           summary={

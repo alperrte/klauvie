@@ -664,6 +664,13 @@ input:checked ~ .onb-tool-name .onb-check {
   line-height: 1.5;
   text-wrap: pretty;
 }
+.onb-part > .onb-scan-error {
+  color: var(--status-error);
+}
+.onb-part > .btn {
+  justify-self: start;
+  margin: 8px 0 6px;
+}
 .onb-part .disclosure-trigger {
   width: auto;
   height: var(--control-height);
