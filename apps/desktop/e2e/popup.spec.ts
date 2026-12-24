@@ -104,11 +104,10 @@ test.describe('Desktop popup window', () => {
   test('fits the window in Turkish and English with no overflow or violations', async ({
     page,
   }) => {
-    await openPopup(page, {
-      ...question,
-      project: 'a-very-long-project-name-for-the-overflow-check',
-      more: 12,
-    });
+    // Only the panel is measured. With 3D on it stays hidden while the model compiles, which has
+    // no upper limit on a machine without a GPU; the 3D entrance has its own test below.
+    const long = { project: 'a-very-long-project-name-for-the-overflow-check', more: 12 };
+    await openPopup(page, { ...question, ...long }, { threeD: false });
     await expect(card(page)).toBeVisible();
     await noHorizontalOverflow(page);
     await expectFits(page);
