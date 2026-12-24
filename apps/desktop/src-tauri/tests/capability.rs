@@ -55,6 +55,8 @@ fn main_capability_matches_snapshot() {
             "allow-environment",
             "allow-app-info",
             "allow-third-party-notices",
+            "allow-check-for-updates",
+            "allow-open-project-page",
             "allow-set-tray-language"
         ])
     );

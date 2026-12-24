@@ -57,8 +57,13 @@ function backend(initial: 'seven' | 'thirty' = 'thirty', fail = false) {
       version += 1;
       return fail
         ? Promise.reject({ kind: 'internal' })
-        : Promise.resolve({ version: `0.1.${version}`, license: 'MIT License' });
+        : Promise.resolve({
+            version: `0.1.${version}`,
+            channel: 'development',
+            license: 'MIT License',
+          });
     }
+    if (command === 'open_project_page') return Promise.reject({ kind: 'pageNotOpened' });
     if (command === 'third_party_notices') return Promise.resolve('react 19 - MIT');
     if (command === 'forget_sessions') return Promise.resolve(forgotten);
     return Promise.reject(new Error(`unexpected ${command}`));
@@ -327,21 +332,39 @@ describe('Settings', () => {
     ).toBeInTheDocument();
   });
 
-  it('shows the version and the license, and reads the notices only when asked', async () => {
+  it('shows this copy and its license, and reads the notices only when asked', async () => {
     setLanguagePreference('en');
     renderSettings('about');
-    expect(await screen.findByRole('heading', { name: 'Klauvie 0.1.1' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Klauvie' })).toBeVisible();
+    expect(screen.getByText('Your little coding buddy.')).toBeVisible();
+    expect(await screen.findByText('0.1.1')).toBeVisible();
+    expect(screen.getByText('In development, not published')).toBeVisible();
     expect(screen.getByText('MIT License')).toBeInTheDocument();
+    expect(invoke).not.toHaveBeenCalledWith('check_for_updates', undefined);
     expect(invoke).not.toHaveBeenCalledWith('third_party_notices');
-    const toggle = screen.getByRole('button', { name: 'Show notices' });
+    const toggle = screen.getByRole('button', { name: 'Show licenses' });
     await userEvent.click(toggle);
-    const notices = await screen.findByRole('region', { name: 'Third-party notices' });
+    const notices = await screen.findByRole('region', { name: 'Third-party licenses' });
     expect(notices).toHaveTextContent('react 19 - MIT');
     expect(notices).toHaveAttribute('tabindex', '0');
-    expect(toggle).toHaveAccessibleName('Hide notices');
+    expect(toggle).toHaveAccessibleName('Hide licenses');
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     await userEvent.click(toggle);
     expect(notices).not.toBeInTheDocument();
+  });
+
+  it('names the page to open and says when the browser did not start', async () => {
+    setLanguagePreference('en');
+    renderSettings('about');
+    for (const [name, page] of [
+      ['Release notes', 'releaseNotes'],
+      ['GitHub repository', 'repository'],
+      ['Report a problem', 'newIssue'],
+    ] as const) {
+      await userEvent.click(screen.getByRole('button', { name }));
+      expect(invoke).toHaveBeenLastCalledWith('open_project_page', { page });
+    }
+    expect(await screen.findAllByText(/The browser couldn't be started\./)).not.toHaveLength(0);
   });
 
   it('offers a retry when the version cannot be read', async () => {
@@ -351,7 +374,7 @@ describe('Settings', () => {
     const alert = await screen.findByText(/Couldn't read this information\./);
     backend();
     await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('heading', { name: 'Klauvie 0.1.1' })).toBeVisible();
+    expect(await screen.findByText('0.1.1')).toBeVisible();
   });
 
   it.each(SETTINGS_SECTIONS)('has no axe violations in Turkish: %s', async (section) => {

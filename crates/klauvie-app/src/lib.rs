@@ -12,10 +12,14 @@ mod folder;
 mod mapping;
 mod popup;
 mod project_name;
+mod project_page;
+mod release_feed;
 mod service;
 mod setup;
 mod show_session;
 mod trust;
+mod turn;
+mod updates;
 mod usage;
 
 pub use bridge_setup::BridgeProblem;
@@ -24,12 +28,15 @@ pub use error::{AppError, InputField, SetupProblem, TrustProblem};
 pub use folder::WindowsExplorer;
 pub use folder::{FolderOpener, FolderProblem, LocalDirectory, NoFolderOpener, local_directory};
 pub use project_name::project_name;
+pub use project_page::{ProjectPage, open_project_page};
+pub use release_feed::GitHubReleases;
 pub use service::{
     DRAWER_WINDOW, DashboardBackend, FOLDER_INTERVAL, OTHER_SECTION_WINDOW,
     PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig, ShutdownReport,
     WindowPolicy, section_window,
 };
 pub use show_session::{SessionOpener, SessionProblem, SessionTarget, prepare_session_bridge};
+pub use updates::{ReleaseChannel, ReleaseFeed, UpdateChecker, UpdateProblem, UpdateView};
 
 // Tauri keeps managed state behind `Send + Sync` and moves command results across threads.
 // These fail to compile if a later change breaks that.
@@ -49,5 +56,7 @@ const _: fn() = || {
     assert_thread_safe::<LocalDirectory>();
     assert_thread_safe::<SessionOpener>();
     assert_thread_safe::<SessionTarget>();
+    assert_thread_safe::<UpdateChecker>();
+    assert_thread_safe::<UpdateView>();
     assert_thread_safe::<AppError>();
 };

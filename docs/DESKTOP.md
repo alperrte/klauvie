@@ -425,7 +425,11 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 - **Bildirimler:** seslendirme, ses düzeyi, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır. Hangi olayların bildirildiği Entegrasyonlar'daki onaylarla belirlenir; bölüm oraya götürür.
 - **Entegrasyonlar:** [yukarıda anlatılan](#paneltrust-üç-bağımsız-kavram) kartlar. Ayrı bir ekran değildir; ilk kurulum ve panodaki uyarılar bu bölümü açar.
 - **Gizlilik ve veri:** neyin saklandığı, 7 ya da 30 günlük saklama süresi ve biten geçmişi silme. Süre `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek ve geçmişi silmek önce sorar ve geri alınamayacağını söyler.
-- **Hakkında:** sürüm, lisans ve üçüncü taraf bildirimleri. Metinler programın içindedir (`app_info`, `third_party_notices`), özgün dilinde gösterilir ve uzun bildirimler yalnızca istenince okunur.
+- **Hakkında:** yonca, ad, slogan, sürüm ve sürüm kanalı, güncelleme kontrolü, proje sayfaları ve lisanslar.
+  - Sürüm ve kanal `app_info` ile gelir. Yerel derleme kendini her zaman geliştirme sürümü olarak gösterir.
+  - **Güncellemeleri kontrol et** yalnızca basılınca GitHub'a sorar (`check_for_updates`); hiçbir şey indirmez. Yanıt alınamazsa nedenini söyler, güncel olduğunu iddia etmez. Son başarılı kontrolün zamanı `localStorage` `klauvie.update.checkedAt` anahtarındadır. Ayrıntı: [UPDATES.md](UPDATES.md).
+  - Sürüm notları, GitHub deposu ve Sorun bildir, varsayılan tarayıcıda açılır (`open_project_page`). Arayüz yalnızca sayfanın adını gönderir; adresler Rust kodundadır.
+  - Lisans metinleri programın içindedir (`app_info`, `third_party_notices`), özgün dilinde gösterilir ve uzun bildirimler yalnızca istenince okunur.
 
 ### Hareket
 

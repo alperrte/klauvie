@@ -64,7 +64,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 | DE-3 | Ad ve görünüm | Ürünler "Claude Code" adını taşıyamaz ve Claude Code gibi görünemez | Yayından önce ad, metin ve mağaza açıklamalarını kontrol etmek |
 | DE-4 | Vie'nin sesi | Yerel ElevenLabs kayıtları lisanslı değildir. Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Lisanslı kayıt. Yedek dal hiçbir zaman push edilmez |
 | DE-5 | Geçici varlıklar | `assets/provisional/` içindeki Vie kırpmaları, yonca ve harf rozetleri yayın varlığı değildir | Son varlıklar |
-| DE-6 | İmza ve kurulum | İmzalı kurulum paketi yok. `tauri.conf.json` paketlemeyi kapalı tutar ve `klauvie-hook.exe` dosyasını içermez; hook'lar bu dosyayı uygulamanın yanında arar | Yayın aşaması. Kurulum paketi `klauvie-hook.exe` dosyasını uygulamanın yanına koymalı |
+| DE-6 | İmza ve kurulum | İmzalı kurulum paketi yok. `tauri.conf.json` paketlemeyi kapalı tutar ve `klauvie-hook.exe` dosyasını içermez; hook'lar bu dosyayı uygulamanın yanında arar | Yayın aşaması. Kurulum paketi `klauvie-hook.exe` dosyasını uygulamanın yanına koymalı. Kurulum klasörü, veri klasörü `%LOCALAPPDATA%\Klauvie` ile çakışmamalı. Mimari önerisi: [UPDATES.md](UPDATES.md) |
 
 ## 7. Teknik borç
 

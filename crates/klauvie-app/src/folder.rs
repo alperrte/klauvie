@@ -154,6 +154,15 @@ fn check_canonical(canonical: PathBuf) -> Result<PathBuf, FolderProblem> {
     Ok(canonical)
 }
 
+/// Where Windows keeps its own programs. They are started from here, never searched in `PATH`.
+#[cfg(windows)]
+pub(crate) fn windows_directory() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows"))
+}
+
 /// Opens folders with `explorer.exe` from the Windows directory. No shell, no `cmd /c`: the
 /// canonical path is the only argument.
 #[cfg(windows)]
@@ -164,17 +173,13 @@ pub struct WindowsExplorer;
 impl FolderOpener for WindowsExplorer {
     fn open(&self, directory: &LocalDirectory) -> Result<(), FolderProblem> {
         use std::os::windows::process::CommandExt;
-        let windows = std::env::var_os("SystemRoot")
-            .map(PathBuf::from)
-            .filter(|root| root.is_absolute())
-            .unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
         let path = directory.path().to_str().ok_or(FolderProblem::Invalid)?;
         // Explorer splits its command line at commas, so the path is quoted. A Windows path
         // cannot contain a quote character.
         if path.contains('"') {
             return Err(FolderProblem::Invalid);
         }
-        std::process::Command::new(windows.join("explorer.exe"))
+        std::process::Command::new(windows_directory().join("explorer.exe"))
             .raw_arg(format!("\"{path}\""))
             .spawn()
             .map(drop)

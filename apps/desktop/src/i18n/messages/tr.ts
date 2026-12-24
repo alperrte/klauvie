@@ -881,6 +881,15 @@ export const tr: Record<MessageKey, Message> = {
     'En fazla 64 karakter kullan; satır sonu ya da gizli kontrol karakteri olmasın.',
   'error.notFound': 'Bu öğe artık listede değil. Liste yenilendi.',
   'error.rateLimited': 'Biraz bekleyip yeniden dene.',
+  'error.pageNotOpened': 'Tarayıcı başlatılamadı. Yeniden dene.',
+  'error.update.unreachable':
+    'GitHub’a ulaşılamadı. İnternet bağlantını kontrol edip yeniden dene.',
+  'error.update.tooManyRequests':
+    'GitHub bu ağdan gelen çok sayıda soruyu yanıtladı. Bir saat sonra yeniden dene.',
+  'error.update.unexpectedAnswer':
+    'GitHub’ın yanıtı okunamadı; daha yeni bir sürüm olup olmadığı bilinmiyor. Sonra yeniden dene.',
+  'error.update.unsupported':
+    'Bu bilgisayarda güncelleme kontrolü yapılamıyor. Sürüm notları sayfasında bütün sürümler var.',
   'error.onboardingMoved': 'Kurulum bu arada ilerledi. Güncel adımı görmek için yeniden dene.',
   'error.storage': 'Yerel kayıt okunamadı ya da yazılamadı.',
   'error.internal': "Klauvie'de beklenmeyen bir hata oldu. Yeniden dene.",
@@ -981,8 +990,29 @@ export const tr: Record<MessageKey, Message> = {
   'settings.about.body':
     'Claude Code ve Codex oturumlarının ne yaptığını bu bilgisayarda gösterir.',
   'settings.about.failed': 'Bu bilgi okunamadı.',
-  'settings.about.license': 'Lisans',
-  'settings.about.notices': 'Üçüncü taraf bildirimleri',
+  'settings.about.version': 'Sürüm',
+  'settings.about.channel': 'Kanal',
+  'settings.about.channel.stable': 'Kararlı',
+  'settings.about.channel.prerelease': 'Deneme sürümü',
+  'settings.about.channel.development': 'Geliştirme aşamasında, yayınlanmadı',
+  'settings.about.links': 'GitHub’da',
+  'settings.about.linksHint': 'Bunlar tarayıcında açılır.',
+  'settings.about.repository': 'GitHub deposu',
+  'settings.about.releaseNotes': 'Sürüm notları',
+  'settings.about.newIssue': 'Sorun bildir',
+  'settings.updates.title': 'Güncellemeler',
+  'settings.updates.hint':
+    'Klauvie yayınlanan sürümleri GitHub’a yalnızca düğmeye bastığında sorar. Bir şey indirmez ve kurmaz.',
+  'settings.updates.check': 'Güncellemeleri kontrol et',
+  'settings.updates.checking': 'Kontrol ediliyor…',
+  'settings.updates.noReleases': 'Klauvie’nin henüz yayınlanmış bir sürümü yok.',
+  'settings.updates.nothingNewer': 'Daha yeni bir sürüm yayınlanmamış.',
+  'settings.updates.newer': 'Klauvie {version} yayınlandı.',
+  'settings.updates.newerTrial': 'Klauvie {version} deneme sürümü olarak yayınlandı.',
+  'settings.updates.last': 'Son kontrol: {when}',
+  'settings.updates.never': 'Henüz kontrol edilmedi.',
+  'settings.about.license': 'MIT lisansı',
+  'settings.about.notices': 'Üçüncü taraf lisansları',
   'settings.about.noticesHint':
     'Klauvie’deki açık kaynak paketlerin lisansları. Metinler özgün dilinde.',
   'settings.about.showNotices': 'Metni göster',
