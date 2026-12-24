@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../../../api/client';
 import type { ProviderId } from '../../../api/types';
@@ -7,16 +7,25 @@ import { CLIPS } from '../../../vie/director';
 import type { ProviderGroup } from '../../integrations/connection';
 import type { TrustState } from '../../integrations/useTrust';
 import { PaperButton, PaperSlip, PROVIDER_NAME, ProviderMark } from '../../ui';
+import { ApprovalDialog } from '../ApprovalDialog';
 import { NoProviders } from '../NoProviders';
 import type { StepProps } from '../Onboarding';
 import { StepActions } from '../StepActions';
-import { isConnected, useChosenConnections } from '../useChosenConnections';
+import { approvable, useApproval } from '../useApproval';
+import { isConnected, useChosenConnections, useFollowed } from '../useChosenConnections';
+import { WatchDialog } from '../WatchDialog';
 
-/** Step 5: who has to approve what, and in which order. It explains; it approves nothing. */
+/** Step 5: who has to approve what, and in which order. Klauvie's own approval opens
+ * here once a real event has verified the connection; nothing is approved without the dialog. */
 export function ProviderApproval({ flow, vie }: StepProps) {
   const { t } = useI18n();
   const { phase, director } = vie;
-  const { chosen, groups, trust } = useChosenConnections();
+  const connections = useChosenConnections();
+  const { chosen, groups, trust } = connections;
+  useFollowed(connections);
+  const watch = useRef<HTMLButtonElement>(null);
+  const approval = useApproval(trust, watch);
+  const [watching, setWatching] = useState(false);
   const complete = groups !== null && groups.length > 0 && groups.every(isConnected);
 
   useEffect(() => {
@@ -66,6 +75,21 @@ export function ProviderApproval({ flow, vie }: StepProps) {
                 <Stop number={2} title={t('onboarding.approval.klauvie.title')} />
                 <p>{t('onboarding.approval.klauvie.body')}</p>
                 <States providers={chosen} groups={groups ?? []} {...trust} />
+                <div className="onb-permit-acts">
+                  {(groups ?? []).map((group) => {
+                    const candidate = approvable(group);
+                    return candidate ? (
+                      <PaperButton key={group.provider} onClick={() => approval.ask(candidate)}>
+                        {t('onboarding.approve.action', {
+                          provider: PROVIDER_NAME[group.provider],
+                        })}
+                      </PaperButton>
+                    ) : null;
+                  })}
+                  <PaperButton ref={watch} onClick={() => setWatching(true)}>
+                    {t('onboarding.watch.action')}
+                  </PaperButton>
+                </div>
               </PaperSlip>
             </li>
           </ol>
@@ -74,6 +98,10 @@ export function ProviderApproval({ flow, vie }: StepProps) {
       <div className="onb-floor onb-footer">
         <StepActions flow={flow} nextLabel={t('onboarding.next')} unfinished={!complete} />
       </div>
+      <ApprovalDialog approval={approval} />
+      {watching ? (
+        <WatchDialog providers={chosen} groups={groups ?? []} onClose={() => setWatching(false)} />
+      ) : null}
     </>
   );
 }

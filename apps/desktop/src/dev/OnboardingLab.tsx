@@ -1,14 +1,16 @@
 // Development-only page for the first setup (KL-015B). Reached with `#onboarding`; production
 // removes it. The commands are answered here, so no database, hook or running Klauvie is touched.
-// `?step=preferences` starts on a step; `?fail=read`, `change`, `environment`, `trust`,
-// `plan`, `apply` or `bridge` makes that command fail; with `?window` an open VS Code answers. `?env=` picks what is installed (ENVIRONMENTS); its
-// default is a new computer with both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex;
+// `?step=preferences` starts on a step. `?fail=read`, `change`, `environment`, `trust`, `approve`,
+// `plan`, `apply` or `bridge` makes that command fail. With `?window` an open VS Code answers.
+// `?env=` picks what is installed (ENVIRONMENTS); the default is a new computer with both.
+// `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex;
 // `?live=claude,codex` names the connections a real event has verified.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useCallback, useState } from 'react';
 
 import type {
   BridgePresence,
+  Capability,
   ConnectionStatus,
   EnvironmentView,
   HookPresence,
@@ -77,6 +79,18 @@ const ENVIRONMENTS: Record<string, Partial<EnvironmentView>> = {
   mixed: { ...withHooks('installed', 'broken'), ...withBridge('outdated') },
 };
 
+const EVENTS: Record<ProviderId, readonly Capability[]> = {
+  claude: [
+    'stop',
+    'claudeWrite',
+    'claudePermissionRequest',
+    'claudeAskUserQuestion',
+    'subagents',
+    'interrupt',
+  ],
+  codex: ['stop', 'codexRequestUserInput', 'subagents', 'interrupt'],
+};
+
 function trustOf([claude, codex]: string[], live: string[]): TrustView {
   const candidate = (provider: ProviderId, status = 'notInstalled'): TrustCandidateView => ({
     provider,
@@ -89,7 +103,11 @@ function trustOf([claude, codex]: string[], live: string[]): TrustView {
     providerReviewMayBeRequired: provider === 'codex',
     receiverAuthenticated: false,
     timeLimitOutdated: false,
-    capabilities: [],
+    capabilities: EVENTS[provider].map((capability) => ({
+      capability,
+      vsCodePanel: true,
+      cli: false,
+    })),
     trusted: status === 'connected',
     statusLine: null,
   });
@@ -141,6 +159,8 @@ function fakeSetup(params: URLSearchParams) {
     };
   };
   let asking: ConfigurationRef | null = null;
+  const states = params.get('trust')?.split(',') ?? [];
+  const live = params.get('live')?.split(',') ?? [];
   mockIPC((command, args) => {
     if (command === 'plan_provider_setup' && fail !== 'plan') {
       asking = (args as { configuration: ConfigurationRef }).configuration;
@@ -168,7 +188,13 @@ function fakeSetup(params: URLSearchParams) {
       return environment;
     }
     if ((command === 'panel_trust' || command === 'check_panel_trust') && fail !== 'trust') {
-      return trustOf(params.get('trust')?.split(',') ?? [], params.get('live')?.split(',') ?? []);
+      return trustOf(states, live);
+    }
+    if (command === 'approve_panel_trust') {
+      if (fail === 'approve') throw { kind: 'trust', reason: 'healthNotVerified' };
+      const { provider } = (args as { approval: ConfigurationRef }).approval;
+      states[provider === 'claude' ? 0 : 1] = 'connected';
+      return trustOf(states, live);
     }
     throw { kind: 'storage' };
   });

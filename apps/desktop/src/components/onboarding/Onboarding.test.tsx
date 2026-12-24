@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   AppError,
+  Capability,
   ConnectionStatus,
   EnvironmentView,
   OnboardingStep,
@@ -15,6 +16,7 @@ import { expectNoAxeViolations } from '../../test/axe';
 import { DEFAULT_VIE_SETTINGS, getVieSettings, setVieSettings } from '../../vie/settings';
 import type { VieStageHandle, VieStagePhase } from '../../vie/useVieStage';
 import { PROVIDER_CHOICE_KEY } from './providerChoice';
+import { FOLLOW_POLL_MS } from './useChosenConnections';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
@@ -63,10 +65,15 @@ let environment: Partial<EnvironmentView> | AppError;
 let trust: [ConnectionStatus, ConnectionStatus] | AppError;
 /** The providers whose connection a real event has verified in this run. */
 let live: ProviderId[];
+/** What the event contract knows per provider; Codex permission requests are closed. */
+const EVENTS: Record<ProviderId, Capability[]> = {
+  claude: ['stop', 'claudePermissionRequest', 'subagents'],
+  codex: ['stop', 'codexRequestUserInput', 'claudeWrite'],
+};
 const trustView = (states: ConnectionStatus[]) => ({
   records: [],
   candidates: states.map((status, index) => {
-    const provider = index === 0 ? 'claude' : 'codex';
+    const provider: ProviderId = index === 0 ? 'claude' : 'codex';
     return {
       provider,
       configurationId: `${provider}-user`,
@@ -74,6 +81,11 @@ const trustView = (states: ConnectionStatus[]) => ({
       status,
       liveVerified: live.includes(provider),
       providerReviewMayBeRequired: provider === 'codex',
+      capabilities: EVENTS[provider].map((capability) => ({
+        capability,
+        vsCodePanel: !(provider === 'codex' && capability === 'claudeWrite'),
+        cli: false,
+      })),
     };
   }),
   unreadable: [],
@@ -93,7 +105,10 @@ const PLAN: SetupPlanView = {
 };
 /** Why a change fails, by command. */
 let refused: Partial<
-  Record<'plan_provider_setup' | 'apply_provider_setup' | 'install_bridge', AppError>
+  Record<
+    'plan_provider_setup' | 'apply_provider_setup' | 'install_bridge' | 'approve_panel_trust',
+    AppError
+  >
 >;
 /** Whether an open VS Code window answers. */
 let windowAnswers: boolean;
@@ -126,6 +141,11 @@ async function open(step: OnboardingStep, after?: OnboardingStep) {
         configurations: BOTH.configurations.map((item) => ({ ...item, hooks: 'installed' })),
       };
       return Promise.resolve(trustView(['notInstalled', 'waitingForActivity']));
+    }
+    if (command === 'approve_panel_trust') {
+      if (refused.approve_panel_trust) return Promise.reject(refused.approve_panel_trust);
+      trust = ['connected', 'waitingForActivity'];
+      return Promise.resolve(trustView(trust));
     }
     if (command === 'install_bridge') {
       if (refused.install_bridge) return Promise.reject(refused.install_bridge);
@@ -574,6 +594,7 @@ describe('Connections', () => {
 });
 
 describe('Provider approval', () => {
+  const CHOOSE_CLAUDE = 'Claude Code için olayları seç…';
   const pick = (...providers: string[]) =>
     window.localStorage.setItem(PROVIDER_CHOICE_KEY, JSON.stringify(providers));
   const states = () => screen.getAllByRole('definition').map((state) => state.textContent);
@@ -649,6 +670,85 @@ describe('Provider approval', () => {
     expect(states()).toEqual(['İlk etkinlik bekleniyor']);
   });
 
+  it('opens Klauvie’s approval only for a tool that a real event has just verified', async () => {
+    pick('claude', 'codex');
+    trust = ['approvalNeeded', 'approvalNeeded'];
+    live = ['codex'];
+    await open('providerApproval');
+    expect(screen.queryByRole('button', { name: CHOOSE_CLAUDE })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Codex için olayları seç…' })).toBeInTheDocument();
+  });
+
+  it('preselects nothing and sends exactly what was chosen', async () => {
+    pick('claude');
+    trust = ['approvalNeeded', 'notInstalled'];
+    live = ['claude'];
+    const { container } = await open('providerApproval');
+    await press(CHOOSE_CLAUDE);
+    const dialog = screen.getByRole('dialog', { name: 'Claude Code için Klauvie onayı' });
+    const [panel] = within(dialog).getAllByRole('radio');
+    expect(panel).toHaveFocus();
+    for (const radio of within(dialog).getAllByRole('radio')) expect(radio).not.toBeChecked();
+    fireEvent.click(panel!);
+    const events = within(dialog).getAllByRole('checkbox');
+    expect(events).toHaveLength(3);
+    for (const event of events) expect(event).not.toBeChecked();
+    expect(within(dialog).getByRole('button', { name: 'Onayla' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await expectNoAxeViolations(container);
+    fireEvent.click(events[1]!);
+    await press('Onayla');
+    const sent = invoke.mock.calls.filter(([command]) => command === 'approve_panel_trust');
+    expect(sent.map(([, args]) => args)).toEqual([
+      {
+        approval: {
+          provider: 'claude',
+          configurationId: 'claude-user',
+          surface: 'vsCodePanel',
+          capabilities: ['claudePermissionRequest'],
+        },
+      },
+    ]);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(states()).toEqual(['Bağlı']);
+  });
+
+  it('keeps the dialog open and says why an approval was refused', async () => {
+    pick('claude');
+    trust = ['approvalNeeded', 'notInstalled'];
+    live = ['claude'];
+    refused = { approve_panel_trust: { kind: 'trust', reason: 'healthNotVerified' } };
+    await open('providerApproval');
+    await press(CHOOSE_CLAUDE);
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getAllByRole('radio')[0]!);
+    fireEvent.click(within(dialog).getAllByRole('checkbox')[0]!);
+    await press('Onayla');
+    expect(within(dialog).getByRole('status')).not.toBeEmptyDOMElement();
+    // The connections themselves could still be read.
+    expect(states()).toEqual(['Onay bekliyor']);
+    await press('Vazgeç');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('lists only what can be watched, and names what Codex cannot do yet', async () => {
+    pick('claude', 'codex');
+    const { container } = await open('providerApproval');
+    const opener = screen.getByRole('button', { name: 'Neler izlenebilir?' });
+    opener.focus();
+    await press('Neler izlenebilir?');
+    const dialog = screen.getByRole('dialog', { name: 'Klauvie neleri izleyebilir?' });
+    const [claude, codex] = within(dialog).getAllByRole('list');
+    expect(within(claude!).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(codex!).getAllByRole('listitem')).toHaveLength(2);
+    expect(dialog).toHaveTextContent('İzin istekleri henüz izlenemiyor.');
+    await expectNoAxeViolations(container);
+    await press('Kapat');
+    expect(opener).toHaveFocus();
+  });
+
   it('leads back to the choice when no tool was picked', async () => {
     pick();
     await open('providerApproval');
@@ -680,6 +780,7 @@ describe('accessibility', () => {
 
 describe('Verification', () => {
   const both = () => window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude","codex"]');
+  const TEST_MESSAGE = 'Beklemeden denemek ister misin?';
   const rows = () => within(screen.getByRole('list')).getAllByRole('listitem');
 
   it('keeps "connected" apart from "verified live"', async () => {
@@ -722,6 +823,69 @@ describe('Verification', () => {
     expect(claude).toHaveTextContent('Claude Code ile her zamanki gibi çalış');
     expect(claude).not.toHaveTextContent('güvenmeni');
     expect(codex).toHaveTextContent('Codex önce hook’a güvenmeni isteyebilir.');
+  });
+
+  it('offers the approval only once a real event has arrived in this run', async () => {
+    both();
+    trust = ['approvalNeeded', 'approvalNeeded'];
+    live = ['claude'];
+    await open('verification');
+    const [claude, codex] = rows();
+    expect(claude).toHaveTextContent('Sırada senin onayın var');
+    expect(codex).toHaveTextContent('Önce Codex ile her zamanki gibi çalış');
+    expect(within(codex!).queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.click(within(claude!).getByRole('button'));
+    expect(screen.getByRole('dialog', { name: /Claude Code/ })).toBeInTheDocument();
+  });
+
+  it('looks for the first activity while it waits, and stops once it has arrived', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    trust = ['waitingForActivity', 'notInstalled'];
+    vi.useFakeTimers();
+    await open('verification');
+    const reads = () => invoke.mock.calls.filter(([command]) => command === 'panel_trust').length;
+    const wait = () => act(() => vi.advanceTimersByTimeAsync(FOLLOW_POLL_MS));
+    expect(reads()).toBe(1);
+    await wait();
+    expect(reads()).toBe(2);
+    trust = ['approvalNeeded', 'notInstalled'];
+    live = ['claude'];
+    await wait();
+    expect(rows()[0]).toHaveTextContent('Onay bekliyor');
+    const arrived = reads();
+    await wait();
+    await wait();
+    expect(reads()).toBe(arrived);
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    expect(reads()).toBe(arrived + 1);
+  });
+
+  it('never polls for a tool that needs the user first', async () => {
+    both();
+    trust = ['notInstalled', 'problem'];
+    vi.useFakeTimers();
+    await open('verification');
+    await act(() => vi.advanceTimersByTimeAsync(FOLLOW_POLL_MS * 3));
+    const reads = invoke.mock.calls.filter(([command]) => command === 'panel_trust');
+    expect(reads).toHaveLength(1);
+    expect(screen.queryByText(TEST_MESSAGE)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [() => Promise.resolve(), 'Kopyalandı.'],
+    [() => Promise.reject(new Error('denied')), 'Kopyalanamadı. Metni seçip kendin kopyala.'],
+  ])('copies the optional test message, or says that it could not', async (write, said) => {
+    const writeText = vi.fn(write);
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    both();
+    trust = ['waitingForActivity', 'connected'];
+    const { container } = await open('verification');
+    await press(TEST_MESSAGE);
+    await press('Mesajı kopyala');
+    expect(writeText).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('bağlantı denemesi'));
+    expect(screen.getByText(said)).toBeVisible();
+    await expectNoAxeViolations(container);
+    Reflect.deleteProperty(navigator, 'clipboard');
   });
 
   it('checks each chosen connection again on request, and only then', async () => {

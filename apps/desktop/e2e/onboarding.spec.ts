@@ -203,6 +203,54 @@ test('Klauvie Bridge is added from the setup, and only after asking', async ({ p
   await expect(page.getByRole('button', { name: 'Yeniden tara' })).toBeFocused();
 });
 
+for (const [step, next] of [
+  ['providerApproval', 'Neler izlenebilir?'],
+  ['verification', 'Yeniden kontrol et'],
+] as const) {
+  test(`a verified tool is approved from ${step} with the keyboard`, async ({ page }) => {
+    const initial = setup('inProgress', step);
+    Object.assign(initial.trust.candidates[0]!, { status: 'approvalNeeded', liveVerified: true });
+    await page.addInitScript(() =>
+      localStorage.setItem('klauvie.onboarding.providers', '["claude"]'),
+    );
+    await open(page, initial, { width: 800, height: 600 });
+    const choose = page.getByRole('button', { name: 'Claude Code için olayları seç…' });
+    const dialog = page.getByRole('dialog', { name: 'Claude Code için Klauvie onayı' });
+    const approve = dialog.getByRole('button', { name: 'Onayla' });
+    const approvals = async () =>
+      (await callsOf(page)).filter(({ cmd }) => cmd === 'approve_panel_trust').map((c) => c.args);
+
+    await choose.press('Enter');
+    await expect(dialog.getByRole('radio', { name: 'VS Code paneli' })).toBeFocused();
+    await expect(dialog.getByRole('radio', { checked: true })).toHaveCount(0);
+    await expect(approve).toHaveAttribute('aria-disabled', 'true');
+    await page.keyboard.press('Escape');
+    await expect(choose).toBeFocused();
+    expect(await approvals()).toEqual([]);
+
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Space');
+    await expect(dialog.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    await dialog.getByRole('checkbox', { name: 'İncelemeye hazır (Stop)' }).press('Space');
+    await noHorizontalOverflow(page);
+    await expectNoAxeViolations(page);
+    await approve.press('Enter');
+    await expect(dialog).toHaveCount(0);
+    await expect(choose).toHaveCount(0);
+    await expect(page.getByRole('button', { name: next })).toBeFocused();
+    expect(await approvals()).toEqual([
+      {
+        approval: {
+          provider: 'claude',
+          configurationId: 'cfg-user',
+          surface: 'vsCodePanel',
+          capabilities: ['stop'],
+        },
+      },
+    ]);
+  });
+}
+
 test('the keyboard is enough for the last two screens', async ({ page }) => {
   await openConnected(page, true, 'verification');
   for (const name of ['Devam et', 'Klauvie’yi aç']) {

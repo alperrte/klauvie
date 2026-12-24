@@ -833,8 +833,22 @@ dl.onb-permit-foot dd {
 }
 /* The paper button has no edge to align: its words do. */
 .onb-permit .paper-btn {
-  height: var(--control-height);
+  height: auto;
+  min-height: var(--control-height);
   margin: 0 0 -8px -9px;
+  text-align: left;
+}
+/* On the note a button sits among sentences, so it needs a mark of its own. */
+.onb-permit-acts .paper-btn {
+  margin: 0 0 0 -9px;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--paper-ink) 45%, transparent);
+  text-underline-offset: 4px;
+}
+.onb-permit-acts {
+  display: grid;
+  justify-items: start;
+  margin: 8px 0 -8px;
 }
 /* Nothing to order yet: Vie leaves room for the way back to the choice. */
 .onb-scene[data-step='providerApproval']:has(.onb-none) {
@@ -936,10 +950,97 @@ dl.onb-permit-foot dd {
   height: var(--control-height);
   margin: clamp(16px, 4vh, 36px) 0 0 48px;
 }
+.onb-line-act {
+  height: var(--control-height);
+  margin: 10px 0 0 48px;
+}
+.onb-test {
+  max-width: 62ch;
+  margin: 8px 0 0 48px;
+  line-height: 1.5;
+}
+.onb-test .disclosure-trigger {
+  width: auto;
+  margin-left: -4px;
+  padding-right: 12px;
+}
+.onb-test .disclosure-panel {
+  padding: 4px 0 12px;
+  color: var(--text-secondary);
+}
+.onb-test p {
+  margin: 0;
+}
+.onb-test-line {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  margin: 10px 0;
+}
+.onb-test q {
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--sidebar);
+  color: var(--text-primary);
+  quotes: none;
+  user-select: text;
+}
 .onb-lines > .onb-scan-error:not(:empty) {
   margin-top: 16px;
   padding-left: 48px;
   font-size: inherit;
+}
+
+/* ---------- Dialogs of steps 5 and 6 ---------- */
+/* The dialog frames the form already. */
+.modal .intg-form {
+  padding-top: 4px;
+  border-top: 0;
+}
+.onb-dialog-error {
+  margin: 0;
+  scroll-margin-bottom: 20px;
+  color: var(--status-error);
+  line-height: 1.5;
+}
+.onb-dialog-error:not(:empty) {
+  margin-top: 12px;
+}
+.onb-watch {
+  gap: 16px;
+  line-height: 1.5;
+}
+/* Tools side by side: the dialog opens with its title in view at every size. */
+.modal:has(.onb-watch) {
+  width: min(620px, 100%);
+}
+.onb-watch-tools {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 16px 28px;
+}
+.onb-watch p,
+.onb-watch ul {
+  margin: 0;
+}
+.onb-watch section {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+.onb-watch h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-primary);
+  font-size: var(--font-size-base);
+  font-weight: 600;
+}
+.onb-watch ul {
+  padding-left: 20px;
+  list-style: disc;
+  color: var(--text-primary);
 }
 
 /* ---------- 7 · Ready ---------- */
