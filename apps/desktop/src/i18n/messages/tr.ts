@@ -102,6 +102,14 @@ export const tr: Record<MessageKey, Message> = {
     'Hook eklenirken yalnızca Codex’in hooks.json dosyası değişir. Dosya zaten varsa aynı klasörde yedeği saklanır. Diğer ayarların ve hook’ların olduğu gibi kalır.',
   'onboarding.connections.bridge.current':
     'Kurulu. “Oturuma git” doğru VS Code penceresini açabilir.',
+  'onboarding.connections.bridge.connected':
+    'Kurulu ve açık bir VS Code penceresi Klauvie ile konuşuyor.',
+  'onboarding.connections.bridge.waiting':
+    'Kurulu. VS Code’u açtığında bağlanır; zaten açıksa pencereyi yeniden yükle.',
+  'onboarding.connections.bridge.updated':
+    'Güncellendi. Açık VS Code pencereleri yeni sürümü yeniden yüklenince kullanır.',
+  'onboarding.connections.bridge.noEditor':
+    'VS Code’un kurulu olduğu klasör bulunamadı, bu yüzden eklenti buradan eklenemiyor. Klauvie onsuz da izleyebilir.',
   'onboarding.connections.bridge.missing':
     'Bir VS Code eklentisi. “Oturuma git” doğru pencereyi onunla açar. Klauvie onsuz da izleyebilir.',
   'onboarding.connections.bridge.outdated':
@@ -110,6 +118,8 @@ export const tr: Record<MessageKey, Message> = {
     'VS Code eklentilerine bakılamadı. Klauvie, Bridge olmadan da izleyebilir.',
   'onboarding.connections.bridgeDetail':
     'Klauvie Bridge, bu bilgisayardan kurulan yerel bir VS Code eklentisidir. Oturumun açık olduğu pencereyi bulur ve sohbet başlıklarını oradan okur.',
+  'onboarding.connections.reloadDetail':
+    'Bir VS Code penceresini yeniden yüklemek için orada Ctrl+Shift+P’ye bas, “Reload Window” yaz ve Enter’a bas. Yeniden yükleme süren işi kesebilir; önce bitmesini bekle.',
   'onboarding.connections.asksFirst': 'Sen onaylamadan hiçbir dosya değişmez.',
   'onboarding.connections.later': 'Hook’ları sonra Entegrasyonlar’dan da ekleyebilirsin.',
   'onboarding.approval.title': 'İzinler senin elinde',
@@ -567,6 +577,24 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.action.renewTimeLimit': 'Süreyi yenile…',
   'integrations.action.repair': 'Onar…',
   'integrations.action.addHook': 'Hook’u ekle…',
+  'bridge.add': 'VS Code’a ekle…',
+  'bridge.update': 'Güncelle…',
+  'bridge.setup.title': 'Klauvie Bridge’i VS Code’a ekle',
+  'bridge.setup.updateTitle': 'Klauvie Bridge’i güncelle',
+  'bridge.setup.body':
+    'Klauvie Bridge, Klauvie’nin kendi küçük eklentisidir. “Oturuma git” doğru pencereyi ve sohbeti onunla açar.',
+  'bridge.setup.where': 'Ekleneceği yer: {editors}',
+  'bridge.setup.source':
+    'Eklenti bu bilgisayardaki Klauvie klasöründen gelir. Klauvie internetten bir şey indirmez.',
+  'bridge.setup.reload':
+    'Şu an açık olan VS Code pencerelerini sonra yeniden yüklemen gerekebilir.',
+  'bridge.setup.reloadUpdate':
+    'Şu an açık olan VS Code pencereleri, sen yeniden yükleyene kadar eski sürümle çalışır.',
+  'bridge.setup.technical':
+    'klauvie.klauvie-bridge eklentisini VS Code’un kendi komut satırı kurar. Sonradan kaldırmak için VS Code’daki Uzantılar görünümünü kullan.',
+  'bridge.setup.confirm': 'Eklentiyi ekle',
+  'bridge.setup.updateConfirm': 'Eklentiyi güncelle',
+  'bridge.setup.busy': 'VS Code çalışıyor…',
   'integrations.setup.title': 'Hook ayarlarını güncelle',
   'integrations.setup.body':
     'Klauvie, tek bir {provider} ayar dosyasına küçük bir kayıt ekleyecek. {provider} bir şey olduğunda bu kayıtla Klauvie’ye haber verir.',
@@ -862,6 +890,13 @@ export const tr: Record<MessageKey, Message> = {
     'Ayar dosyası bir bağlantı ya da desteklenmeyen bir konumda; değiştirilmedi.',
   'error.setup.fileAccess':
     'Ayar dosyasına yazılamadı. Dosyanın başka bir programda açık olmadığını kontrol et.',
+  'error.bridge.packageMissing':
+    'Eklentinin dosyası Klauvie’nin yanında yok, bu yüzden bir şey eklenmedi. Klauvie onsuz da izleyebilir.',
+  'error.bridge.noEditor': 'VS Code az önceki yerinde değil, bir şey eklenmedi. Yeniden tara.',
+  'error.bridge.refused':
+    'VS Code eklentiyi ekleyemedi. Süren bir VS Code güncellemesi varsa bitmesini bekleyip yeniden dene.',
+  'error.bridge.unfinished':
+    'VS Code işini bitirdi ama eklenti yerinde yok. VS Code’u bir kez açıp yeniden dene.',
   // ---- masaüstü popup (KL-012). Yalnızca tür ve yer; soru ya da komut uygulamada kalır.
   'popup.region': 'Klauvie bildirimi',
   'popup.title.question': '{provider} bir soru soruyor',

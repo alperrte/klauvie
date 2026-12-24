@@ -47,6 +47,7 @@ const BOTH: EnvironmentView = {
   codexExtension: 'notFound',
   vsCode: 'found',
   bridge: 'missing',
+  bridgeTargets: [{ editor: 'stable', state: 'missing' }],
   configurations: [
     { provider: 'claude', configurationId: 'c', scope: 'user', hooks: 'installed' },
     { provider: 'codex', configurationId: 'x', scope: 'user', hooks: 'absent' },
@@ -90,8 +91,12 @@ const PLAN: SetupPlanView = {
   providerReviewRequired: true,
   keepsOwnStatusLine: false,
 };
-/** Why a hook change fails, by command. */
-let refused: Partial<Record<'plan_provider_setup' | 'apply_provider_setup', AppError>>;
+/** Why a change fails, by command. */
+let refused: Partial<
+  Record<'plan_provider_setup' | 'apply_provider_setup' | 'install_bridge', AppError>
+>;
+/** Whether an open VS Code window answers. */
+let windowAnswers: boolean;
 const scans = () => invoke.mock.calls.filter(([command]) => command === 'environment').length;
 const choice = () => window.localStorage.getItem(PROVIDER_CHOICE_KEY);
 
@@ -122,6 +127,15 @@ async function open(step: OnboardingStep, after?: OnboardingStep) {
       };
       return Promise.resolve(trustView(['notInstalled', 'waitingForActivity']));
     }
+    if (command === 'install_bridge') {
+      if (refused.install_bridge) return Promise.reject(refused.install_bridge);
+      environment = {
+        bridge: 'current',
+        bridgeTargets: [{ editor: 'stable', state: 'current' }],
+      };
+      return Promise.resolve(null);
+    }
+    if (command === 'bridge_connected') return Promise.resolve(windowAnswers);
     return after ? Promise.resolve(view(after)) : Promise.reject({ kind: 'storage' });
   });
   const onClose = vi.fn();
@@ -147,6 +161,7 @@ beforeEach(() => {
   trust = ['notInstalled', 'notInstalled'];
   live = [];
   refused = {};
+  windowAnswers = false;
   window.localStorage.removeItem(PROVIDER_CHOICE_KEY);
   setVieSettings(DEFAULT_VIE_SETTINGS);
 });
@@ -440,6 +455,70 @@ describe('Connections', () => {
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(screen.getAllByRole('alert')).toHaveLength(1);
     expect(list('Yerinde olanlar').getAllByRole('listitem')).toHaveLength(1);
+  });
+
+  it('adds the Bridge only after its dialog, and says connected only when a window answers', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    await open('connections');
+    expect(invoke).not.toHaveBeenCalledWith('bridge_connected');
+    await press('VS Code’a ekle…: Klauvie Bridge');
+    const dialog = screen.getByRole('alertdialog', { name: 'Klauvie Bridge’i VS Code’a ekle' });
+    expect(dialog).toHaveTextContent('Ekleneceği yer: Visual Studio Code');
+    expect(dialog).toHaveTextContent('internetten bir şey indirmez');
+    await expectNoAxeViolations(dialog);
+    await press('Vazgeç');
+    expect(invoke).not.toHaveBeenCalledWith('install_bridge', expect.anything());
+
+    await press('VS Code’a ekle…: Klauvie Bridge');
+    await press('Eklentiyi ekle');
+    expect(invoke).toHaveBeenCalledWith('install_bridge', { editors: ['stable'] });
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(list('Yerinde olanlar').getByText(/^Kurulu\. VS Code’u açtığında/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /VS Code’a ekle/ })).not.toBeInTheDocument();
+
+    windowAnswers = true;
+    await act(async () => void fireEvent.focus(window));
+    expect(screen.getByText(/açık bir VS Code penceresi Klauvie ile/)).toBeInTheDocument();
+  });
+
+  it('names every VS Code an update goes to, and asks for a reload even with an answer', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    environment = {
+      bridge: 'outdated',
+      bridgeTargets: [
+        { editor: 'stable', state: 'outdated' },
+        { editor: 'insiders', state: 'missing' },
+      ],
+    };
+    windowAnswers = true;
+    await open('connections');
+    await press('Güncelle…: Klauvie Bridge');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent(
+      'Visual Studio Code, Visual Studio Code Insiders',
+    );
+    await press('Eklentiyi güncelle');
+    expect(invoke).toHaveBeenCalledWith('install_bridge', { editors: ['stable', 'insiders'] });
+    expect(screen.getByText(/^Güncellendi\. Açık VS Code pencereleri/)).toBeInTheDocument();
+  });
+
+  it('says beside the Bridge why it was not added, and looks again', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    refused = { install_bridge: { kind: 'bridge', reason: 'refused' } };
+    await open('connections');
+    const before = scans();
+    await press('VS Code’a ekle…: Klauvie Bridge');
+    await press('Eklentiyi ekle');
+    expect(scans()).toBe(before + 1);
+    const row = list('Eksik olanlar').getByRole('listitem');
+    expect(within(row).getByRole('alert')).toHaveTextContent('VS Code eklentiyi ekleyemedi');
+  });
+
+  it('offers no Bridge where VS Code has no folder of its own', async () => {
+    window.localStorage.setItem(PROVIDER_CHOICE_KEY, '["claude"]');
+    environment = { bridgeTargets: [] };
+    await open('connections');
+    expect(screen.getByText(/kurulu olduğu klasör bulunamadı/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /VS Code’a ekle/ })).not.toBeInTheDocument();
   });
 
   it('asks to open a tool once that has no settings yet', async () => {

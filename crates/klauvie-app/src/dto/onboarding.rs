@@ -81,6 +81,22 @@ pub enum BridgeView {
     Undetermined,
 }
 
+/// Which of the two kinds of VS Code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EditorView {
+    Stable,
+    Insiders,
+}
+
+/// A VS Code that Klauvie can add its extension to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BridgeTargetView {
+    pub editor: EditorView,
+    pub state: BridgeView,
+}
+
 /// What a provider's settings file says about Klauvie's hooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -111,6 +127,8 @@ pub struct EnvironmentView {
     pub codex_extension: PresenceView,
     pub vs_code: PresenceView,
     pub bridge: BridgeView,
+    /// Empty when VS Code is only where Klauvie does not start it, such as in a folder on `PATH`.
+    pub bridge_targets: Vec<BridgeTargetView>,
     pub configurations: Vec<FoundConfigurationView>,
     /// Providers with a configuration folder that is there but could not be used.
     pub unreadable: Vec<ProviderView>,

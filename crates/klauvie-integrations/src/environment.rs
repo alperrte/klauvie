@@ -3,7 +3,8 @@
 //! VS Code list, starts no program, uses no network and changes nothing.
 //!
 //! A finding is not trust. It says that a file with the expected name is there, not who made it,
-//! so nothing found here may be started because of it. The places are those of Windows.
+//! so nothing found here may be started because of it. The one exception is a [`BridgeTarget`],
+//! which only looks where VS Code's own installer puts it. The places are those of Windows.
 
 use std::{
     collections::BTreeSet,
@@ -13,10 +14,13 @@ use std::{
 
 use serde_json::Value;
 
-use crate::{claude_usage, codex_server, provider_read::extension_version, storage::read_optional};
+use crate::{
+    claude_usage, codex_server, provider_read::extension_version, storage::read_optional,
+    vscode_bridge::Editor,
+};
 
 /// The version of `apps/vscode-bridge` this version of Klauvie works with.
-const BRIDGE_VERSION: [u32; 3] = [0, 1, 0];
+pub(crate) const BRIDGE_VERSION: [u32; 3] = [0, 1, 0];
 const BRIDGE_EXTENSION: &str = "klauvie.klauvie-bridge-";
 /// VS Code's list of extension folders that are uninstalled but not deleted yet.
 const UNINSTALLED: &str = ".obsolete";
@@ -27,21 +31,28 @@ const CLAUDE_FILES: [&str; 2] = ["claude.exe", "claude.cmd"];
 const CODEX_FILES: [&str; 2] = ["codex.exe", "codex.cmd"];
 
 struct VsCode {
+    editor: Editor,
     folder: &'static str,
     program: &'static str,
     command: &'static str,
+    /// Where it keeps its extensions below the user's home.
+    home: &'static str,
 }
 
 const VS_CODES: [VsCode; 2] = [
     VsCode {
+        editor: Editor::Stable,
         folder: "Microsoft VS Code",
         program: "Code.exe",
         command: "code.cmd",
+        home: ".vscode",
     },
     VsCode {
+        editor: Editor::Insiders,
         folder: "Microsoft VS Code Insiders",
         program: "Code - Insiders.exe",
         command: "code-insiders.cmd",
+        home: ".vscode-insiders",
     },
 ];
 
@@ -66,13 +77,78 @@ pub enum Presence {
     Undetermined,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// In this order the state of one VS Code outweighs that of another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BridgeState {
+    Missing,
+    Undetermined,
     Current,
     /// At least one VS Code has only an older version.
     Outdated,
-    Missing,
-    Undetermined,
+}
+
+/// A VS Code of this computer that Klauvie's extension can be added to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BridgeTarget {
+    pub editor: Editor,
+    pub state: BridgeState,
+    /// VS Code's own command line, which adds the extension.
+    pub(crate) command: PathBuf,
+}
+
+impl BridgeTarget {
+    /// Every VS Code in the folder its installer uses, for this user or for the whole computer.
+    /// One that is only on `PATH` is left out: whoever changed `PATH` could have put it there.
+    pub fn all(input: &EnvironmentInput) -> Vec<Self> {
+        VS_CODES
+            .iter()
+            .filter_map(|vs_code| Self::find(vs_code, input))
+            .collect()
+    }
+
+    fn find(vs_code: &VsCode, input: &EnvironmentInput) -> Option<Self> {
+        let there = |file: &Path| probe(file) == Presence::Found;
+        let root = installation_folders(input)
+            .map(|base| base.join(vs_code.folder))
+            .filter(|root| root.is_absolute() && !on_network(root))
+            .find(|root| there(&root.join(vs_code.program)))?;
+        let command = root.join("bin").join(vs_code.command);
+        let portable = root.join("data");
+        let extensions = match &input.vscode_extensions {
+            Some(folder) => Some(folder.clone()),
+            None if portable.is_dir() => Some(portable.join("extensions")),
+            None => input
+                .home
+                .as_ref()
+                .map(|home| home.join(vs_code.home).join("extensions")),
+        };
+        let state = match extensions {
+            Some(folder) => ExtensionFolder::read(folder)
+                .map_or(BridgeState::Missing, |folder| BridgeState::within(&folder)),
+            None => BridgeState::Undetermined,
+        };
+        there(&command).then_some(Self {
+            editor: vs_code.editor,
+            state,
+            command,
+        })
+    }
+
+    /// Whether adding the extension would change anything for the better.
+    pub fn wants_bridge(&self) -> bool {
+        matches!(self.state, BridgeState::Missing | BridgeState::Outdated)
+    }
+}
+
+impl BridgeState {
+    fn within(folder: &ExtensionFolder) -> Self {
+        match folder.newest(BRIDGE_EXTENSION) {
+            Ok(Some(version)) if version.as_slice() < BRIDGE_VERSION.as_slice() => Self::Outdated,
+            Ok(Some(_)) => Self::Current,
+            Ok(None) => Self::Missing,
+            Err(Unreadable) => Self::Undetermined,
+        }
+    }
 }
 
 /// Findings about programs only. Whether Klauvie is set up, approved and connected are separate
@@ -113,7 +189,13 @@ impl Environment {
                 Presence::NotFound if !extensions.is_empty() => Presence::Undetermined,
                 other => other,
             },
-            bridge: bridge(&extensions),
+            // A folder left over from a VS Code that is gone is nothing to update.
+            bridge: BridgeTarget::all(input)
+                .into_iter()
+                .map(|target| target.state)
+                .max()
+                .or_else(|| extensions.iter().map(BridgeState::within).max())
+                .unwrap_or(BridgeState::Missing),
         }
     }
 }
@@ -204,6 +286,14 @@ fn on_network(path: &Path) -> bool {
     )
 }
 
+/// The folders VS Code's installer chooses from.
+fn installation_folders(input: &EnvironmentInput) -> impl Iterator<Item = PathBuf> {
+    let programs = input.local_app_data.iter();
+    programs
+        .map(|folder| folder.join("Programs"))
+        .chain(input.program_files.iter().cloned())
+}
+
 /// Also returns the folders VS Code was found in, because a portable one keeps its extensions
 /// there.
 fn find_vs_code(input: &EnvironmentInput, path: &SearchPath) -> (Presence, Vec<PathBuf>) {
@@ -212,12 +302,7 @@ fn find_vs_code(input: &EnvironmentInput, path: &SearchPath) -> (Presence, Vec<P
     if input.local_app_data.is_none() || input.program_files.is_empty() || !path.complete {
         findings.push(Presence::Undetermined);
     }
-    let bases: Vec<PathBuf> = input
-        .local_app_data
-        .iter()
-        .map(|folder| folder.join("Programs"))
-        .chain(input.program_files.iter().cloned())
-        .collect();
+    let bases: Vec<PathBuf> = installation_folders(input).collect();
     for editor in &VS_CODES {
         let usual = bases.iter().map(|base| base.join(editor.folder));
         // Other editors bring a `code.cmd` too, so the program has to be next to it.
@@ -321,6 +406,10 @@ fn uninstalled(folder: &Path) -> Option<BTreeSet<String>> {
     let Some(content) = read_optional(&folder.join(UNINSTALLED)).ok()? else {
         return Some(BTreeSet::new());
     };
+    // VS Code itself takes an empty list for one that names nothing.
+    if content.is_empty() {
+        return Some(BTreeSet::new());
+    }
     let list: Value = serde_json::from_slice(&content).ok()?;
     Some(
         list.as_object()?
@@ -337,21 +426,6 @@ fn presence(folders: &[ExtensionFolder], prefix: &str) -> Presence {
         Ok(None) => Presence::NotFound,
         Err(Unreadable) => Presence::Undetermined,
     }))
-}
-
-fn bridge(folders: &[ExtensionFolder]) -> BridgeState {
-    let mut state = BridgeState::Missing;
-    for folder in folders {
-        match folder.newest(BRIDGE_EXTENSION) {
-            Ok(Some(version)) if version.as_slice() < BRIDGE_VERSION.as_slice() => {
-                return BridgeState::Outdated;
-            }
-            Ok(Some(_)) => state = BridgeState::Current,
-            Err(Unreadable) if state == BridgeState::Missing => state = BridgeState::Undetermined,
-            Ok(None) | Err(Unreadable) => {}
-        }
-    }
-    state
 }
 
 #[cfg(test)]

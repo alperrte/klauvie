@@ -5,6 +5,16 @@
   "codexExtension": "undetermined",
   "vsCode": "found",
   "bridge": "outdated",
+  "bridgeTargets": [
+    {
+      "editor": "stable",
+      "state": "outdated"
+    },
+    {
+      "editor": "insiders",
+      "state": "missing"
+    }
+  ],
   "configurations": [
     {
       "provider": "claude",

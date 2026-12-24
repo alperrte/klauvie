@@ -4,11 +4,11 @@
 use klauvie_app::{
     AppError, DashboardBackend, FolderOpener, RuntimeService, SessionOpener,
     dto::{
-        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, EnvironmentView,
-        ForgetTarget, HealthView, MutationOutcome, NotificationChange, NotificationList,
-        OnboardingChange, OnboardingView, PopupId, PopupView, ProviderFilter, Receipt, Retention,
-        SectionKind, SessionNotificationsView, SessionRef, SetupKind, SetupPlanView, TrustApproval,
-        TrustView, UsageView,
+        CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView, EditorView,
+        EnvironmentView, ForgetTarget, HealthView, MutationOutcome, NotificationChange,
+        NotificationList, OnboardingChange, OnboardingView, PopupId, PopupView, ProviderFilter,
+        Receipt, Retention, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
+        SetupPlanView, TrustApproval, TrustView, UsageView,
     },
 };
 use tauri::{AppHandle, Emitter, Manager, State, Wry};
@@ -262,6 +262,22 @@ pub async fn apply_provider_setup(
     plan_id: u32,
 ) -> Result<TrustView, AppError> {
     service.apply_setup(plan_id).await
+}
+
+/// Adds Klauvie's extension to the VS Codes the user agreed to. The UI names the kind of
+/// VS Code, never a path, a package or a command.
+#[tauri::command]
+pub async fn install_bridge(
+    service: Service<'_>,
+    editors: Vec<EditorView>,
+) -> Result<(), AppError> {
+    service.install_bridge(editors).await
+}
+
+/// Asks the open VS Code windows whether Klauvie's extension answers. Opens nothing.
+#[tauri::command]
+pub async fn bridge_connected(service: Service<'_>) -> Result<bool, AppError> {
+    service.bridge_connected().await
 }
 
 /// The popup that is showing now, or null. The popup page asks once when it starts.

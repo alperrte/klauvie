@@ -8,9 +8,9 @@ use klauvie_domain::{
     project_key,
 };
 use klauvie_integrations::{
-    IpcHealth, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot, ProviderHealth,
-    RuntimeHealth, RuntimePhase, SessionFreshness, SessionNotificationsSnapshot, SessionTally,
-    SilentPendingSummary, StorageHealth, UnixMillis,
+    Editor, IpcHealth, NotificationSummary, OverviewEntry, OverviewGroup, OverviewSnapshot,
+    ProviderHealth, RuntimeHealth, RuntimePhase, SessionFreshness, SessionNotificationsSnapshot,
+    SessionTally, SilentPendingSummary, StorageHealth, UnixMillis,
 };
 use klauvie_storage::{DashboardSection, NotificationCount, Sections};
 
@@ -18,7 +18,7 @@ use crate::{
     AppError, InputField,
     dto::{
         ActivityCategoryView, ActivityView, AgentKindView, AgentStateView, AttentionView,
-        DashboardView, FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis,
+        DashboardView, EditorView, FreshnessView, HealthView, IpcHealthView, LifecycleView, Millis,
         NotificationContentView, NotificationCountView, NotificationItem, NotificationKindView,
         PendingSummaryView, PermissionOperationView, PhaseView, PriorityView, ProviderFilter,
         ProviderHealthView, ProviderView, QuestionOptionView, QuestionView, Receipt, Revision,
@@ -219,6 +219,20 @@ pub fn provider_view(provider: Provider) -> ProviderView {
     match provider {
         Provider::Claude => ProviderView::Claude,
         Provider::Codex => ProviderView::Codex,
+    }
+}
+
+pub fn editor(editor: EditorView) -> Editor {
+    match editor {
+        EditorView::Stable => Editor::Stable,
+        EditorView::Insiders => Editor::Insiders,
+    }
+}
+
+pub fn editor_view(editor: Editor) -> EditorView {
+    match editor {
+        Editor::Stable => EditorView::Stable,
+        Editor::Insiders => EditorView::Insiders,
     }
 }
 

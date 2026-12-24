@@ -1,13 +1,14 @@
 // Development-only page for the first setup (KL-015B). Reached with `#onboarding`; production
 // removes it. The commands are answered here, so no database, hook or running Klauvie is touched.
 // `?step=preferences` starts on a step; `?fail=read`, `change`, `environment`, `trust`,
-// `plan` or `apply` makes that command fail. `?env=` picks what is installed (ENVIRONMENTS); its
+// `plan`, `apply` or `bridge` makes that command fail; with `?window` an open VS Code answers. `?env=` picks what is installed (ENVIRONMENTS); its
 // default is a new computer with both. `?trust=connected,waitingForActivity` sets the connection states of Claude Code and Codex;
 // `?live=claude,codex` names the connections a real event has verified.
 import { mockIPC } from '@tauri-apps/api/mocks';
 import { useCallback, useState } from 'react';
 
 import type {
+  BridgePresence,
   ConnectionStatus,
   EnvironmentView,
   HookPresence,
@@ -31,6 +32,7 @@ const BOTH: EnvironmentView = {
   codexExtension: 'notFound',
   vsCode: 'found',
   bridge: 'missing',
+  bridgeTargets: [{ editor: 'stable', state: 'missing' }],
   configurations: [
     { provider: 'claude', configurationId: 'c', scope: 'user', hooks: 'absent' },
     { provider: 'codex', configurationId: 'x', scope: 'user', hooks: 'absent' },
@@ -50,6 +52,11 @@ function withHooks(claude: HookPresence, codex: HookPresence): Partial<Environme
   };
 }
 
+const withBridge = (state: BridgePresence): Partial<EnvironmentView> => ({
+  bridge: state,
+  bridgeTargets: [{ editor: 'stable', state }],
+});
+
 const ENVIRONMENTS: Record<string, Partial<EnvironmentView>> = {
   both: {},
   claude: NO_CODEX,
@@ -62,11 +69,12 @@ const ENVIRONMENTS: Record<string, Partial<EnvironmentView>> = {
     codexExtension: 'undetermined',
     vsCode: 'undetermined',
     bridge: 'undetermined',
+    bridgeTargets: [],
     configurations: [],
     unreadable: ['claude', 'codex'],
   },
-  ready: { ...withHooks('installed', 'installed'), bridge: 'current' },
-  mixed: { ...withHooks('installed', 'broken'), bridge: 'outdated' },
+  ready: { ...withHooks('installed', 'installed'), ...withBridge('current') },
+  mixed: { ...withHooks('installed', 'broken'), ...withBridge('outdated') },
 };
 
 function trustOf([claude, codex]: string[], live: string[]): TrustView {
@@ -145,6 +153,11 @@ function fakeSetup(params: URLSearchParams) {
       );
       return trustOf([], []);
     }
+    if (command === 'install_bridge') {
+      if (fail === 'bridge') throw { kind: 'bridge', reason: 'refused' };
+      return void Object.assign(environment, withBridge('current'));
+    }
+    if (command === 'bridge_connected') return params.has('window');
     if (command === 'onboarding' && fail !== 'read') return view;
     if (command === 'change_onboarding' && fail !== 'change') {
       view = change((args as { change: OnboardingChange }).change);

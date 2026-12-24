@@ -439,6 +439,9 @@ export type SetupProblem =
   | 'unsafeLocation'
   | 'fileAccess';
 
+/** Why Klauvie Bridge is not in every VS Code the user agreed to. */
+export type BridgeProblem = 'packageMissing' | 'noEditor' | 'refused' | 'unfinished';
+
 export type OnboardingStep =
   | 'welcome'
   | 'preferences'
@@ -477,6 +480,14 @@ export type Presence = 'found' | 'notFound' | 'undetermined';
 
 export type BridgePresence = 'current' | 'outdated' | 'missing' | 'undetermined';
 
+export type EditorId = 'stable' | 'insiders';
+
+/** One installed VS Code that Klauvie can add its extension to. */
+export interface BridgeTargetView {
+  editor: EditorId;
+  state: BridgePresence;
+}
+
 export type HookPresence = 'absent' | 'installed' | 'broken' | 'unreadable';
 
 export interface FoundConfigurationView {
@@ -494,6 +505,7 @@ export interface EnvironmentView {
   codexExtension: Presence;
   vsCode: Presence;
   bridge: BridgePresence;
+  bridgeTargets: BridgeTargetView[];
   configurations: FoundConfigurationView[];
   /** Providers with a configuration folder that could not be read. */
   unreadable: ProviderId[];
@@ -512,6 +524,7 @@ export type AppError =
   | { kind: 'session'; reason: SessionProblem }
   | { kind: 'trust'; reason: TrustProblem }
   | { kind: 'setup'; reason: SetupProblem }
+  | { kind: 'bridge'; reason: BridgeProblem }
   | { kind: 'onboardingMoved' }
   | { kind: 'storage' }
   | { kind: 'internal' };

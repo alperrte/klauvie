@@ -1,7 +1,9 @@
-// Puts the built extension into dist/klauvie-bridge.vsix, the file `code --install-extension`
-// takes: a ZIP with a manifest. For local use only: the bundled Claude Agent SDK is proprietary,
+// Puts the built extension into klauvie-bridge-<version>.vsix, the file `code --install-extension`
+// takes: a ZIP with a manifest. It goes to dist/ or to the folder given as the argument: Klauvie
+// installs the file that lies next to its own program. For local use only: the bundled Claude Agent SDK is proprietary,
 // and its licence has to be reviewed before this file is given to anyone.
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 
 const { scripts: _s, dependencies: _d, devDependencies: _v, ...manifest } = JSON.parse(
@@ -51,4 +53,6 @@ end.writeUInt16LE(Object.keys(files).length, 8);
 end.writeUInt16LE(Object.keys(files).length, 10);
 end.writeUInt32LE(Buffer.concat(directory).length, 12);
 end.writeUInt32LE(offset, 16);
-writeFileSync('dist/klauvie-bridge.vsix', Buffer.concat([...bodies, ...directory, end]));
+const file = join(process.argv[2] ?? 'dist', `${manifest.name}-${manifest.version}.vsix`);
+writeFileSync(file, Buffer.concat([...bodies, ...directory, end]));
+console.log(file);

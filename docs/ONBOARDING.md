@@ -1,6 +1,6 @@
 # KL-015 · İlk kurulum
 
-> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. KL-015C'nin ilk bölümüyle 4. ekran eksik hook'u, kullanıcının onayladığı pencereden sonra ekler veya onarır. Ekranlar eklenti kurmaz ve onay vermez.
+> **Durum:** Ürün akışı 23 Aralık 2026'da onaylandı. KL-015A (altyapı ve algılama) uygulandı. KL-015B ile yedi ekran da hazır ve yeni bir kurulumda uygulama açılınca gösterilir. KL-015C'nin ilk bölümüyle 4. ekran eksik hook'u, ikinci bölümüyle Klauvie Bridge eklentisini, kullanıcının onayladığı pencereden sonra ekler. Ekranlar onay vermez.
 
 Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden kurulabilmeli.
 
@@ -20,6 +20,7 @@ Hedef: Klauvie, terminal açmadan ve teknik yapılandırma bilgisi gerektirmeden
 - Klauvie'nin onayı 5. değil 6. adımdadır, çünkü onay canlı bir teslim ister (`HealthCheck=Verified`, DEC-023). Bu kural değişmedi.
 - 3. ekrandaki araç seçimi yalnızca bir ekran tercihidir ve arayüzün yerel kaydında durur. Hiçbir aracı bağlamaz veya onaylamaz. Adım geçilse bile işaretli araçlar saklanır; 4. ve 5. ekran yalnızca bu kayda bakar. Hiçbir araç işaretli değilse ikisi de "Henüz bir araç seçmedin" der.
 - 4. ekrandaki **Hook'u ekle…** ve **Onar…**, Entegrasyonlar'daki planı ve pencereyi kullanır ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)). Her seferinde tek bir aracın tek bir ayar dosyası değişir; birinin hatası diğerini etkilemez ve kendi satırında yazılır. Araç kurulu ama ayar klasörü yoksa ekran, aracı bir kez açmayı ister. Bir araçta birden çok yapılandırma eksikse önce kullanıcı yapılandırması önerilir.
+- 4. ekrandaki **VS Code'a ekle…** ve **Güncelle…**, Klauvie Bridge'i kurar ([Klauvie Bridge kurulumu](#klauvie-bridge-kurulumu)). Bridge isteğe bağlıdır.
 - 5. ekran, Codex hook'una görünen adına bakarak güvenilmesini önermez. Ölçüt komuttur: yalnızca Klauvie klasöründeki `klauvie-hook.exe` çalışmalıdır.
 - 4. ve 5. ekranda eksik bir şey varken yalnızca "Şimdilik geç" sunulur, adım `skipped` olarak kaydedilir. "Devam et" ancak seçilen her şey yerindeyse çıkar.
 - 6. ekran durumu Rust'tan okur ve "Bağlı" ile "bu açılışta canlı doğrulandı" bilgisini ayrı yazar. Durum açılışta ve "Yeniden kontrol et" ile sorulur; sürekli yoklama yoktur.
@@ -96,6 +97,20 @@ Biri diğerinin yerine geçmez. Bulunan bir program güvenilir sayılmaz ve bu b
 
 **Bilinen sınırlar:** `--extensions-dir` ile açılan ikinci bir VS Code, Klauvie'nin ortamında görünmeyen başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki özel kurulum dizini bulunmaz. VS Code profilleri aynı eklenti klasörünü paylaşır, bu yüzden bir profilde kapalı olan eklenti de bulunmuş görünür. Aynı adlı başka bir program da "bulundu" sayılır.
 
+## Klauvie Bridge kurulumu
+
+`klauvie-app::bridge_setup` eklentiyi yalnızca kullanıcı pencerede onayladıktan sonra kurar.
+
+- **Paket:** `klauvie-bridge-<sürüm>.vsix`, Klauvie programının yanındaki klasörden gelir. Başka yere bakılmaz ve hiçbir şey indirilmez. Sürüm adın parçasıdır; başka bir sürümden kalan paket kullanılmaz.
+- **Kuran:** VS Code'un kendi komut satırı (`code.cmd --install-extension`). Klauvie, VS Code'un klasörüne kendisi yazmaz. Komut yalnızca kurulum programının koyduğu yerdeyse çalıştırılır; `PATH` üzerinde bulunan bir komut çalıştırılmaz.
+- **Hangi VS Code:** Stable ve Insiders ayrı değerlendirilir. Yalnızca eklentisi eksik veya eski olanlar pencerede adıyla yazılır ve kurulur. Birinin hatası diğerini engellemez.
+- **Sonuç:** VS Code'un yanıtına güvenilmez, eklenti klasörüne yeniden bakılır.
+- **Bağlantı:** "Kurulu" ile "bağlı" ayrıdır. Klauvie, açık bir VS Code penceresinden yanıt alınca bağlandığını yazar. Yanıt yoksa pencerenin yeniden yüklenmesi gerektiğini söyler. Güncellemeden sonra açık pencereler eski sürümle çalıştığı için ekran yine yeniden yükleme ister.
+- **Kaldırma:** VS Code'un Uzantılar görünümünden.
+- **Süre:** bir kurulum en çok 90 saniye beklenir. Aynı anda ikincisi başlamaz.
+
+VS Code 24 Aralık 2026'da gerçek komut satırıyla, ayrı bir kullanıcı klasöründe denendi: ilk kurulum 0,5 sn, eski sürümden güncelleme 4,6 sn sürdü. Komut satırı güncellemeden sonra `.obsolete` listesini ara sıra boş bırakıyor; boş liste "kaldırılan yok" sayılır.
+
 ## Bağlantı durumu (Connection status)
 
 Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir kural yoktur. Girdiler: onay kaydı, hook dosyası, canlı kontrol.
@@ -124,4 +139,5 @@ Durumu yalnızca Rust hesaplar (`klauvie-app::connection`); arayüzde ikinci bir
 | KL-015B, 2. bölüm | `providers`, `connections` ve `providerApproval` ekranları | Uygulandı |
 | KL-015B, 3. bölüm | Son iki ekran, ilk açılışta kurulumun gösterilmesi | Uygulandı |
 | KL-015C, 1. bölüm | Kurulumdan hook ekleme ve onarma, bağlantı kaldırırken hook'ları da çıkarma | Uygulandı |
-| Sonrakiler | Eklenti kurulumu, sağlayıcı onayı ve doğrulama, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |
+| KL-015C, 2. bölüm | Kurulumdan Klauvie Bridge ekleme ve güncelleme | Uygulandı |
+| Sonrakiler | Sağlayıcı onayı ve doğrulama, Ayarlar'dan yeniden başlatma, Entegrasyonlar'ın taşınması | Ayrı plan ve onay ister |

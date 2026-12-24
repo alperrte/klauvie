@@ -19,8 +19,8 @@ pub use center::{
     ChangeTarget, MAX_SEARCH, MAX_SELECTION, NotificationChange,
 };
 pub use onboarding::{
-    BridgeView, EnvironmentView, FoundConfigurationView, HookView, OnboardingChange,
-    OnboardingStatusView, OnboardingStepView, OnboardingView, PresenceView,
+    BridgeTargetView, BridgeView, EditorView, EnvironmentView, FoundConfigurationView, HookView,
+    OnboardingChange, OnboardingStatusView, OnboardingStepView, OnboardingView, PresenceView,
 };
 pub use popup::{PopupEvent, PopupId, PopupKind, PopupView};
 pub use usage::{

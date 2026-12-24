@@ -2,6 +2,7 @@
 //! the shell only registers commands that call `DashboardBackend`.
 #![forbid(unsafe_code)]
 
+mod bridge_setup;
 mod center;
 mod connection;
 pub mod dto;
@@ -17,6 +18,7 @@ mod show_session;
 mod trust;
 mod usage;
 
+pub use bridge_setup::BridgeProblem;
 pub use error::{AppError, InputField, SetupProblem, TrustProblem};
 #[cfg(windows)]
 pub use folder::WindowsExplorer;

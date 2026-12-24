@@ -374,6 +374,14 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return next;
       },
       environment: () => state.environment,
+      install_bridge: ({ editors }) => {
+        for (const target of state.environment.bridgeTargets) {
+          if (editors.includes(target.editor)) target.state = 'current';
+        }
+        state.environment.bridge = 'current';
+        return null;
+      },
+      bridge_connected: () => false,
       retry_runtime: () => null,
       set_tray_language: () => null,
       popup_current: () => state.popup ?? null,

@@ -11,6 +11,7 @@ import type {
   ChangeOutcome,
   ConfigurationRef,
   DashboardView,
+  EditorId,
   EnvironmentView,
   ForgetTarget,
   HealthView,
@@ -49,23 +50,25 @@ export const POPUP_CLOSING_EVENT = 'popup://closing';
 /** Sent to the main window, while it is open, when a plan limit runs low, ends or starts again. */
 export const USAGE_NOTICE_EVENT = 'usage://notice';
 
-const ERROR_KINDS = new Set<AppError['kind']>([
-  'busy',
-  'timeout',
-  'shuttingDown',
-  'alreadyRunning',
-  'runtimeUnavailable',
-  'invalidInput',
-  'notFound',
-  'rateLimited',
-  'folder',
-  'session',
-  'trust',
-  'setup',
-  'onboardingMoved',
-  'storage',
-  'internal',
-]);
+/** A record, so the compiler asks for every kind: one left out would be shown as `internal`. */
+const ERROR_KINDS: Record<AppError['kind'], true> = {
+  busy: true,
+  timeout: true,
+  shuttingDown: true,
+  alreadyRunning: true,
+  runtimeUnavailable: true,
+  invalidInput: true,
+  notFound: true,
+  rateLimited: true,
+  folder: true,
+  session: true,
+  trust: true,
+  setup: true,
+  bridge: true,
+  onboardingMoved: true,
+  storage: true,
+  internal: true,
+};
 
 export function isAppError(value: unknown): value is AppError {
   return (
@@ -73,7 +76,7 @@ export function isAppError(value: unknown): value is AppError {
     value !== null &&
     'kind' in value &&
     typeof value.kind === 'string' &&
-    ERROR_KINDS.has(value.kind as AppError['kind'])
+    Object.hasOwn(ERROR_KINDS, value.kind)
   );
 }
 
@@ -165,6 +168,10 @@ export const api = {
     call<SetupPlanView>('plan_provider_setup', { configuration, kind }),
   /** Applies exactly the plan the user confirmed, then checks the connection again. */
   applyProviderSetup: (planId: number) => call<TrustView>('apply_provider_setup', { planId }),
+  /** Lets these VS Codes add Klauvie's own extension. Nothing is downloaded. */
+  installBridge: (editors: EditorId[]) => call<null>('install_bridge', { editors }),
+  /** Whether an open VS Code window with the extension answers right now. */
+  bridgeConnected: () => call<boolean>('bridge_connected'),
   /** Tells the tray which language its menu uses. Only the two supported tags are accepted. */
   setTrayLanguage: (language: Locale) => call<null>('set_tray_language', { language }),
   /** The popup showing now, or null. Only the popup window may call the popup commands. */
@@ -286,6 +293,8 @@ export function errorMessage(i18n: I18n, error: AppError): string {
       return i18n.t(`error.trust.${error.reason}`);
     case 'setup':
       return i18n.t(`error.setup.${error.reason}`);
+    case 'bridge':
+      return i18n.t(`error.bridge.${error.reason}`);
     case 'invalidInput':
       return i18n.t(error.field === 'name' ? 'error.invalidName' : 'error.invalidInput');
     default:

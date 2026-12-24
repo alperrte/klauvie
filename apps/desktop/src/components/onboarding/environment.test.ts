@@ -21,6 +21,7 @@ const environment = (
   codexExtension: 'notFound',
   vsCode: 'notFound',
   bridge: 'missing',
+  bridgeTargets: [],
   configurations: hooks.map((item, index) => ({
     provider: 'claude',
     configurationId: String(index),
