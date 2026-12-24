@@ -42,7 +42,6 @@ pub enum MaintenanceAction {
     DashboardOverview {
         provider: Option<Provider>,
         windows: Sections<u32>,
-        notification_filter: NotificationHistoryFilter,
     },
     /// Read-only. Both windows are 1..=`MAX_SESSION_NOTIFICATIONS`.
     SessionNotifications {
@@ -429,11 +428,7 @@ fn perform(
                 |key| state.registry.is_verified(key),
             )?)
         }
-        MaintenanceAction::DashboardOverview {
-            provider,
-            windows,
-            notification_filter,
-        } => {
+        MaintenanceAction::DashboardOverview { provider, windows } => {
             // Commits and registry changes happen only on this writer thread, so the live set
             // and revision taken here still match the data read below.
             let (live, revision) = {
@@ -445,7 +440,6 @@ fn perform(
                 live: &live,
                 provider,
                 windows,
-                notifications: &notification_filter,
             })?;
             MaintenanceResult::DashboardOverview(read_overview(data, revision, provider)?)
         }

@@ -27,13 +27,13 @@ pub use error::{Result, StorageError};
 pub use events::{EventInsert, StoredEvent};
 pub use history::{
     BULK_CHUNK, BulkAction, BulkOutcome, BulkTarget, CenterFilter, CenterPage, CenterRecord,
-    CenterSearch, DEFAULT_HISTORY_PAGE, DashboardOverview, DashboardSection, DismissalFilter,
-    EventCursor, EventHistoryFilter, HistoryFilter, HistoryPage, HistorySnapshot,
-    MAX_BULK_RECEIPTS, MAX_CENTER_PROJECTS, MAX_CENTER_WINDOW, MAX_HISTORY_PAGE, MAX_LIVE_SESSIONS,
-    MAX_OVERVIEW_WINDOW, MAX_SEARCH_CHARS, MAX_SESSION_NOTIFICATIONS, NotificationCount,
-    NotificationCursor, NotificationHistoryFilter, OverviewRequest, OverviewSection,
-    OverviewSession, ProjectCount, ReadFilter, Sections, SessionCount, SessionCursor,
-    SessionNotifications, StatusCounts,
+    CenterSearch, DEFAULT_HISTORY_PAGE, DESK_WINDOW, DashboardOverview, DashboardSection,
+    DeskNotifications, DismissalFilter, EventCursor, EventHistoryFilter, HistoryFilter,
+    HistoryPage, HistorySnapshot, MAX_BULK_RECEIPTS, MAX_CENTER_PROJECTS, MAX_CENTER_WINDOW,
+    MAX_HISTORY_PAGE, MAX_LIVE_SESSIONS, MAX_OVERVIEW_WINDOW, MAX_SEARCH_CHARS,
+    MAX_SESSION_NOTIFICATIONS, NotificationCount, NotificationCursor, NotificationHistoryFilter,
+    OverviewRequest, OverviewSection, OverviewSession, ProjectCount, ReadFilter, Sections,
+    SessionCount, SessionCursor, SessionNotifications, StatusCounts,
 };
 pub use lifecycle::{ActivityClear, CLEANUP_CHUNK, CleanupStep, ForgetScope};
 pub use maintenance::{Checkpoint, StorageSize, VACUUM_PAGES, VacuumStep};

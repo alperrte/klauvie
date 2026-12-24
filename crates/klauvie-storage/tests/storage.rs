@@ -12,9 +12,8 @@ use klauvie_domain::{
     SessionMetadata, SessionName, WorkspaceId,
 };
 use klauvie_storage::{
-    CLEANUP_CHUNK, DashboardOverview, EventInsert, ForgetScope, NotificationHistoryFilter,
-    NotificationView, OverviewRequest, RetentionDays, SCHEMA_VERSION, Sections, Storage,
-    StorageError,
+    CLEANUP_CHUNK, DashboardOverview, EventInsert, ForgetScope, NotificationView, OverviewRequest,
+    RetentionDays, SCHEMA_VERSION, Sections, Storage, StorageError,
 };
 use rusqlite::{Connection, ErrorCode};
 
@@ -574,7 +573,6 @@ fn overview(storage: &Storage, live: &[SessionKey]) -> DashboardOverview {
                 last_known: 50,
                 other: 50,
             },
-            notifications: &NotificationHistoryFilter::default(),
         })
         .unwrap()
 }

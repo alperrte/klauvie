@@ -524,7 +524,8 @@ pub struct DashboardView {
     pub session_counts: Vec<SessionCountView>,
     /// Every stored notification, whatever the provider filter.
     pub notification_counts: Vec<NotificationCountView>,
-    /// Notifications of the selected provider that are not dismissed, P1 first.
+    /// Notifications of the selected provider that can be a note on Vie's desk. Not the history:
+    /// a read or outdated one is in the drawer and the notification centre only.
     pub notifications: Vec<NotificationItem>,
     pub more_notifications: bool,
     pub pending_summary: Option<PendingSummaryView>,

@@ -8,7 +8,6 @@ use klauvie_core::{NotificationKind, NotificationPriority};
 use klauvie_domain::{AgentState, Provider, SessionKey, SessionLifecycle};
 use rusqlite::{Connection, OptionalExtension, Row, params, params_from_iter, types::Value};
 
-use super::{NotificationCursor, NotificationHistoryFilter};
 use crate::{
     LastKnownSession, Result, Storage, StorageError, StoredNotification, notifications, sessions,
     values::{decode_attention, decode_provider, provider},
@@ -20,6 +19,8 @@ pub const MAX_LIVE_SESSIONS: usize = 4096;
 pub const MAX_OVERVIEW_WINDOW: u32 = 1000;
 /// Largest window of one list of a session's notifications.
 pub const MAX_SESSION_NOTIFICATIONS: u32 = 1000;
+/// Most notifications one overview offers to Vie's desk, which shows only the first few.
+pub const DESK_WINDOW: u32 = 50;
 
 /// The dashboard's sections. Every stored session belongs to exactly one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -139,11 +140,10 @@ impl<T> Sections<T> {
 pub struct OverviewRequest<'a> {
     /// Sessions verified during this run. Every other session is last-known.
     pub live: &'a [SessionKey],
-    /// Limits the section lists and their totals. Counts always cover every provider.
+    /// Limits the section lists, their totals and the desk. Counts always cover every provider.
     pub provider: Option<Provider>,
     /// Sessions to return per section, each 1..=`MAX_OVERVIEW_WINDOW`.
     pub windows: Sections<u32>,
-    pub notifications: &'a NotificationHistoryFilter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -191,7 +191,21 @@ pub struct DashboardOverview {
     pub sessions: Vec<SessionCount>,
     /// Every stored notification grouped by provider, kind, read and dismissed.
     pub notification_counts: Vec<NotificationCount>,
-    pub notifications: super::HistoryPage<StoredNotification, NotificationCursor>,
+    pub desk: DeskNotifications,
+}
+
+/// Notifications that can still be a note on Vie's desk: an unread one, unless it is a question
+/// or permission request whose session has moved on, and a read question or permission request
+/// whose live session still waits. Everything else is history. At most the newest of each
+/// session, priority and read state, so neither one busy session nor old notifications can keep
+/// a new one off the desk.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeskNotifications {
+    /// Current questions and permission requests, then current reviews, then notifications of
+    /// sessions not verified this run; the newest first in each group.
+    pub records: Vec<StoredNotification>,
+    /// More exist than `DESK_WINDOW`.
+    pub more: bool,
 }
 
 /// The notifications of one session, split as the session drawer shows them.
@@ -251,7 +265,7 @@ impl Storage {
                 sections,
                 sessions,
                 notification_counts: notification_counts(connection)?,
-                notifications: storage.notification_history(request.notifications, None, None)?,
+                desk: desk(connection, &live, request.provider)?,
             })
         })
     }
@@ -401,6 +415,55 @@ fn session_counts(connection: &Connection, live: &Value) -> Result<Vec<SessionCo
         });
     }
     Ok(counts)
+}
+
+/// `DeskNotifications` in SQL. Every notification has a stored session (a foreign key).
+pub(super) fn desk_sql(provider: bool) -> String {
+    let columns = notifications::COLUMNS;
+    let provider = if provider { " AND n.provider = ?" } else { "" };
+    format!(
+        "{WITH_LIVE}, candidates AS (
+            SELECT n.receipt_order AS receipt,
+                CASE WHEN s.id NOT IN (SELECT id FROM live_ids) THEN 2
+                     WHEN n.priority = 1 THEN 0 ELSE 1 END AS desk_group,
+                row_number() OVER (
+                    PARTITION BY n.provider, n.provider_session_id, n.priority,
+                        n.read_at_utc IS NULL
+                    ORDER BY n.receipt_order DESC) AS place
+            FROM notifications AS n
+            JOIN sessions AS s
+                ON s.provider = n.provider AND s.provider_session_id = n.provider_session_id
+            WHERE n.dismissed_at_utc IS NULL
+              AND CASE WHEN n.read_at_utc IS NULL
+                       THEN n.kind = 0 OR s.state = 2
+                       ELSE n.kind <> 0 AND s.state = 2 AND s.id IN (SELECT id FROM live_ids)
+                  END{provider}
+         )
+         SELECT {columns} FROM candidates JOIN notifications ON receipt_order = receipt
+         WHERE place = 1 ORDER BY desk_group, receipt_order DESC LIMIT ?"
+    )
+}
+
+fn desk(
+    connection: &Connection,
+    live: &Value,
+    provider_filter: Option<Provider>,
+) -> Result<DeskNotifications> {
+    let window = DESK_WINDOW as usize;
+    let mut values = vec![live.clone()];
+    values.extend(provider_filter.map(|only| provider(only).into()));
+    // One more than the window tells whether anything is left out.
+    values.push(i64::from(DESK_WINDOW + 1).into());
+    let mut statement = connection.prepare_cached(&desk_sql(provider_filter.is_some()))?;
+    let mut rows = statement.query(params_from_iter(values))?;
+    let mut records = Vec::new();
+    while let Some(row) = rows.next()? {
+        records.push(notifications::decode(row)?);
+    }
+    let more = records.len() > window;
+    records.truncate(window);
+    crate::notification_content::attach(connection, &mut records)?;
+    Ok(DeskNotifications { records, more })
 }
 
 pub(super) const NOTIFICATION_COUNTS_SQL: &str = "SELECT provider, kind, priority,

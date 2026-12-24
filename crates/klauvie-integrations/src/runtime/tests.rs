@@ -1023,16 +1023,10 @@ fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
         let stored: u64 = after.session_counts.iter().map(|c| c.count).sum();
         assert_eq!((verified, stored), (300, 505));
 
-        // The global list holds the newest notices; the drawer still reaches the oldest one.
+        // The desk's list holds the newest notices; the drawer still reaches the oldest one.
         let key = oldest.session.key.clone();
-        assert!(!after.notifications.records.is_empty());
-        assert!(
-            after
-                .notifications
-                .records
-                .iter()
-                .all(|notice| notice.session != key)
-        );
+        assert!(!after.desk.is_empty());
+        assert!(after.desk.iter().all(|notice| notice.session != key));
         let drawer = host
             .session_notifications(key.clone(), 50, 50)
             .await
@@ -1067,7 +1061,7 @@ fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
             .unwrap();
         assert_eq!(codex.provider, Some(Provider::Codex));
         assert_eq!(codex.sections, Sections::default());
-        assert!(codex.notifications.records.is_empty());
+        assert!(codex.desk.is_empty());
         assert_eq!(codex.session_counts, claude.session_counts);
 
         // Invalid windows are the caller's mistake, not a storage failure.

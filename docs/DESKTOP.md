@@ -44,12 +44,20 @@ klauvie-integrations::RuntimeHost → core, domain, storage
 
 Oturum sayfası `last_seen_utc DESC` sırasıyla 50 kayıt döndürür. Uzun süredir yanıt bekleyen bir oturum bu sayfanın dışına düşebilir. Bu yüzden storage'a iki okuma eklendi (T2b):
 
-- `Storage::dashboard_overview()`: Dashboard'un bölümleri, sayaçları ve bildirim listesi.
+- `Storage::dashboard_overview()`: Dashboard'un bölümleri, sayaçları ve masanın not adayları.
 - `Storage::session_notifications()`: tek oturumun çekmece bildirimleri.
 
 Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::dashboard_overview(provider, windows)` ve `RuntimeHost::session_notifications(session, active, dismissed)`. Mevcut `snapshot()` değişmedi; varsayılan 50 kalır.
 
 **Tek tutarlı okuma.** Bölümler, sayaçlar ve bildirim listesi tek bir SQLite okuma işleminde okunur. Okumalar yazmayla aynı tek writer iş parçacığında, tek bakım slotunda sırayla çalışır. Bu yüzden bir okuma, yarım kalmış bir yazmayı göremez ve bir revision'ın verisi başka bir revision'ınkiyle karışmaz. Eşzamanlı bir yazarla "okuma sırasında yazma" testi deterministik kurulamaz: iki işlem aynı anda çalışamadığı için böyle bir ara durum oluşmaz. Tutarlılık yapı gereği sağlanır, zamanlamaya bağlı bir testle değil.
+
+**Masanın not adayları.** Overview'daki bildirimler geçmişin bir sayfası değil, Vie'nin masasında not olabilecek bildirimlerdir (`DeskNotifications`):
+
+- Kapatılmamış ve okunmamış bildirimler. Oturumu artık beklemeyen bir soru veya izin bunun dışındadır.
+- Okunmuş ama canlı oturumu hâlâ bekleyen soru ve izinler.
+- Oturum, öncelik ve okunma durumu başına yalnızca en yenisi. Önce soru ve izinler, sonra incelemeler, en son "son bilinen" oturumlar gelir; her grupta en yeni önce.
+
+24 Aralık 2026'ya kadar burada kapatılmamış bildirimlerin ilk 50'si okunuyordu. Okunmuş soru ve izinler de sayıldığı ve öne sıralandığı için, 50'yi geçtiklerinde yeni "incelemeye hazır" bildirimleri ekrana hiç ulaşmıyordu. Masa boş kalıyor, Vie tepki vermiyordu; bildirim merkezi ise doğruydu. Hangi notların görüneceğine yine arayüz karar verir (`lib/sessions.ts::deskNotes`), kurallar değişmedi.
 
 **Bölümler.** Her oturum Rust'ta tek bir bölüme atanır (`DashboardSection::of`). Kurallar sırayla uygulanır:
 
@@ -86,7 +94,7 @@ Runtime ikisini de mevcut tek bakım slotunda çalıştırır: `RuntimeHost::das
 
 **Oturum çekmecesi.**
 
-- Dashboard bildirim listesi en çok 50 öğe taşır. Bu yüzden bir oturumun bildirimleri o listede olmayabilir.
+- Dashboard bildirim listesi yalnızca masanın not adaylarını, en çok 50 öğe olarak taşır. Bu yüzden bir oturumun bildirimleri o listede olmayabilir.
 - Çekmece kendi okumasını yapar: o oturumun açık ve kapatılmış bildirimleri, gerçek toplamları ve okunmamış sayısı. Sorgular `notifications_by_session` indeksini kullanır; satır başına ayrı sorgu yoktur.
 - Başka bir oturum açılınca çekmece pencereleri 50'ye döner.
 - **Receipt doğrulaması:** Okundu ve Kapat, yalnızca son Dashboard görünümündeki ya da son çekmece görünümündeki receipt'leri kabul eder. Kapatılmış bir bildirim çekmecede kaldığı için hâlâ okundu yapılabilir. Diğer receipt'ler `NotFound` döner.

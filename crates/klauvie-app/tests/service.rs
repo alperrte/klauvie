@@ -256,18 +256,19 @@ fn seeded_sessions_are_last_known_and_notifications_map_to_their_session() {
     assert_eq!(ready.project_name.as_deref(), Some("other-repo"));
     assert_eq!(ready.state, AgentStateView::ReadyToReview);
 
-    // P1 comes first; every notification points at a session in the same view.
+    // Both sessions are last-known, so the newest comes first; every notification points at a
+    // session in the same view.
     assert_eq!(view.notifications.len(), 2);
-    assert_eq!(view.notifications[0].priority, PriorityView::P1);
+    assert_eq!(view.notifications[1].priority, PriorityView::P1);
     assert_eq!(
-        view.notifications[0].kind,
+        view.notifications[1].kind,
         NotificationKindView::NeedsAttention {
             attention: AttentionView::Question
         }
     );
-    assert_eq!(view.notifications[1].priority, PriorityView::P2);
+    assert_eq!(view.notifications[0].priority, PriorityView::P2);
     assert_eq!(
-        view.notifications[1].kind,
+        view.notifications[0].kind,
         NotificationKindView::ReadyToReview
     );
     for item in &view.notifications {
@@ -351,11 +352,18 @@ fn mark_read_and_dismiss_accept_only_receipts_from_the_latest_view() {
 
     let after = dashboard(&service);
     assert!(after.revision > view.revision);
-    let item = after
-        .notifications
-        .iter()
-        .find(|item| item.receipt == receipt)
-        .unwrap();
+    // A read notification of an earlier run is history: it leaves the desk, and the drawer
+    // still lists it.
+    assert!(
+        after
+            .notifications
+            .iter()
+            .all(|item| item.receipt != receipt)
+    );
+    let drawer =
+        block_on(service.session_notifications(claude(&view.notifications[0].session_id))).unwrap();
+    let item = &drawer.active[0];
+    assert_eq!(item.receipt, receipt);
     assert!(item.read_at.is_some() && item.dismissed_at.is_none());
     let owner = |view: &DashboardView| {
         let session = view
@@ -602,7 +610,12 @@ fn last_known_attention_past_two_hundred_is_reachable_and_survives_a_change() {
 
     // A change between two "show more" requests: every view is read again from the top of
     // each section, so nothing shifts past the user and nothing repeats.
-    let receipt = view.notifications[0].receipt;
+    let receipt = view
+        .notifications
+        .iter()
+        .find(|item| item.session_id == "session-question")
+        .unwrap()
+        .receipt;
     assert!(block_on(service.mark_read(receipt)).unwrap().changed);
     let view = block_on(service.show_more_sessions(SectionKind::LastKnown)).unwrap();
     let last_known = only_last_known(&view);
@@ -728,7 +741,7 @@ fn provider_filter_scopes_sections_and_notifications_and_resets_windows() {
 #[test]
 fn drawer_lists_notifications_outside_the_dashboard_list_and_accepts_their_receipts() {
     let (_temp, path) = fixture();
-    // 55 P1 sessions fill the dashboard's 50 notifications; "busy" has 120 P2 ones.
+    // 55 newer sessions fill the dashboard's 50 notifications; "busy" has 120 older ones.
     let questions = (0..55).map(|n| {
         event(
             &format!("ask-{n}"),
@@ -738,7 +751,7 @@ fn drawer_lists_notifications_outside_the_dashboard_list_and_accepts_their_recei
         )
     });
     let stops = (1..=120).map(|n| event("busy", r"C:\work\busy-repo", EventKind::Stop, n));
-    submit(&path, questions.chain(stops));
+    submit(&path, stops.chain(questions));
     let (service, _) = service(&path);
 
     let view = dashboard(&service);

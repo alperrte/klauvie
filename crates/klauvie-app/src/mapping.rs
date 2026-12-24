@@ -63,12 +63,11 @@ pub fn dashboard_view(
             .map(notification_count)
             .collect(),
         notifications: overview
-            .notifications
-            .records
+            .desk
             .into_iter()
             .map(notification_item)
             .collect::<Result<_, _>>()?,
-        more_notifications: overview.notifications.next.is_some(),
+        more_notifications: overview.more_desk,
         pending_summary: pending.map(|summary| PendingSummaryView {
             count: count(summary.count),
         }),

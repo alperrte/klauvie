@@ -5,8 +5,8 @@ use klauvie_domain::{AgentState, Provider, SessionId, SessionKey, SessionLifecyc
 use rusqlite::params;
 
 use super::overview::{
-    NOTIFICATION_COUNTS_SQL, SESSION_NOTIFICATION_TOTALS_SQL, section_sql, session_counts_sql,
-    session_notifications_sql,
+    NOTIFICATION_COUNTS_SQL, SESSION_NOTIFICATION_TOTALS_SQL, desk_sql, section_sql,
+    session_counts_sql, session_notifications_sql,
 };
 use super::*;
 
@@ -159,19 +159,11 @@ fn read_with(
     provider: Option<Provider>,
     windows: Sections<u32>,
 ) -> DashboardOverview {
-    let filter = NotificationHistoryFilter {
-        history: HistoryFilter {
-            provider,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     let overview = storage
         .dashboard_overview(&OverviewRequest {
             live,
             provider,
             windows,
-            notifications: &filter,
         })
         .unwrap();
     assert_consistent(&overview, provider);
@@ -233,7 +225,7 @@ fn empty_database_has_no_rows_and_zero_totals() {
     }
     assert!(overview.sessions.is_empty());
     assert!(overview.notification_counts.is_empty());
-    assert!(overview.notifications.records.is_empty());
+    assert_eq!(overview.desk, DeskNotifications::default());
 }
 
 #[test]
@@ -529,15 +521,12 @@ fn provider_filter_reaches_sessions_missing_from_the_unfiltered_window() {
         assert_eq!(listed.sessions.len(), 10, "{section:?}");
         assert!(ids(listed).iter().all(|id| id.starts_with("cx-")));
     }
-    // The notification list follows the same filter.
+    // The desk follows the same filter.
     notify(storage, CLAUDE, "cc-na-1", 1, false, false);
     notify(storage, CODEX, "cx-na-1", 1, false, false);
     let codex = read_with(storage, &live, Some(Provider::Codex), windows(50));
-    assert_eq!(codex.notifications.records.len(), 1);
-    assert_eq!(
-        codex.notifications.records[0].session.provider,
-        Provider::Codex
-    );
+    assert_eq!(codex.desk.records.len(), 1);
+    assert_eq!(codex.desk.records[0].session.provider, Provider::Codex);
 
     let claude = read_with(storage, &live, Some(Provider::Claude), windows(50));
     assert_eq!(totals(&claude), [150, 150, 150, 0, 0]);
@@ -640,21 +629,6 @@ fn notification_counts_and_per_session_mapping() {
     assert_eq!(find(false, false, P2), 1);
     let total: u64 = overview.notification_counts.iter().map(|c| c.count).sum();
     assert_eq!(total, 5);
-    assert_eq!(overview.notifications.records.len(), 5);
-    let active = NotificationHistoryFilter {
-        dismissal: DismissalFilter::Active,
-        ..Default::default()
-    };
-    let pending = storage
-        .dashboard_overview(&OverviewRequest {
-            live: &[],
-            provider: None,
-            windows: windows(50),
-            notifications: &active,
-        })
-        .unwrap();
-    assert_eq!(pending.notifications.records.len(), 3);
-    assert_eq!(pending.notification_counts, overview.notification_counts);
 }
 
 #[test]
@@ -672,7 +646,108 @@ fn each_overview_describes_only_the_data_it_read() {
     assert_eq!(second.sections.last_known.total, 202);
     assert_eq!(ids(&second.sections.last_known)[0], "arrived");
     assert_eq!(second.sections.last_known.sessions[0].unread, 1);
-    assert_eq!(second.notifications.records.len(), 1);
+    assert_eq!(second.desk.records.len(), 1);
+}
+
+/// (session, receipt) of every note the overview offers to the desk, in its order.
+fn desk(overview: &DashboardOverview) -> Vec<(&str, i64)> {
+    let records = overview.desk.records.iter();
+    records
+        .map(|notice| (notice.session.session_id.as_str(), notice.receipt_order))
+        .collect()
+}
+
+#[test]
+fn old_read_requests_never_keep_a_new_review_off_the_desk() {
+    let fixture = open();
+    let storage = &fixture.storage;
+    // Read and never dismissed: how a few weeks of answered questions look in a real database.
+    bulk_for(storage, "answered-", 60, ACTIVITY, 10, Some(CLAUDE));
+    bulk_for(storage, "earlier-", 60, ATTENTION, 10, Some(CLAUDE));
+    for n in 1..=60 {
+        notify(storage, CLAUDE, &format!("answered-{n}"), 2, true, false);
+        notify(storage, CLAUDE, &format!("earlier-{n}"), 2, true, false);
+    }
+    add(storage, CLAUDE, "finished", REVIEW, 100, 100);
+    let live = [key(Provider::Claude, "finished")];
+    assert_eq!(desk(&read(storage, &live, 50)), []);
+
+    let receipt = notify(storage, CLAUDE, "finished", 0, false, false);
+    let overview = read(storage, &live, 50);
+    assert_eq!(desk(&overview), [("finished", receipt)]);
+    assert!(!overview.desk.more);
+}
+
+#[test]
+fn one_noisy_session_never_fills_the_desk() {
+    let fixture = open();
+    let storage = &fixture.storage;
+    add(storage, CLAUDE, "noisy", ATTENTION, 10, 10);
+    add(storage, CLAUDE, "calm", REVIEW, 10, 10);
+    let calm = notify(storage, CLAUDE, "calm", 0, false, false);
+    let mut newest = 0;
+    for _ in 0..120 {
+        newest = notify(storage, CLAUDE, "noisy", 1, false, false);
+    }
+    let live = [
+        key(Provider::Claude, "noisy"),
+        key(Provider::Claude, "calm"),
+    ];
+    let overview = read(storage, &live, 50);
+    assert_eq!(desk(&overview), [("noisy", newest), ("calm", calm)]);
+    assert!(!overview.desk.more);
+}
+
+#[test]
+fn the_desk_keeps_open_requests_and_drops_resolved_and_dismissed_ones() {
+    let fixture = open();
+    let storage = &fixture.storage;
+    for (id, state) in [
+        ("waiting-read", ATTENTION),
+        ("waiting-unread", ATTENTION),
+        ("dismissed", ATTENTION),
+        ("moved-on", ACTIVITY),
+        ("review-read", REVIEW),
+        ("review", REVIEW),
+        ("earlier-read", ATTENTION),
+        ("earlier", ATTENTION),
+    ] {
+        add(storage, CLAUDE, id, state, 10, 10);
+    }
+    let note = |id, kind, read, dismissed| notify(storage, CLAUDE, id, kind, read, dismissed);
+    let earlier = note("earlier", 1, false, false);
+    note("earlier-read", 1, true, false);
+    let waiting_read = note("waiting-read", 1, true, false);
+    // Only the newest review of a session is offered.
+    let review_old = note("review", 0, false, false);
+    let review = note("review", 0, false, false);
+    let waiting_unread = note("waiting-unread", 2, false, false);
+    note("dismissed", 1, false, true);
+    note("moved-on", 1, false, false);
+    note("moved-on", 1, true, false);
+    note("review-read", 0, true, false);
+    assert!(review_old < review);
+
+    let live: Vec<_> = [
+        "waiting-read",
+        "waiting-unread",
+        "dismissed",
+        "moved-on",
+        "review-read",
+        "review",
+    ]
+    .map(|id| key(Provider::Claude, id))
+    .into();
+    let overview = read(storage, &live, 50);
+    assert_eq!(
+        desk(&overview),
+        [
+            ("waiting-unread", waiting_unread),
+            ("waiting-read", waiting_read),
+            ("review", review),
+            ("earlier", earlier),
+        ]
+    );
 }
 
 #[test]
@@ -692,7 +767,7 @@ fn session_notifications_reach_sessions_past_the_global_list() {
             n % 3 == 0,
         ));
     }
-    // Sixty newer P1 notifications of other sessions fill the global list first.
+    // Sixty newer notifications of other sessions fill the desk's window first.
     bulk_for(storage, "noisy-", 60, ATTENTION, 20, Some(CLAUDE));
     for n in 1..=60 {
         notify(storage, CLAUDE, &format!("noisy-{n}"), 1, false, false);
@@ -701,10 +776,11 @@ fn session_notifications_reach_sessions_past_the_global_list() {
     notify(storage, CODEX, "target", 1, false, false);
     let session = key(Provider::Claude, "target");
     let global = read(storage, &[], 50);
-    assert_eq!(global.notifications.records.len(), 50);
+    assert_eq!(global.desk.records.len(), 50);
+    assert!(global.desk.more);
     assert!(
         global
-            .notifications
+            .desk
             .records
             .iter()
             .all(|notice| notice.session != session)
@@ -773,12 +849,10 @@ fn session_notifications_reach_sessions_past_the_global_list() {
 fn invalid_requests_are_rejected() {
     let fixture = open();
     let storage = &fixture.storage;
-    let filter = NotificationHistoryFilter::default();
     let request = |live, windows| OverviewRequest {
         live,
         provider: None,
         windows,
-        notifications: &filter,
     };
     for section in DashboardSection::ALL {
         for window in [0, MAX_OVERVIEW_WINDOW + 1] {
@@ -850,6 +924,13 @@ fn query_plans_use_the_existing_indexes() {
     }
     let counts = plan(storage, &session_counts_sql());
     let notices = plan(storage, NOTIFICATION_COUNTS_SQL);
+    for provider in [false, true] {
+        let desk = plan(storage, &desk_sql(provider));
+        println!("-- desk provider={provider}\n{desk}");
+        // Only active notifications are read, and their sessions by key.
+        assert!(!desk.contains("SCAN s"), "{desk}");
+        assert!(desk.contains("notifications_"), "{desk}");
+    }
     let totals = plan(storage, SESSION_NOTIFICATION_TOTALS_SQL);
     let active = plan(storage, &session_notifications_sql(false));
     let dismissed = plan(storage, &session_notifications_sql(true));
@@ -918,10 +999,6 @@ fn overview_timing() {
         live.extend(bulk_keys("rr-", review));
         live.extend(bulk_keys("act-", total - attention - review));
         live.truncate(MAX_LIVE_SESSIONS);
-        let active = NotificationHistoryFilter {
-            dismissal: DismissalFilter::Active,
-            ..Default::default()
-        };
         // None, the former bound of 256 for comparison, and every key up to the bound.
         let mut sizes = vec![0, live.len().min(256), live.len()];
         sizes.dedup();
@@ -936,7 +1013,6 @@ fn overview_timing() {
                             live,
                             provider: None,
                             windows,
-                            notifications: &active,
                         })
                         .unwrap();
                     timings.push(start.elapsed());
