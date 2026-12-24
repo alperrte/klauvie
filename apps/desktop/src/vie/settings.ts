@@ -10,8 +10,14 @@ export interface VieSettings {
   /** How Vie addresses the user, in the speech bubble only (never spoken). */
   nickname: string;
   activity: VieActivity;
-  /** Vie's voice lines on question, permission and ready-to-review notifications. */
+  /** The master switch of Vie's voice. The topics below only narrow it, they never turn it on. */
   voice: boolean;
+  /** Voice lines on questions and permission requests. */
+  voiceRequests: boolean;
+  voiceReviews: boolean;
+  voiceLimits: boolean;
+  /** Voice lines in the first setup. */
+  voiceSetup: boolean;
   easterEggs: boolean;
   mouseTracking: boolean;
   /** Vie's own reduced-motion switch; the system setting is honoured as well. */
@@ -22,6 +28,15 @@ export interface VieSettings {
   volume: number;
 }
 
+/** What the user can silence on its own. */
+export type VoiceTopic = 'voiceRequests' | 'voiceReviews' | 'voiceLimits' | 'voiceSetup';
+export const VOICE_TOPICS: readonly VoiceTopic[] = [
+  'voiceRequests',
+  'voiceReviews',
+  'voiceLimits',
+  'voiceSetup',
+];
+
 export const VIE_SETTINGS_KEY = 'klauvie.vie.settings';
 export const DEFAULT_NICKNAME = 'Boss';
 export const NICKNAME_MAX = 24;
@@ -31,6 +46,10 @@ export const DEFAULT_VIE_SETTINGS: VieSettings = {
   nickname: DEFAULT_NICKNAME,
   activity: 'balanced',
   voice: true,
+  voiceRequests: true,
+  voiceReviews: true,
+  voiceLimits: true,
+  voiceSetup: true,
   easterEggs: true,
   mouseTracking: true,
   reducedMotion: false,
@@ -79,6 +98,10 @@ export function parseVieSettings(raw: string | null): VieSettings {
       ? (data['activity'] as VieActivity)
       : DEFAULT_VIE_SETTINGS.activity,
     voice: flag('voice'),
+    voiceRequests: flag('voiceRequests'),
+    voiceReviews: flag('voiceReviews'),
+    voiceLimits: flag('voiceLimits'),
+    voiceSetup: flag('voiceSetup'),
     easterEggs: flag('easterEggs'),
     mouseTracking: flag('mouseTracking'),
     reducedMotion: flag('reducedMotion'),

@@ -7,7 +7,7 @@
 // one the line starts at once, and a gesture that is cut or never comes does not cost the line.
 import type { PopupView } from '../api/types';
 import type { Locale } from '../i18n';
-import { reserveSpeech, speakerFreeAt, type Speech } from './voice';
+import { reserveSpeech, shared, speakerFreeAt, type Speech } from './voice';
 import { enqueue, isStale, type QueuedNotice } from './voiceQueue';
 
 /** Starts the line now, or returns it when it already plays; null when there is nothing to hear. */
@@ -159,11 +159,6 @@ export class Announcer {
     this.turn = null;
     if (this.queue.length > 0) this.next(GAP_MS);
   }
-}
-
-/** The line as a performer sees it: leaving the stage does not cut the voice. */
-export function shared(line: Speech): Speech {
-  return { ...line, stop: () => undefined };
 }
 
 export const announcer = new Announcer();

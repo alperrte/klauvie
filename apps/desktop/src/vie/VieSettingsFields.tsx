@@ -8,6 +8,7 @@ import { useReducedMotion } from '../lib/useReducedMotion';
 import { motionRules } from './director';
 import {
   VIE_ACTIVITIES,
+  VOICE_TOPICS,
   cleanNickname,
   setVieSettings,
   useVieSettings,
@@ -34,7 +35,7 @@ export function SettingSwitch({
   checked: boolean;
   onChange: (next: boolean) => void;
   label: string;
-  hint: ReactNode;
+  hint?: ReactNode;
   disabled?: boolean;
 }) {
   const hintId = useId();
@@ -173,7 +174,10 @@ export function VieActivityField({ onPick }: { onPick?: (activity: VieActivity) 
   );
 }
 
-/** Volume and the sample line, under the voice switch. The sample plays only on a press. */
+/**
+ * Volume, what Vie speaks about and the sample line, under the voice switch. The sample plays only
+ * on a press.
+ */
 export function VoiceControls() {
   const { t, percent, locale } = useI18n();
   const settings = useVieSettings();
@@ -208,6 +212,18 @@ export function VoiceControls() {
           {percent(settings.volume)}
         </output>
       </div>
+      <fieldset className="vset-topics">
+        <legend className="vset-sublegend">{t('vieSettings.voiceTopics')}</legend>
+        {VOICE_TOPICS.map((topic) => (
+          <SettingSwitch
+            key={topic}
+            checked={settings[topic]}
+            disabled={!settings.voice}
+            onChange={(next) => setVieSettings({ [topic]: next } as Partial<VieSettings>)}
+            label={t(`vieSettings.${topic}`)}
+          />
+        ))}
+      </fieldset>
       <div className="vset-sample">
         <Button
           size="sm"

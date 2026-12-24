@@ -5,7 +5,8 @@ import type { Speech, SpeechRequest } from './voice';
 
 const speaker = vi.hoisted(() => ({ freeAt: 0 }));
 const reserveSpeech = vi.hoisted(() => vi.fn());
-vi.mock('./voice', () => ({
+vi.mock('./voice', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./voice')>()),
   reserveSpeech,
   speakerFreeAt: (now: number) => Math.max(now, speaker.freeAt),
 }));

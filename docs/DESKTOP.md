@@ -357,6 +357,11 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 - `Stop`, genel API hatası ya da bağlantı hatası limit duyurusu üretmez, bu yüzden A05'i ve "doldu" satırını başlatamaz.
 - **Popup cümleyi kesmez.** %90 satırı 5,5 sn'ye kadar sürer ve P2 popup'ın 8 sn'sine Vie'nin girişiyle birlikte sığmıyordu. Vie konuşurken popup, fare üzerindeymiş gibi tutulur (`usePopupHold`, `popup_hold`); 12 sn'lik kira süresi değişmedi.
 
+**Ağız ve ses ayarları (KL-016D).**
+
+- **Ağız sesi izler, ses ağzı beklemez.** Ağız açıklığı her karede kaydın çaldığı andan (`audio.currentTime`) ve o kaydın kendi zarfından okunur; satır bitince ya da kesilince ağız kapanır. Vie cümlenin ortasında sahneye gelirse (Ayarlar'dan Oturumlar'a dönüş, küçültülmüş pencerenin açılması) `useVieStage`, çalan satırı `playingLine()` ile alır ve ağız kaldığı yerden katılır.
+- **Konular.** `voice` ana anahtardır. `voiceRequests`, `voiceReviews`, `voiceLimits` ve `voiceSetup` yalnızca onu daraltır; hiçbiri kapalı sesi açamaz. Eski kayıtta bu alanlar yoktur ve açık sayılır; `voice` ile ses düzeyi olduğu gibi kalır. Konusu kapatılan satır çalıyorsa hemen susar. "Örnek dinle" yalnızca ana anahtara bakar.
+
 **Bilinen sınırlar.** A02 çekişi panelin yerine oturmasını yaklaşık 2 sn geciktirir. Vie gelirken ve giderken pencere tüm alanını korur; bu kısa sürelerde saydam alan tıklamayı alır (KL-014G.1, aşağıda). Odak almayan popup'ta sesin otomatik başlaması gerçek uygulamada doğrulanmalıdır.
 
 ## KL-014G.1 kararlılık ve arayüz düzeltmeleri (kabul edildi)
@@ -436,7 +441,7 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 
 - **Genel:** dil ve azaltılmış hareket.
 - **Vie ve kişiselleştirme:** takma ad, hareketlilik, 3D, imleç takibi, sürprizler ve **Animasyonları dene**. Bu düğme Oturumlar ekranına geçer ve masadaki Vie'nin yanında önizleme panelini açar.
-- **Bildirimler:** seslendirme, ses düzeyi, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır. Hangi olayların bildirildiği Entegrasyonlar'daki onaylarla belirlenir; bölüm oraya götürür.
+- **Bildirimler:** seslendirme, ses düzeyi, Vie'nin hangi konularda konuşacağı, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır. Hangi olayların bildirildiği Entegrasyonlar'daki onaylarla belirlenir; bölüm oraya götürür.
 - **Entegrasyonlar:** [yukarıda anlatılan](#paneltrust-üç-bağımsız-kavram) kartlar. Ayrı bir ekran değildir; ilk kurulum ve panodaki uyarılar bu bölümü açar.
 - **Gizlilik ve veri:** neyin saklandığı, 7 ya da 30 günlük saklama süresi ve biten geçmişi silme. Süre `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek ve geçmişi silmek önce sorar ve geri alınamayacağını söyler.
 - **Hakkında:** yonca, ad, slogan, sürüm ve sürüm kanalı, güncelleme kontrolü, proje sayfaları ve lisanslar.
