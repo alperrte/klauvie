@@ -2,8 +2,8 @@ use std::time::SystemTime;
 
 use klauvie_core::SignalEvidence;
 use klauvie_domain::{
-    Activity, EventIdentity, EventKind, NormalizedEvent, Provider, ProviderEventId, SessionId,
-    SessionKey,
+    Activity, ActivityCategory, EventIdentity, EventKind, NormalizedEvent, Provider,
+    ProviderEventId, SessionId, SessionKey,
 };
 use rusqlite::{OptionalExtension, Row, params};
 
@@ -148,6 +148,9 @@ pub(crate) fn encode_kind(kind: EventKind) -> (i64, Option<i64>, Option<i64>) {
         EventKind::Unknown | EventKind::Interrupted => (0, None, None),
         EventKind::Stop => (1, None, None),
         EventKind::Activity(item) => (2, None, Some(category(item.category))),
+        // The log's CHECK has no code for an answer either. It is the completed question tool, so
+        // it reads back as that tool activity.
+        EventKind::QuestionAnswered => (2, None, Some(category(ActivityCategory::ToolActivity))),
         EventKind::Attention(kind) => (3, Some(attention(kind)), None),
         EventKind::SessionStart => (4, None, None),
         EventKind::SessionEnd => (5, None, None),

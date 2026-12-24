@@ -174,6 +174,7 @@ Claude VS Code `Write`, izin ve soru gözlemlerinin teslimi KL-004'te doğruland
 | `Write` | Yalnızca etkinlik gözlemi (`ActivityObserved`) | Yok |
 | `PermissionRequest` | `NeedsAttention(Permission)` | P1 |
 | `AskUserQuestion` | `NeedsAttention(Question)` | P1 |
+| `PostToolUse(AskUserQuestion)`, ana tur | Kendi turunun tek açık sorusunu kapatır: `ActivityObserved` | Yok |
 | `Stop` | `ReadyToReview`; başarı anlamına gelmez | Mevcut sözleşmeye göre |
 
 - Kanıt yalnızca gerçek VS Code panelinden gelen olaylardır. Terminal (CLI) olayları panel doğrulaması sayılmaz.

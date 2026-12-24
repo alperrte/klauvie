@@ -805,6 +805,74 @@ fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
     assert!(stored_turns(&path).is_empty());
 }
 
+#[test]
+fn an_answered_question_stops_waiting_and_stays_so_after_a_restart() {
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    pipeline.shutdown().unwrap();
+
+    // Klauvie restarted while the question was open. The answer is stored without a delay.
+    let pipeline = start(&path);
+    assert_eq!(
+        submit(
+            &pipeline,
+            turned(EventKind::QuestionAnswered, 2, Some("turn-a"))
+        ),
+        Ok(Ack::Durable)
+    );
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ActivityObserved
+    );
+    assert!(pipeline.next_notification().is_none());
+    pipeline.shutdown().unwrap();
+    assert!(stored_turns(&path).is_empty());
+    let storage = Storage::open(&path).unwrap();
+    assert_eq!(notices(&storage), 1);
+    // The log keeps the answer as the tool activity it is.
+    assert_eq!(
+        storage.events_after(None, None, 20).unwrap()[1].kind,
+        EventKind::Activity(Activity {
+            category: ActivityCategory::ToolActivity,
+            tool_name: None,
+        })
+    );
+}
+
+#[test]
+fn an_answer_keeps_the_session_waiting_for_a_second_request_after_a_restart_too() {
+    let permission = EventKind::Attention(AttentionKind::Permission);
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(QUESTION, 1, None).session_key().unwrap();
+    let waits = |pipeline: &EventCoordinator| {
+        submit(
+            pipeline,
+            turned(EventKind::QuestionAnswered, 3, Some("turn-a")),
+        )
+        .unwrap();
+        pipeline.session(&key).unwrap().state == AgentState::NeedsAttention(AttentionKind::Question)
+    };
+    submit(&pipeline, turned(QUESTION, 1, Some("turn-a"))).unwrap();
+    submit(&pipeline, turned(permission, 2, Some("turn-a"))).unwrap();
+    assert!(waits(&pipeline));
+    pipeline.shutdown().unwrap();
+    let pipeline = start(&path);
+    assert!(waits(&pipeline));
+    // The end of the turn still closes both, and the next question waits alone again.
+    submit(&pipeline, turned(EventKind::Stop, 4, Some("turn-a"))).unwrap();
+    submit(&pipeline, turned(QUESTION, 5, Some("turn-b"))).unwrap();
+    submit(
+        &pipeline,
+        turned(EventKind::QuestionAnswered, 6, Some("turn-b")),
+    )
+    .unwrap();
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ActivityObserved
+    );
+}
+
 /// A stopped turn that asked something stays stopped after a restart, and its own late `Stop` is
 /// still no finish. The question stays in the notification history.
 #[test]

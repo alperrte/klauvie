@@ -1,8 +1,13 @@
 use klauvie_core::SessionStateMachine;
-use klauvie_domain::{SessionKey, TurnId};
+use klauvie_domain::{AgentState, AttentionKind, EventKind, Session, SessionKey, TurnId};
 use rusqlite::{OptionalExtension, params};
 
-use crate::{Result, StorageError, WriteTransaction, sessions, values::provider};
+use crate::{
+    Result, StorageError, WriteTransaction,
+    events::encode_kind,
+    sessions,
+    values::{provider, to_utc},
+};
 
 impl WriteTransaction<'_> {
     pub fn session_checkpoint(&self, key: &SessionKey) -> Result<Option<SessionStateMachine>> {
@@ -35,11 +40,36 @@ impl WriteTransaction<'_> {
             .map(|value| TurnId::new(&value))
             .transpose()
             .map_err(|_| StorageError::InvalidSchema)?;
+        let asked_again = self.asked_again(&saved.session)?;
         Ok(Some(SessionStateMachine::restore(
             saved.session,
             watermark,
             turn,
+            asked_again,
         )))
+    }
+
+    /// Whether more than one verified request arrived since the session began to wait. The state
+    /// shows only the first one, and the event log knows the rest.
+    fn asked_again(&self, session: &Session) -> Result<bool> {
+        let (AgentState::NeedsAttention(_), Some(since)) =
+            (session.state, session.state_changed_at)
+        else {
+            return Ok(false);
+        };
+        let (attention, _, _) = encode_kind(EventKind::Attention(AttentionKind::Question));
+        Ok(self.connection.query_row(
+            "SELECT count(*) > 1 FROM session_events
+             WHERE provider = ?1 AND provider_session_id = ?2 AND kind = ?3 AND evidence = 1
+                AND received_utc >= ?4",
+            params![
+                provider(session.key.provider),
+                session.key.session_id.as_str(),
+                attention,
+                to_utc(since)?
+            ],
+            |row| row.get(0),
+        )?)
     }
 
     pub fn save_checkpoint(&self, machine: &SessionStateMachine) -> Result<()> {

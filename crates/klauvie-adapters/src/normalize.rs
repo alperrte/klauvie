@@ -28,6 +28,11 @@ pub fn normalize_observation(
         HookKind::PermissionRequest(tool @ (Tool::AskUserQuestion | Tool::RequestUserInput)) => {
             EventKind::Activity(tool_activity(tool))
         }
+        // Claude completes the question tool only with the user's answer. Codex's `_async` tool
+        // completes right after it asks, so its `PostToolUse` says nothing about an answer.
+        HookKind::PostToolUse(Tool::AskUserQuestion) if hook.agents.within.is_none() => {
+            EventKind::QuestionAnswered
+        }
         HookKind::PermissionRequest(_) | HookKind::Notification(Notification::PermissionPrompt) => {
             EventKind::Attention(AttentionKind::Permission)
         }

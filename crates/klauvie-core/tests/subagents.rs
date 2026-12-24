@@ -496,6 +496,28 @@ fn a_question_from_within_an_agent_does_not_replace_the_open_one() {
 }
 
 #[test]
+fn an_answer_from_within_an_agent_does_not_close_the_question() {
+    let mut fixture = Fixture::new();
+    let question = EventKind::Attention(AttentionKind::Question);
+    fixture.ingest(event(question, 1, AgentReport::default()));
+    let within = AgentReport {
+        within: Some(agent("a1", None)),
+        background: None,
+    };
+    fixture.ingest(event(EventKind::QuestionAnswered, 2, within));
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Question)
+    );
+    fixture.ingest(event(
+        EventKind::QuestionAnswered,
+        3,
+        AgentReport::default(),
+    ));
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+}
+
+#[test]
 fn a_replaced_dialog_waits_from_its_own_time() {
     let mut fixture = Fixture::new();
     let changed = |fixture: &Fixture| {

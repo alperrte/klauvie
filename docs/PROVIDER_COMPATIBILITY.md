@@ -16,6 +16,8 @@ Kaynak: VS Code eklentisi `openai.chatgpt-26.1209.32027` ile gelen `codex.exe` 0
 
 `turn_id` artık Codex için opak `TurnId` olarak taşınır. Böylece kalıcı dikkat turu ve aynı tur `Stop` kuralı Codex'e de uygulanır. Ham komut, araç girdisi ve son asistan mesajı taşınmaz.
 
+**Sorunun yanıtlanması (KL-016).** Claude, `AskUserQuestion` aracını yanıt gelince tamamlar. Ana turun `PostToolUse(AskUserQuestion)` olayı bu yüzden `QuestionAnswered` olur ve aynı turun tek açık sorusunu kapatır; bildirim üretmez. Yeni bir yetenek değildir: aynı aracın ikinci ucudur, `ClaudeAskUserQuestion` onayı altındadır ve sözleşme sürümü değişmedi. Yanıtın metni taşınmaz. Dayanak: hook belgesi (`PostToolUse` araç başarıyla tamamlanınca çalışır) ve yerel denetim kaydının üst verisi; sorudan sonraki araç olayı Claude'da kullanıcının yanıt süresi kadar (12–150 sn), Codex'te yaklaşık 1,2 sn sonra geldi. Codex'in `request_user_input_async` aracı yanıtı beklemediği için onun `PostToolUse` olayı yanıt sayılmaz.
+
 **Yalnız Stop onaylı Codex.** Kullanıcının Codex PanelTrust onayı yalnızca `Stop`u kapsıyorsa `request_user_input` sorusu yalnızca gözlenir (`evidence = ObservedOnly`), P1 bildirim ve popup üretmez; turun `Stop`u canlı doğrulanmış bir P2 `ReadyToReview` olarak gelir. Bu tasarlanmış güvenli davranıştır (KL-012 canlı testinde kanıtlandı, içerik içermeyen üst veriyle). Soruların P1 olması için kullanıcı Entegrasyonlar ekranında "Codex soruları" yeteneğini kendisi açmalıdır; onay hiçbir zaman otomatik genişlemez. Regresyon testi: `crates/klauvie-integrations/tests/receiver.rs::codex_panel_question_needs_its_own_approval_and_a_stop_alone_is_p2`.
 
 ## Bildirim içeriği (KL-010)
