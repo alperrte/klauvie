@@ -1,9 +1,9 @@
 // Plan limits for the UI. The backend raises the dashboard's revision whenever they change, so they
 // are read again with it; there is no timer and no request to a provider here.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import { api, onUsageNotice } from './client';
-import type { LimitNoticeView, Revision, UsageView } from './types';
+import { api } from './client';
+import type { Revision, UsageView } from './types';
 
 /**
  * The stored plan limits, read again when `revision` changes (null: not yet). A failed read keeps
@@ -25,27 +25,4 @@ export function useUsage(revision: Revision | null): UsageView | null {
     };
   }, [revision]);
   return usage;
-}
-
-/** Calls `handler` for every plan limit notice while the component is mounted. */
-export function useUsageNotice(handler: (notice: LimitNoticeView) => void): void {
-  const latest = useRef(handler);
-  useEffect(() => {
-    latest.current = handler;
-  }, [handler]);
-  useEffect(() => {
-    let active = true;
-    let unlisten: (() => void) | undefined;
-    onUsageNotice((notice) => latest.current(notice)).then(
-      (stop) => {
-        if (active) unlisten = stop;
-        else stop();
-      },
-      () => undefined,
-    );
-    return () => {
-      active = false;
-      unlisten?.();
-    };
-  }, []);
 }

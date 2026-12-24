@@ -1,17 +1,25 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { DashboardView, NotificationItem, TrustView } from './api/types';
+import type { DashboardView, NotificationItem, PopupView, TrustView } from './api/types';
 import { LANGUAGE_STORAGE_KEY, setLanguagePreference } from './i18n';
 import { expectNoAxeViolations } from './test/axe';
 import { counts, dashboard, health, notification, session } from './test/factories';
 
 const invoke = vi.fn();
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => invoke(...args) }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
+const listeners = new Map<string, Set<(event: { payload: unknown }) => void>>();
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (name: string, handler: (event: { payload: unknown }) => void) => {
+    const handlers = listeners.get(name) ?? new Set();
+    listeners.set(name, handlers.add(handler));
+    return Promise.resolve(() => handlers.delete(handler));
+  },
+}));
 
 const { App } = await import('./App');
+const { announcer } = await import('./vie/announcer');
 
 const waiting = session({ sessionId: 's-wait', projectName: 'klauvie' });
 const EMPTY_TRUST: TrustView = {
@@ -295,6 +303,36 @@ describe('Language', () => {
     ).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Geri' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Geçmiş oturumlar' })).toBeVisible();
+  });
+
+  it('gives Vie every live notice once, whatever screen is open', async () => {
+    const add = vi.spyOn(announcer, 'add').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    backend(populated());
+    render(<App />);
+    const send = (notice: PopupView) =>
+      act(() => listeners.get('notice://live')?.forEach((handler) => handler({ payload: notice })));
+    const ask: PopupView = {
+      id: '1',
+      priority: 'p1',
+      kind: 'question',
+      provider: 'claude',
+      project: null,
+      limit: null,
+      more: 0,
+    };
+    let id = 1;
+    for (const name of ['Oturumlar', 'Geçmiş oturumlar', 'Ayarlar']) {
+      await user.click(await screen.findByRole('button', { name }));
+      send({ ...ask, id: String(id) });
+      expect(add).toHaveBeenCalledTimes(id);
+      id += 1;
+    }
+    await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
+    send({ ...ask, id: String(id) });
+    expect(add).toHaveBeenCalledTimes(id);
+    expect(screen.queryByText(/limiti/)).not.toBeInTheDocument();
+    add.mockRestore();
   });
 
   it('plays the animation previews on the Sessions screen, next to the desk Vie', async () => {

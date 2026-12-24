@@ -50,8 +50,11 @@ export const POPUP_OPEN_EVENT = 'popup://open';
  * shortly after (KL-014G). It carries no payload.
  */
 export const POPUP_CLOSING_EVENT = 'popup://closing';
-/** Sent to the main window, while it is open, when a plan limit runs low, ends or starts again. */
-export const USAGE_NOTICE_EVENT = 'usage://notice';
+/**
+ * Sent to the main window, while it is open, for a notice that would otherwise be a desktop popup.
+ * A notice goes to exactly one of the two.
+ */
+export const LIVE_NOTICE_EVENT = 'notice://live';
 
 /** A record, so the compiler asks for every kind: one left out would be shown as `internal`. */
 const ERROR_KINDS: Record<AppError['kind'], true> = {
@@ -279,10 +282,10 @@ export function onPopupOpen(handler: (id: PopupId) => void): Promise<UnlistenFn>
   });
 }
 
-/** Subscribes to plan limit notices. Invalid payloads are ignored. */
-export function onUsageNotice(handler: (notice: LimitNoticeView) => void): Promise<UnlistenFn> {
-  return listen<unknown>(USAGE_NOTICE_EVENT, (event) => {
-    if (isLimitNotice(event.payload)) handler(event.payload);
+/** Subscribes to the notices the open main window announces. Invalid payloads are ignored. */
+export function onLiveNotice(handler: (notice: PopupView) => void): Promise<UnlistenFn> {
+  return listen<unknown>(LIVE_NOTICE_EVENT, (event) => {
+    if (isPopupView(event.payload)) handler(event.payload);
   });
 }
 

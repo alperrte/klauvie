@@ -15,7 +15,7 @@ const {
   onDashboardChanged,
   onPopupOpen,
   onPopupUpdate,
-  onUsageNotice,
+  onLiveNotice,
   toAppError,
 } = await import('./client');
 
@@ -245,16 +245,18 @@ describe('usage api', () => {
     }
   });
 
-  it('onUsageNotice ignores anything that is not a limit notice', async () => {
+  it('onLiveNotice ignores anything that is not a notice', async () => {
     let handler: ((event: { payload: unknown }) => void) | undefined;
     listen.mockImplementation((_name: string, callback: typeof handler) => {
       handler = callback;
       return Promise.resolve(() => {});
     });
     const seen: unknown[] = [];
-    await onUsageNotice((notice) => seen.push(notice));
-    for (const payload of [LIMIT, { ...LIMIT, used: -1 }, null, 'x', POPUP]) handler?.({ payload });
-    expect(seen).toEqual([LIMIT]);
+    await onLiveNotice((notice) => seen.push(notice));
+    for (const payload of [LIMIT_POPUP, LIMIT, null, 'x', POPUP, { ...POPUP, id: 'x' }]) {
+      handler?.({ payload });
+    }
+    expect(seen).toEqual([LIMIT_POPUP, POPUP]);
   });
 });
 

@@ -387,7 +387,8 @@ export function noteStatusText(
 
 export const DESK_LIMIT = 3;
 
-function compareReceipts(a: string, b: string): number {
+/** Orders two receipts by when they were given out. */
+export function compareReceipts(a: string, b: string): number {
   const left = BigInt(a);
   const right = BigInt(b);
   return left < right ? -1 : left > right ? 1 : 0;

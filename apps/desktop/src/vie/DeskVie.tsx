@@ -1,33 +1,16 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 
-import type { NotificationItem, SessionView } from '../api/types';
-import { useUsageNotice } from '../api/useUsage';
+import type { SessionView } from '../api/types';
 import { useI18n } from '../i18n';
-import { centerKind } from '../lib/center';
+import { announcer } from './announcer';
 import { dashboardMood } from './director';
 import { setVieDemoHandler } from './preview';
 import { useVieSettings } from './settings';
 import { useVieStage } from './useVieStage';
 import { VieStage } from './VieStage';
-import { markVoiced, previewSpeech, reserveSpeech } from './voice';
-
-/** Receipts remembered as already seen (older ones are dropped; `voice` keeps its own record). */
-const SEEN_LIMIT = 256;
-/**
- * Only a notification this young gets a reaction. One that shows up later (a provider filter was
- * switched, the window was hidden when it came) is old news and stays silent.
- */
-export const FRESH_MS = 15_000;
-
-/** The notification Vie reacts to: P1 before P2, then the newest. */
-function headline(items: readonly NotificationItem[]): NotificationItem | undefined {
-  return [...items].sort((a, b) =>
-    a.priority === b.priority ? b.createdAt - a.createdAt : a.priority === 'p1' ? -1 : 1,
-  )[0];
-}
+import { previewSpeech } from './voice';
 
 export interface DeskVieProps {
-  notifications: readonly NotificationItem[];
   sessions: readonly SessionView[];
   now: number;
 }
@@ -37,10 +20,10 @@ export interface DeskVieProps {
  * is off, WebGL is missing or the model is still loading. Purely decorative for assistive
  * technology: every fact is in the bubble and the notes.
  *
- * Notifications already on the desk when it mounts are never voiced; a new one gets Vie's
- * reaction and, when the voice setting is on, its one voice line.
+ * It decides nothing about notifications: the announcer says which one is next, and this Vie acts
+ * it out.
  */
-export function DeskVie({ notifications, sessions, now }: DeskVieProps) {
+export function DeskVie({ sessions, now }: DeskVieProps) {
   const settings = useVieSettings();
   const { locale } = useI18n();
   const vie = useVieStage({ mood: dashboardMood(sessions, now) });
@@ -67,40 +50,19 @@ export function DeskVie({ notifications, sessions, now }: DeskVieProps) {
     });
   }, [phase, director]);
 
-  // New notifications: the first set is the baseline (never voiced); later arrivals react once.
-  const seen = useRef<Set<string> | null>(null);
-  useEffect(() => {
-    const unread = notifications.filter((n) => n.readAt === null && n.dismissedAt === null);
-    if (seen.current === null) {
-      seen.current = new Set(notifications.map((n) => n.receipt));
-      return;
-    }
-    const known = seen.current;
-    const cutoff = Date.now() - FRESH_MS;
-    const fresh = unread.filter((n) => !known.has(n.receipt) && n.createdAt >= cutoff);
-    for (const n of notifications) known.add(n.receipt);
-    if (known.size > SEEN_LIMIT) seen.current = new Set([...known].slice(-SEEN_LIMIT));
-    const top = headline(fresh);
-    // A hidden window says nothing: the popup speaks for it, and Vie never repeats old news.
-    if (!top || document.hidden) return;
-    const kind = centerKind(top.kind);
-    const speech = reserveSpeech({
-      receipt: top.receipt,
-      kind,
-      provider: top.provider,
-      locale,
-      enabled: settings.voice,
-    });
-    // Notifications that arrived together are spoken once, as one.
-    for (const n of fresh) markVoiced(n.receipt);
-    if (director.current) director.current.notice(kind, speech?.start ?? null);
-    else speech?.start();
-  }, [notifications]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // A plan limit notice: the toast says it, Vie only reacts, and never over a session's question.
-  useUsageNotice((notice) => {
-    if (!document.hidden) director.current?.limitNotice(notice.kind);
-  });
+  // The voice queue shows its notices here. Off this screen or in a hidden window it only speaks.
+  useEffect(
+    () =>
+      announcer.attach((notice, start) => {
+        const target = director.current;
+        if (!target || document.hidden) return false;
+        // A silent limit never cuts a session's notification.
+        if (notice.limit && !start) target.limitNotice(notice.limit.kind);
+        else target.notice(notice.kind, start);
+        return true;
+      }),
+    [director],
+  );
 
   return <VieStage vie={vie} />;
 }

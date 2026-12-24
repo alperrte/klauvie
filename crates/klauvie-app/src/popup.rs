@@ -12,7 +12,8 @@
 //! While the user is being taken to the popup's session it stays (`GO_LEASE`), whatever the
 //! pointer does. When that did not work it stays a little longer (`stay`), so the reason can be read.
 //! While the main window is open the director is suppressed: nothing shows, the waiting queue is
-//! dropped and what arrives meanwhile is remembered as seen, so nothing replays afterwards.
+//! dropped, and what arrives meanwhile goes to the main window instead (`Pushed::InApp`). It is
+//! remembered as seen, so nothing replays afterwards.
 
 use std::{
     collections::VecDeque,
@@ -84,16 +85,34 @@ impl PopupNotice {
             P2_VISIBLE
         }
     }
+
+    /// The contract's form, with `more` notices waiting behind this one.
+    fn view(&self, more: u32) -> PopupView {
+        PopupView {
+            id: self.id,
+            priority: self.priority,
+            kind: self.kind,
+            provider: self.provider,
+            project: self.project.clone(),
+            limit: match &self.source {
+                PopupSource::Session { .. } => None,
+                PopupSource::Limit(limit) => Some(limit.clone()),
+            },
+            more,
+        }
+    }
 }
 
 /// What `push` did with a notice.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pushed {
     Queued,
     /// The receipt was queued before. Nothing changed.
     Duplicate,
     /// The queue was full and this notice did not make it. It stays in the centre.
     Dropped,
+    /// The main window is open: this notice is the main window's to announce, once.
+    InApp(PopupView),
 }
 
 struct Shown {
@@ -156,8 +175,7 @@ impl PopupDirector {
         }
         self.seen.push_back(notice.id);
         if self.suppressed {
-            // Remembered as seen, never shown: the main window shows it in the app.
-            return Pushed::Dropped;
+            return Pushed::InApp(notice.view(0));
         }
 
         if self.waiting.len() >= QUEUE_LIMIT {
@@ -301,10 +319,6 @@ impl PopupDirector {
         had_popup
     }
 
-    pub fn is_suppressed(&self) -> bool {
-        self.suppressed
-    }
-
     /// Keeps only the waiting notices `keep` accepts: the way a P1 that was answered elsewhere
     /// before it was shown leaves the queue. The visible popup is not touched.
     pub fn retain_waiting(&mut self, mut keep: impl FnMut(&PopupNotice) -> bool) {
@@ -332,22 +346,10 @@ impl PopupDirector {
     /// The popup showing now, with how many wait behind it.
     pub fn view(&self) -> Option<PopupView> {
         let shown = self.current.as_ref()?;
-        let notice = &shown.notice;
         let more = u32::try_from(self.waiting.len())
             .unwrap_or(u32::MAX)
             .saturating_add(self.overflowed);
-        Some(PopupView {
-            id: notice.id,
-            priority: notice.priority,
-            kind: notice.kind,
-            provider: notice.provider,
-            project: notice.project.clone(),
-            limit: match &notice.source {
-                PopupSource::Session { .. } => None,
-                PopupSource::Limit(limit) => Some(limit.clone()),
-            },
-            more,
-        })
+        Some(shown.notice.view(more))
     }
 
     pub fn is_showing(&self, id: PopupId) -> bool {
@@ -765,11 +767,14 @@ mod tests {
         // The main window opens.
         let opened = start + secs(1);
         assert!(director.suppress(true, opened));
-        assert!(director.is_suppressed());
         assert!(director.is_idle());
         assert_eq!(director.next_wake(opened), None);
         // A notification that arrives meanwhile is neither shown nor queued.
-        assert_eq!(director.push(p1(4), opened), Pushed::Dropped);
+        assert!(matches!(
+            director.push(p1(4), opened),
+            Pushed::InApp(view) if view.id == p1(4).id && view.more == 0
+        ));
+        assert_eq!(director.push(p1(4), opened), Pushed::Duplicate);
         director.tick(opened + secs(60));
         assert!(director.is_idle());
         // The window goes back to the tray: the old ones stay gone, a new one works again.

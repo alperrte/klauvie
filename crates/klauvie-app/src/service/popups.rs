@@ -4,8 +4,8 @@
 //! answer anything; only "Open" (`popup_open`) and a session that was really shown
 //! (`popup_went`) mark that one notification read.
 //!
-//! Limit notices take the same way, except that with the main window open they are handed to it
-//! instead of being dropped: they have no other place in the app that says something is new.
+//! With the main window open, a new notice is handed to it (`PopupEvent::InApp`) instead: every
+//! notice, session or limit, is announced on exactly one surface.
 //!
 //! Only verified live events reach the queue the host keeps: after a restart it is empty, so
 //! old records, last-known sessions and the startup snapshot never produce a popup.
@@ -25,7 +25,7 @@ use crate::{
     AppError,
     dto::{PopupEvent, PopupId, PopupKind, PopupView, PriorityView, Receipt},
     mapping,
-    popup::{PopupDirector, PopupNotice, PopupSource},
+    popup::{PopupDirector, PopupNotice, PopupSource, Pushed},
     project_name::project_name,
     show_session::SessionTarget,
     usage,
@@ -54,6 +54,13 @@ impl Popups {
             director: PopupDirector::new(),
             shown: None,
             going: None,
+        }
+    }
+
+    /// Queues a notice for a popup, or hands it to the open main window.
+    fn announce(&mut self, notice: PopupNotice, now: Instant) {
+        if let Pushed::InApp(view) = self.director.push(notice, now) {
+            (self.callback)(PopupEvent::InApp(view));
         }
     }
 
@@ -317,11 +324,7 @@ async fn announce_limit(
     let Ok(limit) = usage::notice(raised, several) else {
         return;
     };
-    if popups.director.is_suppressed() {
-        (popups.callback)(PopupEvent::InApp(limit));
-        return;
-    }
-    popups.director.push(
+    popups.announce(
         PopupNotice {
             id: PopupId::Limit(raised.id),
             priority: PriorityView::P2,
@@ -340,10 +343,6 @@ async fn sync_round(
     fresh: Vec<NotificationEvent>,
     deadline: Instant,
 ) {
-    // The main window is open: what was drained is the main window's to show, not a popup's.
-    if popups.director.is_suppressed() {
-        return;
-    }
     // A P1 whose session no longer needs the user is not shown, drained now or waiting.
     let fresh: Vec<NotificationEvent> = fresh
         .into_iter()
@@ -384,9 +383,7 @@ async fn sync_round(
         let Some(workspace) = found.get(&receipt.get()) else {
             continue;
         };
-        popups
-            .director
-            .push(notice(receipt, &event, workspace.as_ref()), now);
+        popups.announce(notice(receipt, &event, workspace.as_ref()), now);
     }
     popups.director.tick(now);
 }
@@ -459,7 +456,6 @@ mod tests {
     use klauvie_domain::{SessionId, UsageLevel, UsageNotice, UsagePeriod, UsageWindow, UsedShare};
 
     use super::*;
-    use crate::dto::LimitKind;
 
     fn id(receipt: i64) -> PopupId {
         PopupId::Notification(Receipt::new(receipt).expect("positive receipt"))
@@ -876,6 +872,34 @@ mod tests {
         assert_eq!(source.waiting.borrow().len(), 2, "both still unread");
     }
 
+    /// The notices handed to the open main window, in order.
+    fn in_app(events: &Mutex<Vec<PopupEvent>>) -> Vec<PopupId> {
+        let events = events.lock().unwrap();
+        events
+            .iter()
+            .filter_map(|event| match event {
+                PopupEvent::InApp(view) => Some(view.id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn with_the_main_window_open_only_a_current_unread_notice_is_announced_there() {
+        let (mut popups, events) = popups();
+        let source = Fake::default();
+        popups.director.suppress(true, Instant::now());
+        source.announce(1, "answered", QUESTION);
+        source.needing.borrow_mut().remove("answered");
+        source.announce(2, "read", REVIEW);
+        source.waiting.borrow_mut().remove(&2);
+        source.announce(3, "a", QUESTION);
+        source.announce(4, "b", QUESTION);
+        run(&source, &mut popups);
+        assert_eq!(in_app(&events), [id(3), id(4)]);
+        assert!(popups.director.is_idle());
+    }
+
     #[test]
     fn a_suppressed_layer_shows_nothing_and_replays_nothing_afterwards() {
         let (mut popups, events) = popups();
@@ -889,10 +913,12 @@ mod tests {
         popups.publish();
         assert_eq!(visible(&popups), None);
         assert_eq!(events.lock().unwrap().last(), Some(&PopupEvent::Hide));
-        // While it is open, a new live notification is drained and discarded.
+        // While it is open, a new live notification goes to it once and never to a popup.
         source.announce(3, "c", QUESTION);
         run(&source, &mut popups);
+        run(&source, &mut popups);
         assert_eq!(visible(&popups), None);
+        assert_eq!(in_app(&events), [id(3)]);
         let count = events.lock().unwrap().len();
         // The window goes back to the tray: nothing from before comes back.
         popups.director.suppress(false, Instant::now());
@@ -992,9 +1018,8 @@ mod tests {
         raise(&source, 9, 0.0, UsageNotice::Renewed);
         run(&source, &mut popups);
         let told = events.lock().unwrap().clone();
-        assert!(
-            matches!(&told[..], [PopupEvent::InApp(limit)] if limit.kind == LimitKind::LimitRenewed)
-        );
+        assert!(matches!(&told[..], [PopupEvent::InApp(view)]
+                if view.id == PopupId::Limit(9) && view.kind == PopupKind::LimitRenewed));
         popups.director.suppress(false, Instant::now());
         run(&source, &mut popups);
         popups

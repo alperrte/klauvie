@@ -116,7 +116,8 @@ export function setVieSettings(patch: Partial<VieSettings>): VieSettings {
   return next;
 }
 
-function subscribe(listener: () => void): () => void {
+/** Calls `listener` when a setting changes, in this window or the other one. */
+export function subscribeVieSettings(listener: () => void): () => void {
   listeners.add(listener);
   // The other window (popup or main) changed it.
   const onStorage = (event: StorageEvent) => {
@@ -130,5 +131,5 @@ function subscribe(listener: () => void): () => void {
 }
 
 export function useVieSettings(): VieSettings {
-  return useSyncExternalStore(subscribe, getVieSettings, () => DEFAULT_VIE_SETTINGS);
+  return useSyncExternalStore(subscribeVieSettings, getVieSettings, () => DEFAULT_VIE_SETTINGS);
 }

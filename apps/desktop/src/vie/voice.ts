@@ -4,13 +4,15 @@
 //   sleep, wake, idles, eggs, interactions.
 // - A notification is voiced at most once, in whichever window shows it first (the main window
 //   and the popup share this record), and two lines never overlap.
+// - In the main window `announcer.ts` decides what is said and when; the popup says its own line.
 // - The volume is the user's setting (default 35 %). The user's voice switch turns all of it off.
+//   Both also apply to the line that is playing.
 //
 // The recordings live in a git-ignored folder (licence: local development and testing only). When
 // the folder is missing, as in CI and in any distributed build, Vie is simply silent.
 import type { PopupKind, ProviderId, Receipt } from '../api/types';
 import type { Locale } from '../i18n';
-import { getVieSettings } from './settings';
+import { getVieSettings, subscribeVieSettings } from './settings';
 
 export type VoiceLine = 'question' | 'permission' | 'review';
 
@@ -73,6 +75,12 @@ export function hasVoice(): boolean {
 export const VOICED_KEY = 'klauvie.vie.voiced';
 export const SPEAKING_KEY = 'klauvie.vie.speakingUntil';
 const VOICED_LIMIT = 64;
+/** No line is this long: a claim that ends later (the clock was set back) is ignored. */
+const LONGEST_CLAIM_MS = 30_000;
+/** A line that never reports its end is given up this long after its length. */
+const PLAYBACK_GRACE_MS = 2_000;
+/** The length assumed for a recording without an envelope. */
+const UNKNOWN_DURATION_MS = 3_000;
 
 function storage(): Storage | null {
   try {
@@ -106,13 +114,17 @@ export function markVoiced(receipt: Receipt): void {
   }
 }
 
+/** When the line that plays now, in any window, ends (ms); `now` when nothing plays. */
+export function speakerFreeAt(now: number): number {
+  const until = Number(storage()?.getItem(SPEAKING_KEY) ?? 0);
+  return until > now && until - now <= LONGEST_CLAIM_MS ? until : now;
+}
+
 /** Claims the speaker until `until` (ms). False while another line, in any window, still plays. */
 export function claimSpeaker(now: number, until: number): boolean {
-  const s = storage();
-  const busy = Number(s?.getItem(SPEAKING_KEY) ?? 0);
-  if (Number.isFinite(busy) && busy > now) return false;
+  if (speakerFreeAt(now) > now) return false;
   try {
-    s?.setItem(SPEAKING_KEY, String(until));
+    storage()?.setItem(SPEAKING_KEY, String(until));
   } catch {
     // ignore
   }
@@ -164,7 +176,7 @@ export function reserveSpeech(request: SpeechRequest): { start: () => Speech | n
   if (!url || wasVoiced(request.receipt)) return null;
   markVoiced(request.receipt);
   const envelope = ENVELOPES[name];
-  return { start: () => startSpeech(url, envelope) };
+  return { start: () => playLine(url, envelope) };
 }
 
 /**
@@ -181,11 +193,12 @@ export function previewSpeech(request: {
   if (!request.enabled) return null;
   const name = voiceName(request.locale, request.provider, request.line);
   const url = fileUrl(name);
-  return url ? startSpeech(url, ENVELOPES[name]) : null;
+  return url ? playLine(url, ENVELOPES[name]) : null;
 }
 
-function startSpeech(url: string, envelope: Envelope | undefined): Speech | null {
-  const durationMs = envelope?.durationMs ?? 3000;
+/** Plays a recording now. Null while another line plays. A file that cannot play just ends. */
+export function playLine(url: string, envelope: Envelope | undefined): Speech | null {
+  const durationMs = envelope?.durationMs ?? UNKNOWN_DURATION_MS;
   const now = Date.now();
   const until = now + durationMs + 250;
   if (!claimSpeaker(now, until)) return null;
@@ -202,9 +215,21 @@ function startSpeech(url: string, envelope: Envelope | undefined): Speech | null
     over = true;
     audio.removeEventListener('ended', end);
     audio.removeEventListener('error', end);
+    window.clearTimeout(watchdog);
+    unsubscribe();
+    audio.pause();
+    // Lets go of the decoded recording now instead of at the next garbage collection.
+    audio.removeAttribute('src');
+    audio.load();
     releaseSpeaker(until);
     finish();
   };
+  const watchdog = window.setTimeout(end, durationMs + PLAYBACK_GRACE_MS);
+  const unsubscribe = subscribeVieSettings(() => {
+    const { voice, volume } = getVieSettings();
+    if (voice) audio.volume = volume;
+    else end();
+  });
   audio.addEventListener('ended', end);
   audio.addEventListener('error', end);
   audio.play().catch(end);
@@ -215,10 +240,7 @@ function startSpeech(url: string, envelope: Envelope | undefined): Speech | null
       const frame = Math.floor(audio.currentTime * envelope.fps);
       return envelope.envelope[frame] ?? 0;
     },
-    stop: () => {
-      audio.pause();
-      end();
-    },
+    stop: end,
     done,
   };
 }
