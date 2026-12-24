@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useState } from 'react';
 
 import { useI18n } from '../i18n';
 import {
@@ -19,12 +19,12 @@ const GROUPS = [
 
 /**
  * "Try the animations" (KL-014G.1 §8): every main animation, Easter egg and interaction on one
- * press each. The desk Vie plays it; nothing is sent, saved or turned into a notification.
+ * press each. The desk Vie plays it; nothing is sent, saved or turned into a notification. The
+ * panel around it carries the title.
  */
 export function VieDemoList({ reduced }: { reduced: boolean }) {
   const { t } = useI18n();
   const available = useVieDemoAvailable();
-  const titleId = useId();
   const [last, setLast] = useState<{ demo: VieDemo; result: DemoResult } | null>(null);
 
   const status = (() => {
@@ -43,10 +43,7 @@ export function VieDemoList({ reduced }: { reduced: boolean }) {
   })();
 
   return (
-    <section className="vset-group" aria-labelledby={titleId}>
-      <h3 id={titleId} className="vset-legend">
-        {t('vieSettings.demo.title')}
-      </h3>
+    <div className="vset-group">
       <p className="vset-hint">{t('vieSettings.demo.hint')}</p>
       {!available ? (
         <p className="vset-hint vset-note">{t('vieSettings.demo.unavailable')}</p>
@@ -55,7 +52,7 @@ export function VieDemoList({ reduced }: { reduced: boolean }) {
       ) : null}
       {GROUPS.map(({ key, demos }) => (
         <div key={key} className="vset-demo-group">
-          <h4 className="vset-sublegend">{t(`vieSettings.demo.${key}`)}</h4>
+          <h3 className="vset-sublegend">{t(`vieSettings.demo.${key}`)}</h3>
           <ul className="vset-chips">
             {demos.map((demo) => (
               <li key={demo}>
@@ -81,6 +78,6 @@ export function VieDemoList({ reduced }: { reduced: boolean }) {
       <p className="vset-hint vset-status" role="status" aria-live="polite">
         {status}
       </p>
-    </section>
+    </div>
   );
 }

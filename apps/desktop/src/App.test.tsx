@@ -306,6 +306,8 @@ describe('Language', () => {
     await user.click(screen.getByRole('button', { name: 'Animasyonları dene' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
     expect(screen.getByRole('complementary', { name: 'Animasyonları dene' })).toBeVisible();
+    // The panel's own title is the only one: the list inside does not repeat it.
+    expect(screen.getAllByRole('heading', { name: 'Animasyonları dene' })).toHaveLength(1);
   });
 
   it('starts in the stored language and keeps working when the tray call fails', async () => {
