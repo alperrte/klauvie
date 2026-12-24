@@ -20,6 +20,7 @@ import {
   agentName,
   drawerTime,
   isStillWaiting,
+  newestAttention,
   isUnread,
   kindLabel,
   noteSays,
@@ -147,6 +148,7 @@ function NoteSlip({
   now,
   busy,
   session,
+  superseded = false,
   onDismiss,
 }: {
   item: NotificationItem;
@@ -154,6 +156,8 @@ function NoteSlip({
   busy: boolean;
   /** The note's session, to tell a waiting note from a resolved one. */
   session?: SessionView | undefined;
+  /** The session has asked for something newer since, so this note no longer claims the wait. */
+  superseded?: boolean;
   onDismiss?: (item: NotificationItem) => void;
 }) {
   const i18n = useI18n();
@@ -161,15 +165,22 @@ function NoteSlip({
   const toneOf = usePaperTone();
   const kind = notificationStatus(item.kind);
   const says = noteSays(i18n, kind);
-  const tense = contentTense(item, session);
+  const described = contentTense(item, session);
+  const tense = superseded && described === 'waiting' ? 'past' : described;
+  // "Waiting for your answer" is a current status; the line beside it still names the kind.
+  const waitIsOver = item.kind.kind === 'needsAttention' && tense !== 'waiting';
   // Vie speaks only while the wait is current; a session from the previous run gets no sentence.
   const speaks =
-    isUnread(item) && says && session?.freshness !== 'lastKnown' && isStillWaiting(item, session);
+    isUnread(item) &&
+    says &&
+    !superseded &&
+    session?.freshness !== 'lastKnown' &&
+    isStillWaiting(item, session);
   return (
     <PaperSlip tone={toneOf(item.receipt)}>
       {speaks && <PaperSays>{`${says} ${t('vie.assurance')}`}</PaperSays>}
       {item.content && <NoteContent content={item.content} tense={tense} />}
-      <PaperFoot status={kind}>
+      <PaperFoot status={waitIsOver ? undefined : kind}>
         <span className="paper-time tnum">{noteLine(i18n, item, now)}</span>
       </PaperFoot>
       {onDismiss && (
@@ -270,6 +281,7 @@ export function SessionDrawer({
   const current = loaded?.key === key ? loaded : null;
   const data = current?.view ?? null;
   const loadError = current?.error ?? null;
+  const currentWait = data ? newestAttention(data.active) : undefined;
 
   const settle = useCallback(
     (request: Promise<SessionNotificationsView>, isCurrent: () => boolean = () => true) =>
@@ -413,6 +425,9 @@ export function SessionDrawer({
                   now={now}
                   busy={busy}
                   session={session}
+                  superseded={
+                    item.kind.kind === 'needsAttention' && item.receipt !== currentWait?.receipt
+                  }
                   onDismiss={(note) => void mutate(() => api.dismiss(note.receipt))}
                 />
               </li>
