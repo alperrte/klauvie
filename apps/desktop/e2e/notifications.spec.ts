@@ -36,8 +36,8 @@ test.describe('Notification history drawer', () => {
     page,
   }) => {
     await open(page, setup());
-    // Sessions, history and integrations, with settings apart at the bottom.
-    await expect(nav(page).getByRole('button')).toHaveCount(4);
+    // Sessions and history, with settings apart at the bottom.
+    await expect(nav(page).getByRole('button')).toHaveCount(3);
     await expect(nav(page).getByRole('button', { name: /^Bildirimler/ })).toHaveCount(0);
     await expect(tab(page)).toHaveAttribute('aria-expanded', 'false');
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
@@ -192,7 +192,7 @@ test.describe('Notification history drawer', () => {
     await tab(page).click();
     await expect(drawer(page)).toBeVisible();
     await expect(page.getByRole('complementary')).toHaveCount(1);
-    await nav(page).getByRole('button', { name: 'Entegrasyonlar' }).click();
+    await nav(page).getByRole('button', { name: 'Ayarlar' }).click();
     await expect(page.getByRole('complementary')).toHaveCount(0);
     await nav(page)
       .getByRole('button', { name: /^Oturumlar/ })

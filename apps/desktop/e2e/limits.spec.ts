@@ -2,7 +2,13 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { PopupView, UsageView } from '../src/api/types';
 import { centerHistory, populated, trustView } from './fixtures';
-import { expectNoAxeViolations, noHorizontalOverflow, open, settleAnimations } from './helpers';
+import {
+  expectNoAxeViolations,
+  noHorizontalOverflow,
+  open,
+  openIntegrations,
+  settleAnimations,
+} from './helpers';
 import { callsOf, emitEvent, installBackend } from './tauri-mock';
 
 const MINUTE = 60_000;
@@ -164,10 +170,7 @@ test.describe('Plan limits', () => {
 
   test('opening a limit popup shows the Sessions screen and no notification', async ({ page }) => {
     await open(page, setup());
-    await page
-      .getByRole('button', { name: /^Entegrasyonlar/ })
-      .first()
-      .click();
+    await openIntegrations(page);
     await expect(limits(page)).toHaveCount(0);
     await emitEvent(page, 'popup://open', 'limit-5');
     await expect(limits(page)).toBeVisible();

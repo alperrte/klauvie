@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { expectNoAxeViolations, noHorizontalOverflow, open } from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
 import { populated, richContent, trustView } from './fixtures';
 import { callsOf, commandsOf, type MockSetup } from './tauri-mock';
 import {
@@ -148,8 +148,7 @@ test.describe('IPC contract and security', () => {
 
   test('calls only the known commands', async ({ page }) => {
     await open(page, setup());
-    await page.getByRole('button', { name: 'Entegrasyonlar', exact: true }).click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
+    await openIntegrations(page);
     const known = new Set([
       'onboarding',
       'dashboard',
@@ -291,9 +290,9 @@ test.describe('Responsive and accessibility', () => {
   }) => {
     await open(page, setup());
     await expect(page.getByRole('article', { name: 'klauvie' })).toBeVisible();
-    // Navigation (4, settings included), the bell and the provider filter, then the first desk
+    // Navigation (3, settings included), the bell and the provider filter, then the first desk
     // note.
-    for (let i = 0; i < 7; i += 1) await page.keyboard.press('Tab');
+    for (let i = 0; i < 6; i += 1) await page.keyboard.press('Tab');
     const outline = await page.evaluate(() => {
       const el = document.activeElement as HTMLElement;
       const s = getComputedStyle(el);

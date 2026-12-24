@@ -162,9 +162,11 @@ describe('App shell', () => {
     );
     expect(invoke.mock.calls.map((call) => call[0])).not.toContain('dismiss');
 
+    await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
     await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
     expect(screen.queryByRole('complementary')).toBeNull();
-    expect(screen.getByRole('heading', { level: 1, name: 'Entegrasyonlar' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 1, name: 'Ayarlar' })).toBeVisible();
+    expect(screen.getByRole('heading', { level: 2, name: 'Entegrasyonlar' })).toBeVisible();
     expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
   });
 
@@ -253,7 +255,7 @@ describe('Language', () => {
 
   it('switches the whole screen at once, remembers the choice and tells the tray', async () => {
     const user = userEvent.setup();
-    backend(populated(), { retention: () => 'thirty' });
+    backend(populated());
     const { container } = render(<App />);
     expect(await screen.findByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
 
@@ -266,7 +268,6 @@ describe('Language', () => {
     expect(document.documentElement.lang).toBe('en');
     expect(window.localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe('en');
     expect(invoke).toHaveBeenCalledWith('set_tray_language', { language: 'en' });
-    await screen.findByRole('radio', { name: /30 days/, checked: true });
     await expectNoAxeViolations(container);
 
     await choose(user, 'Language', 'Türkçe');
@@ -282,23 +283,26 @@ describe('Language', () => {
 
   it('opens Settings from the bottom of the sidebar and returns to the screen it came from', async () => {
     const user = userEvent.setup();
-    backend(populated(), { retention: () => 'seven' });
+    backend(populated());
     render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Geçmiş oturumlar' }));
     await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
     expect(screen.getByRole('button', { name: 'Ayarlar' })).toHaveAttribute('aria-current', 'page');
-    // Settings has no provider filter and no bell.
+    // Settings has no provider filter and no bell; "Bildirimler" there is only a section.
     expect(screen.queryByRole('button', { name: /^Sağlayıcı / })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Bildirimler/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Bildirimler/, expanded: false }),
+    ).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Geri' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Geçmiş oturumlar' })).toBeVisible();
   });
 
   it('plays the animation previews on the Sessions screen, next to the desk Vie', async () => {
     const user = userEvent.setup();
-    backend(populated(), { retention: () => 'thirty' });
+    backend(populated());
     render(<App />);
     await user.click(await screen.findByRole('button', { name: 'Ayarlar' }));
+    await user.click(screen.getByRole('button', { name: 'Vie ve kişiselleştirme' }));
     await user.click(screen.getByRole('button', { name: 'Animasyonları dene' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
     expect(screen.getByRole('complementary', { name: 'Animasyonları dene' })).toBeVisible();
@@ -333,7 +337,8 @@ describe('Language', () => {
     setLanguagePreference('en');
     backend(populated());
     const { container } = render(<App />);
-    await user.click(await screen.findByRole('button', { name: 'Integrations' }));
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Integrations' }));
     expect(await screen.findByRole('heading', { name: 'Claude Code' })).toBeVisible();
     expect(screen.getByRole('heading', { name: 'Codex' })).toBeVisible();
     expect(screen.getAllByText('Not set up').length).toBeGreaterThan(0);
@@ -438,15 +443,37 @@ describe('Notification centre in the shell', () => {
     await expectNoAxeViolations(container);
   });
 
-  it('opens a session’s detail panel from a row and closes it when leaving for Integrations', async () => {
+  it('opens a session’s detail panel from a row and closes it when leaving for Settings', async () => {
     const user = userEvent.setup();
     backend(populated(), { notification_center: () => centerView() });
     render(<App />);
     await user.click(await screen.findByRole('button', { name: /^Bildirimler/ }));
     await user.click(await screen.findByRole('button', { name: 'Ayrıntıyı aç: klauvie' }));
     expect(await screen.findByRole('complementary', { name: 'klauvie' })).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Entegrasyonlar' }));
+    await user.click(screen.getByRole('button', { name: 'Ayarlar' }));
     expect(screen.queryByRole('complementary')).toBeNull();
+  });
+
+  it('opens Integrations in Settings from an empty desk, and always starts at General otherwise', async () => {
+    const user = userEvent.setup();
+    backend(dashboard());
+    render(<App />);
+    await user.click(await screen.findByRole('button', { name: 'Entegrasyonları kontrol et' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Entegrasyonlar' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Entegrasyonlar' })).toHaveAttribute(
+      'aria-current',
+      'true',
+    );
+    await user.click(screen.getByRole('button', { name: 'Geri' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Oturumlar' })).toBeVisible();
+    const sidebar = screen.getByRole('navigation', { name: 'Ana gezinme' });
+    expect(
+      within(sidebar)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Oturumlar', 'Geçmiş oturumlar', 'Ayarlar']);
+    await user.click(within(sidebar).getByRole('button', { name: 'Ayarlar' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Genel' })).toBeVisible();
   });
 
   it('changes notifications without calling anything that touches sessions or trust', async () => {
