@@ -203,7 +203,7 @@ export function Select<V extends string>({
           tabIndex={-1}
           aria-labelledby={labelId}
           data-state={open ? 'open' : 'closed'}
-          className="popover scroll"
+          className="popover"
           onKeyDown={onListKeyDown}
           onClick={onListClick}
         >

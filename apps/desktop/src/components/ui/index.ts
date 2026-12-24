@@ -5,6 +5,7 @@ export { Modal } from './Modal';
 export { Disclosure, InfoButton, InfoText, useDisclosure } from './Disclosure';
 export { Drawer, DrawerLayout } from './Drawer';
 export { EmptyState } from './EmptyState';
+export { Flag } from './Flag';
 export { Icon } from './Icon';
 export { Menu, type MenuItem } from './Menu';
 export { PaperActions, PaperButton, PaperFoot, PaperNote, PaperSays, PaperSlip } from './Paper';

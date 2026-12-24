@@ -4,10 +4,13 @@ import type {
   NotificationContent,
   NotificationItem,
   PermissionOperation,
+  QuestionView,
   SessionView,
 } from '../api/types';
 import type { I18n } from '../i18n';
 import { isStillWaiting } from './sessions';
+
+type PermissionContent = Extract<NotificationContent, { kind: 'permission' }>;
 
 export function operationLabel(i18n: I18n, operation: PermissionOperation): string {
   return i18n.t(`content.operation.${operation}`);
@@ -25,6 +28,40 @@ export function contentPreview(
   if (content.kind === 'questions') return content.questions[0]?.text;
   const subject = content.program ?? content.target ?? operationLabel(i18n, content.operation);
   return `${content.tool} · ${subject}`;
+}
+
+function questionText({ header, text, options }: QuestionView): string {
+  const lines = options.map(({ label, description }) =>
+    description ? `- ${label}: ${description}` : `- ${label}`,
+  );
+  return [header, text, ...lines].filter((line) => line !== null).join('\n');
+}
+
+/** The permission's known fields, in reading order; `mono` marks the provider's literal text. */
+export function permissionFields(
+  i18n: I18n,
+  content: PermissionContent,
+): { label: string; value: string; mono: boolean }[] {
+  const { t } = i18n;
+  return [
+    { label: t('content.field.tool'), value: content.tool, mono: true },
+    {
+      label: t('content.field.operation'),
+      value: operationLabel(i18n, content.operation),
+      mono: false,
+    },
+    { label: t('content.field.program'), value: content.program, mono: true },
+    { label: t('content.field.target'), value: content.target, mono: true },
+    { label: t('content.field.detail'), value: content.detail, mono: false },
+  ].filter((field): field is typeof field & { value: string } => field.value !== null);
+}
+
+/** The content as plain text for the clipboard: what the panel shows, nothing more. */
+export function contentText(i18n: I18n, content: NotificationContent): string {
+  if (content.kind === 'questions') return content.questions.map(questionText).join('\n\n');
+  return permissionFields(i18n, content)
+    .map(({ label, value }) => `${label}: ${value}`)
+    .join('\n');
 }
 
 /** "+2 more questions" when a note previews only the first of several questions. */
