@@ -6,12 +6,15 @@
 
 ## Kontroller
 
-| Kontrol | Amacı |
-| --- | --- |
-| `Rust (windows-latest)` | Windows'ta biçim, Clippy, otomatik test ve optimize derleme. |
-| `Rust (ubuntu-latest)` | Aynı kontrollerle Rust kodunun Linux üzerinde taşınabilirliğini doğrular. |
+| Kontrol | Amacı | Süre sınırı |
+| --- | --- | --- |
+| `Rust (windows-latest)` | Windows'ta biçim, Clippy, otomatik test ve optimize derleme | 15 dk |
+| `Rust (ubuntu-latest)` | Aynı kontroller; Rust kodunun Linux'ta taşınabilirliği | 15 dk |
+| `Desktop UI` | Biçim, lint, tip kontrolü, Vitest, production derlemesi, `check:dist`, Playwright | 15 dk |
+| `VS Code bridge` | Tip kontrolü, test ve derleme | 10 dk |
+| `Desktop shell (windows-latest)` | `klauvie-desktop` için Clippy, test ve `tauri build --no-bundle` | 30 dk |
 
-Her işin 15 dakika sınırı vardır. İşler birbirinden bağımsız sonuç verir. Bir komut hata koduyla çıkarsa ilgili iş başarısız olur. Derleme Windows 10/11 hedefi için ilk CI kontrolüdür. Desteklenen Windows sürümlerinde uygulama ve kurulum uyumluluğu daha sonra ayrıca ölçülür.
+İşler birbirinden bağımsız sonuç verir. Bir komut hata koduyla çıkarsa ilgili iş başarısız olur. CI kurulum paketi üretmez.
 
 Her iki runner Rust **1.100.1** ile `rustfmt` ve `clippy` bileşenlerini kullanır. Yerelde depo kökünden aynı sırayla çalıştırmak için PowerShell örneği aşağıdadır.
 
@@ -50,11 +53,33 @@ KL-007 ile şu düzen gelir ([DESKTOP.md](DESKTOP.md)):
 - Yeni `frontend` işi `apps/desktop` içinde kendi `package-lock.json` dosyasıyla `npm ci`, lint, tip kontrolü, Vitest ve production derlemesi çalıştırır.
 - Yeni Windows `desktop` işi `-p klauvie-desktop` için Clippy ve test çalıştırır, `tauri build --no-bundle` ile derler.
 
-## Gelecekteki yayın akışı
+## Yayın adayı iş akışı
 
-Yayın pipeline'ını kurulabilir bir Tauri Windows paketi oluştuğunda ve ilk sürümün dağıtım koşulları kararlaştırıldığında ayrı bir workflow olarak ekleyin.
+[release-candidate.yml](../.github/workflows/release-candidate.yml) yalnızca elle başlar: **Actions → Release candidate → Run workflow**. Temiz bir kopyada bütün kontrolleri çalıştırır, lisans bildirimini denetler ve kurulum paketini derler. Paketi ve SHA-256 dosyasını çalıştırmanın çıktısı olarak yedi gün saklar.
 
-1. SemVer sürümünü ve kullanıcıya dönük changelog'u inceleyin.
-2. Yayınlanacak commit için Windows ve Ubuntu CI kontrollerini başarıyla tamamlayın.
-3. Windows runner'da installer ve sağlama özeti üretip inceleme için Windows artifact'i olarak saklayın. Kod imzalama için SignPath Foundation uygunluğunu ayrıca değerlendirin.
-4. Installer doğrulandıktan sonra açık kullanıcı onayıyla tag ve GitHub Release oluşturun. Yayın için gereken yazma iznini yalnızca yayın işine verin.
+**Hiçbir şey yayımlamaz.** Etiket veya GitHub Release oluşturmaz, sır istemez, yalnızca okuma izni vardır. Ürettiği pakette Vie'nin sesi ve güncelleme imzası yoktur; bu yüzden yayımlanacak paket bu değildir. Amacı, herkese açık kaynağın tek başına kurulabilir bir Klauvie verdiğini göstermektir.
+
+## Bir sürüm nasıl yayımlanır
+
+Yayımlanan paket proje sahibinin bilgisayarında derlenir, çünkü ses kayıtları ve özel anahtar GitHub'a gitmez. Etiket ve yayın her seferinde sahibin açık kararıdır.
+
+**Bir kez:** güncelleme anahtarını üretin ve açık anahtarı ekleyin ([UPDATES.md §3](UPDATES.md)).
+
+1. Sürümü üç dosyada aynı yapın: `apps/desktop/package.json`, `tauri.conf.json` ve `apps/desktop/src-tauri/Cargo.toml` (iki lock dosyası da değişir). `-beta.1` gibi bir ek deneme kanalı demektir. Klauvie Bridge'in sürümü ayrıdır.
+2. `CHANGELOG.md` dosyasını tamamlayın. PR'ı birleştirin ve `main` üzerinde CI'ın yeşil olduğunu görün.
+3. O commit için temiz bir kopya açın: `git worktree add ../klauvie-release <commit>`. İki klasörde `npm ci` çalıştırın.
+4. `apps/desktop` içinde `npm run check:notices` çalıştırın.
+5. Anahtarı ortam değişkeniyle verin ve paketi derleyin:
+
+   ```powershell
+   $env:TAURI_SIGNING_PRIVATE_KEY = "<özel anahtar dosyasının yolu>"
+   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<parola>"
+   npm run installer -- prerelease --voices "<kayıtların klasörü>"
+   ```
+
+   Komut; sürüm, kanal, ses kayıtları, SHA-256 ve imza birbirini tutmuyorsa durur.
+6. Paketi günlük Klauvie'nin olmadığı bir Windows hesabında veya bilgisayarda kurun ve deneyin.
+7. GitHub'da `v<sürüm>` etiketiyle **taslak** bir yayın açın. `target/release/bundle/nsis` içindeki dört dosyayı yükleyin. Metin için [şablonu](RELEASE_NOTES_TEMPLATE.md) kullanın. Deneme sürümünde **Set as a pre-release** işaretli olmalıdır.
+8. Taslağı yayımlayın. Kurulu kopyalar sürümü bir gün içinde görür.
+
+Hatalı bir sürümü geri çekmek için yayını kaldırın ve daha büyük numaralı bir düzeltme yayımlayın.
