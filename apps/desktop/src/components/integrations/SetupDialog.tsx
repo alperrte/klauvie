@@ -7,6 +7,17 @@ const TITLE = {
   removeHooks: 'integrations.remove.group',
   installStatusLine: 'integrations.limits.installTitle',
   removeStatusLine: 'integrations.limits.removeTitle',
+  installLimitsPlugin: 'integrations.limits.pluginInstallTitle',
+  removeLimitsPlugin: 'integrations.limits.pluginRemoveTitle',
+} as const satisfies Record<SetupKind, MessageKey>;
+
+const CONFIRM = {
+  repairHooks: 'integrations.setup.confirm',
+  removeHooks: 'integrations.remove.confirm',
+  installStatusLine: 'integrations.setup.confirm',
+  removeStatusLine: 'integrations.setup.confirm',
+  installLimitsPlugin: 'integrations.limits.pluginConfirm',
+  removeLimitsPlugin: 'integrations.limits.pluginRemoveConfirm',
 } as const satisfies Record<SetupKind, MessageKey>;
 
 const BODY = {
@@ -14,13 +25,27 @@ const BODY = {
   removeHooks: 'integrations.setup.removeBody',
   installStatusLine: 'integrations.limits.installBody',
   removeStatusLine: 'integrations.limits.removeBody',
+  installLimitsPlugin: 'integrations.limits.pluginHow',
+  removeLimitsPlugin: 'integrations.limits.pluginRemoveBody',
 } as const satisfies Record<SetupKind, MessageKey>;
+
+/** The plugin is a folder of Klauvie's own, so nothing of the user's is changed or backed up. */
+const PLUGIN_NOTES = {
+  installLimitsPlugin: [
+    'integrations.limits.pluginPrivacy',
+    'integrations.limits.pluginWhen',
+    'integrations.limits.pluginExperimental',
+  ],
+  removeLimitsPlugin: ['integrations.limits.pluginRemoveWhen'],
+} as const satisfies Partial<Record<SetupKind, readonly MessageKey[]>>;
+
+const isPlugin = (kind: SetupKind): kind is keyof typeof PLUGIN_NOTES => kind in PLUGIN_NOTES;
 
 interface SetupDialogProps {
   plan: SetupPlanView;
   busy: boolean;
-  /** The configuration also has Klauvie's status line, which this change leaves alone. */
-  statusLineStays?: boolean;
+  /** The configuration also reports plan limits to Klauvie, which this change leaves alone. */
+  limitsStay?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -32,12 +57,13 @@ interface SetupDialogProps {
 export function SetupDialog({
   plan,
   busy,
-  statusLineStays = false,
+  limitsStay = false,
   onConfirm,
   onCancel,
 }: SetupDialogProps) {
   const { t } = useI18n();
   const removal = plan.kind === 'removeHooks';
+  const notes = isPlugin(plan.kind) ? PLUGIN_NOTES[plan.kind] : null;
   const events = [
     ['integrations.setup.added', plan.added],
     ['integrations.setup.updated', plan.updated],
@@ -46,7 +72,7 @@ export function SetupDialog({
   return (
     <ConfirmDialog
       title={t(TITLE[plan.kind])}
-      confirmLabel={t(removal ? 'integrations.remove.confirm' : 'integrations.setup.confirm')}
+      confirmLabel={t(CONFIRM[plan.kind])}
       busy={busy}
       onConfirm={onConfirm}
       onCancel={onCancel}
@@ -61,10 +87,15 @@ export function SetupDialog({
           )}
         </p>
       )}
-      {removal && statusLineStays && <p>{t('integrations.setup.statusLineStays')}</p>}
-      <p>{t(plan.keepsBackup ? 'integrations.setup.backup' : 'integrations.setup.newFile')}</p>
+      {removal && limitsStay && <p>{t('integrations.setup.limitsStay')}</p>}
+      {notes?.map((key) => (
+        <p key={key}>{t(key)}</p>
+      ))}
+      {!notes && (
+        <p>{t(plan.keepsBackup ? 'integrations.setup.backup' : 'integrations.setup.newFile')}</p>
+      )}
       {plan.providerReviewRequired && <p>{t('integrations.setup.codexReview')}</p>}
-      {!removal && <p>{t('integrations.setup.approvals')}</p>}
+      {!removal && !notes && <p>{t('integrations.setup.approvals')}</p>}
       <Disclosure summary={t('integrations.setup.technical')}>
         <p className="mono-text intg-dir">{plan.file}</p>
         {events.map(([key, names]) =>

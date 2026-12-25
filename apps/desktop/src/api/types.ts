@@ -361,11 +361,13 @@ export interface TrustCandidateView {
   capabilities: CapabilityOption[];
   trusted: boolean;
   /** null where the provider has no status line Klauvie could read plan limits from. */
-  statusLine: StatusLine | null;
+  statusLine: LimitSource | null;
+  /** Klauvie's plugin in Claude Code, which reports plan limits from every kind of session. */
+  limitsPlugin: LimitSource | null;
 }
 
-/** Claude's status line, a source of plan limits for terminal sessions only. */
-export type StatusLine = 'notInstalled' | 'installed' | 'outdated' | 'unreadable';
+/** How one source of Claude's plan limits is set up. */
+export type LimitSource = 'notInstalled' | 'installed' | 'outdated' | 'unreadable';
 
 export interface TrustView {
   contractVersion: number;
@@ -379,7 +381,7 @@ export interface TrustView {
 
 /**
  * Whether Klauvie asks the user's Claude account for its plan limits. A build that cannot ask
- * leaves the status line of terminal sessions as the only source.
+ * leaves the plugin and the status line of terminal sessions as the sources.
  */
 export type AccountLimits = 'unavailable' | 'off' | 'on';
 
@@ -390,8 +392,14 @@ export interface TrustApproval {
   capabilities: Capability[];
 }
 
-/** A change to a provider's settings file the user can ask for. */
-export type SetupKind = 'repairHooks' | 'removeHooks' | 'installStatusLine' | 'removeStatusLine';
+/** A change to a provider's own folder the user can ask for. */
+export type SetupKind =
+  | 'repairHooks'
+  | 'removeHooks'
+  | 'installStatusLine'
+  | 'removeStatusLine'
+  | 'installLimitsPlugin'
+  | 'removeLimitsPlugin';
 
 /** What a prepared change would do. Nothing has changed until its `planId` is confirmed. */
 export interface SetupPlanView {

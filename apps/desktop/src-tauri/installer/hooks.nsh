@@ -142,8 +142,8 @@ Var KlauvieAnswer
     IntOp $KlauvieAnswer 1 - $KlauvieInPlace
   ${Else}
     StrCpy $KlauvieAnswer 0
-    !insertmacro KlauvieSay "Remove ${PRODUCTNAME}'s hooks and status line from Claude Code and Codex?$\n$\nIf they stay, both would try to start a program that is no longer there. Only entries that start this installation are removed. Hooks of other tools stay as they are." \
-      "${PRODUCTNAME}'nin hook'ları ve durum satırı Claude Code ile Codex'ten kaldırılsın mı?$\n$\nKalırlarsa ikisi de artık var olmayan bir programı başlatmaya çalışır. Yalnızca bu kurulumu çalıştıran kayıtlar kaldırılır. Diğer araçların hook'larına dokunulmaz."
+    !insertmacro KlauvieSay "Remove ${PRODUCTNAME}'s hooks, status line and usage limits plugin from Claude Code and Codex?$\n$\nIf they stay, both would try to start a program that is no longer there. Only entries that start this installation are removed. Hooks of other tools stay as they are." \
+      "${PRODUCTNAME}'nin hook'ları, durum satırı ve kullanım limiti eklentisi Claude Code ile Codex'ten kaldırılsın mı?$\n$\nKalırlarsa ikisi de artık var olmayan bir programı başlatmaya çalışır. Yalnızca bu kurulumu çalıştıran kayıtlar kaldırılır. Diğer araçların hook'larına dokunulmaz."
     ${If} $KlauvieInPlace = 1
       !insertmacro KlauvieSay "$KlauvieText$\n$\nChoose No if you are installing another version now." \
         "$KlauvieText$\n$\nŞimdi başka bir sürüm kuruyorsanız Hayır'ı seçin."
@@ -166,8 +166,8 @@ Var KlauvieAnswer
     ${Else}
       IntOp $KlauvieNumber $KlauvieExitCode & ${KLAUVIE_LEFT_CLAUDE}
       ${If} $KlauvieNumber <> 0
-        !insertmacro KlauvieWarn "Some Klauvie entries are still in the Claude Code settings, because they were changed by hand or the file could not be read. Delete the entries that name klauvie-hook.exe from settings.json." \
-          "Claude Code ayarlarında bazı Klauvie kayıtları kaldı, çünkü elle değiştirilmişler ya da dosya okunamadı. settings.json içinde klauvie-hook.exe geçen kayıtları silin."
+        !insertmacro KlauvieWarn "Some Klauvie entries are still in the Claude Code settings, because they were changed by hand or the file could not be read. Delete the entries that name klauvie-hook.exe from settings.json, and the folder skills\klauvie-limits if it is there." \
+          "Claude Code ayarlarında bazı Klauvie kayıtları kaldı, çünkü elle değiştirilmişler ya da dosya okunamadı. settings.json içinde klauvie-hook.exe geçen kayıtları ve varsa skills\klauvie-limits klasörünü silin."
       ${EndIf}
       IntOp $KlauvieNumber $KlauvieExitCode & ${KLAUVIE_LEFT_CODEX}
       ${If} $KlauvieNumber <> 0

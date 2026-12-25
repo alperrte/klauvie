@@ -12,6 +12,7 @@ export const tr: Record<MessageKey, Message> = {
   'common.none': 'Yok',
   'common.clearFilter': 'Filtreyi temizle',
   'common.demo': 'Demo',
+  'common.experimental': 'Deneysel',
   'common.closeMessage': 'Mesajı kapat',
   'common.closePanel': 'Paneli kapat',
   'common.selectEmpty': 'Seçilebilecek değer yok.',
@@ -147,7 +148,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.watch.unknown':
     'Klauvie bu araca ait bir ayar klasörü bulamadı. Bulunca olaylar burada listelenir.',
   'onboarding.watch.limits.claude':
-    'Plan limitleri kapalı gelir. Neyin mümkün olduğunu onaydan sonra Ayarlar’daki Entegrasyonlar’da görürsün.',
+    'Kullanım limitleri kapalı gelir. Onayından sonra Ayarlar’daki Entegrasyonlar’dan açabilirsin.',
   'onboarding.watch.limits.codex': 'Plan limitleri, onayından sonra Codex’in kendisinden okunur.',
   'onboarding.watch.gaps.codex':
     'İzin istekleri henüz izlenemiyor. Alt ajanların bittiği haberi bazen gelmeyebilir.',
@@ -514,6 +515,7 @@ export const tr: Record<MessageKey, Message> = {
   'toast.revoked': 'Bağlantı kaldırıldı.',
   'toast.repaired': 'Hook ayarları güncellendi.',
   'toast.limitsOn': 'Klauvie artık plan limitlerini okuyor.',
+  'toast.limitsPluginOn': 'Eklenti eklendi. Limitler, Claude’un bir sonraki yeni sohbetinde gelir.',
   'toast.limitsOff': 'Klauvie artık plan limitlerini okumuyor.',
   'toast.hidden': 'Oturum listeden kaldırıldı. Yeni bir hareket olursa geri gelir.',
   'surface.vsCodePanel': 'VS Code paneli',
@@ -631,8 +633,7 @@ export const tr: Record<MessageKey, Message> = {
     'Klauvie, tek bir {provider} ayar dosyasına küçük bir kayıt ekleyecek. {provider} bir şey olduğunda bu kayıtla Klauvie’ye haber verir.',
   'integrations.setup.removeBody':
     'Klauvie’nin kendi kayıtları {provider} ayar dosyasından çıkarılır ve izleme onayın geri alınır. Yeni olaylar durum veya bildirim üretmez. Geçmiş kayıtlar ve açık bildirimler kalır.',
-  'integrations.setup.statusLineStays':
-    'Terminalden gelen plan limitleri açık kalır. Onu ayrıca kaldırabilirsin.',
+  'integrations.setup.limitsStay': 'Plan limitleri açık kalır. Onları ayrıca kapatabilirsin.',
   'integrations.setup.technical': 'Teknik ayrıntı',
   'integrations.setup.added': 'Eklenecek hook’lar: {events}',
   'integrations.setup.updated': 'Yenilenecek hook’lar: {events}',
@@ -644,7 +645,34 @@ export const tr: Record<MessageKey, Message> = {
     'Codex, değişen hook’lar için güven onayını yeniden ister. O onayı Codex’te sen verirsin.',
   'integrations.setup.approvals': 'Klauvie’de verdiğin onaylar değişmez.',
   'integrations.setup.confirm': 'Dosyayı güncelle',
-  'integrations.limits.title': 'Plan limitleri',
+  'integrations.limits.plugin': 'Claude kullanım limitleri',
+  'integrations.limits.plugin.notInstalled':
+    'Claude Code her yanıttan sonra 5 saatlik ve haftalık limitini Klauvie’ye bildirebilir; VS Code’da da, terminalde de. Klauvie kimlik bilgilerini görmez ve saklamaz. Claude Code güncellemeleri bu özelliği etkileyebilir.',
+  'integrations.limits.plugin.installed':
+    'Klauvie limitleri Claude Code’un yanıtlarından alıyor. Açık sohbetlerde, sohbeti yeniden açınca başlar.',
+  'integrations.limits.plugin.outdated':
+    'Eklenti eski ya da Klauvie’nin yeri değişmiş, bu yüzden limitler gelmeyebilir. Yenilersen düzelir.',
+  'integrations.limits.plugin.unreadable':
+    'Eklentinin yerinde Klauvie’nin tanımadığı bir şey var ya da okunamıyor. Klauvie ona dokunmaz.',
+  'integrations.limits.pluginInstall': 'Limitleri aç…',
+  'integrations.limits.pluginRenew': 'Eklentiyi yenile…',
+  'integrations.limits.pluginRemove': 'Limitleri kapat…',
+  'integrations.limits.pluginInstallTitle': 'Claude kullanım limitlerini aç',
+  'integrations.limits.pluginHow':
+    'Klauvie, Claude Code’a küçük bir eklenti ekler. Claude yanıt verdikçe eklenti, kalan 5 saatlik ve haftalık limitini bu bilgisayardaki Klauvie’ye iletir.',
+  'integrations.limits.pluginPrivacy':
+    'Claude’a istek ya da mesaj göndermez. Sohbetlerini ve kimlik bilgilerini okumaz.',
+  'integrations.limits.pluginWhen':
+    'Claude Code 2.1.287 veya üstü gerekir. Yeni sohbetlerde çalışır; açık bir sohbette, onu yeniden açınca başlar.',
+  'integrations.limits.pluginExperimental':
+    'Bu özellik deneysel. Bir Claude Code güncellemesinden sonra limitler görünmeyebilir. İstediğin zaman buradan kapatabilirsin.',
+  'integrations.limits.pluginConfirm': 'Eklentiyi ekle',
+  'integrations.limits.pluginRemoveTitle': 'Claude kullanım limitlerini kapat',
+  'integrations.limits.pluginRemoveBody': 'Klauvie’nin Claude Code’a eklediği eklenti silinir.',
+  'integrations.limits.pluginRemoveWhen':
+    'Açık sohbetler, yeniden açılana kadar limit iletmeyi sürdürebilir. Diğer ayarların ve onayların değişmez.',
+  'integrations.limits.pluginRemoveConfirm': 'Eklentiyi kaldır',
+  'integrations.limits.account': 'Hesabından plan limitleri',
   'integrations.limits.accountOff':
     'Klauvie, Claude planından ne kadar kaldığını gösterebilir. VS Code’da ya da terminalde sohbet etmen fark etmez.',
   'integrations.limits.accountOn':
@@ -662,8 +690,6 @@ export const tr: Record<MessageKey, Message> = {
   'integrations.limits.terminal': 'Terminalden plan limitleri',
   'integrations.limits.notInstalled':
     'Claude’un durum satırı limitleri bildirebilir, ama yalnızca terminal oturumlarında.',
-  'integrations.limits.noPanel':
-    'Klauvie, VS Code panelindeki sohbetlerin limitlerini gösteremez. Claude bunları oradan okumanın desteklenen bir yolunu sunmuyor.',
   'integrations.limits.installed':
     'Klauvie limitleri terminaldeki Claude oturumlarının durum satırından alıyor.',
   'integrations.limits.outdated':

@@ -67,6 +67,7 @@ function candidate(overrides: Partial<TrustCandidateView> = {}): TrustCandidateV
     ],
     trusted: false,
     statusLine: null,
+    limitsPlugin: null,
     ...overrides,
   };
 }
@@ -297,7 +298,7 @@ describe('Integrations', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Bağlantıyı kaldır' });
     expect(dialog).toHaveTextContent('izleme onayın geri alınır');
     expect(dialog).toHaveTextContent('Geçmiş kayıtlar ve açık bildirimler kalır');
-    expect(dialog).toHaveTextContent('Terminalden gelen plan limitleri açık kalır');
+    expect(dialog).toHaveTextContent('Plan limitleri açık kalır');
     expect(dialog).toHaveTextContent('Kaldırılacak hook’lar: Stop, SessionEnd');
     await expectNoAxeViolations(baseElement as HTMLElement);
 
@@ -421,7 +422,7 @@ describe('Integrations', () => {
         claudeLimits,
       });
     const { baseElement } = renderScreen(approved('off'));
-    const limits = await screen.findByRole('region', { name: 'Plan limitleri' });
+    const limits = await screen.findByRole('region', { name: 'Hesabından plan limitleri' });
     const before = invoke.mock.calls.length;
     await user.click(within(limits).getByRole('button', { name: 'Limitleri oku…' }));
     const dialog = await screen.findByRole('alertdialog', { name: 'Claude plan limitlerini oku' });
@@ -443,18 +444,28 @@ describe('Integrations', () => {
     expect(await screen.findByRole('button', { name: 'Limitleri oku…' })).toBeEnabled();
   });
 
-  it('offers only the terminal, and says so, in a build that cannot ask the account', async () => {
+  it('offers the plugin and the terminal in a build that cannot ask the account', async () => {
     renderScreen(
       trust({
         records: [record()],
-        candidates: [candidate({ status: 'connected', trusted: true, statusLine: 'notInstalled' })],
+        candidates: [
+          candidate({
+            status: 'connected',
+            trusted: true,
+            statusLine: 'notInstalled',
+            limitsPlugin: 'notInstalled',
+          }),
+        ],
         claudeLimits: 'unavailable',
       }),
     );
+    const plugin = await screen.findByRole('region', { name: /^Claude kullanım limitleri/ });
+    expect(plugin).toHaveTextContent('Deneysel');
+    expect(plugin).toHaveTextContent('VS Code’da da, terminalde de');
+    expect(within(plugin).getByRole('button', { name: 'Limitleri aç…' })).toBeEnabled();
     await openDetails(userEvent.setup());
     const limits = screen.getByRole('region', { name: 'Terminalden plan limitleri' });
     expect(limits).toHaveTextContent('yalnızca terminal oturumlarında');
-    expect(limits).toHaveTextContent('VS Code panelindeki sohbetlerin limitlerini gösteremez');
     expect(within(limits).getByRole('button', { name: 'Terminal için kur…' })).toBeEnabled();
     expect(screen.queryByRole('button', { name: 'Limitleri oku…' })).toBeNull();
   });
@@ -514,14 +525,65 @@ describe('Integrations', () => {
     expect(screen.getByRole('button', { name: 'Terminalden kaldır…' })).toBeEnabled();
   });
 
+  it('adds and removes the limits plugin only after the user confirmed what it does', async () => {
+    const user = userEvent.setup();
+    const approved = (limitsPlugin: TrustCandidateView['limitsPlugin']) =>
+      trust({
+        records: [record()],
+        candidates: [
+          candidate({
+            status: 'connected',
+            trusted: true,
+            statusLine: 'notInstalled',
+            limitsPlugin,
+          }),
+        ],
+        claudeLimits: 'unavailable',
+      });
+    const plugin = { ...PLAN, added: [], updated: [], keepsBackup: false };
+    const { baseElement } = renderScreen(approved('notInstalled'));
+    invoke.mockResolvedValueOnce({ ...plugin, kind: 'installLimitsPlugin' });
+    await user.click(await screen.findByRole('button', { name: 'Limitleri aç…' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Claude kullanım limitlerini aç',
+    });
+    expect(invoke).toHaveBeenLastCalledWith('plan_provider_setup', {
+      configuration: { provider: 'claude', configurationId: 'cfg-user' },
+      kind: 'installLimitsPlugin',
+    });
+    expect(dialog).toHaveTextContent('Claude’a istek ya da mesaj göndermez');
+    expect(dialog).toHaveTextContent('kimlik bilgilerini okumaz');
+    expect(dialog).toHaveTextContent('deneysel');
+    expect(dialog).not.toHaveTextContent('yedeği');
+    await expectNoAxeViolations(baseElement as HTMLElement);
+
+    invoke.mockResolvedValueOnce(approved('installed'));
+    await user.click(within(dialog).getByRole('button', { name: 'Eklentiyi ekle' }));
+    expect(await screen.findByText(/Eklenti eklendi/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Limitleri aç…' })).toBeNull();
+
+    invoke.mockResolvedValueOnce({ ...plugin, kind: 'removeLimitsPlugin' });
+    await user.click(screen.getByRole('button', { name: 'Limitleri kapat…' }));
+    invoke.mockResolvedValueOnce(approved('notInstalled'));
+    await user.click(await screen.findByRole('button', { name: 'Eklentiyi kaldır' }));
+    expect(await screen.findByRole('button', { name: 'Limitleri aç…' })).toBeEnabled();
+  });
+
   it('offers removal but no installation without a valid approval', async () => {
-    const first = renderScreen(trust({ candidates: [candidate({ statusLine: 'notInstalled' })] }));
+    const first = renderScreen(
+      trust({
+        candidates: [candidate({ statusLine: 'notInstalled', limitsPlugin: 'notInstalled' })],
+      }),
+    );
     await screen.findByText('Onay bekliyor');
-    expect(screen.queryByRole('region', { name: /plan limitleri/i })).toBeNull();
+    expect(screen.queryByRole('region', { name: /limitleri/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Terminal için kur…', hidden: true })).toBeNull();
     first.unmount();
-    renderScreen(trust({ candidates: [candidate({ statusLine: 'outdated' })] }));
+    renderScreen(
+      trust({ candidates: [candidate({ statusLine: 'outdated', limitsPlugin: 'installed' })] }),
+    );
     expect(await screen.findByRole('button', { name: 'Terminalden kaldır…' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Limitleri kapat…' })).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Terminal için onar…' })).toBeNull();
   });
 

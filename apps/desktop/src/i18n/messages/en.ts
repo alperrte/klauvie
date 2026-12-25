@@ -13,6 +13,7 @@ export const en = {
   'common.none': 'None',
   'common.clearFilter': 'Clear filter',
   'common.demo': 'Demo',
+  'common.experimental': 'Experimental',
   'common.closeMessage': 'Close message',
   'common.closePanel': 'Close panel',
   'common.selectEmpty': 'Nothing to choose from.',
@@ -148,7 +149,7 @@ export const en = {
   'onboarding.watch.unknown':
     'Klauvie found no settings folder for this tool. Once it does, the events are listed here.',
   'onboarding.watch.limits.claude':
-    'Plan limits start turned off. After your approval, Settings shows what is possible under Integrations.',
+    'Usage limits start turned off. After your approval you can turn them on in Settings, under Integrations.',
   'onboarding.watch.limits.codex': 'Plan limits are read from Codex itself after your approval.',
   'onboarding.watch.gaps.codex':
     "Permission requests can't be watched yet. News that a subagent has finished may sometimes be missing.",
@@ -519,6 +520,7 @@ export const en = {
   'toast.revoked': 'Connection removed',
   'toast.repaired': 'Hook settings updated',
   'toast.limitsOn': 'Klauvie now reads plan limits',
+  'toast.limitsPluginOn': 'Plugin added. Limits arrive with your next new Claude chat',
   'toast.limitsOff': 'Klauvie no longer reads plan limits',
   'toast.hidden': 'Cleared from the list. It comes back if the session shows new activity.',
   'surface.vsCodePanel': 'VS Code panel',
@@ -636,8 +638,7 @@ export const en = {
     'Klauvie will put a small entry in one {provider} settings file. With it, {provider} lets Klauvie know when something happens.',
   'integrations.setup.removeBody':
     "Klauvie's own entries will be taken out of the {provider} settings file, and your approval to monitor will be withdrawn. New events won't produce status or notifications. Past records and open notifications stay.",
-  'integrations.setup.statusLineStays':
-    'Plan limits from the terminal stay on. You can remove them separately.',
+  'integrations.setup.limitsStay': 'Plan limits stay on. You can turn them off separately.',
   'integrations.setup.technical': 'Technical details',
   'integrations.setup.added': 'Hooks to add: {events}',
   'integrations.setup.updated': 'Hooks to renew: {events}',
@@ -649,7 +650,35 @@ export const en = {
     'Codex asks you to trust changed hooks again. You give that approval in Codex.',
   'integrations.setup.approvals': 'The approvals you gave in Klauvie stay as they are.',
   'integrations.setup.confirm': 'Update file',
-  'integrations.limits.title': 'Plan limits',
+  'integrations.limits.plugin': 'Claude usage limits',
+  'integrations.limits.plugin.notInstalled':
+    'Claude Code can report your 5-hour and weekly limits to Klauvie after each answer, in VS Code and in the terminal. Klauvie never sees or stores your sign-in. Claude Code updates may affect this feature.',
+  'integrations.limits.plugin.installed':
+    'Klauvie gets your limits from Claude Code’s answers. A chat that is already open starts reporting once you reopen it.',
+  'integrations.limits.plugin.outdated':
+    'The plugin is out of date or Klauvie has moved, so limits may not arrive. Renew it to fix that.',
+  'integrations.limits.plugin.unreadable':
+    "Something Klauvie doesn't recognise is in the plugin's place, or it can't be read. Klauvie leaves it alone.",
+  'integrations.limits.pluginInstall': 'Turn on limits…',
+  'integrations.limits.pluginRenew': 'Renew plugin…',
+  'integrations.limits.pluginRemove': 'Turn off limits…',
+  'integrations.limits.pluginInstallTitle': 'Turn on Claude usage limits',
+  'integrations.limits.pluginHow':
+    'Klauvie adds a small plugin to Claude Code. As Claude answers, the plugin passes your remaining 5-hour and weekly limits to Klauvie on this computer.',
+  'integrations.limits.pluginPrivacy':
+    "It sends no request or message to Claude and doesn't read your chats or your sign-in.",
+  'integrations.limits.pluginWhen':
+    'It needs Claude Code 2.1.287 or later. It works in new chats; a chat that is already open starts once you reopen it.',
+  'integrations.limits.pluginExperimental':
+    'This feature is experimental. Limits may stop showing up after a Claude Code update. You can turn it off here at any time.',
+  'integrations.limits.pluginConfirm': 'Add plugin',
+  'integrations.limits.pluginRemoveTitle': 'Turn off Claude usage limits',
+  'integrations.limits.pluginRemoveBody':
+    'The plugin Klauvie added to Claude Code will be deleted.',
+  'integrations.limits.pluginRemoveWhen':
+    'Open chats may keep reporting limits until you reopen them. Your other settings and approvals stay as they are.',
+  'integrations.limits.pluginRemoveConfirm': 'Remove plugin',
+  'integrations.limits.account': 'Plan limits from your account',
   'integrations.limits.accountOff':
     'Klauvie can show how much of your Claude plan is left, whether you chat in VS Code or in the terminal.',
   'integrations.limits.accountOn':
@@ -667,8 +696,6 @@ export const en = {
   'integrations.limits.terminal': 'Plan limits from the terminal',
   'integrations.limits.notInstalled':
     "Claude's status line can report limits, but only in terminal sessions.",
-  'integrations.limits.noPanel':
-    "Klauvie can't show limits for chats in the VS Code panel, because Claude offers no supported way to read them there.",
   'integrations.limits.installed':
     'Klauvie gets limits from the status line of your Claude terminal sessions.',
   'integrations.limits.outdated':

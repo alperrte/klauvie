@@ -1,4 +1,4 @@
-//! Changes to a provider's own settings file, in two steps: a plan the user is shown, and the
+//! Changes to a provider's own folder, in two steps: a plan the user is shown, and the
 //! confirmation of exactly that plan. A plan writes nothing, works once and expires. It holds
 //! the bytes it was made from, so a file that changed since is refused instead of overwritten.
 
@@ -6,7 +6,8 @@ use std::time::{Duration, Instant};
 
 use klauvie_domain::Provider;
 use klauvie_integrations::{
-    Action, Change, Configuration, HookError, HookPlan, StatusLineAction, StatusLinePlan,
+    Action, Configuration, HookError, HookPlan, LimitsPluginAction, LimitsPluginPlan,
+    StatusLineAction, StatusLinePlan,
 };
 
 use crate::{
@@ -19,10 +20,11 @@ use crate::{
 /// A plan left unconfirmed for longer describes a file nobody is looking at any more.
 pub const PLAN_VALIDITY: Duration = Duration::from_secs(10 * 60);
 
-/// Hooks and the status line live in the same file but are separate decisions of the user.
+/// Each is a separate decision of the user, also where two of them change the same file.
 enum Plan {
     Hooks(HookPlan),
     StatusLine(StatusLinePlan),
+    LimitsPlugin(LimitsPluginPlan),
 }
 
 impl Plan {
@@ -30,6 +32,7 @@ impl Plan {
         match self {
             Self::Hooks(plan) => plan.changes_file(),
             Self::StatusLine(plan) => plan.changes_file(),
+            Self::LimitsPlugin(plan) => plan.changes_file(),
         }
     }
 
@@ -38,6 +41,7 @@ impl Plan {
         let (target, keeps_backup) = match self {
             Self::Hooks(plan) => (plan.target(), plan.keeps_backup()),
             Self::StatusLine(plan) => (plan.target(), plan.keeps_backup()),
+            Self::LimitsPlugin(plan) => (plan.target(), false),
         };
         let mut view = SetupPlanView {
             plan_id,
@@ -61,14 +65,16 @@ impl Plan {
                     provider == Provider::Codex && kind == SetupKind::RepairHooks;
             }
             Self::StatusLine(plan) => view.keeps_own_status_line = plan.keeps_own_status_line(),
+            Self::LimitsPlugin(_) => {}
         }
         view
     }
 
-    fn apply(self, user_approved: bool) -> Result<Change, HookError> {
+    fn apply(self, user_approved: bool) -> Result<(), HookError> {
         match self {
-            Self::Hooks(plan) => plan.apply(user_approved),
-            Self::StatusLine(plan) => plan.apply(user_approved),
+            Self::Hooks(plan) => plan.apply(user_approved).map(drop),
+            Self::StatusLine(plan) => plan.apply(user_approved).map(drop),
+            Self::LimitsPlugin(plan) => plan.apply(user_approved),
         }
     }
 }
@@ -110,19 +116,19 @@ impl Setup {
             let overlapping = configuration.overlapping(discovered);
             HookPlan::prepare(&configuration, action, forwarder, &overlapping).map(Plan::Hooks)
         };
+        let status_line = |action| {
+            StatusLinePlan::prepare(&configuration, action, forwarder).map(Plan::StatusLine)
+        };
+        let limits_plugin = |action| {
+            LimitsPluginPlan::prepare(&configuration, action, forwarder).map(Plan::LimitsPlugin)
+        };
         let plan = match kind {
             SetupKind::RepairHooks => hooks(Action::Repair)?,
             SetupKind::RemoveHooks => hooks(Action::Uninstall)?,
-            SetupKind::InstallStatusLine => Plan::StatusLine(StatusLinePlan::prepare(
-                &configuration,
-                StatusLineAction::Install,
-                forwarder,
-            )?),
-            SetupKind::RemoveStatusLine => Plan::StatusLine(StatusLinePlan::prepare(
-                &configuration,
-                StatusLineAction::Uninstall,
-                forwarder,
-            )?),
+            SetupKind::InstallStatusLine => status_line(StatusLineAction::Install)?,
+            SetupKind::RemoveStatusLine => status_line(StatusLineAction::Uninstall)?,
+            SetupKind::InstallLimitsPlugin => limits_plugin(LimitsPluginAction::Install)?,
+            SetupKind::RemoveLimitsPlugin => limits_plugin(LimitsPluginAction::Uninstall)?,
         };
         if !plan.changes_file() {
             return Err(problem(SetupProblem::NothingToChange));
@@ -373,6 +379,27 @@ mod tests {
         assert!(view.keeps_own_status_line);
         setup.apply(view.plan_id).unwrap();
         assert_eq!(read(), original);
+    }
+
+    #[test]
+    fn the_limits_plugin_is_added_and_removed_by_its_own_plans() {
+        let f = fixture(Provider::Claude, ".claude");
+        let mut setup = Setup::default();
+        assert!(matches!(
+            plan_of(&mut setup, &f, SetupKind::RemoveLimitsPlugin),
+            Err(AppError::Setup {
+                reason: SetupProblem::NothingToChange
+            })
+        ));
+        let view = plan_of(&mut setup, &f, SetupKind::InstallLimitsPlugin).unwrap();
+        assert!(view.file.ends_with("klauvie-limits") && !view.keeps_backup);
+        let folder = f.configuration.directory.join("skills/klauvie-limits");
+        assert!(!folder.exists());
+        setup.apply(view.plan_id).unwrap();
+        assert!(folder.is_dir());
+        let view = plan_of(&mut setup, &f, SetupKind::RemoveLimitsPlugin).unwrap();
+        setup.apply(view.plan_id).unwrap();
+        assert!(!folder.exists());
     }
 
     #[test]

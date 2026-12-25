@@ -44,7 +44,7 @@ Everything Klauvie records stays on your computer. There is no Klauvie account, 
 | Permission requests | Yes | No |
 | Subagents and interrupted turns | Yes | Partly: the end of a subagent is sometimes not reported |
 | Go to session | Yes, for chats that are open | Yes |
-| Plan limits | Only while you use Claude Code in a terminal, and only if you add Klauvie to its status line | Yes, after you approve the connection |
+| Plan limits | Experimental: turn it on under Integrations. Works in VS Code and in the terminal, needs Claude Code 2.1.287 or later | Yes, after you approve the connection |
 
 - **Terminal sessions** of either tool do not produce notifications yet.
 - "Ready to review" means that the turn stopped. Klauvie does not claim that the task succeeded.

@@ -13,8 +13,9 @@ use std::{
 
 use klauvie_domain::Provider;
 use klauvie_integrations::{
-    Action, BridgeState, Configuration, Environment, HookError, HookPlan, Scope, StatusLineAction,
-    StatusLinePlan, StatusLineState, StoppedRuntime, starts_forwarder,
+    Action, BridgeState, Configuration, Environment, HookError, HookPlan, LimitsPluginAction,
+    LimitsPluginPlan, LimitsPluginState, Scope, StatusLineAction, StatusLinePlan, StatusLineState,
+    StoppedRuntime, starts_forwarder,
 };
 use klauvie_storage::{DeleteConsent, StorageError};
 
@@ -137,6 +138,9 @@ fn disconnect(
 ) -> Vec<Configuration> {
     let mut cleaned = Vec::new();
     for configuration in configurations {
+        if remove_limits_plugin(configuration, forwarder).is_err() {
+            left.mark(configuration.provider);
+        }
         match clean(configuration, forwarder) {
             Ok(true) => cleaned.push(configuration.clone()),
             Ok(false) => {}
@@ -144,6 +148,21 @@ fn disconnect(
         }
     }
     cleaned
+}
+
+/// A plugin that starts another copy of Klauvie stays with that copy.
+fn remove_limits_plugin(configuration: &Configuration, forwarder: &Path) -> Result<(), HookError> {
+    let ours = matches!(
+        LimitsPluginState::read(configuration, forwarder),
+        Some(LimitsPluginState::Installed | LimitsPluginState::Outdated { elsewhere: false })
+    );
+    if !ours {
+        return Ok(());
+    }
+    // As in `clean`: the user agreed in the uninstaller.
+    let user_approved = true;
+    LimitsPluginPlan::prepare(configuration, LimitsPluginAction::Uninstall, forwarder)?
+        .apply(user_approved)
 }
 
 /// Whether hooks were removed. The status line goes first: hooks that were changed by hand stop
@@ -240,7 +259,18 @@ mod tests {
                 .unwrap()
                 .apply(true)
                 .unwrap();
+            LimitsPluginPlan::prepare(configuration, LimitsPluginAction::Install, forwarder)
+                .unwrap()
+                .apply(true)
+                .unwrap();
         }
+    }
+
+    fn has_plugin(configuration: &Configuration) -> bool {
+        configuration
+            .directory
+            .join("skills/klauvie-limits")
+            .exists()
     }
 
     #[test]
@@ -257,6 +287,7 @@ mod tests {
         connect(&elsewhere, &other);
         let kept = read(&elsewhere);
         assert_ne!([read(&claude), read(&codex)], before);
+        assert!(has_plugin(&claude) && has_plugin(&elsewhere));
 
         let mut left = Leftovers::default();
         let all = [claude.clone(), codex.clone(), elsewhere.clone()];
@@ -266,6 +297,7 @@ mod tests {
         assert_eq!(cleaned, [claude.clone(), codex.clone()]);
         assert_eq!([read(&claude), read(&codex)], before);
         assert_eq!(read(&elsewhere), kept);
+        assert!(!has_plugin(&claude) && has_plugin(&elsewhere));
         assert!(disconnect(&all, &mine, &mut left).is_empty());
     }
 
@@ -284,7 +316,8 @@ mod tests {
         let mut left = Leftovers::default();
         assert!(disconnect(std::slice::from_ref(&claude), &mine, &mut left).is_empty());
         assert!(left.claude && !left.codex);
-        // The user's own status line is back all the same.
+        // The user's own status line is back all the same, and the plugin is gone.
+        assert!(!has_plugin(&claude));
         assert_eq!(read(&claude)["statusLine"]["command"], "mine.sh");
         assert_eq!(read(&claude)["hooks"], settings["hooks"]);
     }
