@@ -1,0 +1,2 @@
+# The repository is LF everywhere, so Prettier and rustfmt read the same bytes on Windows and in CI.
+* text=auto eol=lf

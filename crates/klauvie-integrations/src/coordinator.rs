@@ -1188,4 +1188,52 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn trust_revoked_while_a_batch_is_written_never_counts_as_verified() {
+        let configuration = ConfigurationId::new(&"a".repeat(64)).unwrap();
+        let trust = BTreeSet::from([(
+            Provider::Claude,
+            configuration.clone(),
+            PanelCapability::Stop,
+        )]);
+        for (gate_after_commit, verified) in [(trust.clone(), true), (BTreeSet::new(), false)] {
+            let shared = Arc::new(Shared::new(
+                SessionRegistry::new(RegistryLimits::default()).unwrap(),
+                watch::channel(0).0,
+            ));
+            let coordinator = EventCoordinator {
+                shared: shared.clone(),
+                writer: Mutex::new(None),
+            };
+            coordinator.set_trust_gate(trust.clone());
+            let mut fixture = job("revoked", Priority::P2, Instant::now()).event;
+            fixture.kind = EventKind::Stop;
+            fixture.metadata.configuration = Some(configuration.clone());
+            let session = fixture.session_key().unwrap();
+            let Submission::Pending(wait) = coordinator
+                .submit(fixture, SignalEvidence::LiveVerified)
+                .unwrap()
+            else {
+                panic!("durable response expected");
+            };
+            let Some(Work::Events(batch)) = shared.next_work(None) else {
+                panic!("queued fixture expected");
+            };
+            // The gate still allowed the event when the writer took it.
+            assert_eq!(batch[0].evidence, SignalEvidence::LiveVerified);
+            let change =
+                SessionRegistry::plan_persisted(batch[0].event.clone(), batch[0].evidence, 1, None)
+                    .unwrap();
+
+            coordinator.set_trust_gate(gate_after_commit);
+            finish_batch(&shared, batch, Ok(vec![Some(change)]));
+
+            // What happened is kept and shown either way; only the verification differs.
+            assert_eq!(wait.blocking_recv().unwrap().unwrap(), Ack::Durable);
+            assert!(coordinator.session(&session).is_some());
+            assert!(coordinator.next_notification().is_some());
+            assert_eq!(shared.lock().registry.is_verified(&session), verified);
+        }
+    }
 }

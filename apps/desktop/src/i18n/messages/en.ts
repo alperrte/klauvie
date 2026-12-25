@@ -96,7 +96,7 @@ export const en = {
   'onboarding.connections.hook.absent':
     "Not added yet. Without it, Klauvie can't hear from {provider}.",
   'onboarding.connections.hook.broken':
-    'Added, but needs repair. Until then, some news may not reach Klauvie.',
+    'Needs repair. Until then, some news may not reach Klauvie.',
   'onboarding.connections.hook.unreadable':
     "{provider}'s settings couldn't be read, so it's not clear whether the hook is there.",
   'onboarding.connections.hook.noProgram':
