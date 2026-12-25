@@ -8,13 +8,13 @@ import { useVieSettings } from './settings';
 import { stillCurrent } from './voiceQueue';
 
 /** Gives Vie's voice the live notices while the app's shell is mounted, whatever screen is open. */
-export function useAnnouncements(view: DashboardView | null): void {
+export function useAnnouncements(view: DashboardView | null, requestedAt: number): void {
   const { locale } = useI18n();
   const { voice } = useVieSettings();
   useEffect(() => announcer.configure({ enabled: voice, locale }), [voice, locale]);
   useEffect(() => {
-    if (view) announcer.retain((notice) => stillCurrent(notice, view));
-  }, [view]);
+    if (view) announcer.retain((queued) => stillCurrent(queued, view, requestedAt));
+  }, [view, requestedAt]);
   useLiveNotice((notice) => announcer.add(notice));
   useEffect(() => () => announcer.reset(), []);
 }

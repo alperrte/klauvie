@@ -66,12 +66,21 @@ export function isStale(queued: QueuedNotice, now: number): boolean {
 
 /**
  * False when the dashboard shows that a notice lost its reason: it was read or dismissed, its
- * session no longer needs the user, or the session has a newer notification. What the dashboard
- * does not list (a filter hides it, the read is still on its way) stays valid.
+ * session no longer needs the user, or the session has a newer notification. The dashboard lists
+ * only what can still be a note on the desk, so a notice missing from a view that was requested
+ * after it arrived is over too, unless the view's provider filter hides it.
  */
-export function stillCurrent(notice: PopupView, view: DashboardView): boolean {
+export function stillCurrent(
+  { notice, at }: QueuedNotice,
+  view: DashboardView,
+  requestedAt: number,
+): boolean {
+  if (notice.limit) return true;
   const item = view.notifications.find(({ receipt }) => receipt === notice.id);
-  if (!item) return true;
+  if (!item) {
+    const filtered = view.provider !== 'all' && view.provider !== notice.provider;
+    return filtered || requestedAt <= at;
+  }
   if (item.readAt !== null || item.dismissedAt !== null) return false;
   const key = sessionKey(item);
   const superseded = view.notifications.some(

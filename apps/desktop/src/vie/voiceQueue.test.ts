@@ -115,17 +115,30 @@ describe('what is no longer worth saying', () => {
   const ask = notification({ receipt: '9', sessionId: 's', readAt: null });
   const waiting = session({ sessionId: 's' });
 
-  it('stays while its session still waits, and when the dashboard does not list it', () => {
+  const ARRIVED = 1_000;
+  const LATER = ARRIVED + 1;
+  const queued = (it: PopupView): QueuedNotice => ({ notice: it, at: ARRIVED });
+
+  it('stays while its session still waits', () => {
+    const of = (it: PopupView, view: ReturnType<typeof dashboard>) =>
+      stillCurrent(queued(it), view, LATER);
     const view = dashboard({ notifications: [ask], sections: { waiting: [waiting] } });
-    expect(stillCurrent(notice('9', 'permission'), view)).toBe(true);
-    expect(stillCurrent(notice('99', 'permission'), view)).toBe(true);
-    expect(stillCurrent(limit(9, 'limitReached', 10_000), view)).toBe(true);
-    expect(stillCurrent(notice('9', 'permission'), dashboard({ notifications: [ask] }))).toBe(true);
+    expect(of(notice('9', 'permission'), view)).toBe(true);
+    expect(of(notice('9', 'permission'), dashboard({ notifications: [ask] }))).toBe(true);
+    expect(of(limit(9, 'limitReached', 10_000), view)).toBe(true);
+  });
+
+  it('ends when the dashboard stops listing it, not when it could not list it yet', () => {
+    const question = queued(notice('9', 'question'));
+    expect(stillCurrent(question, dashboard(), LATER)).toBe(false);
+    expect(stillCurrent(question, dashboard(), ARRIVED)).toBe(true);
+    expect(stillCurrent(question, dashboard({ provider: 'claude' }), LATER)).toBe(false);
+    expect(stillCurrent(question, dashboard({ provider: 'codex' }), LATER)).toBe(true);
   });
 
   it('ends when it is read or dismissed, answered, or followed by a newer one', () => {
     const of = (view: ReturnType<typeof dashboard>) =>
-      stillCurrent(notice('9', 'permission'), view);
+      stillCurrent(queued(notice('9', 'permission')), view, LATER);
     const sections = { waiting: [waiting] };
     expect(of(dashboard({ notifications: [{ ...ask, readAt: 1 }], sections }))).toBe(false);
     expect(of(dashboard({ notifications: [{ ...ask, dismissedAt: 1 }], sections }))).toBe(false);

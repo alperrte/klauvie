@@ -178,14 +178,14 @@ describe('what stops being true', () => {
     announcer.add(notice('1'));
     announcer.add(notice('2'));
     await pass(1_000);
-    announcer.retain(({ id }) => id !== '2');
+    announcer.retain(({ notice: { id } }) => id !== '2');
     announcer.retain(() => true);
     await pass(2 * LINE_MS);
     expect(heard()).toEqual(['1']);
   });
 
   it('is not said when it was already over on arrival', async () => {
-    announcer.retain(({ id }) => id !== '1');
+    announcer.retain(({ notice: { id } }) => id !== '1');
     announcer.add(notice('1'));
     await pass(LINE_MS);
     expect(heard()).toEqual([]);
