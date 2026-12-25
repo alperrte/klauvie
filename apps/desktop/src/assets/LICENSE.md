@@ -1,0 +1,1 @@
+The files in this folder are not under the MIT License of the code, unless [ASSET_LICENSES.md](../../../../ASSET_LICENSES.md) says so. Vie, the companions, the pictures and the logo are part of Klauvie and may not be used in another product.

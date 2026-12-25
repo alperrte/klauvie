@@ -1074,7 +1074,7 @@ export const tr: Record<MessageKey, Message> = {
   'settings.updates.openReleases': 'Sürümler sayfasını aç',
   'settings.updates.last': 'Son kontrol: {when}',
   'settings.updates.never': 'Henüz kontrol edilmedi.',
-  'settings.about.license': 'MIT lisansı',
+  'settings.about.license': 'Kodun MIT lisansı',
   'settings.about.notices': 'Üçüncü taraf lisansları',
   'settings.about.noticesHint':
     'Klauvie’deki açık kaynak paketlerin lisansları. Metinler özgün dilinde.',

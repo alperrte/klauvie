@@ -45,7 +45,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-013 | Rust + Tauri 2 for desktop, React/TypeScript for UI. | APPROVED | 2026-12-06: Vite, Tailwind v4 and npm approved. No state, router or headless UI library. Warm Dark only; no light theme in the first release. See [DESKTOP.md](DESKTOP.md). |
 | DEC-014 | Use SQLite rather than PostgreSQL on desktop. | APPROVED | No DB server; portable and local. |
 | DEC-015 | Make VS Code extension optional. | APPROVED | Advanced IDE targeting can be a later release. |
-| DEC-016 | MIT open-source license. | APPROVED (prior plan) | Reconfirm on repository setup if needed. |
+| DEC-016 | MIT open-source license for the code. Vie, the companions, the logo, the pictures and the voice are under a separate asset licence. | CHANGED 2026-12-26 (KL-018.1) | The owner does not want Vie used in other products. Copies already published under MIT keep that licence. See [ASSET_LICENSES.md](../ASSET_LICENSES.md). |
 | DEC-017 | SignPath Foundation signing after usable Windows release. | APPROVED GOAL | Application eligibility/approval not guaranteed. |
 | DEC-018 | Direct reply from Klauvie alongside 'Go to session'. | RESEARCH / DEFERRED | Desired UX; **not a v0.1.0 capability**. See §6. |
 | DEC-019 | Initial distribution: GitHub Releases with Windows installer. | APPROVED | VS Code Marketplace and later platforms are separate milestones. |
@@ -350,8 +350,8 @@ Details: [DESKTOP.md](DESKTOP.md), [ONBOARDING.md](ONBOARDING.md).
 ### Product identity
 
 - **APPROVED:** The product name is **Klauvie**, replacing the earlier working name Claudy.
-- **APPROVED (2026-12-06):** Mascot name **Vie** and the English tagline **"Your little coding buddy."** Final Vie artwork and the logo mark remain open.
-- **APPROVED (2026-12-06):** The application icon is the approved `icon.png` (local design references); Tauri icon sizes are generated from it without changes. **Changed 2026-12-25 (KL-017):** the owner asked for a final clover with colours independent of Vie. The closest of three redrawings to `icon.png` is in use provisionally, drawn at every size by `npm run icons`.
+- **APPROVED (2026-12-06):** Mascot name **Vie** and the English tagline **"Your little coding buddy."** Vie's artwork and the logo are final since 2026-12-26.
+- **APPROVED (2026-12-06):** The application icon is the approved `icon.png` (local design references); Tauri icon sizes are generated from it without changes. **Changed 2026-12-25 (KL-017):** the owner asked for a final clover with colours independent of Vie. The closest of three redrawings to `icon.png` is in use, drawn at every size by `npm run icons`. **Approved as final 2026-12-26 (KL-018.1).**
 - **DECIDED (2026-12-25, owner):** no official Claude, Anthropic, Codex or OpenAI logos. Klauvie draws its own provider marks and always writes the provider's name next to them.
 - **PLANNED:** `klauvie.com` as a product website domain. Availability was reported by the user after a Hostinger lookup; ownership/registration is **not confirmed** here.
 - **APPROVED DIRECTION:** Add a lightweight informational website, planned with Astro + Tailwind and free GitHub Pages hosting. This must **not delay** the first usable Windows desktop release.
