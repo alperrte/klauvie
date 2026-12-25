@@ -8,6 +8,7 @@
 // installer is also signed for installed copies. Its public key is in `tauri.conf.json`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -21,6 +22,13 @@ const tauri = join(desktop, 'src-tauri');
 const staged = join(tauri, 'installer/staged');
 /** Where the front end looks for recordings when it is built. */
 const voiceLocal = join(desktop, 'src/assets/vie/voice-local');
+
+// The compiler writes the paths of its sources into the programs, and with them the Windows
+// user name of whoever builds. Cargo separates encoded flags with the unit separator.
+process.env.CARGO_ENCODED_RUSTFLAGS = [
+  `--remap-path-prefix=${homedir()}=~`,
+  `--remap-path-prefix=${root.slice(0, -1)}=klauvie`,
+].join('\x1f');
 
 function stop(message) {
   console.error(`installer: ${message}`);
@@ -103,8 +111,11 @@ run(
 
 const recordings = checkBundledVoices(join(desktop, 'dist'), Boolean(voices));
 for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-desktop.exe')]) {
-  if (/vcruntime\d+(_\d)?\.dll/i.test(readFileSync(program, 'latin1')))
+  const content = readFileSync(program);
+  if (/vcruntime\d+(_\d)?\.dll/i.test(content.toString('latin1')))
     stop(`${program} needs the Visual C++ runtime`);
+  if ([homedir(), homedir().replaceAll('\\', '/')].some((home) => content.includes(home)))
+    stop(`${program} holds a path of this computer`);
 }
 writeReleaseFiles(bundles, current);
 const { installer, signed } = checkReleaseFiles(bundles, appConfig());
