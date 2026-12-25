@@ -2,7 +2,7 @@
 // The release channel is part of the program, so it is named on every build. The forwarder and
 // the VS Code extension are built first and put where `tauri.installer.conf.json` and
 // `installer/hooks.nsh` expect them.
-// With the updater's private key in the environment (`TAURI_SIGNING_PRIVATE_KEY` or `_PATH`) the
+// With the updater's private key, or the path of its file, in `TAURI_SIGNING_PRIVATE_KEY` the
 // installer is also signed for installed copies. Its public key is in `tauri.conf.json`.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
@@ -47,8 +47,7 @@ if (!CHANNELS.includes(channel)) stop(`name the release channel: ${CHANNELS.join
 const current = version();
 if (current.includes('-') !== (channel === 'prerelease'))
   stop(`version ${current} does not belong to the ${channel} channel`);
-const { TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PATH } = process.env;
-const signs = Boolean(TAURI_SIGNING_PRIVATE_KEY || TAURI_SIGNING_PRIVATE_KEY_PATH);
+const signs = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY);
 if (signs && !appConfig().publicKey)
   stop('tauri.conf.json has no public key for the private key in the environment');
 

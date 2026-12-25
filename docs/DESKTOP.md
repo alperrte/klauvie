@@ -445,9 +445,9 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 - **Bildirimler:** seslendirme, ses düzeyi, Vie'nin hangi konularda konuşacağı, örnek ve **Plan limiti bildirimleri** (KL-014G.3). Kapatmak yalnızca duyuruyu susturur; değerler panoda kalır. Hangi olayların bildirildiği Entegrasyonlar'daki onaylarla belirlenir; bölüm oraya götürür.
 - **Entegrasyonlar:** [yukarıda anlatılan](#paneltrust-üç-bağımsız-kavram) kartlar. Ayrı bir ekran değildir; ilk kurulum ve panodaki uyarılar bu bölümü açar.
 - **Gizlilik ve veri:** neyin saklandığı, 7 ya da 30 günlük saklama süresi ve biten geçmişi silme. Süre `retention`/`set_retention` ile okunur ve yazılır; okuma `ReadRetention` ile salt okunurdur. 30'dan 7'ye inmek ve geçmişi silmek önce sorar ve geri alınamayacağını söyler.
-- **Hakkında:** yonca, ad, slogan, sürüm ve sürüm kanalı, güncelleme kontrolü, proje sayfaları ve lisanslar.
+- **Hakkında:** yonca, ad, slogan, sürüm ve sürüm kanalı, güncellemeler, proje sayfaları ve lisanslar.
   - Sürüm ve kanal `app_info` ile gelir. Yerel derleme kendini her zaman geliştirme sürümü olarak gösterir.
-  - **Güncellemeleri kontrol et** yalnızca basılınca GitHub'a sorar (`check_for_updates`); hiçbir şey indirmez. Yanıt alınamazsa nedenini söyler, güncel olduğunu iddia etmez. Son başarılı kontrolün zamanı `localStorage` `klauvie.update.checkedAt` anahtarındadır. Ayrıntı: [UPDATES.md](UPDATES.md).
+  - **Güncellemeler** (KL-018B): GitHub'a basılınca ve en çok günde bir kez kendiliğinden sorulur (`check_for_updates`). İndirme ve kurma ayrı ayrı kullanıcının onayını ister (`download_update`, `install_update`); ilerleme `update://changed` olayıyla gelir ve pencere yeniden yüklenirse `update_install` ile okunur. Yeni sürüm, Oturumlar ekranının üst şeridinde haber verilir. `localStorage` anahtarları: `klauvie.update.checkedAt` son başarılı kontrol, `klauvie.update.askedAt` son deneme, `klauvie.update.automatic` anahtarın durumu. Ayrıntı: [UPDATES.md](UPDATES.md).
   - Sürüm notları, GitHub deposu ve Sorun bildir, varsayılan tarayıcıda açılır (`open_project_page`). Arayüz yalnızca sayfanın adını gönderir; adresler Rust kodundadır.
   - Lisans metinleri programın içindedir (`app_info`, `third_party_notices`), özgün dilinde gösterilir ve uzun bildirimler yalnızca istenince okunur.
 
