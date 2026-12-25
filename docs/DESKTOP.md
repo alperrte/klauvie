@@ -285,8 +285,8 @@ En küçük boyut 800×600, açılış 1280×800. Kapatma pencereyi tray'e gizle
 
 ## Varlıklar
 
-- Uygulama ikonu onaylı `icon.png` dosyasından `tauri icon` ile üretilir. Geometri ve renk değişmez.
-- Vie kırpmaları, yonca SVG'si ve CC/Cx harf rozetleri geçicidir. Hepsi `apps/desktop/src/assets/provisional/` modülünde durur ve release varlığı sayılmaz. Bu varlıklarla yapılan bir release, notlarında bunu belirtir. CC/Cx sağlayıcı logosu değildir.
+- Marka işareti dört yapraklı yoncadır (`src/assets/brand/`). Uygulama ikonları aynı yapraktan `npm run icons` ile üretilir: 16–32 px boylarında yapraklar tek renk ve aralarında iki tam piksel vardır, 48 px'ten itibaren her yaprağın kendi tonu görünür. ICO'nun ilk kaydı 32 px'tir, çünkü Tauri pencere ve tepsi ikonunu oradan alır.
+- Sağlayıcı işaretleri Klauvie'nin kendi çizimleridir (`components/ui/ProviderMark.tsx`): Claude Code için konuşma balonu, Codex için `< >` taşıyan yumuşak kare. Anthropic veya OpenAI logosu değildirler, dış çizgileri ve işaretleriyle de ayrılırlar ve sağlayıcının adı her yerde yanlarında yazar. Yonca ile iki işaret KL-017'de geçici olarak seçildi, son onay ürün sahibindedir.
 - Production derlemesinde sahte oturum, fixture veya demo paneli yoktur. `dist` taraması bunu denetler.
 
 ## Bildirim merkezi (KL-011)
@@ -601,7 +601,6 @@ Uzun test 195,6 dakika sürdü: 1320 sentetik olay, 195 popup, 569 cümle, hatas
 ### Yayın engelleri
 
 - Yerel ElevenLabs ses kayıtlarının (`src/assets/vie/voice-local/`, gitignored) dağıtım hakkı doğrulanmadı ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
-- Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Codex alt ajanları sahip kararıyla ertelendi (23 Aralık 2026). Kalan canlı doğrulamalar [BACKLOG.md §2](BACKLOG.md) içindedir.
 - Klauvie Bridge artık Claude Agent SDK içermez (KL-017C). Diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir.
 - KL-014G'nin kabulü (23 Aralık 2026) dağıtım onayı değildir.

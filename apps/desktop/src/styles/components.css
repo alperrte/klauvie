@@ -70,49 +70,21 @@
 }
 
 /* ---------- Provider mark ---------- */
-.pmark {
-  display: inline-grid;
-  place-items: center;
+.pmark,
+.pmark-paper {
   flex: none;
-  border-radius: 30%;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  line-height: 1;
-}
-.pmark::before,
-.pmark-paper::before {
-  content: attr(data-letters);
 }
 .pmark-claude {
-  background: var(--cc-bg);
   color: var(--cc);
 }
 .pmark-codex {
-  background: var(--cx-bg);
   color: var(--cx);
-  border-radius: 50%;
-}
-.pmark-paper {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  height: 22px;
-  min-width: 27px;
-  padding: 0 4px;
-  border: 1.5px solid currentColor;
-  border-radius: 6px;
-  font-size: var(--font-size-xs);
-  font-weight: 700;
-  line-height: 1;
 }
 .pmark-paper.pmark-claude {
-  background: none;
   color: var(--paper-cc);
 }
 .pmark-paper.pmark-codex {
-  background: none;
   color: var(--paper-cx-ink);
-  border-radius: 99px;
 }
 
 /* ---------- Status ---------- */
@@ -567,7 +539,7 @@ button.paper-note:hover {
   align-items: center;
   gap: 11px;
   height: var(--nav-item-height);
-  color: var(--vie-body);
+  color: var(--brand);
   font-size: 21px;
   font-weight: 700;
   letter-spacing: -0.015em;
