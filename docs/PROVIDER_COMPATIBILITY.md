@@ -1,4 +1,19 @@
+# Sağlayıcı uyumluluğu
 
+Klauvie'nin Claude Code ve Codex'ten neyi, hangi kanıtla desteklediği. Kısa tablo [README.md](../README.md#what-is-supported) içindedir; buradaki ayrıntılar onun dayanağıdır.
+
+| | Claude Code (VS Code) | Codex (VS Code) |
+| --- | --- | --- |
+| Tur bitti (`Stop`) | Canlı doğrulandı | Canlı doğrulandı |
+| Soru | Canlı doğrulandı | Canlı doğrulandı |
+| İzin isteği | Canlı doğrulandı | Kapalı: canlı kanıt yok |
+| Alt ajanlar | Canlı doğrulandı | Olaylar canlı geldi, bir bitiş ulaşmadı; ek destek V1 sonrasına bırakıldı |
+| Kesinti | Olay canlı geldi | Olay canlı geldi |
+| Oturuma git | Canlı doğrulandı, yalnızca açık sohbetler | Canlı doğrulandı |
+| Plan limitleri, dağıtılan sürüm | Yalnızca durum satırı; canlı terminal oturumuyla denenmedi | Canlı doğrulandı |
+
+- Terminal (CLI) oturumlarının olayları üretim sözleşmesinde kapalıdır: `production_allowed`, `VsCodePanel` dışındaki her yüzeyi reddeder.
+- Yalnızca Windows 11'de denendi.
 
 ## Codex genişletilmiş olay desteği (KL-008, Codex 0.177.3)
 
