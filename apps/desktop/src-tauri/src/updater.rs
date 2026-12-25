@@ -166,7 +166,11 @@ async fn fetch(
             || {},
         )
         .await
-        .map_err(problem)?;
+        .map_err(|error| match error {
+            // An answer that breaks off counts as one that cannot be decoded.
+            Error::Reqwest(error) if error.is_decode() => InstallProblem::Unreachable,
+            error => problem(error),
+        })?;
     Ok(Package { update, bytes })
 }
 
