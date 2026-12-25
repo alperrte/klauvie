@@ -64,10 +64,9 @@
   --field-border: color-mix(in srgb, var(--text-secondary) 65%, var(--background));
   --p1-frame: color-mix(in srgb, var(--status-warning) 45%, var(--border));
   --sel-frame: color-mix(in srgb, var(--status-review) 75%, var(--border));
-  --cc: #d5a78f;
-  --cx: #a9b8ca;
-  --cc-bg: color-mix(in srgb, var(--cc) 15%, var(--background));
-  --cx-bg: color-mix(in srgb, var(--cx) 15%, var(--background));
+  --brand: #f5d3c8;
+  --cc: #ebb294;
+  --cx: #9fd3d0;
   --scrollbar-thumb: #948787;
   --scrollbar-thumb-hover: var(--vie-shadow);
   --scrollbar-thumb-active: var(--vie-body);
@@ -77,7 +76,7 @@
 
   /* Paper (post-it) system (§2.4). Tone classes in components.css set the --paper-* set. */
   --paper-ink: #2d2629;
-  --paper-cx-ink: #3d5573;
+  --paper-cx-ink: #1f5f63;
   --paper-peach: #f3cbae;
   --paper-lavender: #e3d7f8;
   --paper-cream: #f1e8df;
@@ -125,8 +124,6 @@
   --color-vie: var(--vie-body);
   --color-cc: var(--cc);
   --color-cx: var(--cx);
-  --color-cc-bg: var(--cc-bg);
-  --color-cx-bg: var(--cx-bg);
   --color-transparent: transparent;
 
   --font-*: initial;

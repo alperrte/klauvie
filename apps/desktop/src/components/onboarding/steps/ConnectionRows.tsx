@@ -3,7 +3,7 @@ import { Puzzle, type LucideIcon } from 'lucide-react';
 
 import { errorMessage } from '../../../api/client';
 import type { AppError, BridgePresence, ProviderId } from '../../../api/types';
-import { Clover } from '../../../assets/provisional/Clover';
+import { Clover } from '../../../assets/brand/Clover';
 import { useI18n } from '../../../i18n';
 import { bridgeState, isOutdated, type BridgeSetup } from '../../integrations/useBridgeSetup';
 import { Button, Disclosure, Icon, PROVIDER_NAME, ProviderMark } from '../../ui';
