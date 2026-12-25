@@ -26,6 +26,7 @@ vi.mock('../../vie/voice', async (importOriginal) => ({
 
 const { Settings } = await import('./Settings');
 const { useTrust } = await import('../integrations/useTrust');
+const { useUpdates } = await import('../../api/useUpdates');
 
 /** What the backend answers to a request to delete the history. */
 let forgotten = { affected: 2, complete: true };
@@ -60,6 +61,7 @@ function backend(initial: 'seven' | 'thirty' = 'thirty', fail = false) {
         : Promise.resolve({
             version: `0.1.${version}`,
             channel: 'development',
+            updates: 'development',
             license: 'MIT License',
           });
     }
@@ -79,6 +81,7 @@ function renderSettings(initial: SettingsSection = 'general') {
         section={section}
         onSection={setSection}
         trust={useTrust()}
+        updates={useUpdates()}
         onRestartSetup={() => Promise.resolve()}
         onTryAnimations={onTryAnimations}
       />

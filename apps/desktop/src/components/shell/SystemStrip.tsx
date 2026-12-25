@@ -65,6 +65,19 @@ function Row({ item, onAction, busy }: { item: StripItem } & Omit<SystemStripPro
             {t('strip.goToIntegrations')}
           </Button>
         )}
+        {item.actions.includes('showUpdate') && (
+          <Button size="sm" onClick={() => onAction('showUpdate')}>
+            {t('strip.update.show')}
+          </Button>
+        )}
+        {item.actions.includes('hideUpdate') && (
+          <IconButton
+            icon={X}
+            size="sm"
+            label={t('strip.dismiss')}
+            onClick={() => onAction('hideUpdate')}
+          />
+        )}
         {item.actions.includes('acknowledge') && (
           <IconButton
             icon={X}

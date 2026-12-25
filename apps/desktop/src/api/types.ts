@@ -507,6 +507,7 @@ export interface FoundConfigurationView {
 export interface AppInfo {
   version: string;
   channel: ReleaseChannel;
+  updates: InstallSupport;
   /** The licence text, in English. */
   license: string;
 }
@@ -518,7 +519,29 @@ export type ReleaseChannel = 'stable' | 'prerelease' | 'development';
 export type UpdateView =
   | { kind: 'noReleases' }
   | { kind: 'nothingNewer' }
-  | { kind: 'newer'; version: string; prerelease: boolean };
+  | {
+      kind: 'newer';
+      version: string;
+      prerelease: boolean;
+      /** The release notes as they were written on GitHub, shown as plain text. */
+      notes: string | null;
+    };
+
+/** Whether this copy can install a newer one: not when built from source or without the key. */
+export type InstallSupport = 'available' | 'development' | 'noKey';
+
+export type InstallProblem =
+  'unreachable' | 'notAvailable' | 'notVerified' | 'unexpectedSource' | 'tooLarge' | 'notStarted';
+
+/** How far the installation of a newer version is. */
+export type InstallView =
+  | { kind: 'idle' }
+  /** Sizes in bytes; the total is unknown until the server says it. */
+  | { kind: 'downloading'; version: string; received: number; total: number | null }
+  /** Downloaded and its signature checked, but not installed. */
+  | { kind: 'ready'; version: string }
+  | { kind: 'installing'; version: string }
+  | { kind: 'failed'; version: string; reason: InstallProblem };
 
 export type UpdateProblem = 'unreachable' | 'tooManyRequests' | 'unexpectedAnswer' | 'unsupported';
 

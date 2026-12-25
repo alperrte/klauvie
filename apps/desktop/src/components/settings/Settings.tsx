@@ -1,6 +1,7 @@
 import { Clapperboard } from 'lucide-react';
 import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 
+import type { UpdatesState } from '../../api/useUpdates';
 import { useI18n } from '../../i18n';
 import {
   VieActivityField,
@@ -21,6 +22,7 @@ export interface SettingsProps {
   section: SettingsSection;
   onSection: (section: SettingsSection) => void;
   trust: TrustState;
+  updates: UpdatesState;
   onRestartSetup: () => Promise<void>;
   /** Opens the Sessions screen with the animation previews next to the desk Vie. */
   onTryAnimations: () => void;
@@ -81,12 +83,13 @@ function NotificationSection({ onSection }: Pick<SettingsProps, 'onSection'>) {
 
 /**
  * The Settings screen (KL-015D): one section at a time beside the list of all six. Every change
- * applies at once; nothing leaves this computer.
+ * applies at once and is kept on this computer.
  */
 export function Settings({
   section,
   onSection,
   trust,
+  updates,
   onRestartSetup,
   onTryAnimations,
 }: SettingsProps) {
@@ -105,7 +108,7 @@ export function Settings({
     notifications: () => <NotificationSection onSection={onSection} />,
     integrations: () => <Integrations state={trust} onRestartSetup={onRestartSetup} />,
     privacy: () => <Privacy />,
-    about: () => <About />,
+    about: () => <About updates={updates} />,
   };
 
   return (
