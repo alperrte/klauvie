@@ -354,7 +354,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 **Limit sesleri (KL-016C).** Yeni bir ölçüm ya da sorgu yoktur; ses, var olan limit duyurusunun satırıdır.
 
 - `limitReached` "doldu", `limitRenewed` "yenilendi" satırını söyler. `limitWarning` tek türdür; %75 ve %90 satırı sağlayıcının bildirdiği gerçek orandan (`limit.used`) seçilir.
-- Hangi eşiğin ne zaman duyurulacağına Rust karar verir (`UsageNotice::decide`, `usage_notices` tablosu): hesap, sağlayıcı, pencere (5 saatlik, haftalık) ve dönem başına birer kez, yalnızca en yüksek yeni eşik, yeniden başlatmada tekrar yok. "Yenilendi" için sağlayıcının yeni dönemi bildirmiş ve önceki dönemde uyarı verilmiş olması gerekir.
+- Hangi eşiğin ne zaman duyurulacağına Rust karar verir (`UsageNotice::decide`, `usage_notices` tablosu): hesap, sağlayıcı, pencere (5 saatlik, haftalık) ve dönem başına birer kez, yalnızca en yüksek yeni eşik, yeniden başlatmada tekrar yok. "Yenilendi" için önceki dönemde uyarı verilmiş ve sağlayıcının yeni dönemi bildirmiş olması gerekir. Hesap sorgusu, açık pencere yokken sıfırlanma zamanı vermez; o durumda sıfırlanma zamanı geçtikten sonra okunan **daha düşük** değer kanıttır. Yalnızca zamanın geçmesi hiçbir zaman yetmez.
 - `Stop`, genel API hatası ya da bağlantı hatası limit duyurusu üretmez, bu yüzden A05'i ve "doldu" satırını başlatamaz.
 - **Popup cümleyi kesmez.** %90 satırı 5,5 sn'ye kadar sürer ve P2 popup'ın 8 sn'sine Vie'nin girişiyle birlikte sığmıyordu. Vie konuşurken popup, fare üzerindeymiş gibi tutulur (`usePopupHold`, `popup_hold`); 12 sn'lik kira süresi değişmedi.
 

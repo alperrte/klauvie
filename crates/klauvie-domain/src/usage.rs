@@ -222,6 +222,18 @@ impl UsageChange {
             (Some(before), Some(after)) if before <= read_at && after > before => Self::Renewed,
             // A session copy without a reset time cannot be placed in a period.
             (Some(_), None) if source == UsageSource::Session => Self::Stale,
+            // An account names no reset time while no window is running. Usage never falls
+            // within a period, so a lower value after the reset belongs to the next one. A
+            // value worth a warning that did not fall is still the ended period's.
+            (Some(before), None) if before <= read_at => {
+                if next.used < stored.used {
+                    Self::Renewed
+                } else if next.used.level().is_some() {
+                    Self::Stale
+                } else {
+                    Self::Replaced
+                }
+            }
             _ => Self::Replaced,
         }
     }
@@ -375,6 +387,25 @@ mod tests {
             |read| UsageChange::between(Some(&stored), &next, UsageSource::Session, at(read));
         assert_eq!(change(1_000), UsageChange::Renewed);
         assert_eq!(change(500), UsageChange::Replaced, "another sign-in");
+    }
+
+    #[test]
+    fn an_account_without_a_running_window_confirms_a_renewal_by_a_lower_value() {
+        let stored = window(95.0, Some(1_000));
+        let change = |stored: &UsageWindow, percent, source, read| {
+            UsageChange::between(Some(stored), &window(percent, None), source, at(read))
+        };
+        use UsageSource::{Account, Session};
+        assert_eq!(change(&stored, 0.0, Account, 1_000), UsageChange::Renewed);
+        assert_eq!(change(&stored, 95.0, Account, 1_000), UsageChange::Stale);
+        assert_eq!(change(&stored, 0.0, Session, 1_000), UsageChange::Stale);
+        assert_eq!(
+            change(&stored, 0.0, Account, 999),
+            UsageChange::Replaced,
+            "time that has not come yet proves nothing"
+        );
+        let idle = window(0.0, Some(1_000));
+        assert_eq!(change(&idle, 0.0, Account, 1_000), UsageChange::Replaced);
     }
 
     #[test]
