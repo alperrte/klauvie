@@ -26,7 +26,7 @@ Get-FileHash .\Klauvie_*_x64-setup.exe -Algorithm SHA256
 
 ## 3. Kur
 
-Dosyayı çalıştır. Yönetici izni istemez.
+Dosyayı çalıştır. Yönetici izni istemez. Klauvie'yi "Yönetici olarak çalıştır" ile açma: verilerini açamaz.
 
 **Windows bir uyarı gösterebilir.** İlk sürümün Windows sertifikası yok, bu yüzden SmartScreen "Windows kişisel bilgisayarınızı korudu" diyebilir. SHA-256 değeri tuttuysa **Ek bilgi**, sonra **Yine de çalıştır** de. Hiçbir Windows güvenlik ayarını kapatman gerekmez. Bilgisayarın kurulumu tamamen engelliyorsa zorlama, bana yaz.
 
