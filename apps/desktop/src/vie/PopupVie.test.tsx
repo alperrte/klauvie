@@ -194,4 +194,48 @@ describe('PopupVie with WebGL', () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ compileFirst: true }));
     expect(screen.getByRole('button', { name: 'panel' })).toBeVisible();
   });
+
+  it('shows the still picture and the whole panel when the context is lost on the way in', async () => {
+    const motion = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
+    vi.stubGlobal('matchMedia', () => motion);
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    const renderer = {
+      addObject: vi.fn(),
+      removeObject: vi.fn(),
+      setOrtho: vi.fn(),
+      setTimeScale: vi.fn(),
+      setMouthSource: vi.fn(),
+      addStepHook: () => () => undefined,
+      play: vi.fn(),
+      showPose: vi.fn(),
+      dispose: vi.fn(),
+    };
+    create.mockResolvedValue(renderer);
+    const { container } = render(
+      <PopupVie view={view({ kind: 'question' })} closing={false}>
+        <button type="button">panel</button>
+      </PopupVie>,
+    );
+    await act(async () => {});
+    const stage = container.querySelector('.pop-stage');
+    const panel = container.querySelector<HTMLElement>('.pop-panel')!;
+    expect(stage).toHaveAttribute('data-vie-phase', 'ready');
+    expect(panel.style.transform).not.toBe('');
+
+    const options = create.mock.calls[0]![0];
+    act(() => options.onContextLost());
+    expect(container.querySelector('img.pop-vie-still')).not.toBeNull();
+    expect(panel.style.transform).toBe('');
+
+    act(() => options.onContextRestored());
+    expect(container.querySelector('img.pop-vie-still')).toBeNull();
+    expect(renderer.showPose).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
 });

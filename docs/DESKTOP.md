@@ -336,7 +336,7 @@ Bildirimler için ayrı bir kenar çubuğu sayfası yoktur: Oturumlar ekranı Kl
 
 **Popup sahnesi.** Popup penceresi panelden büyüktür: 556×152 mantıksal piksel, saydam ve gölgesiz. Panel (372×124) sağ alt köşededir, Vie solundaki 184 px'lik ve üstündeki 28 px'lik saydam şeritte durur. Bu sayılar `popup.rs` (`VIE_LEFT`, `VIE_TOP`) ile `src/vie/popupPlan.ts` arasında aynıdır; `popupPlan.test.ts` Rust dosyasını okuyup eşitliği denetler. Soru ve diğer dikkat istekleri A02 ile gelir: Vie sağdan girip paneli çeker, panelin yolu manifestteki `panel.offsetPx` izinden kare kare Vie'nin klip zamanına bağlı okunur. İzin A04, inceleme R01 kullanır; A03 hiçbir zaman kendiliğinden oynamaz; A05 yalnızca plan limiti gerçekten dolduğunda oynar (KL-014G.3). Panel modeli en çok 600 ms bekler, sonra kendi başına görünür. Popup da `compileFirst` kullanır: shader'lar derlenirken sayfa yanıt verir ve bu sınır gerçekten tutulur. Üzerine gelmek girişi 3 kat hızlandırır; panelin düğmeleri her an çalışır. Azaltılmış hareket ya da kapalı 3D'de duruş veya hareketsiz resim gösterilir.
 
-**Hareketsiz resim 3D ile aynı yerdedir.** 3D kapalıyken gösterilen resim Vie'nin sahnedeki boyutunda ve konumundadır. WebGL bağlamı kaybolursa da bu resim görünür; bağlam geri gelince 3D sürer. Tek WebGL bağlamı kuralı değişmedi.
+**Hareketsiz resim 3D ile aynı yerdedir.** 3D kapalıyken gösterilen resim Vie'nin sahnedeki boyutunda ve konumundadır. WebGL bağlamı kaybolursa masada da popup'ta da bu resim görünür, popup'ta panel hemen yerine oturur; bağlam geri gelince 3D sürer. Tek WebGL bağlamı kuralı değişmedi.
 
 **Popup başlığı kesilmez.** Başlık popup'ın asıl mesajıdır; sığmazsa ikinci satıra geçer (KL-014G.4). `e2e/popup.spec.ts` bütün türleri iki dilde ölçer.
 

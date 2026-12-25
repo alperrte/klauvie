@@ -106,7 +106,14 @@ export function PopupVie({ view, closing, children, onSettled, onSpeaking }: Pop
     const observer = new ResizeObserver(frame);
     setPhase('loading');
 
-    VieRenderer.create({ container, modelUrl, compileFirst: true })
+    VieRenderer.create({
+      container,
+      modelUrl,
+      compileFirst: true,
+      // As on the desk: without its graphics context the popup shows the still picture at once.
+      onContextLost: () => setPhase('failed'),
+      onContextRestored: () => setPhase('ready'),
+    })
       .then((created) => {
         if (cancelled) {
           created.dispose();
