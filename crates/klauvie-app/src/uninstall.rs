@@ -8,24 +8,21 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use klauvie_domain::Provider;
 use klauvie_integrations::{
     Action, BridgeState, Configuration, Environment, HookError, HookPlan, Scope, StatusLineAction,
-    StatusLinePlan, StatusLineState, starts_forwarder,
+    StatusLinePlan, StatusLineState, StoppedRuntime, starts_forwarder,
 };
-use klauvie_storage::{DeleteConsent, RuntimeLease, Storage, StorageError};
+use klauvie_storage::{DeleteConsent, StorageError};
 
 use crate::{environment, show_session, trust};
 
 /// Codes from here on tell the uninstaller that the work ran to its end. Any other code is a
 /// program that did not start or broke off.
 const FINISHED: i32 = 64;
-const PAGE: u32 = 200;
-/// `PanelTrustRecord::scope` of a project.
-const PROJECT_SCOPE: u8 = 2;
 
 /// What is still there afterwards, for the uninstaller to tell the user.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,13 +56,14 @@ impl Leftovers {
 /// Deletes the history, settings, approvals and backups, and the folder Klauvie shares with its
 /// VS Code extension. Nothing else below the user's profile is touched.
 pub fn delete_local_data() -> i32 {
-    let deleted = data_directories().is_ok_and(|(data, bridge)| delete_directories(&data, &bridge));
+    let bridge = show_session::bridge_folder();
+    let deleted = StoppedRuntime::default_directory()
+        .is_ok_and(|data| bridge.is_some_and(|bridge| delete_directories(&data, &bridge)));
     if deleted { FINISHED } else { FINISHED | 1 }
 }
 
 fn delete_directories(data: &Path, bridge: &Path) -> bool {
-    let data =
-        !data.exists() || Storage::remove_data_directory(data, DeleteConsent::Confirmed).is_ok();
+    let data = StoppedRuntime::delete_records(data, DeleteConsent::Confirmed).is_ok();
     // Does not follow links. An open VS Code window may still write here, which is reported.
     let bridge = !bridge.exists() || fs::remove_dir_all(bridge).is_ok();
     data && bridge
@@ -74,14 +72,14 @@ fn delete_directories(data: &Path, bridge: &Path) -> bool {
 /// Runs in the uninstaller's process of Klauvie's program, without a window or the runtime.
 pub fn remove_integrations() -> i32 {
     let mut left = Leftovers::default();
-    let storage = match open_storage() {
-        Ok(storage) => storage,
+    let mut records = match open_records() {
+        Ok(records) => records,
         Err(_) => {
             left.projects = true;
             None
         }
     };
-    let projects = match storage.as_ref().map(|(_, storage)| projects(storage)) {
+    let projects = match records.as_ref().map(StoppedRuntime::projects) {
         Some(Ok(projects)) => projects,
         Some(Err(_)) => {
             left.projects = true;
@@ -94,17 +92,10 @@ pub fn remove_integrations() -> i32 {
         left.mark(provider);
     }
     let cleaned = disconnect(&configurations, &trust::forwarder(), &mut left);
-    if let Some((_, mut storage)) = storage {
+    if let Some(records) = &mut records {
         // As in the app: taking the hooks out withdraws their approval. A record that stays
         // approves nothing on its own, so a failure here is no leftover.
-        let _ = storage.transaction(|write| {
-            for configuration in &cleaned {
-                if let Ok(id) = trust::stored_id(&configuration.wire_id()) {
-                    write.delete_panel_trust(configuration.provider, &id)?;
-                }
-            }
-            Ok(())
-        });
+        let _ = records.withdraw(&cleaned);
     }
     left.bridge = matches!(
         Environment::detect(&environment::input()).bridge,
@@ -113,54 +104,9 @@ pub fn remove_integrations() -> i32 {
     left.exit_code()
 }
 
-#[cfg(windows)]
-fn data_directories() -> Result<(PathBuf, PathBuf), StorageError> {
-    let data = RuntimeLease::default_directory()?;
-    let bridge = show_session::bridge_folder().ok_or(StorageError::MissingLocalAppData)?;
-    Ok((data, bridge))
-}
-
-/// Klauvie has its production data directory only on Windows so far.
-#[cfg(not(windows))]
-fn data_directories() -> Result<(PathBuf, PathBuf), StorageError> {
-    Err(StorageError::MissingLocalAppData)
-}
-
-/// `None` when Klauvie never stored anything. An open Klauvie keeps its records to itself.
-fn open_storage() -> Result<Option<(RuntimeLease, Storage)>, StorageError> {
-    let (directory, _) = data_directories()?;
-    if !directory.is_dir() {
-        return Ok(None);
-    }
-    let lease = RuntimeLease::acquire(&directory)?.ok_or(StorageError::Busy)?;
-    let storage = Storage::open(&directory)?;
-    Ok(Some((lease, storage)))
-}
-
-/// Every project folder Klauvie heard of or has an approval for. Untrusted values.
-fn projects(storage: &Storage) -> Result<BTreeSet<String>, StorageError> {
-    let mut projects: BTreeSet<String> = storage
-        .panel_trust()?
-        .into_iter()
-        .filter(|record| record.scope == PROJECT_SCOPE)
-        .filter_map(|record| {
-            let root = Path::new(&record.directory).parent()?;
-            root.to_str().map(str::to_owned)
-        })
-        .collect();
-    let mut after = None;
-    loop {
-        let page = storage.last_known_sessions(after, PAGE)?;
-        let Some(last) = page.last() else {
-            return Ok(projects);
-        };
-        after = Some(last.id);
-        projects.extend(
-            page.into_iter()
-                .filter_map(|saved| saved.session.metadata.workspace)
-                .map(|workspace| workspace.as_str().to_owned()),
-        );
-    }
+/// An open Klauvie keeps its records to itself, which is an error here.
+fn open_records() -> Result<Option<StoppedRuntime>, StorageError> {
+    StoppedRuntime::open(&StoppedRuntime::default_directory()?)
 }
 
 /// The user's own configurations and those of all projects, each once.
@@ -231,12 +177,9 @@ fn clean(configuration: &Configuration, forwarder: &Path) -> Result<bool, HookEr
 
 #[cfg(test)]
 mod tests {
-    use std::time::SystemTime;
+    use std::path::PathBuf;
 
-    use klauvie_domain::{
-        AgentState, Session, SessionId, SessionKey, SessionLifecycle, SessionMetadata, WorkspaceId,
-    };
-    use klauvie_storage::PanelTrustRecord;
+    use klauvie_storage::RuntimeLease;
     use serde_json::{Value, json};
 
     use super::*;
@@ -361,57 +304,14 @@ mod tests {
     }
 
     #[test]
-    fn projects_come_from_sessions_and_approvals() {
-        let data = tempfile::tempdir().unwrap();
-        let mut storage = Storage::open(data.path().join("data")).unwrap();
-        let seen = PAGE as usize + 1;
-        storage
-            .transaction(|write| {
-                for number in 0..seen {
-                    write.save_session(&Session {
-                        key: SessionKey {
-                            provider: Provider::Claude,
-                            session_id: SessionId::new(&format!("synthetic-{number}")).unwrap(),
-                        },
-                        metadata: SessionMetadata {
-                            configuration: None,
-                            workspace: Some(
-                                WorkspaceId::new(&format!("C:/work/{number}")).unwrap(),
-                            ),
-                        },
-                        lifecycle: SessionLifecycle::Observed,
-                        state: AgentState::ReadyToReview,
-                        last_activity: None,
-                        last_seen_at: SystemTime::now(),
-                        state_changed_at: None,
-                        agents: Vec::new(),
-                    })?;
-                }
-                write.upsert_panel_trust(&PanelTrustRecord {
-                    provider: Provider::Claude,
-                    configuration: trust::stored_id(&"a".repeat(64)).unwrap(),
-                    scope: PROJECT_SCOPE,
-                    surface: 1,
-                    capabilities: 1,
-                    contract_version: 1,
-                    approved_at: SystemTime::now(),
-                    directory: "C:/approved/.claude".into(),
-                })
-            })
-            .unwrap();
-        let projects = projects(&storage).unwrap();
-        assert_eq!(projects.len(), seen + 1);
-        assert!(projects.contains("C:/approved") && projects.contains("C:/work/0"));
-    }
-
-    #[test]
     fn deleting_local_data_takes_only_klauvies_own_folders() {
         let root = tempfile::tempdir().unwrap();
         let [data, bridge, other] = ["data", "bridge", "other"].map(|name| root.path().join(name));
+        drop(RuntimeLease::acquire(&data).unwrap());
         fs::create_dir_all(bridge.join("windows")).unwrap();
         fs::write(bridge.join("windows/1.json"), "{}").unwrap();
         fs::create_dir(&other).unwrap();
-        let open = Storage::open(&data).unwrap();
+        let open = StoppedRuntime::open(&data).unwrap().unwrap();
         // An open Klauvie keeps its data.
         assert!(!delete_directories(&data, &bridge));
         assert!(data.join("klauvie.db").is_file());

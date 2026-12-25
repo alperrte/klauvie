@@ -43,7 +43,7 @@ pub use runtime::{
     OverviewEntry, OverviewGroup, OverviewSnapshot, PanelTrustStatus, PanelTrustValidity,
     RuntimeError, RuntimeHealth, RuntimeHost, RuntimePhase, SessionFreshness,
     SessionNotificationsSnapshot, SessionSummary, SessionTally, ShutdownOutcome,
-    SilentPendingSummary, TrustRejection, UnixMillis,
+    SilentPendingSummary, StoppedRuntime, TrustRejection, UnixMillis,
 };
 pub use status_line::{StatusLineAction, StatusLinePlan, StatusLineState};
 pub use vscode_bridge::{

@@ -28,6 +28,7 @@ use crate::{
 };
 
 pub(crate) mod snapshot;
+mod stopped;
 #[cfg(test)]
 mod tests;
 mod transport;
@@ -37,6 +38,7 @@ pub use snapshot::{
     OverviewSnapshot, SessionFreshness, SessionNotificationsSnapshot, SessionSummary, SessionTally,
     UnixMillis,
 };
+pub use stopped::StoppedRuntime;
 pub use transport::IpcHealth;
 use transport::{RuntimeTransport, Transport};
 pub use trust::{PanelTrustStatus, PanelTrustValidity, TrustRejection};
