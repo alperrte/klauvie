@@ -4,6 +4,7 @@
 //! Three states stay independent: a notification can be read, dismissed or deleted.
 //! - read and dismissed only set a timestamp;
 //! - deleting removes the row, and `ON DELETE CASCADE` removes its content (migration 006).
+//!   Routine backups are purged with it, so the deleted text does not outlive it there.
 //!
 //! Nothing here touches sessions, events, attention turns, panel trust or any setting.
 //! Every filter value is bound; the SQL text comes only from fixed clauses of this module.
@@ -15,8 +16,8 @@ use rusqlite::{Connection, Row, types::Value};
 
 use super::{DismissalFilter, NotificationHistoryFilter, Query, ReadFilter, max};
 use crate::{
-    Result, Storage, StorageError, StoredNotification, WriteTransaction, notification_content,
-    notifications,
+    Result, Storage, StorageError, StoredNotification, WriteTransaction, backups,
+    notification_content, notifications,
     values::{optional_id, to_utc},
 };
 
@@ -269,6 +270,10 @@ impl WriteTransaction<'_> {
                     outcome.removed.push(receipt);
                 }
             }
+        }
+        if !outcome.removed.is_empty() {
+            self.lock_lifecycle()?;
+            backups::purge_routine(self.directory)?;
         }
         Ok(outcome)
     }
