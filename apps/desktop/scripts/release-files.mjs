@@ -1,6 +1,8 @@
-// The files published next to an installer: its SHA-256 and, when it is signed for the updater,
-// the manifest that installed copies read. `node scripts/release-files.mjs <folder>` checks the
-// files of a finished build once more, before they are published.
+// The files published next to an installer: when it is signed for the updater, the manifest that
+// installed copies read, and the SHA-256 of every file.
+// `node scripts/release-files.mjs <folder>` checks the files of a finished build once more before
+// they are published; `--write` makes them first, after the installer was signed.
+// `node scripts/release-files.mjs --signature <file> <public key file> <version>` checks one signature.
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
@@ -9,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 /** Must match `update_install.rs`, which accepts nothing from anywhere else. */
 const DOWNLOADS = 'https://github.com/alperrte/klauvie/releases/download';
 const MANIFEST = 'latest.json';
+const SUMS = 'SHA256SUMS.txt';
 const PLATFORM = 'windows-x86_64';
 const config = fileURLToPath(new URL('../src-tauri/tauri.conf.json', import.meta.url));
 
@@ -56,19 +59,28 @@ function isSigned(file, signature, publicKey, version) {
 export function writeReleaseFiles(folder, version) {
   const installer = onlyInstaller(folder);
   const file = join(folder, installer);
-  writeFileSync(`${file}.sha256`, `${sha256(file)}  ${installer}\n`);
-  if (!existsSync(`${file}.sig`)) return;
-  const manifest = {
-    version,
-    platforms: {
-      [PLATFORM]: {
-        signature: readFileSync(`${file}.sig`, 'utf8').trim(),
-        url: `${DOWNLOADS}/v${version}/${installer}`,
+  if (existsSync(`${file}.sig`)) {
+    const manifest = {
+      version,
+      platforms: {
+        [PLATFORM]: {
+          signature: readFileSync(`${file}.sig`, 'utf8').trim(),
+          url: `${DOWNLOADS}/v${version}/${installer}`,
+        },
       },
-    },
-  };
-  writeFileSync(join(folder, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+    };
+    writeFileSync(join(folder, MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`);
+  }
+  writeFileSync(join(folder, SUMS), sums(folder));
 }
+
+/** One line for every published file, as `sha256sum` writes and checks it. */
+const sums = (folder) =>
+  readdirSync(folder)
+    .filter((name) => name !== SUMS)
+    .sort()
+    .map((name) => `${sha256(join(folder, name))}  ${name}\n`)
+    .join('');
 
 function onlyInstaller(folder) {
   const installers = readdirSync(folder).filter((name) => name.endsWith('.exe'));
@@ -82,8 +94,8 @@ export function checkReleaseFiles(folder, { version, publicKey }) {
   const installer = onlyInstaller(folder);
   const file = join(folder, installer);
   if (!installer.includes(`_${version}_`)) throw new Error(`${installer} is not ${version}`);
-  if (readFileSync(`${file}.sha256`, 'utf8') !== `${sha256(file)}  ${installer}\n`)
-    throw new Error('the SHA-256 is not the one of the installer');
+  if (readFileSync(join(folder, SUMS), 'utf8') !== sums(folder))
+    throw new Error(`${SUMS} does not fit the files beside it`);
   const manifestFile = join(folder, MANIFEST);
   if (!existsSync(manifestFile)) return { installer, signed: false };
   const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
@@ -97,7 +109,16 @@ export function checkReleaseFiles(folder, { version, publicKey }) {
 
 if (process.argv[1] && basename(process.argv[1]) === 'release-files.mjs') {
   try {
-    const { installer, signed } = checkReleaseFiles(process.argv[2], appConfig());
+    const [first, ...rest] = process.argv.slice(2);
+    if (first === '--signature') {
+      const [file, publicKey, version] = rest;
+      const text = (path) => readFileSync(path, 'utf8').trim();
+      if (!isSigned(file, text(`${file}.sig`), text(publicKey), version))
+        throw new Error('the signature does not belong to this file, key and version');
+      process.exit(0);
+    }
+    if (rest[0] === '--write') writeReleaseFiles(first, appConfig().version);
+    const { installer, signed } = checkReleaseFiles(first, appConfig());
     console.log(`release-files: ok, ${installer}, ${signed ? 'signed' : 'not signed'} for updates`);
   } catch (error) {
     console.error(`release-files: ${error.message}`);

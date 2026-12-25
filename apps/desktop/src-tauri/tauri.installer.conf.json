@@ -5,7 +5,7 @@
     "targets": ["nsis"],
     "publisher": "Klauvie",
     "homepage": "https://github.com/alperrte/klauvie",
-    "copyright": "Klauvie contributors, MIT License",
+    "copyright": "Klauvie contributors. Code under the MIT License, see ASSET_LICENSES.md for the rest",
     "license": "MIT",
     "category": "DeveloperTool",
     "shortDescription": "Your little coding buddy.",

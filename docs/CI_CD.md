@@ -55,7 +55,7 @@ KL-007 ile şu düzen gelir ([DESKTOP.md](DESKTOP.md)):
 
 ## Yayın adayı iş akışı
 
-[release-candidate.yml](../.github/workflows/release-candidate.yml) yalnızca elle başlar: **Actions → Release candidate → Run workflow**. Temiz bir kopyada bütün kontrolleri çalıştırır, lisans bildirimini denetler ve kurulum paketini derler. Paketi ve SHA-256 dosyasını çalıştırmanın çıktısı olarak yedi gün saklar.
+[release-candidate.yml](../.github/workflows/release-candidate.yml) yalnızca elle başlar: **Actions → Release candidate → Run workflow**. Temiz bir kopyada bütün kontrolleri çalıştırır, lisans bildirimini denetler ve kurulum paketini derler. Paketi ve `SHA256SUMS.txt` dosyasını çalıştırmanın çıktısı olarak yedi gün saklar.
 
 **Hiçbir şey yayımlamaz.** Etiket veya GitHub Release oluşturmaz, sır istemez, yalnızca okuma izni vardır. Ürettiği pakette Vie'nin sesi ve güncelleme imzası yoktur; bu yüzden yayımlanacak paket bu değildir. Amacı, herkese açık kaynağın tek başına kurulabilir bir Klauvie verdiğini göstermektir.
 
@@ -63,21 +63,19 @@ KL-007 ile şu düzen gelir ([DESKTOP.md](DESKTOP.md)):
 
 Yayımlanan paket proje sahibinin bilgisayarında derlenir, çünkü ses kayıtları ve özel anahtar GitHub'a gitmez. Etiket ve yayın her seferinde sahibin açık kararıdır.
 
-**Bir kez:** güncelleme anahtarını üretin ve açık anahtarı ekleyin ([UPDATES.md §3](UPDATES.md)).
+**İlk sürümde:** 5. adımdaki betik güncelleme anahtarını da üretir ve açık anahtarı `tauri.conf.json` dosyasına yazar ([UPDATES.md §3](UPDATES.md)). Bu değişiklik, yayından önce bir PR ile `main` dalına girmelidir.
 
 1. Sürümü üç dosyada aynı yapın: `apps/desktop/package.json`, `tauri.conf.json` ve `apps/desktop/src-tauri/Cargo.toml` (iki lock dosyası da değişir). `-beta.1` gibi bir ek deneme kanalı demektir. Klauvie Bridge'in sürümü ayrıdır.
 2. `CHANGELOG.md` dosyasını tamamlayın. PR'ı birleştirin ve `main` üzerinde CI'ın yeşil olduğunu görün.
 3. O commit için temiz bir kopya açın: `git worktree add ../klauvie-release <commit>`. İki klasörde `npm ci` çalıştırın.
 4. `apps/desktop` içinde `npm run check:notices` çalıştırın.
-5. Anahtarı ortam değişkeniyle verin ve paketi derleyin:
+5. Paketi derleyin ve imzalayın. Betik parolayı sorar:
 
    ```powershell
-   $env:TAURI_SIGNING_PRIVATE_KEY = "<özel anahtar dosyasının yolu>"
-   $env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD = "<parola>"
-   npm run installer -- prerelease --voices "<kayıtların klasörü>"
+   powershell -ExecutionPolicy Bypass -File scripts\release.ps1 -Voices "<kayıtların klasörü>"
    ```
 
-   Komut; sürüm, kanal, ses kayıtları, SHA-256 ve imza birbirini tutmuyorsa durur.
+   Betik; sürüm, kanal, ses kayıtları, SHA-256 ve imza birbirini tutmuyorsa durur.
 6. Paketi günlük Klauvie'nin olmadığı bir Windows hesabında veya bilgisayarda kurun ve deneyin.
 7. GitHub'da `v<sürüm>` etiketiyle **taslak** bir yayın açın. `target/release/bundle/nsis` içindeki dört dosyayı yükleyin. Metin için [şablonu](RELEASE_NOTES_TEMPLATE.md) kullanın. Deneme sürümünde **Set as a pre-release** işaretli olmalıdır.
 8. Taslağı yayımlayın. Kurulu kopyalar sürümü bir gün içinde görür.

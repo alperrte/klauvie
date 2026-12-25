@@ -42,6 +42,7 @@
     "active": false,
     "resources": {
       "../../../LICENSE": "LICENSE",
+      "../../../ASSET_LICENSES.md": "ASSET_LICENSES.md",
       "../../../THIRD_PARTY_NOTICES.txt": "THIRD_PARTY_NOTICES.txt"
     },
     "icon": [

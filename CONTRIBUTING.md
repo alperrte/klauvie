@@ -1,6 +1,6 @@
 # Contributing
 
-Thank you for looking at Klauvie. It is a small project that is still before its first public beta, and its maintainer is learning Rust along the way.
+Thank you for looking at Klauvie. It is a small project in its first beta, and its maintainer is learning Rust along the way.
 
 ## Reporting a problem
 
@@ -50,4 +50,4 @@ made before that rule, make a fresh clone.
 
 ## Licence
 
-By contributing you agree that your contribution is published under the [MIT License](LICENSE). Contribute only what you may license that way.
+By contributing code or text you agree that it is published under the [MIT License](LICENSE). A change to Vie, the pictures or the logo is published under the [Klauvie asset licence](ASSET_LICENSES.md#klauvie-asset-licence), and you allow the project to use it. Contribute only what you may license that way.

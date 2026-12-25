@@ -1,0 +1,76 @@
+name: Beta feedback / Beta geri bildirimi
+description: How was it to use Klauvie for a few days? / Klauvie'yi birkaç gün kullanmak nasıldı?
+title: "Beta feedback: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Every question is optional. English or Turkish. **Issues are public:** leave out chat contents and private project names.
+        Hiçbir soru zorunlu değil, Türkçe yazabilirsin. **Kayıtlar herkese açıktır:** sohbet içeriği ve özel proje adı ekleme.
+  - type: input
+    id: version
+    attributes:
+      label: Klauvie version / Klauvie sürümü
+      placeholder: 0.1.0-beta.1
+  - type: textarea
+    id: setup
+    attributes:
+      label: Where did you struggle during setup? / Kurulumda nerede zorlandın?
+  - type: input
+    id: most_used
+    attributes:
+      label: Which feature did you use most? / En çok hangi özelliği kullandın?
+  - type: dropdown
+    id: vie
+    attributes:
+      label: Was Vie helpful or distracting? / Vie yardımcı mı oldu, dikkatini mi dağıttı?
+      options:
+        - Helpful / Yardımcı oldu
+        - Both / İkisi de
+        - Distracting / Dikkatimi dağıttı
+        - I switched it off / Kapattım
+  - type: dropdown
+    id: on_time
+    attributes:
+      label: Did notifications arrive on time? / Bildirimler zamanında geldi mi?
+      options:
+        - Always / Her zaman
+        - Mostly / Çoğunlukla
+        - Often not / Çoğu zaman hayır
+  - type: dropdown
+    id: go_to_session
+    attributes:
+      label: Did "Go to session" open the right chat? / "Oturuma git" doğru sohbeti açtı mı?
+      options:
+        - Always / Her zaman
+        - Mostly / Çoğunlukla
+        - Often not / Çoğu zaman hayır
+        - I did not use it / Kullanmadım
+  - type: input
+    id: limits
+    attributes:
+      label: Were the plan limits useful? / Kullanım limitleri işine yaradı mı?
+  - type: textarea
+    id: performance
+    attributes:
+      label: Any slowness or other performance problem? / Yavaşlama veya başka bir performans sorunu gördün mü?
+  - type: dropdown
+    id: keep
+    attributes:
+      label: Will you keep using Klauvie? / Kullanmaya devam eder misin?
+      options:
+        - "Yes / Evet"
+        - "Maybe / Belki"
+        - "No / Hayır"
+  - type: textarea
+    id: missing
+    attributes:
+      label: What is the most important thing missing? / Eksik olan en önemli şey ne?
+  - type: dropdown
+    id: pay
+    attributes:
+      label: Would you consider a one-time payment later? / İleride tek seferlik bir ücret öder miydin?
+      options:
+        - "Yes / Evet"
+        - "Maybe / Belki"
+        - "No / Hayır"

@@ -18,6 +18,6 @@ Good to know
 Check the download
 
 SHA-256 of Klauvie_<version>_x64-setup.exe:
-<value from the .sha256 file>
+<value from SHA256SUMS.txt>
 
 Klauvie is an independent application and is not affiliated with, endorsed by, or sponsored by Anthropic or OpenAI. Claude and Codex are trademarks of their respective owners.

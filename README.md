@@ -8,9 +8,9 @@
 
 <p align="center"><a href="README.tr.md">Türkçe</a> · <a href="docs/INSTALLATION.md">Installation</a> · <a href="PRIVACY.md">Privacy</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-Klauvie is a free, open-source Windows app that watches your **Claude Code** and **Codex** chats in VS Code. When one of them asks a question, needs a permission or has finished its turn, Klauvie tells you, shows what it is about and takes you to the right chat.
+Klauvie is a free Windows app that watches your **Claude Code** and **Codex** chats in VS Code. When one of them asks a question, needs a permission or has finished its turn, Klauvie tells you, shows what it is about and takes you to the right chat.
 
-Everything Klauvie records stays on your computer. There is no Klauvie account, no server and no telemetry.
+Everything Klauvie records stays on your computer. There is no Klauvie account, no server, no advertising and no telemetry. The code is open source.
 
 > [!IMPORTANT]
 > **There is no public release yet.** The first beta is being prepared. Until then you can [build Klauvie from source](#build-from-source).
@@ -33,7 +33,7 @@ Everything Klauvie records stays on your computer. There is no Klauvie account, 
 
 **Keeps an eye on your plan limits.** Where a documented source exists, Klauvie shows how much of a limit is used and when it renews. It tells you at 75 %, 90 %, when a limit is reached and when it is renewed. When it does not know, it says so instead of guessing.
 
-**Speaks two languages.** The whole app is in English and Turkish. Vie also has a recorded voice in both. The recordings are part of the published installer only, so a build from this repository is silent.
+**Speaks two languages.** The whole app is in English and Turkish. Vie also has a recorded synthetic voice in both, which you can turn down or off. The recordings are part of the published installer only, so a build from this repository is silent.
 
 ## What is supported
 
@@ -85,6 +85,7 @@ It does not store the messages you send, the answers you receive, your code or t
 - Codex permission requests and terminal sessions are not covered (see the table above).
 - Notifications that arrive while Klauvie is closed are missed.
 - Klauvie Bridge cannot open a Claude chat that has been closed.
+- Claude plan limits are experimental and off until you turn them on. An update of Claude Code can stop them; everything else keeps working.
 
 Everything that is open is listed in the [backlog](docs/BACKLOG.md) (Turkish).
 
@@ -116,13 +117,19 @@ Klauvie is a Rust workspace with a Tauri 2 window, a React and TypeScript interf
 | `apps/vscode-bridge` | Klauvie Bridge |
 | `assets/vie` | The sources of Vie |
 
-## Contributing
+## Feedback and contributing
 
-Bug reports and ideas are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) if you found a vulnerability.
+Klauvie is a beta made by one person, so a short note about what confused you is as useful as a bug report. [Open an issue](https://github.com/alperrte/klauvie/issues/new/choose) and pick a form: bug, idea or beta feedback. Testers will find a step-by-step guide in the [beta tester guide](docs/BETA-TESTER-GUIDE.md) (Turkish).
+
+For code, read [CONTRIBUTING.md](CONTRIBUTING.md) first. If you found a vulnerability, follow [SECURITY.md](SECURITY.md) instead of opening an issue about it.
 
 ## Licences
 
-The code is under the [MIT License](LICENSE). Vie, the logo and the voice recordings have their own notes in [ASSET_LICENSES.md](ASSET_LICENSES.md). The open-source packages inside Klauvie are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+| Part | Licence |
+| --- | --- |
+| The code | [MIT](LICENSE) |
+| Vie, the logo and icons, and Vie's voice | Not MIT. The [asset licence](ASSET_LICENSES.md) lets you use them as part of Klauvie, not in other products |
+| Open-source packages inside Klauvie | Their own licences, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) |
 
 ## Trademarks
 

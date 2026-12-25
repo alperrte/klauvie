@@ -1080,7 +1080,7 @@ export const en = {
   'settings.updates.openReleases': 'Open the releases page',
   'settings.updates.last': 'Last checked: {when}',
   'settings.updates.never': 'Not checked yet.',
-  'settings.about.license': 'MIT license',
+  'settings.about.license': 'MIT license of the code',
   'settings.about.notices': 'Third-party licenses',
   'settings.about.noticesHint':
     'The licenses of the open-source packages in Klauvie. The texts are in their original language.',

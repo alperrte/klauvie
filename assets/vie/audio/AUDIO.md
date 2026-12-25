@@ -55,21 +55,22 @@ repository.
 
 ### Licence and distribution
 
-Public ElevenLabs pages, read on 2026-12-25. This is a reading of their pages, not legal advice.
+Public ElevenLabs pages, read on 2026-12-26. This is a reading of their pages, not legal advice.
 
 | Question | What the pages say |
 |---|---|
-| Commercial use | Paid plans only, and not for output of beta services ([terms](https://elevenlabs.io/terms-of-use), [publishing](https://elevenlabs.io/docs/help-center/legal/can-i-publish-the-content-i-generate-on-the-platform)). Eleven v3 has been [generally available](https://elevenlabs.io/blog/eleven-v3-is-now-generally-available) since early 2026 |
-| After the subscription ends | The commercial licence for audio made during the subscription has no end date ([help](https://elevenlabs.io/docs/help-center/account/general/what-happens-to-my-content-after-my-subscription-ends)) |
+| Who owns the audio | The user keeps the rights in the output and is responsible for checking it before it is distributed ([terms](https://elevenlabs.io/terms-of-use), 9 October 2026) |
+| Commercial use | Paid plans only, and not for output of beta services ([terms](https://elevenlabs.io/terms-of-use), [help](https://help.elevenlabs.io/hc/en-us/articles/13313564601361)). The [model list](https://elevenlabs.io/docs/overview/models) does not mark the v4 models as beta |
+| After the subscription ends | Audio made during a paid subscription stays usable without an end date ([help](https://help.elevenlabs.io/hc/en-us/articles/13313564601361)) |
 | Attribution | Required for audio made on the free plan. No general requirement found for paid plans |
-| Shipping inside an app | The terms leave the user the rights in the output and allow use outside the service. No page found that rules it out for speech, and none that names it. The [use policy](https://elevenlabs.io/use-policy) has a clause about making output available to third parties whose scope is not clear from the public text |
-| Audio files in a public repository, or under an open-source licence | Not answered. The use policy forbids putting output into a dataset for AI training, which an open licence cannot promise |
+| Shipping inside an app | Covered by the commercial licence as far as the pages say. The ban on offering audio on its own is written for sound effects, not for speech ([product terms](https://elevenlabs.io/creative-terms)) |
+| Audio files in a public repository, or under an open-source licence | Not answered. The [use policy](https://elevenlabs.io/use-policy) forbids putting output into a dataset for AI training, which an open licence cannot promise |
 
-**What the owner states** (2026-12-25): all 32 recordings were made on a paid plan, with their own voice from
-Voice Design.
+**What the owner states** (2026-12-25 and 2026-12-26): all 32 recordings were made on a paid plan, with an original
+synthetic voice from Voice Design that imitates no real person. No recording from the free plan is used.
 
-**What was decided:** the recordings may be part of Klauvie's installer. They do not go into the repository, and the MIT
-licence does not cover them. The open points in the table stay open; nobody has asked ElevenLabs.
+**What was decided:** the recordings are part of Klauvie's installer. They do not go into the repository, and the MIT
+licence does not cover them: [ASSET_LICENSES.md](../../../ASSET_LICENSES.md) does. Nobody has asked ElevenLabs.
 
 ### Three kinds of build
 

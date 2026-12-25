@@ -4,8 +4,8 @@
 // `installer/hooks.nsh` expect them.
 // Vie's recordings are not in the repository: without `--voices` the installer is silent, with it
 // the permitted recordings of that folder are part of this one build (`release-voices.mjs`).
-// With the updater's private key, or the path of its file, in `TAURI_SIGNING_PRIVATE_KEY` the
-// installer is also signed for installed copies. Its public key is in `tauri.conf.json`.
+// The result is not signed for the updater. `release.ps1` does that afterwards, so that no build
+// tool ever sees the private key.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -61,9 +61,8 @@ if (option && (option !== '--voices' || !voices)) stop('the only option is --voi
 const current = version();
 if (current.includes('-') !== (channel === 'prerelease'))
   stop(`version ${current} does not belong to the ${channel} channel`);
-const signs = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY);
-if (signs && !appConfig().publicKey)
-  stop('tauri.conf.json has no public key for the private key in the environment');
+if (Object.keys(process.env).some((name) => name.startsWith('TAURI_SIGNING_')))
+  stop('the signing key must not be in the environment of a build; use release.ps1');
 if (existsSync(voiceLocal))
   stop('this checkout holds recordings in voice-local; build an installer from a clean one');
 
@@ -100,11 +99,9 @@ if (voices) {
 
 const bundles = join(release, 'bundle/nsis');
 rmSync(bundles, { recursive: true, force: true });
-const configs = ['src-tauri/tauri.installer.conf.json'];
-if (signs) configs.push('src-tauri/tauri.signed.conf.json');
 run(
   'npm',
-  ['run', 'tauri', '--', 'build', ...configs.flatMap((file) => ['--config', file])],
+  ['run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.installer.conf.json'],
   desktop,
   { KLAUVIE_RELEASE_CHANNEL: channel },
 );
@@ -118,7 +115,6 @@ for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-
     stop(`${program} holds a path of this computer`);
 }
 writeReleaseFiles(bundles, current);
-const { installer, signed } = checkReleaseFiles(bundles, appConfig());
-if (signed !== signs) stop('the installer was not signed for updates');
+const { installer } = checkReleaseFiles(bundles, appConfig());
 console.log(`${join(bundles, installer)}, ${recordings} recordings`);
-if (!signed) console.log('not signed for updates: installed copies cannot install this build');
+console.log('not signed for updates: installed copies cannot install this build');
