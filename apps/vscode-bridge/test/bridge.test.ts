@@ -86,7 +86,7 @@ test('an expired or unreadable request gets no answer', async () => {
 });
 
 test('a conversation this window cannot show is refused and cannot be confirmed', async () => {
-  for (const reason of ['elsewhere', 'notFound', 'noExtension'] as const) {
+  for (const reason of ['elsewhere', 'notRunning', 'noExtension'] as const) {
     const { state, send } = setUp({ check: () => Promise.resolve(reason) });
     const id = randomUUID();
     await send('ask', id);

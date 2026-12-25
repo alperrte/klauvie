@@ -74,7 +74,7 @@ mod tests {
         fs::write(folder.join("klauvie-bridge-0.0.9.vsix"), "old").unwrap();
         assert_eq!(BridgePackage::beside(&folder), None);
 
-        let current = folder.join("klauvie-bridge-0.1.0.vsix");
+        let current = folder.join("klauvie-bridge-0.2.0.vsix");
         fs::create_dir(&current).unwrap();
         assert_eq!(BridgePackage::beside(&folder), None);
         fs::remove_dir(&current).unwrap();

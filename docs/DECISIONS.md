@@ -338,7 +338,7 @@ Details: [DESKTOP.md](DESKTOP.md), [ONBOARDING.md](ONBOARDING.md).
 - Exact input-control APIs and security contract for direct reply (research only).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
 - Before the `personal-claude-limits` feature could ever be distributed: whether Anthropic allows a third-party app to start the user's Claude program for a `get_usage` request ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). The request is experimental and its answer may change.
-- Distribution of the VS Code bridge: the licence of the bundled `@anthropic-ai/claude-agent-sdk` was reviewed on 2026-12-23. The package is proprietary ("All rights reserved") and governed by Anthropic's Commercial Terms, so distribution stays blocked until Anthropic confirms it in writing. Sources and all other blockers: [BACKLOG.md §6](BACKLOG.md).
+- Go to session for a closed Claude chat: since KL-017C the bridge has no Agent SDK, and no documented source says without a model call whether a closed chat still exists. Klauvie opens nothing then ([BACKLOG.md §5](BACKLOG.md), OG-2).
 - Distribution of Vie's recordings: the owner's plan at the time of generation, the model and the voice's terms must be confirmed, and whether the files may be public in the repository or only inside the installer ([AUDIO.md](../assets/vie/audio/AUDIO.md)).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
 

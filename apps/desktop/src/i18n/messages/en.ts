@@ -918,6 +918,8 @@ export const en = {
     "Klauvie couldn't tell which window has this chat, so nothing was opened. Try again.",
   'error.session.notFound':
     "This chat is no longer in the provider's history. Klauvie still has its own record.",
+  'error.session.notRunning':
+    "This chat isn't open right now. You can open it from Claude Code's chat history.",
   'error.session.notFocused':
     "The right VS Code window didn't come to the front. Switch to it, then try again.",
   'error.session.notOpened':

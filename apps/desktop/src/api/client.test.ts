@@ -55,6 +55,7 @@ describe('api', () => {
       'ambiguous',
       'noAnswer',
       'notFound',
+      'notRunning',
       'notFocused',
       'notOpened',
       'unsupported',

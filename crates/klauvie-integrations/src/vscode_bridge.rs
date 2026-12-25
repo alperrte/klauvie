@@ -70,6 +70,9 @@ pub enum ShowError {
     NoAnswer,
     /// The conversation's project is open, but the provider has no such conversation there.
     NotFound,
+    /// The conversation runs nowhere, so it is unknown whether the provider still has it. Claude
+    /// Code answers a link to an unknown conversation with a new, empty one.
+    NotRunning,
     /// The right window did not come to the front.
     NotFocused,
     /// VS Code did not take the request.
@@ -530,6 +533,7 @@ impl Answer {
                 "elsewhere" => ShowError::Elsewhere,
                 // Without the provider's extension the window has no conversations.
                 "notFound" | "noExtension" => ShowError::NotFound,
+                "notRunning" => ShowError::NotRunning,
                 "unverified" => ShowError::NoAnswer,
                 "notFocused" => ShowError::NotFocused,
                 "notOpened" => ShowError::NotOpened,
@@ -549,12 +553,14 @@ fn decide(
     workspace: Option<&[String]>,
 ) -> Result<EditorWindow, ShowError> {
     let (mut held, mut ready) = (Vec::new(), Vec::new());
-    let (mut elsewhere, mut unknown, mut searched) = (false, false, false);
+    let (mut elsewhere, mut unknown) = (false, false);
+    let (mut closed, mut searched) = (false, false);
     for (window, answer) in answers {
         match answer {
             Some(Answer::Ready { held: true }) => held.push(window),
             Some(Answer::Ready { held: false }) => ready.push(window),
             Some(Answer::Refused(ShowError::Elsewhere)) => elsewhere = true,
+            Some(Answer::Refused(ShowError::NotRunning)) => closed = true,
             Some(Answer::Refused(ShowError::NotFound)) => {
                 let folder = window.folders.first().map(|folder| parts(folder));
                 searched |= folder.is_some() && folder.as_deref() == workspace;
@@ -574,6 +580,7 @@ fn decide(
     match (possible.pop(), possible.is_empty()) {
         (Some(window), true) => Ok(window),
         (Some(_), false) => Err(ShowError::Ambiguous),
+        (None, _) if closed => Err(ShowError::NotRunning),
         (None, _) if searched => Err(ShowError::NotFound),
         (None, _) => Err(ShowError::NoWindow),
     }

@@ -39,6 +39,8 @@ pub enum SessionProblem {
     NoAnswer,
     /// The provider no longer has the conversation.
     NotFound,
+    /// The conversation is closed, so it is unknown whether the provider still has it.
+    NotRunning,
     /// The right window did not come to the front.
     NotFocused,
     /// VS Code did not take the request.
@@ -56,6 +58,7 @@ impl From<ShowError> for SessionProblem {
             ShowError::Ambiguous => Self::Ambiguous,
             ShowError::NoAnswer => Self::NoAnswer,
             ShowError::NotFound => Self::NotFound,
+            ShowError::NotRunning => Self::NotRunning,
             ShowError::NotFocused => Self::NotFocused,
             ShowError::NotOpened => Self::NotOpened,
             ShowError::Unsupported => Self::Unsupported,

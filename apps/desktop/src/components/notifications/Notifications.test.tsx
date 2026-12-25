@@ -719,6 +719,7 @@ describe('Go to session from a notification', () => {
     [{ kind: 'session', reason: 'noWindow' }, /isn't open in VS Code/],
     [{ kind: 'session', reason: 'ambiguous' }, /Nothing was opened, to avoid the wrong chat/],
     [{ kind: 'session', reason: 'notFound' }, /no longer in the provider's history/],
+    [{ kind: 'session', reason: 'notRunning' }, /isn't open right now/],
     [{ kind: 'session', reason: 'elsewhere' }, /runs in a terminal/],
     [{ kind: 'invalidInput', field: 'session' }, /no longer valid/],
     [{ kind: 'timeout' }, /No response in time/],

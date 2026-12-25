@@ -2,18 +2,13 @@ import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { Bridge, type ShowAsk } from './bridge.ts';
 import { Channel, channelFolder } from './channel.ts';
-import { placeOf } from './claudeProcess.ts';
+import { namesOf, placeOf, runningSessions } from './claudeProcess.ts';
 import { type Provider, type Refusal, codexTabSession } from './protocol.ts';
 
 const CLAUDE = 'anthropic.claude-code';
 const CODEX = 'openai.chatgpt';
 /** Several tabs or folders often change together. One record is written for all of them. */
 const PUBLISH_DELAY_MS = 250;
-
-type ClaudeSessions = typeof import('./claudeSessions.ts');
-const claudeSessions = (): ClaudeSessions =>
-  // A bundle of its own, loaded the first time it is needed.
-  require('./claudeSessions.js') as ClaudeSessions;
 
 function localFolders(): string[] {
   return (vscode.workspace.workspaceFolders ?? [])
@@ -45,13 +40,11 @@ async function check(ask: ShowAsk): Promise<{ held: boolean } | Refusal> {
     return { held: codexTabs().has(ask.session) };
   }
   const extension = vscode.extensions.getExtension(CLAUDE);
-  const folder = localFolders()[0];
   if (!extension) return 'noExtension';
-  if (!folder) return 'notFound';
-  // Claude Code answers a link to an unknown conversation with a new, empty one.
-  if (!(await claudeSessions().sessionExists(ask.session, folder))) return 'notFound';
+  // Claude Code answers a link to an unknown conversation with a new, empty one. Only a running
+  // conversation is known to exist.
   const place = await placeOf(ask.session, extension.extensionPath);
-  return place === 'elsewhere' ? 'elsewhere' : { held: place === 'here' };
+  return place === 'here' ? { held: true } : place;
 }
 
 function focused(limit: number): Promise<boolean> {
@@ -84,15 +77,8 @@ async function open(ask: ShowAsk): Promise<boolean> {
 }
 
 async function titles(sessions: string[]): Promise<{ session: string; title: string }[]> {
-  const found: { session: string; title: string }[] = [];
-  for (const session of sessions) {
-    const title = await claudeSessions()
-      .sessionTitle(session)
-      .catch(() => undefined);
-    // Far longer than a name is no name. Klauvie applies its own rules to the rest.
-    if (title && title.length <= 400) found.push({ session, title });
-  }
-  return found;
+  const extension = vscode.extensions.getExtension(CLAUDE);
+  return extension ? namesOf(await runningSessions(extension.extensionPath), sessions) : [];
 }
 
 export function activate(context: vscode.ExtensionContext): void {

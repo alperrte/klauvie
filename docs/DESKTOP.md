@@ -408,8 +408,8 @@ Bu bölüm önceki bölümlerle çeliştiği yerde geçerlidir. KL-014G, 23 Aral
 - Bir oturumun projesi **ilk** çalışma klasörüdür. Oturum sırasında cwd değişse de proje değişmez (DEC-025).
 - Proje anahtarı Windows yoluna göre normalleştirilir: `/` → `\`, sondaki ayırıcı atılır, küçük harfe çevrilir. Aynı adlı iki farklı proje farklı anahtar alır ve kartlarda numaralanır. Türkçe karakterler korunur.
 - Her oturum, projesi içinde kalıcı bir sıra numarası alır ("Claude · Oturum 3"). Kullanıcı oturuma ad verebilir (en çok 64 karakter, Rust'ta doğrulanır). İkisi de migration 008 `session_labels` tablosundadır; mevcut oturumlar migration sırasında numaralanır. Gösterilen adın önceliği: kullanıcının verdiği ad > sağlayıcının sohbet başlığı > "Oturum N" (KL-014G.3).
-  - Claude başlığı, açık bir VS Code penceresindeki Klauvie Bridge eklentisinden (Agent SDK `getSessionInfo` → yalnızca `customTitle`) ya da terminal oturumunda statusLine `session_name` alanından gelir. Codex başlığı App Server `thread/read` → `name` alanıdır.
-  - İstem özeti ve ilk istem (`summary`, `firstPrompt`, `preview`) okunur okunmaz atılır; saklanmaz ve Klauvie'ye gönderilmez. Başlık en çok 64 karaktere indirilir, denetim karakterleri ve gizli değere benzeyen kelimeler temizlenir.
+  - Claude başlığı, açık bir VS Code penceresindeki Klauvie Bridge eklentisinden (`claude agents --json` → `name`; yalnızca o anda açık sohbetler, klasörden türetilen geçici adlar atılır) ya da terminal oturumunda statusLine `session_name` alanından gelir. Codex başlığı App Server `thread/read` → `name` alanıdır.
+  - Codex'in istem özeti (`preview`) okunur okunmaz atılır; saklanmaz ve Klauvie'ye gönderilmez. Başlık en çok 64 karaktere indirilir, denetim karakterleri ve gizli değere benzeyen kelimeler temizlenir.
   - Başlık bulunamazsa numaralı ad kalır; hiçbir ad uydurulmaz.
 
 ### Oturumlar ekranı ve geçmiş
@@ -482,13 +482,13 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
   - %100'de Vie A05'i oynar, süren bir oturum bildirimini kesmez. Sesler: "Limit sesleri (KL-016C)".
 - **Oturuma git (KL-014G.3):** etkin. VS Code'da yerel **Klauvie Bridge** eklentisini (`apps/vscode-bridge`) gerektirir. Eklenti ilk kurulumdan eklenebilir ([ONBOARDING.md](ONBOARDING.md)).
   1. Klauvie, oturumun projesini açmış pencereleri eklentinin durum kayıtlarından bulur ve her birine sohbetin orada olup olmadığını sorar.
-  2. Claude için eklenti, sohbetin o klasörde var olduğunu Agent SDK ile, nerede çalıştığını süreç bilgisiyle doğrular. Codex için sohbetin varlığını Klauvie App Server'a sorar.
+  2. Claude için eklenti, sohbetin açık olduğunu Claude Code'un belgelenmiş oturum listesiyle (`claude agents --json`), nerede çalıştığını süreç bilgisiyle doğrular. Kapalı bir Claude sohbetinin hâlâ var olduğunu model çağırmadan gösteren belgelenmiş bir yol yoktur; Klauvie bunu söyler ve sohbeti açmaz, çünkü Claude Code bilinmeyen bir kimliğe boş bir sohbetle yanıt verir. Codex için sohbetin varlığını Klauvie App Server'a sorar.
   3. Tek bir pencere kesinleşirse Klauvie onu öne getirir. Eklenti, pencere gerçekten odağı aldıktan sonra sağlayıcının kendi bağlantısını açar: `vscode://anthropic.claude-code/open?session=<kimlik>` ya da `vscode://openai.chatgpt/local/<kimlik>`. Açık bir Codex editör sekmesi varsa o öne gelir.
-  - Doğru sohbet kesin değilse hiçbir şey açılmaz ve nedeni yazar: eklenti yok, proje açık değil, sohbet başka yerde çalışıyor, birden çok pencere uygun, sohbet bulunamadı, pencere öne gelmedi.
+  - Doğru sohbet kesin değilse hiçbir şey açılmaz ve nedeni yazar: eklenti yok, proje açık değil, sohbet başka yerde çalışıyor, birden çok pencere uygun, sohbet açık değil, sohbet bulunamadı, pencere öne gelmedi.
   - VS Code, bir eklentinin bağlantısını ilk açışta kullanıcıya sorabilir ("Allow … extension to open this URI?"). Klauvie bu soruyu yanıtlamaz. Süre dolunca "VS Code sohbeti açmadı" der ve soruyu hatırlatır; bildirim okunmamış kalır. Soru yanıtlanana kadar o pencerede başka bir sohbet de açılmaz.
   - İstem parametresi hiç kullanılmaz; mesaj gönderilmez.
   - Claude bağlantısı [belgelidir](https://code.claude.com/docs/en/vs-code-settings.md). Codex bağlantısı için resmi bir belge sayfası bulunamadı; kurulu eklentinin (`openai.chatgpt-26.1215.61830`) incelenmesine dayanır ve bir güncellemeyle değişebilir.
-  - Sınırlar: bir pencerenin yalnızca ilk klasörü aranır. Panelde başlayıp sonra terminalde sürdürülen bir Codex sohbeti hâlâ editörde sayılır.
+  - Sınırlar: kapalı bir Claude sohbetine gidilmez. Panelde başlayıp sonra terminalde sürdürülen bir Codex sohbeti hâlâ editörde sayılır.
 - **Bağlı onayı güncelleme:** sözleşme yeni bir olaya izin verdiğinde bağlı yapılandırmanın kartı izlenmeyen olayları adıyla yazar. "Onayı güncelle…" düğmesi, Klauvie açıldıktan sonra o panelde bir yanıt bitip bağlantı yeniden kontrol edilince çıkar. Yeni olay formda hiçbir zaman önceden işaretli gelmez.
 
 ### Ölçümler (gerçek uygulama, 2026-12-17, 144 Hz ekran, 16 çekirdek)
@@ -603,6 +603,6 @@ Uzun test 195,6 dakika sürdü: 1320 sentetik olay, 195 popup, 569 cümle, hatas
 - Yerel ElevenLabs ses kayıtlarının (`src/assets/vie/voice-local/`, gitignored) dağıtım hakkı doğrulanmadı ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Geçici varlıklar (CC/Cx rozetleri ve diğerleri) release varlığı değildir.
 - Codex alt ajanları sahip kararıyla ertelendi (23 Aralık 2026). Kalan canlı doğrulamalar [BACKLOG.md §2](BACKLOG.md) içindedir.
-- Klauvie Bridge eklentisi `@anthropic-ai/claude-agent-sdk` paketini içerir. Lisans incelendi: paket tescillidir ve dağıtımı engeller. Ayrıntılar ve diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir. Eklenti yalnızca yerel kurulumdur.
+- Klauvie Bridge artık Claude Agent SDK içermez (KL-017C). Diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir.
 - KL-014G'nin kabulü (23 Aralık 2026) dağıtım onayı değildir.
 

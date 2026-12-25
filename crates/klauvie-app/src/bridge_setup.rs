@@ -91,7 +91,7 @@ mod tests {
 
     use super::*;
 
-    const EXTENSION: &str = "klauvie.klauvie-bridge-0.1.0";
+    const EXTENSION: &str = "klauvie.klauvie-bridge-0.2.0";
 
     /// A computer of its own with a VS Code whose command line does what `script` says.
     struct Computer {
@@ -107,7 +107,7 @@ mod tests {
                 _root: root,
                 folder,
             };
-            computer.file("app/klauvie-bridge-0.1.0.vsix", "package");
+            computer.file("app/klauvie-bridge-0.2.0.vsix", "package");
             computer
         }
 
@@ -166,7 +166,7 @@ mod tests {
         let computer = Computer::new();
         computer.editor(Editor::Stable, &adds(".vscode"));
         computer.editor(Editor::Insiders, &adds(".vscode-insiders"));
-        let once = ["--install-extension klauvie-bridge-0.1.0.vsix"];
+        let once = ["--install-extension klauvie-bridge-0.2.0.vsix"];
 
         assert_eq!(computer.install(&[Editor::Stable]), Ok(()));
         assert_eq!(computer.started(), once);
@@ -219,7 +219,7 @@ mod tests {
         );
         computer.editor(Editor::Stable, &adds(".vscode"));
         assert_eq!(computer.install(&[]), Err(BridgeProblem::NoEditor));
-        fs::remove_file(computer.folder.join("app/klauvie-bridge-0.1.0.vsix")).unwrap();
+        fs::remove_file(computer.folder.join("app/klauvie-bridge-0.2.0.vsix")).unwrap();
         assert_eq!(
             computer.install(&[Editor::Stable]),
             Err(BridgeProblem::PackageMissing)

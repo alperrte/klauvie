@@ -234,6 +234,7 @@ test.describe('Desktop popup window', () => {
         'ambiguous',
         'noAnswer',
         'notFound',
+        'notRunning',
         'notFocused',
         'notOpened',
         'unsupported',
