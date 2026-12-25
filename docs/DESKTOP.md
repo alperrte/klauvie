@@ -550,7 +550,26 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 - Boştaki CPU'nun üst değerleri, ölçüm penceresine Vie'nin kendi hareketi denk geldiğinde görülür; hemen ardından alınan ölçüm %0,20 idi.
 - Sorunun sesi bilerek geç başlar: cümle, animasyonun ses anını bekler.
 - Üretim paketi tarayıcıda 100 cümleyi art arda çaldı: hata yok, aynı anda en çok bir ses var, `AudioContext` açılmadı, olay dinleyicisi ve DOM düğümü sayısı değişmedi, JS belleği 5,98 → 6,26 MB oldu.
-- Kayıp veya bozuk ses dosyası ve WebGL bağlamı kaybı yalnızca tarayıcıda denendi. Exe'de dosyalar gömülü olduğu için bu durum dışarıdan oluşturulamaz.
+- Kayıp veya bozuk ses dosyası ve WebGL bağlamı kaybı KL-016.1'de exe'de de denendi (aşağıda).
+
+**KL-016.1 (25 Aralık 2026, uzun süreli kararlılık, normal release exe, Vie'nin sesiyle, yalıtılmış veri, RTX 5070)**
+
+Uzun test 195,6 dakika sürdü: 1320 sentetik olay, 195 popup, 569 cümle, hatasız. Bellek, süreçlerin özel belleğinin (private bytes) toplamıdır; paylaşılan bellek iki kez sayılmaz.
+
+| Ölçüm | Sonuç |
+| --- | --- |
+| Toplam bellek, turların dinlenme ortancası | 1. tur 254 MB, 2. tur 423 MB, 20. tur 450 MB, 40. tur 456 MB |
+| Aynı ortancanın artışı, ilk 15 dakikadan sonra | saatte 7,8 MB; büyük bölümü sayfa ve GPU süreçlerinde |
+| JS belleği, çöp toplamadan sonra (tanı) | 1. tur 7,6 MB, 40. tur 9,0 MB |
+| DOM düğümü / olay dinleyicisi, çöp toplamadan sonra | 1. turdan sona kadar 621–628 / 214–219 |
+| Canlı WebGL bağlamı / `AudioContext` | 1 / 0 (yanında en çok bir tane bırakılmış, toplanmayı bekleyen bağlam) |
+| 500 olaydan 5 dk sonra: 3D ve ses / 3D / ses / ikisi de kapalı | 350 / 269 / 348 / 302 MB |
+| Popup, olaydan sonra (5 turun ortancası): pencere / metin / panel tam görünür | soru 40 / 767 / 769 ms, izin 40 / 157 / 880 ms, inceleme 40 / 151 / 862 ms |
+
+- Kesintisiz dinlenme, hata ayıklama bağlantısı olmadan, 75 dk: ilk 15 dakikadan sonra bellek 377–386 MB arasında kaldı, `klauvie-desktop.exe` 12,6 MB'ta sabitti. Ana pencere boştayken CPU ortalaması bir çekirdeğin %4,3'ü, tray'de %0,0–0,3.
+- Uzun testin sonundaki 10 dakikalık dinlenmede bellek ~460'tan ~520 MB'a basamak yaptı. Benzer ~40 MB'lık GPU süreci basamağı 3D ve ses kapalıyken de görüldü; nedeni kanıtlanmadı, 75 dakikalık ölçümde tekrarlanmadı.
+- Açılıştaki ~250 MB'tan ~420 MB'a çıkışın büyük bölümü WebView2'nin GPU sürecindedir; ~30 MB'ı ilk cümlede bir kez açılan ses hattıdır. 3D ve ses kapalıyken artış küçülür ama kaybolmaz. Uygulamanın kendi nesnelerinde (JS, DOM, dinleyici, WebGL, tanıtıcı) süren bir artış bulunmadı; bu yüzden bellek için kod değiştirilmedi, zorla çöp toplama ya da WebView yenileme eklenmedi.
+- Exe'de, hata ayıklama bağlantısından istek kesilerek denendi: kayıp ve bozuk ses dosyası yalnızca kendi cümlesini atlatır, sıradaki 0,7 sn sonra çalar. WebGL bağlamı kaybolunca ana pencere de popup da sabit resme geçer, ses sürer.
 
 **KL-014G.4 (23 Aralık 2026, normal release exe, 950×1000, Oyuncu modu, 240 Hz ekran)**
 
