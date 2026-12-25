@@ -25,6 +25,7 @@ Klauvie has no public release yet. This file starts with what the first beta wil
 - Klauvie Bridge no longer contains the Claude Agent SDK. It reads open chats with the documented `claude agents --json` command. Closed Claude chats can therefore not be opened.
 - Claude's plan limits through an undocumented request exist only in personal builds.
 - The logo, app icons and provider marks are now original drawings.
+- Vie, the logo and the icons are no longer under the MIT License but under their own [asset licence](ASSET_LICENSES.md). The code stays MIT, and copies published earlier keep the rights they came with.
 
 ### Fixed
 

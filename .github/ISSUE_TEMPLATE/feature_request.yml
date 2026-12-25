@@ -1,0 +1,15 @@
+name: Idea / Fikir
+description: Something Klauvie should do or do differently. / Klauvie'nin yapmasını veya farklı yapmasını istediğin bir şey.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What do you want to do, and what is in the way? / Ne yapmak istiyorsun, engel ne?
+      description: The situation helps more than a finished solution. / Hazır bir çözümden çok, yaşadığın durum işe yarar.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea / Fikrin

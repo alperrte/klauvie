@@ -126,7 +126,7 @@ Kaynak koddan çalışan Klauvie ile kurulu olan aynı veri klasörünü kullan�
 
 **Windows Ayarları → Uygulamalar → Klauvie** yolunu kullan.
 
-- **Hook'lar:** kaldırma sihirbazı Klauvie'nin hook'larını ve durum satırını kaldırmak isteyip istemediğini sorar. Hemen yeniden kurmayacaksan Evet de. Yalnızca bu kurulumu çalıştıran kayıtlar kaldırılır. Diğer araçların hook'ları kalır, önceki durum satırın geri gelir.
+- **Hook'lar:** kaldırma sihirbazı Klauvie'nin hook'larını, durum satırını ve Claude kullanım limitleri eklentisini kaldırmak isteyip istemediğini sorar. Hemen yeniden kurmayacaksan Evet de. Yalnızca bu kurulumu çalıştıran kayıtlar kaldırılır. Diğer araçların hook'ları kalır, önceki durum satırın geri gelir.
 - **Verilerin kalır**, sonraki kurulum onları yeniden bulur. Silmek için **Geçmişimi, ayarlarımı ve yedeklerimi de sil** kutusunu işaretle ve bir kez daha onayla. Veri klasöründeki, Klauvie'ye ait olmayan dosyalara dokunulmaz.
 - **Klauvie Bridge** VS Code'da kalır. Uzantılar görünümünden kaldır.
 - `.klauvie-backup-*` adlı kopyalar, Klauvie'nin değiştirdiği ayarların yanında kalır. O ayarların önceki halini içerirler. İhtiyacın yoksa sil.

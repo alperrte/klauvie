@@ -1,0 +1,52 @@
+name: Bug report / Hata bildirimi
+description: Something does not work as it should. / Bir şey olması gerektiği gibi çalışmıyor.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        English or Turkish, both are fine. **Issues are public:** leave out chat contents, private project names, tokens and keys.
+        Türkçe yazabilirsin. **Kayıtlar herkese açıktır:** sohbet içeriği, özel proje adı ve anahtar ekleme.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect? / Ne oldu, ne bekliyordun?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to see it again / Yeniden görmek için adımlar
+      placeholder: |
+        1.
+        2.
+  - type: input
+    id: version
+    attributes:
+      label: Klauvie version / Klauvie sürümü
+      description: Settings → About / Ayarlar → Hakkında
+      placeholder: 0.1.0-beta.1
+    validations:
+      required: true
+  - type: dropdown
+    id: windows
+    attributes:
+      label: Windows
+      options:
+        - Windows 11
+        - Windows 10
+    validations:
+      required: true
+  - type: checkboxes
+    id: tools
+    attributes:
+      label: Which tool is it about? / Hangi araçla ilgili?
+      options:
+        - label: Claude Code
+        - label: Codex
+        - label: Only Klauvie itself / Yalnızca Klauvie
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else? / Eklemek istediğin?
+      description: A screenshot, the version of Claude Code or Codex. / Ekran görüntüsü, Claude Code veya Codex sürümü.

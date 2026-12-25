@@ -2,7 +2,7 @@
 
 [Türkçe](#gizlilik)
 
-This page describes what Klauvie does, checked against its code on 25 December 2026. It covers the version you can download and builds from this repository. Differences in a personal build are marked.
+This page describes what Klauvie does, checked against its code on 26 December 2026. It covers the version you can download and builds from this repository. Differences in a personal build are marked.
 
 **In short**
 
@@ -33,6 +33,7 @@ The forwarding uses a local Windows channel that only your own logon session can
 | Source | What is read | What is not kept |
 | --- | --- | --- |
 | **Codex plan limits and chat names.** Klauvie briefly starts the `codex.exe` that came with your Codex extension and asks it for the account, its limits and the names of chats | Percent used, renewal time, chat names | The answer also contains your e-mail address and the first words of a chat. Klauvie discards both while reading. It keeps a one-way code to tell two accounts apart |
+| **Plugin for Claude usage limits** (optional, experimental). Klauvie adds a small plugin to Claude Code. After an answer, Claude Code gives it the limits of your plan | Percent used and renewal time of the 5-hour and the weekly limit, with the session identifier | The plugin does not read the chat and sends no request to Claude |
 | **Claude status line** (optional, terminal sessions) | Session identifier and name, percent used and renewal time | Everything else in the status line data |
 | **Klauvie Bridge** (optional VS Code extension) | Which project folders are open in which VS Code window, the names and identifiers of open Claude chats (from `claude agents --json`), and the identifiers of open Codex tabs | Chat contents are not read |
 
@@ -106,7 +107,7 @@ Open an issue on GitHub, without personal data in it. For vulnerabilities see [S
 
 [English](#privacy)
 
-Bu sayfa Klauvie'nin ne yaptığını anlatır ve 25 Aralık 2026'da kodla karşılaştırılmıştır. İndirilebilecek sürümü ve bu depodan yapılan derlemeleri kapsar. Kişisel derlemedeki farklar ayrıca yazılıdır.
+Bu sayfa Klauvie'nin ne yaptığını anlatır ve 26 Aralık 2026'da kodla karşılaştırılmıştır. İndirilebilecek sürümü ve bu depodan yapılan derlemeleri kapsar. Kişisel derlemedeki farklar ayrıca yazılıdır.
 
 **Kısaca**
 
@@ -137,6 +138,7 @@ Sorularda ve açıklamalarda parolaya veya anahtara benzeyen kelimeler `••�
 | Kaynak | Okunan | Saklanmayan |
 | --- | --- | --- |
 | **Codex plan limitleri ve sohbet adları.** Klauvie, Codex eklentinle gelen `codex.exe` programını kısa süre başlatır; hesabı, limitlerini ve sohbet adlarını sorar | Kullanım yüzdesi, yenilenme zamanı, sohbet adları | Yanıtta e-posta adresin ve sohbetin ilk sözleri de bulunur. Klauvie ikisini de okurken atar. İki hesabı ayırt etmek için geri çevrilemeyen bir kod tutar |
+| **Claude kullanım limitleri eklentisi** (isteğe bağlı, deneysel). Klauvie, Claude Code'a küçük bir eklenti ekler. Claude Code bir yanıttan sonra ona planının limitlerini verir | 5 saatlik ve haftalık limitin kullanım yüzdesi ile yenilenme zamanı, yanında oturum kimliği | Eklenti sohbeti okumaz ve Claude'a istek göndermez |
 | **Claude durum satırı** (isteğe bağlı, terminal oturumları) | Oturum kimliği ve adı, kullanım yüzdesi, yenilenme zamanı | Durum satırı verisinin geri kalanı |
 | **Klauvie Bridge** (isteğe bağlı VS Code eklentisi) | Hangi VS Code penceresinde hangi proje klasörlerinin açık olduğu, açık Claude sohbetlerinin adları ve kimlikleri (`claude agents --json` komutundan), açık Codex sekmelerinin kimlikleri | Sohbetlerin içeriği okunmaz |
 

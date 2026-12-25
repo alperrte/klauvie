@@ -8,9 +8,9 @@
 
 <p align="center"><a href="README.md">English</a> · <a href="docs/INSTALLATION.md#windowsta-kurulum">Kurulum</a> · <a href="PRIVACY.md#gizlilik">Gizlilik</a> · <a href="CHANGELOG.md">Değişiklikler</a></p>
 
-Klauvie, VS Code'daki **Claude Code** ve **Codex** sohbetlerini izleyen ücretsiz ve açık kaynaklı bir Windows uygulamasıdır. Sohbetlerden biri soru sorduğunda, izin istediğinde veya turunu bitirdiğinde haber verir, konunun ne olduğunu gösterir ve seni doğru sohbete götürür.
+Klauvie, VS Code'daki **Claude Code** ve **Codex** sohbetlerini izleyen ücretsiz bir Windows uygulamasıdır. Sohbetlerden biri soru sorduğunda, izin istediğinde veya turunu bitirdiğinde haber verir, konunun ne olduğunu gösterir ve seni doğru sohbete götürür.
 
-Klauvie'nin kaydettiği her şey bilgisayarında kalır. Klauvie hesabı, sunucusu veya telemetrisi yoktur.
+Klauvie'nin kaydettiği her şey bilgisayarında kalır. Klauvie hesabı, sunucusu, reklamı veya telemetrisi yoktur. Kodu açık kaynaktır.
 
 > [!IMPORTANT]
 > **Henüz herkese açık bir sürüm yok.** İlk beta hazırlanıyor. O zamana kadar Klauvie'yi [kaynak koddan derleyebilirsin](#kaynak-koddan-derleme).
@@ -33,7 +33,7 @@ Klauvie'nin kaydettiği her şey bilgisayarında kalır. Klauvie hesabı, sunucu
 
 **Plan limitlerini takip eder.** Belgelenmiş bir kaynak varsa limitin ne kadarının kullanıldığını ve ne zaman yenileneceğini gösterir. %75'te, %90'da, limit dolduğunda ve yenilendiğinde haber verir. Bilmediğinde tahmin etmez, bilmediğini söyler.
 
-**İki dil konuşur.** Uygulamanın tamamı Türkçe ve İngilizcedir. Vie'nin iki dilde de kayıtlı sesi vardır. Ses kayıtları yalnızca yayımlanan kurulum paketinde bulunur; bu depodan derlenen sürüm sessizdir.
+**İki dil konuşur.** Uygulamanın tamamı Türkçe ve İngilizcedir. Vie'nin iki dilde de kayıtlı, sentetik bir sesi vardır; sesi kısabilir veya kapatabilirsin. Ses kayıtları yalnızca yayımlanan kurulum paketinde bulunur; bu depodan derlenen sürüm sessizdir.
 
 ## Neler destekleniyor?
 
@@ -85,6 +85,7 @@ Gönderdiğin mesajları, aldığın yanıtları, kodunu ve terminal çıktısı
 - Codex izin istekleri ve terminal oturumları kapsam dışıdır (yukarıdaki tabloya bak).
 - Klauvie kapalıyken gelen bildirimler kaçar.
 - Klauvie Bridge kapatılmış bir Claude sohbetini açamaz.
+- Claude plan limitleri deneyseldir ve sen açana kadar kapalıdır. Bir Claude Code güncellemesi bunu durdurabilir; Klauvie'nin geri kalanı çalışmayı sürdürür.
 
 Açık olan her şey [yapılacaklar listesindedir](docs/BACKLOG.md).
 
@@ -116,13 +117,19 @@ Klauvie bir Rust çalışma alanıdır: Tauri 2 penceresi, React ve TypeScript a
 | `apps/vscode-bridge` | Klauvie Bridge |
 | `assets/vie` | Vie'nin kaynak dosyaları |
 
-## Katkı
+## Geri bildirim ve katkı
 
-Hata bildirimleri ve fikirler memnuniyetle karşılanır. Önce [CONTRIBUTING.md](CONTRIBUTING.md) belgesini, bir güvenlik açığı bulduysan [SECURITY.md](SECURITY.md) belgesini oku (ikisi de İngilizce).
+Klauvie tek kişinin yaptığı bir beta. Kafanı karıştıran bir şeyi iki cümleyle yazman da hata bildirimi kadar işe yarar. [Bir kayıt aç](https://github.com/alperrte/klauvie/issues/new/choose) ve formu seç: hata, fikir veya beta geri bildirimi. Türkçe yazabilirsin. Deneyenler için adım adım anlatım [beta test rehberinde](docs/BETA-TESTER-GUIDE.md).
+
+Koda katkı için önce [CONTRIBUTING.md](CONTRIBUTING.md) belgesini oku. Güvenlik açığı bulduysan kayıt açmak yerine [SECURITY.md](SECURITY.md) belgesindeki yolu izle (ikisi de İngilizce).
 
 ## Lisanslar
 
-Kod [MIT Lisansı](LICENSE) ile dağıtılır. Vie, logo ve ses kayıtları için [ASSET_LICENSES.md](ASSET_LICENSES.md) belgesine bak. Klauvie'nin içindeki açık kaynak paketler [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) dosyasında listelenir.
+| Parça | Lisans |
+| --- | --- |
+| Kod | [MIT](LICENSE) |
+| Vie, logo ve simgeler, Vie'nin sesi | MIT değil. [Varlık lisansı](ASSET_LICENSES.md) bunları Klauvie'nin parçası olarak kullanmana izin verir, başka ürünlerde kullanmana vermez |
+| Klauvie'nin içindeki açık kaynak paketler | Kendi lisansları; [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) dosyasında listelenir |
 
 ## Ticari markalar
 
