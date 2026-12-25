@@ -75,6 +75,14 @@ After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e fea
 
 The extension has no dependencies (KL-017C): it asks the installed Claude Code for its running sessions with the documented `claude agents --json`. The package holds only Klauvie's own code under the MIT licence. Its version is its own; `BRIDGE_VERSION` in `klauvie-integrations` names the version Klauvie installs and has to change with it.
 
+## Windows installer (KL-018A)
+
+`npm run installer -- prerelease` (or `stable`) from `apps/desktop` builds the forwarder with a static C runtime, the bridge package and the NSIS installer, and writes a SHA-256 file next to it. The result is in `target/release/bundle/nsis`. The version must be the same in `package.json`, `tauri.conf.json` and the desktop `Cargo.toml`, and must fit the channel.
+
+- `tauri.installer.conf.json` turns bundling on for this command only. `npm run tauri build -- --no-bundle` stays the way to build the development executable.
+- `installer/hooks.nsh` holds Klauvie's additions to Tauri's template, `English.nsh` and `Turkish.nsh` the texts. The two text files must have no byte order mark, because Tauri adds one; `hooks.nsh` needs one.
+- Try an installer only with a separate product name, identifier and data folder. It would otherwise replace the owner's own Klauvie.
+
 ## Distribution check
 
 `npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, licence for distribution not confirmed) are present. To produce a clean candidate build without touching them, export the commit with `git archive` into a separate folder (ignored files are left out), provide `node_modules` there, build and run the check (expected result: `check-dist: ok`). Recordings are never committed or shipped. How the set is built from the owner's files, and what has to be confirmed before it may ship: [AUDIO.md](../assets/vie/audio/AUDIO.md).

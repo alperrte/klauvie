@@ -1999,7 +1999,7 @@ dependencies = [
 
 [[package]]
 name = "klauvie-desktop"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 dependencies = [
  "klauvie-app",
  "klauvie-integrations",

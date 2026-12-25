@@ -1,0 +1,90 @@
+// Builds the Windows installer: `npm run installer -- <prerelease|stable>`.
+// The release channel is part of the program, so it is named on every build. The forwarder and
+// the VS Code extension are built first and put where `tauri.installer.conf.json` and
+// `installer/hooks.nsh` expect them.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const CHANNELS = ['prerelease', 'stable'];
+const root = fileURLToPath(new URL('../../..', import.meta.url));
+const desktop = join(root, 'apps/desktop');
+const tauri = join(desktop, 'src-tauri');
+const staged = join(tauri, 'installer/staged');
+
+function stop(message) {
+  console.error(`installer: ${message}`);
+  process.exit(1);
+}
+
+function run(command, args, cwd, env = {}) {
+  // npm is a script on Windows and needs the shell; every argument here is a constant.
+  const { status } = spawnSync(command, args, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdio: 'inherit',
+    shell: command === 'npm',
+  });
+  if (status !== 0) stop(`${command} ${args[0]} failed`);
+}
+
+/** The one version of the app, which three files must agree on. */
+function version() {
+  const json = (file) => JSON.parse(readFileSync(join(desktop, file), 'utf8')).version;
+  const cargo = /^version = "(.+)"$/m.exec(readFileSync(join(tauri, 'Cargo.toml'), 'utf8'))?.[1];
+  const versions = new Set([json('package.json'), json('src-tauri/tauri.conf.json'), cargo]);
+  if (versions.size !== 1) stop(`the versions differ: ${[...versions].join(', ')}`);
+  return cargo;
+}
+
+const channel = process.argv[2];
+if (!CHANNELS.includes(channel)) stop(`name the release channel: ${CHANNELS.join(' or ')}`);
+const current = version();
+if (current.includes('-') !== (channel === 'prerelease'))
+  stop(`version ${current} does not belong to the ${channel} channel`);
+
+const metadata = execFileSync(
+  'cargo',
+  ['metadata', '--format-version', '1', '--no-deps', '--locked'],
+  { cwd: root, maxBuffer: 64 * 1024 * 1024 },
+);
+const release = join(JSON.parse(metadata).target_directory, 'release');
+
+rmSync(staged, { recursive: true, force: true });
+mkdirSync(staged, { recursive: true });
+
+// Without the C runtime built in, a hook would fail on a computer that has no Visual C++ runtime.
+run(
+  'cargo',
+  // prettier-ignore
+  ['rustc', '-p', 'klauvie-hook', '--release', '--locked', '--', '-C', 'target-feature=+crt-static'],
+  root,
+);
+cpSync(join(release, 'klauvie-hook.exe'), join(staged, 'klauvie-hook.exe'));
+const bridge = join(root, 'apps/vscode-bridge');
+run('npm', ['run', 'build'], bridge);
+run(process.execPath, ['scripts/package.mjs', staged], bridge);
+
+const bundles = join(release, 'bundle/nsis');
+rmSync(bundles, { recursive: true, force: true });
+run(
+  'npm',
+  ['run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.installer.conf.json'],
+  desktop,
+  { KLAUVIE_RELEASE_CHANNEL: channel },
+);
+
+for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-desktop.exe')]) {
+  if (/vcruntime\d+(_\d)?\.dll/i.test(readFileSync(program, 'latin1')))
+    stop(`${program} needs the Visual C++ runtime`);
+}
+const installers = readdirSync(bundles).filter((name) => name.endsWith('.exe'));
+if (installers.length !== 1) stop(`expected one installer, found ${installers.length}`);
+const [installer] = installers;
+const hash = createHash('sha256')
+  .update(readFileSync(join(bundles, installer)))
+  .digest('hex');
+writeFileSync(join(bundles, `${installer}.sha256`), `${hash}  ${installer}\n`);
+console.log(`${join(bundles, installer)}\nsha256 ${hash}`);

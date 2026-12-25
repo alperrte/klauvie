@@ -265,6 +265,36 @@ impl HookState {
     }
 }
 
+/// Whether an entry of this file starts exactly this forwarder, managed or changed by hand. Another
+/// copy of Klauvie has its own forwarder, so its entries do not count. Reads only.
+pub fn starts_forwarder(
+    configuration: &Configuration,
+    forwarder: &Path,
+) -> Result<bool, HookError> {
+    let Some(bytes) = read_optional(&configuration.hooks_path())? else {
+        return Ok(false);
+    };
+    // Settings nobody can parse concern Klauvie only when they name its program.
+    if !String::from_utf8_lossy(&bytes)
+        .to_ascii_lowercase()
+        .contains("klauvie-hook")
+    {
+        return Ok(false);
+    }
+    let comparable = |text: &str| text.replace('\\', "/").to_lowercase();
+    let program = comparable(forwarder.to_str().ok_or(HookError::InvalidForwarder)?);
+    let mut waiting = vec![parse_json(Some(&bytes))?];
+    while let Some(value) = waiting.pop() {
+        match value {
+            Value::String(text) if comparable(&text).contains(&program) => return Ok(true),
+            Value::Array(values) => waiting.extend(values),
+            Value::Object(values) => waiting.extend(values.into_iter().map(|(_, value)| value)),
+            _ => {}
+        }
+    }
+    Ok(false)
+}
+
 pub(crate) fn parse_json(bytes: Option<&[u8]>) -> Result<Value, HookError> {
     let value = match bytes {
         Some(bytes) => serde_json::from_slice(bytes).map_err(|_| HookError::InvalidSettings)?,
