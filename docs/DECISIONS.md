@@ -58,6 +58,7 @@ Statuses: **APPROVED** = user decision; **RECOMMENDED** = engineering default, t
 | DEC-026 | Klauvie asks GitHub which versions are published: when the user presses the button, and by itself at most once in 24 hours. The user can switch the automatic check off. | CHANGED 2026-12-25 (KL-018B; button only since 2026-12-24) | A check only compares version numbers. It runs the `curl.exe` that ships with Windows with a fixed address and headers; nothing about the user or this copy is sent. An automatic check that fails says nothing. |
 | DEC-027 | Updates are installed by Tauri's official updater plugin from signed NSIS packages on GitHub Releases. Downloading and installing each need the user's own click; Klauvie never closes by itself for an update. | APPROVED 2026-12-25 (KL-018B) | Signature and signed version are mandatory, no downgrade. Only Klauvie's own release addresses are accepted. The front end has no updater permission. A build without a public key checks for versions but installs nothing; the owner creates the production key. See [UPDATES.md](UPDATES.md). |
 | DEC-028 | The first beta has no Authenticode signature. | APPROVED 2026-12-25 (KL-018) | Windows may warn before the installer runs; the documentation says so. The goal of DEC-017 stays. |
+| DEC-029 | Vie's recordings are in the published installer, not in the repository. Builds from the public source are silent. | APPROVED 2026-12-25 (KL-017) | `npm run installer` takes them only from a folder named on the command line and only by their SHA-256. CI never has them, so the published installer is built on the owner's computer. |
 
 ## 3. First-release scope: v0.1.0
 
@@ -329,7 +330,7 @@ Details: [DESKTOP.md](DESKTOP.md), [STORAGE.md](STORAGE.md), [IPC.md](IPC.md), [
 - **Limits speak from evidence only:** each threshold once per account, provider, window and period, from the provider's own reading. A failed turn is never announced as a used-up limit.
 - **Setup:** the greeting plays on the first screen, "connected" only after a live event in this run, and "ready" when the setup ends connected without one. Nothing is said when no tool was connected.
 - **Settings:** the voice is on at 35 % for new users; the switch, the volume and four topic switches are the user's, and an existing "off" is kept.
-- **Not distributable yet:** the recordings stay out of Git and out of every distribution build until the owner has confirmed their licence. See [AUDIO.md](../assets/vie/audio/AUDIO.md).
+- **Distribution (changed 2026-12-25, KL-017):** the recordings stay out of Git. The owner confirmed that they were made on a paid plan with their own voice, so an installer may hold exactly the 32 listed ones (DEC-029, [AUDIO.md](../assets/vie/audio/AUDIO.md)).
 
 Details: [DESKTOP.md](DESKTOP.md), [ONBOARDING.md](ONBOARDING.md).
 
@@ -341,7 +342,6 @@ Details: [DESKTOP.md](DESKTOP.md), [ONBOARDING.md](ONBOARDING.md).
 - Codex quota exhaustion detection beyond a generic failure/limit signal (must be tested).
 - Before the `personal-claude-limits` feature could ever be distributed: whether Anthropic allows a third-party app to start the user's Claude program for a `get_usage` request ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)). The request is experimental and its answer may change.
 - Go to session for a closed Claude chat: since KL-017C the bridge has no Agent SDK, and no documented source says without a model call whether a closed chat still exists. Klauvie opens nothing then ([BACKLOG.md §5](BACKLOG.md), OG-2).
-- Distribution of Vie's recordings: the owner's plan at the time of generation, the model and the voice's terms must be confirmed, and whether the files may be public in the repository or only inside the installer ([AUDIO.md](../assets/vie/audio/AUDIO.md)).
 - Which CLI/panel/version combinations meet the initial support promise after the compatibility probe.
 
 ## 13. Branding, website, and AI development workflow (updated 2026-12-04)

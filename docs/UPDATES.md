@@ -98,7 +98,7 @@ Güncelleme yalnızca program klasörünü değiştirir. Veriler `%LOCALAPPDATA%
 
 ## 6. Yayımlanan dosyalar
 
-`npm run installer -- <prerelease|stable>` şunları üretir ve birbirine uyduğunu denetler. `node scripts/release-files.mjs <klasör>` aynı denetimi yineler.
+`npm run installer -- <prerelease|stable> [--voices <klasör>]` şunları üretir ve birbirine uyduğunu denetler. `node scripts/release-files.mjs <klasör>` aynı denetimi yineler.
 
 | Dosya | Ne işe yarar |
 | --- | --- |
