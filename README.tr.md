@@ -58,7 +58,7 @@ Her satırın kanıtı, sürüm ve tarihleriyle birlikte [sağlayıcı uyumlulu�
 - Microsoft Edge WebView2. Windows 11'de hazır gelir.
 - VS Code'da Claude Code veya Codex.
 
-Yönetici yetkisi gerekmez. macOS ve Linux sürümü yoktur.
+Yönetici yetkisi gerekmez; Klauvie yönetici olarak başlatılırsa çalışmaz. macOS ve Linux sürümü yoktur.
 
 ## Başlarken
 
