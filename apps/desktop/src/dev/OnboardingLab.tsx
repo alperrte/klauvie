@@ -117,7 +117,7 @@ function trustOf([claude, codex]: string[], live: string[]): TrustView {
     candidates: [candidate('claude', claude), candidate('codex', codex)],
     unreadable: [],
     loadFailed: false,
-    claudeLimits: false,
+    claudeLimits: 'off',
   };
 }
 

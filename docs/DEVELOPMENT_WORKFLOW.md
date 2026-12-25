@@ -56,12 +56,14 @@ The first public version is **v0.1.0** only after there is a usable, tested Wind
 
 ## Build features (KL-014G.2)
 
-The normal executable has no default features. Two compile-time features exist and both are off in normal builds, CI and distribution:
+The normal executable has no default features. Three compile-time features exist and all are off in normal builds and distribution:
 
 - `panel-validation`: a temporary live-validation feature with its own data directory (see AGENTS.md).
 - `isolated-tests` (`klauvie-ipc`): gives tests their own `.test` pipe and credential scope, so a test run never binds or deletes the production IPC objects of a running Klauvie. It is enabled only as a dev-dependency of `klauvie-hook`, and a release build that enables it fails with `compile_error!`.
 
-After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e features` to confirm neither feature is active.
+- `personal-claude-limits` (`klauvie-desktop`, KL-017): lets Klauvie ask the user's own Claude account for its plan limits. It is for a build somebody makes for their own use (`npm run build:personal`). It changes no data directory and no approval; the build script refuses it together with a release channel (DECISIONS §11).
+
+After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e features` to confirm that none of them is active.
 
 ## VS Code bridge (KL-014G.3)
 

@@ -359,7 +359,7 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return null;
       },
       set_claude_limits: ({ enabled }) => {
-        state.trust.claudeLimits = enabled;
+        state.trust.claudeLimits = enabled ? 'on' : 'off';
         return state.trust;
       },
       onboarding: () => setup(),

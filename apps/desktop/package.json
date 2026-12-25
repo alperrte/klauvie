@@ -16,6 +16,7 @@
     "notices": "node scripts/third-party-notices.mjs",
     "check:notices": "node scripts/third-party-notices.mjs --check",
     "tauri": "tauri",
+    "build:personal": "tauri build --no-bundle --features personal-claude-limits",
     "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {

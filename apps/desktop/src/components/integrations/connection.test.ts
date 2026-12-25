@@ -50,7 +50,7 @@ const view = (
   records,
   unreadable,
   loadFailed: false,
-  claudeLimits: false,
+  claudeLimits: 'off',
 });
 
 describe('providerGroups', () => {
