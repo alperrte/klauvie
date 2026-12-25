@@ -141,6 +141,56 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+/* A newer version, from the offer to its installation. */
+.update-offer {
+  display: grid;
+  gap: 12px;
+  justify-items: start;
+  width: 100%;
+}
+.update-offer:focus {
+  outline: none;
+}
+.update-offer .btn-base {
+  background: var(--hover);
+}
+.update-offer .btn-base:hover:not([aria-disabled='true']) {
+  background: var(--border);
+}
+/* Shown as plain text, as it was written on GitHub. */
+.update-notes {
+  max-width: 65ch;
+  max-height: 240px;
+  margin: 0;
+  overflow: auto;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.update-download {
+  display: grid;
+  gap: 6px;
+  width: min(100%, 360px);
+}
+.update-progress {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: var(--hover);
+  accent-color: var(--brand);
+  appearance: none;
+}
+.update-progress::-webkit-progress-bar {
+  background: var(--hover);
+}
+.update-progress::-webkit-progress-value {
+  border-radius: 4px;
+  background: var(--brand);
+}
+
 /* Long legal texts scroll in their own box; the keyboard reaches it (tabindex). */
 .settings-legal {
   width: 100%;

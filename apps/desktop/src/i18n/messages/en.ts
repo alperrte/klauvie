@@ -278,6 +278,8 @@ export const en = {
     one: 'You have {count} pending notification.',
     other: 'You have {count} pending notifications.',
   },
+  'strip.update.title': 'Klauvie {version} is out.',
+  'strip.update.show': 'See the update',
   'strip.load.title': "Dashboard data couldn't be loaded.",
   'strip.load.body': "Your agents aren't affected. You can try again.",
   'strip.stale.title': "The dashboard couldn't be refreshed.",
@@ -1010,13 +1012,45 @@ export const en = {
   'settings.about.newIssue': 'Report a problem',
   'settings.updates.title': 'Updates',
   'settings.updates.hint':
-    "Klauvie asks GitHub which versions are published, only when you press the button. It doesn't download or install anything.",
+    'Klauvie asks GitHub which versions are published. Nothing is downloaded or installed until you say so.',
+  'settings.updates.automatic': 'Check automatically',
+  'settings.updates.automaticHint': 'At most once a day, while Klauvie is open.',
   'settings.updates.check': 'Check for updates',
   'settings.updates.checking': 'Checking…',
   'settings.updates.noReleases': 'No version of Klauvie has been published yet.',
   'settings.updates.nothingNewer': 'No newer version has been published.',
   'settings.updates.newer': 'Klauvie {version} has been published.',
   'settings.updates.newerTrial': 'Klauvie {version} has been published as a trial version.',
+  'settings.updates.offline':
+    "This computer isn't connected to the internet. Klauvie keeps working without it.",
+  'settings.updates.offer': 'Update to Klauvie {version}',
+  'settings.updates.current': 'This version',
+  'settings.updates.new': 'New version',
+  'settings.updates.download': 'Update now',
+  'settings.updates.later': 'Later',
+  'settings.updates.downloading': 'Downloading the update',
+  'settings.updates.progress': '{received} of {total}',
+  'settings.updates.ready':
+    "The update is downloaded and its signature is verified. Klauvie closes, installs it and opens again. Your Claude and Codex sessions keep running, but what happens in them while Klauvie is closed isn't recorded.",
+  'settings.updates.install': 'Restart and install',
+  'settings.updates.installing': 'Klauvie is closing to install the update…',
+  'settings.updates.failed.unreachable':
+    "The download didn't finish because the connection was lost. This version keeps working.",
+  'settings.updates.failed.notAvailable':
+    "This version can't be installed from here yet. Try again later.",
+  'settings.updates.failed.notVerified':
+    "The downloaded file isn't signed by Klauvie, so it was deleted and nothing was installed.",
+  'settings.updates.failed.unexpectedSource':
+    "The download led to an address that isn't Klauvie's, so it was stopped.",
+  'settings.updates.failed.tooLarge':
+    'The file is much larger than an update can be, so the download was stopped.',
+  'settings.updates.failed.notStarted':
+    "The installer couldn't be started. Check that the disk isn't full and try again.",
+  'settings.updates.development':
+    "This copy was built from the source code, so it doesn't update itself.",
+  'settings.updates.noKey':
+    "Installing updates isn't set up in this copy. You can download the new version from GitHub.",
+  'settings.updates.openReleases': 'Open the releases page',
   'settings.updates.last': 'Last checked: {when}',
   'settings.updates.never': 'Not checked yet.',
   'settings.about.license': 'MIT license',

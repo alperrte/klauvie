@@ -1,162 +1,116 @@
 # Güncelleme sistemi
 
-Bu belge iki şeyi ayırır: **bugün çalışan sürüm kontrolü** ve **henüz onaylanmamış güncelleme mimarisi önerisi**. Kaynaklar 24 Aralık 2026'da okundu.
+Klauvie yeni sürümü GitHub Releases'ta arar, imzalı paketi kullanıcı isterse indirir ve kullanıcı onaylayınca kurar. Bu belge çalışan davranışı anlatır (KL-018B, 25 Aralık 2026). Yayın adımları [CI_CD.md](CI_CD.md), kurulum paketi [INSTALLATION.md](INSTALLATION.md) içindedir.
 
-## 1. Bugün çalışan: sürüm kontrolü
+**Bugünkü durum:** kod hazırdır. Henüz yayımlanmış sürüm ve üretim anahtarı yoktur. Anahtar eklenene kadar derlenen her kopya yalnızca sürüm kontrolü yapar ve indirme düğmesi göstermez.
 
-Ayarlar → Hakkında → **Güncellemeleri kontrol et**.
+## 1. Kullanıcının gördüğü
 
-- **Yalnızca düğmeye basınca** ağa çıkar. Açılışta, arka planda veya zamanlayıcıyla kontrol yoktur.
-- Klauvie'nin GitHub deposundaki sürüm listesini okur. Adres ve başlıklar koddadır (`release_feed.rs`). Kullanıcı, bilgisayar veya kurulu sürüm bilgisi eklenmez. GitHub, her istekte olduğu gibi IP adresini görür.
-- İstek Windows'un kendi `System32\curl.exe` programıyla yapılır; tam yoldan başlatılır ve kullanıcının `.curlrc` dosyası okunmaz. Yalnızca HTTPS, yönlendirme yok, en çok 20 saniye ve 4 MB. Böylece tek bir istek için HTTP kütüphanesi eklenmedi. Güncelleyici eklenince bu yolun yerini alabilir.
-- **Hiçbir şey indirilmez ve çalıştırılmaz.** Yeni sürüm varsa kullanıcı sürümler sayfasını tarayıcıda açar.
+Ayarlar → Hakkında → **Güncellemeler**.
 
-| GitHub'ın yanıtı | Ekranın söylediği |
+1. **Kontrol.** Klauvie açıldıktan 10 saniye sonra, sonra da en çok 24 saatte bir kendiliğinden kontrol eder. Süre son denemeden sayılır, uygulama yeniden açılınca sıfırlanmaz. "Kendiliğinden kontrol et" anahtarı bunu kapatır; **Güncellemeleri kontrol et** her zaman çalışır.
+2. **Haber.** Yeni sürüm varsa Oturumlar ekranının üstünde tek satırlık bir uyarı çıkar. Popup, ses veya Windows bildirimi yoktur.
+3. **İndirme.** **Şimdi güncelle** paketi indirir. İlerleme ve boyut görünür, **Vazgeç** indirmeyi keser.
+4. **Kurma.** İmza doğrulanınca **Yeniden başlat ve kur** çıkar. Kullanıcı buna basmadan Klauvie kapanmaz. **Daha sonra** indirilen paketi atar; sürüm sonraki kontrolde yeniden görünür.
+
+Kendiliğinden yapılan kontrol başarısız olursa bir şey gösterilmez. Elle yapılan kontrol nedenini söyler. Bilgisayar çevrimdışıyken kendiliğinden kontrol denenmez, bağlantı gelince yeniden planlanır.
+
+| Durum | Ekranın söylediği |
 | --- | --- |
 | Hiç yayın yok | Henüz yayımlanmış sürüm olmadığı |
-| Daha yeni sürüm var | Sürüm numarası, deneme sürümüyse bu da |
 | Daha yeni sürüm yok | Daha yeni bir sürüm bulunmadığı. "Güncelsiniz" denmez |
 | Yanıt yok, istek sınırı doldu, yanıt anlaşılmadı | Nedeni. Son kontrol zamanı değişmez |
+| İmza geçmedi | Dosyanın silindiği ve hiçbir şeyin kurulmadığı. "Yine de kur" yoktur |
+| Kaynak koddan derlenmiş kopya | Kendini güncellemediği |
+| Açık anahtarı olmayan yayın kopyası | Kurmanın ayarlı olmadığı ve sürümler sayfası |
 
-**Karşılaştırma:** SemVer 2.0 (`semver` paketi). Taslaklar ve SemVer olmayan etiketler sayılmaz, `+` sonrası derleme bilgisi sıralamayı etkilemez. Bir sürüm, etiketi SemVer ön sürümüyse veya GitHub'da "pre-release" işaretliyse deneme sürümüdür.
+## 2. Sürüm nasıl seçilir
 
-**Kanal** derleme sırasında `KLAUVIE_RELEASE_CHANNEL` değişkeniyle verilir:
+Tauri'nin güncelleyicisi yalnızca verilen adresteki sürüme bakar. GitHub'ın `releases/latest` adresi ise deneme sürümlerini atlar. Bu yüzden iki adım vardır:
 
-| Değer | Kanal | Haber verilen sürümler |
-| --- | --- | --- |
-| `stable` | Kararlı | Yalnızca kararlı |
-| `prerelease` | Deneme | Kararlı ve deneme |
-| yok veya başka bir şey | Geliştirme | Kararlı ve deneme |
+1. `release_feed.rs`, Windows'un kendi `System32\curl.exe` programıyla GitHub API'sinden sürüm listesini okur: yalnızca HTTPS, yönlendirme yok, en çok 20 saniye ve 4 MB. `updates.rs` kanala uyan en büyük sürümü seçer. GitHub ağ başına saatte 60 yanıt verir; bu kullanım için yeterlidir.
+2. Kullanıcı isteyince `updater.rs`, **o sürümün** `latest.json` dosyasını resmî [Tauri updater eklentisine](https://v2.tauri.app/plugin/updater/) verir. İndirme, imza ve kurulum eklentinin işidir.
 
-Yerel derleme bu değişkeni vermediği için kendini hiçbir zaman yayımlanmış sürüm gibi göstermez.
+Karşılaştırma SemVer 2.0'dır: `0.1.0-beta.9 < 0.1.0-beta.10 < 0.1.0`. Taslaklar ve SemVer olmayan etiketler sayılmaz. Eski sürüme dönülmez.
 
-## 2. Önerilen mimari
+| `KLAUVIE_RELEASE_CHANNEL` | Kanal | Haber verilen sürümler | Kurar mı |
+| --- | --- | --- | --- |
+| `stable` | Kararlı | Yalnızca kararlı | Evet, açık anahtar varsa |
+| `prerelease` | Deneme | Kararlı ve deneme | Evet, açık anahtar varsa |
+| yok veya başka bir şey | Geliştirme | Kararlı ve deneme | Hayır |
 
-**Durum: ÖNERİ. Kod yok, onay bekliyor.** Ön koşullar 3. bölümdedir.
+Bir sürüm, etiketi SemVer ön sürümüyse veya GitHub'da "pre-release" işaretliyse deneme sürümüdür.
 
-Öneri: resmî [Tauri updater eklentisi](https://v2.tauri.app/plugin/updater/), GitHub Releases üzerinde duran imzalı NSIS paketi ve kanal başına bir `latest.json`. Ayrı bir sunucu gerekmez.
+**Geliştirme sürümünden ilk betaya geçiş.** Yayından önceki yerel derlemeler kendilerine 0.1.0 diyordu; SemVer'e göre bu, `0.1.0-beta.1`'den büyüktür. Karşılaştırma bunun için gevşetilmedi. Geliştirme kopyası zaten kendini güncellemez: ilk betaya kurulum paketi çalıştırılarak geçilir. Veritabanı ve ayarlar aynı kalır. Depodaki sürüm bu yüzden `0.1.0-beta.1` yapıldı.
 
-```
-kullanıcı "kontrol et" der
-  → latest.json okunur, sürüm karşılaştırılır
-kullanıcı "indir" der
-  → paket indirilir, ilerleme gösterilir
-  → imza, uygulamadaki açık anahtarla doğrulanır (geçmezse silinir ve durur)
-kullanıcı "kur ve yeniden başlat" der
-  → kayıtlar kapatılır → NSIS kurar → yeni Klauvie açılır
-```
+## 3. Güvenlik
 
-### 2.1 Kararlar ve gerekçeleri
+- **İmza zorunludur** ve kapatılamaz. Eklenti, paketin minisign imzasını uygulamadaki açık anahtarla doğrular. `requireSignedVersion` açıktır: imza sürüm numarasını da taşır, bu yüzden eski ama geçerli imzalı bir paket yeni sürüm diye kurulamaz.
+- **Adresler koddadır.** `latest.json` ve paket yalnızca `github.com/alperrte/klauvie/releases/download/v<sürüm>/` altından gelebilir. Yönlendirme en çok 5 kez ve yalnızca `github.com` ile `*.githubusercontent.com` adreslerine izlenir. Yalnızca HTTPS kullanılır.
+- **Boyut ve süre sınırı.** Paket 200 MB'ı aşarsa veya 30 saniye hiç veri gelmezse indirme durur.
+- **Arayüzün yetkisi dardır.** Eklentinin izinleri arayüze verilmez. Ana pencere yalnızca `check_for_updates`, `download_update`, `cancel_update`, `install_update` ve `update_install` komutlarını parametresiz çağırır; adres, sürüm veya dosya gönderemez. Popup'ın bu komutlara izni yoktur.
+- **Sürüm notları** düz metin olarak gösterilir, en çok 4.000 bayt.
+- **GitHub'a giden:** adres, sabit başlıklar ve `Klauvie` adı. Kullanıcı, bilgisayar veya kurulu sürüm bilgisi eklenmez. GitHub, her istekte olduğu gibi IP adresini görür. Hangi sürümün paketinin indirildiği adresten anlaşılır.
 
-| Konu | Öneri | Gerekçe |
-| --- | --- | --- |
-| Sürüm kaynağı | Kararlı kanal: `releases/latest/download/latest.json`. Deneme kanalı: ayrı, sabit bir adres | GitHub'ın `latest` adresi deneme sürümlerini ve taslakları atlar. Deneme kanalı bu yüzden ayrı adres ister. Adres çalışma anında `updater_builder().endpoints()` ile seçilebilir |
-| Karşılaştırma | Eklentinin varsayılanı: yalnızca daha büyük sürüm | Eski ama geçerli imzalı bir paketle geri düşürmeyi (downgrade) önler. `version_comparator` ile gevşetilmez |
-| İndirme | Yalnızca kullanıcı isteyince. Yüzde, toplam boyut biliniyorsa gösterilir | Eklenti `Started` (boyut olmayabilir), `Progress` ve `Finished` olaylarını verir |
-| Zaman aşımı | Açıkça verilir | Eklentide indirme için varsayılan süre sınırı yoktur |
-| İmza | Eklentinin zorunlu imzası (`.sig`, minisign) | Kapatılamaz. Paket değiştirilirse veya başka anahtarla imzalanırsa kurulmaz |
-| Kurulum türü | NSIS, `currentUser` | Yönetici izni istemez. MSI makine geneli kurulum içindir ve yalnızca Windows'ta derlenir |
-| Kurulum klasörü | `%LOCALAPPDATA%\Programs\Klauvie` | Varsayılan klasör kullanılamaz, bkz. 2.6 |
-| Kurulum modu | `passive` | Küçük bir ilerleme penceresi gösterir, soru sormaz |
-| WebView2 | `downloadBootstrapper` (varsayılan) | Paket büyümez. Windows 11'de zaten kuruludur; eksikse internet ister |
-| Yetki | Arayüze `updater:default` verilmez. Eklenti yalnızca Rust'tan çağrılır | DEC-022: arayüzün ağ ve süreç yetkisi yoktur. Arayüz "indir" ve "kur" der, adres veya dosya gönderemez |
+### İki ayrı imza
 
-### 2.2 İki ayrı imza
+| İmza | Kim doğrular | Neyi sağlar | Durum |
+| --- | --- | --- | --- |
+| Tauri güncelleme imzası | Klauvie | Güncelleme bizden geldi ve değişmedi | Kod hazır, üretim anahtarı yok |
+| Authenticode (kod imzası) | Windows | Yayıncı adı görünür; SmartScreen uyarısını azaltabilir | İlk betada yok |
 
-Bunlar birbirinin yerine geçmez:
+Biri ötekinin yerine geçmez.
 
-| İmza | Kim doğrular | Neyi sağlar |
-| --- | --- | --- |
-| Tauri güncelleme imzası | Klauvie | Güncelleme gerçekten bizden geldi ve değişmedi |
-| Authenticode (kod imzası) | Windows | Yayıncı adı görünür. SmartScreen uyarısını azaltabilir ama kaldıracağı garanti değildir |
+### Üretim anahtarı
 
-Kod imzası için hedef SignPath Foundation'dır (DEC-017). Kabul garantisi yoktur. Kod imzası olmadan da güncelleme sistemi kurulabilir, ancak ilk kurulumda Windows uyarı gösterebilir.
+Özel anahtarı ele geçiren kişi kullanıcıların bilgisayarında program çalıştırabilir. Anahtar kaybolursa kurulu kopyalar bir daha güncellenemez; kullanıcılar elle kurar.
 
-### 2.3 Anahtarın saklanması
+1. **Proje sahibi üretir** ve parola koyar: `npx tauri signer generate -w <depo dışında bir dosya>`. AI aracı üretmez ve görmez.
+2. Açık anahtar (`.pub` dosyasının içeriği) `apps/desktop/src-tauri/tauri.conf.json` içindeki `plugins.updater.pubkey` alanına yazılır. Kod değişmez.
+3. Özel anahtar ve parola parola yöneticisinde ve çevrimdışı bir kopyada durur. Depoya, `.env` dosyasına veya günlüğe yazılmaz.
+4. Paket derlenirken anahtar dosyasının yolu `TAURI_SIGNING_PRIVATE_KEY`, parola `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` ortam değişkeniyle verilir.
 
-Özel anahtarı ele geçiren kişi, paketi kullanıcılara ulaştırabilirse onların bilgisayarında program çalıştırabilir. Anahtar kaybolursa kurulu kopyalar bir daha güncellenemez; kullanıcıların elle kurması gerekir.
+**İlk betadan önce eklenmelidir.** Anahtarsız yayımlanan bir sürüm sonradan kendini güncelleyemez. Anahtar değiştirmek için eski anahtarla imzalı bir ara sürüm yeni açık anahtarı taşır.
 
-- Anahtar parolalı üretilir. **Proje sahibi üretir**, AI aracı üretmez ve görmez.
-- Asıl kopya parola yöneticisinde, ikinci kopya çevrimdışı bir yerde durur.
-- GitHub'da depo sırrı değil, **`release` ortamının sırrı** olur (`TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). Ortam, sahibin elle onayını ister ve yalnızca korumalı `v*` etiketlerinde açılır.
-- PR işleri bu sırra erişemez. Bugünkü CI gibi yalnızca `contents: read` ile çalışır.
-- `.env` dosyasına, depoya veya günlüğe yazılmaz. Yalnızca açık anahtar `tauri.conf.json` içindedir.
-- **Anahtar değiştirme:** eski anahtarla imzalı bir ara sürüm yeni açık anahtarı taşır. Ara sürümü atlayan kullanıcılar elle kurar.
+## 4. Kurulum anı
 
-### 2.4 Yeniden başlatma
+`install_update`, eklentinin NSIS paketini `passive` kipte başlatır: küçük bir ilerleme penceresi görünür, soru sorulmaz. Klauvie paket başlamadan önce tepsideki Çık ile aynı yoldan kapanır: olay almayı durdurur, kuyruğu yazar, SQLite'ı kapatır. Kurulumdan sonra yeni sürüm kendiliğinden açılır.
 
-Windows'ta eklenti, kurulum başlayınca uygulamayı kendisi kapatır. Klauvie bu yüzden önce:
+Claude ve Codex oturumları çalışmayı sürdürür. Klauvie kapalıyken gelen hook olayları kaydedilmez: `klauvie-hook.exe` olayı saklamadan ve sağlayıcıyı bekletmeden çıkar. Ekran bunu kurmadan önce söyler.
 
-1. Bekleyen popup'ı kapatır, yeni olay almayı durdurur.
-2. Kuyruktaki olayları yazar, limit okuyan yardımcı süreçleri bitirir, SQLite'ı kapatır. Bu, tepsi menüsündeki Çık ile aynı yoldur ve `on_before_exit` içinden çağrılır.
-3. Kurulumu başlatır. Yeni sürüm kendiliğinden açılır.
+- **`klauvie-hook.exe`** aynı pakette gelir ve aynı yolda kalır, bu yüzden hook ayarları değişmez. O anda çalışıyorsa kurulum eski dosyayı kenara alıp yenisini koyar; bu da olmazsa kurulum durur ve eskisi yerinde kalır.
+- **Klauvie Bridge** kendi sürümünü taşır (`BRIDGE_VERSION`). Güncelleme eklentiyi değiştirmez; Klauvie eskisini "güncel değil" gösterir ve yalnızca kullanıcı isterse kurar.
+- Eklenti indirdiği paketi `%TEMP%\Klauvie-<sürüm>-updater-…` klasörüne yazar ve orada bırakır. Windows'un geçici dosya temizliği siler.
 
-Güncelleme sırasında gelen hook olayları kaybolur: Klauvie kapalıyken `klauvie-hook.exe` olayı saklamadan ve sağlayıcıyı bekletmeden çıkar. Arayüz bunu kurmadan önce söylemeli ve bekleyen bir soru varken kurulumu önermemelidir.
-
-### 2.5 Hatalı güncelleme
+## 5. Bir şey ters giderse
 
 | Durum | Sonuç |
 | --- | --- |
-| İndirme yarıda kaldı | Kurulu sürüm çalışmayı sürdürür. Baştan indirilir |
-| İmza geçmedi | Paket silinir, kurulmaz. Ekran bunu açıkça söyler; "yine de kur" yoktur |
-| Kurulum yarıda kaldı | Kullanıcı paketi sürümler sayfasından yeniden kurar. Veriler ayrı klasörde olur (2.6) |
+| İndirme yarıda kaldı veya imza geçmedi | Paket yalnızca bellektedir ve atılır. Kurulu sürüm çalışmayı sürdürür |
+| Paket başlatılamadı | Klauvie nedenini söyler; izleme kapanmışsa kendini yeniden başlatır |
+| Kurulum dosyaları değiştiremedi | Eski program yerinde kalır ([INSTALLATION.md](INSTALLATION.md)) |
 | Veritabanı yükseltmesi başarısız | Migration geri alınır, eski şema ve `pre-migration-*.db` kopyası kalır ([STORAGE.md](STORAGE.md)) |
-| Yeni sürüm hatalı çıktı | Sürüm `latest.json`'dan çekilir ve **daha büyük numaralı bir düzeltme** yayımlanır |
+| Yeni sürüm hatalı çıktı | GitHub yayını kaldırılır ve **daha büyük numaralı bir düzeltme** yayımlanır |
 
-**Eski sürüme dönüş önerilmez.** Eski Klauvie, yeni şemalı veritabanını `UnsupportedSchema` ile açmaz. Migration kopyaları da otomatik geri yüklenmez, çünkü sonradan silinen kayıtları geri getirebilirler. Bu yüzden çözüm geri dönmek değil, ileri düzeltmektir.
+**Eski sürüme dönüş yoktur.** Eski Klauvie yeni şemalı veritabanını `UnsupportedSchema` ile açmaz. Migration kopyaları da kendiliğinden geri yüklenmez, çünkü sonradan silinen kayıtları geri getirebilirler.
 
-### 2.6 Kullanıcı verileri
+Güncelleme yalnızca program klasörünü değiştirir. Veriler `%LOCALAPPDATA%\Klauvie`, program `%LOCALAPPDATA%\Programs\Klauvie` altındadır.
 
-- **Ayrı klasörler (KL-018A):** Program `%LOCALAPPDATA%\Programs\Klauvie` altına kurulur, veriler `%LOCALAPPDATA%\Klauvie\data` altında kalır. Tauri'nin varsayılan klasörü veri klasörüyle aynıydı; `installer/hooks.nsh` bunu değiştirir ([INSTALLATION.md](INSTALLATION.md)).
-- Paket yalnızca program dosyalarını değiştirir.
-- Kaldırma ve güncelleme veri klasörünü silmez. "Verileri de sil" seçeneği yalnızca kaldırmada, kapalı ve açık onaylı olur.
-- Hook ayarları, kayıtlı onaylar ve VS Code eklentisi güncellemede kendiliğinden değişmez.
+## 6. Yayımlanan dosyalar
 
-### 2.7 Hook programı ve Klauvie Bridge
+`npm run installer -- <prerelease|stable>` şunları üretir ve birbirine uyduğunu denetler. `node scripts/release-files.mjs <klasör>` aynı denetimi yineler.
 
-**`klauvie-hook.exe`**
+| Dosya | Ne işe yarar |
+| --- | --- |
+| `Klauvie_<sürüm>_x64-setup.exe` | Kurulum ve güncelleme paketi |
+| `….exe.sha256` | Elle indirenler için özet |
+| `….exe.sig` | Güncelleme imzası; yalnızca özel anahtar verildiyse |
+| `latest.json` | Sürüm, paket adresi ve imza; yalnızca özel anahtar verildiyse |
 
-- Uygulamanın yanında durur. Hook ayarları onun **tam yolunu** gösterir. Kurulum klasörü güncellemede değişmediği için ayarlar geçerli kalır.
-- İlk kurulumda yol değişir: bugünkü `target\release` yolundan kurulum klasörüne. Kullanıcı bir kez **Onar…** der; Codex yeni komutu yeniden inceletir ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
-- Program güncelleme anında çalışıyor olabilir ve dosyası kilitlenir. Kurulum eski dosyayı kenara alıp yenisini koyar; bu da olmazsa eskisini yerinde bırakır ve kurulumun tamamlanmadığını söyler (KL-018A).
-- Uygulama ve hook her zaman **aynı pakette** gelir. Kilit yüzünden eski hook kalırsa alıcı bir önceki IPC sürümünü de kabul eder (bugün 2 ve 1), daha eskisini reddeder. Bu kural korunmalı ve kurulumdan sonra hook'un sürümü denetlenmelidir. **Bugün böyle bir denetim yok.**
+Etiket `v<sürüm>` olmalı ve dosyalar bu adlarla yüklenmelidir; kurulu kopyalar başka adresi kabul etmez.
 
-**Klauvie Bridge**
-
-- Kendi sürümü vardır (`BRIDGE_VERSION`). Klauvie eski eklentiyi zaten "güncel değil" gösterir ve yalnızca kullanıcı isterse kurar.
-- Uygulama güncellemesi eklentiyi sessizce değiştirmez. Yeni Klauvie, bir önceki eklenti sürümüyle ya çalışmalı ya da açıkça güncelleme istemelidir.
-- Eklenti SDK içermez ve kurulum paketiyle gelir (KL-017C, KL-018A). VS Code'a yalnızca kullanıcı isterse eklenir.
-
-### 2.8 Yayın hattı ve maliyet
-
-Bugünkü CI'dan ayrı bir `release.yml` önerilir. Yalnızca `v*` etiketinde ve sahibin onayıyla çalışır:
-
-1. Etiket, masaüstü `Cargo.toml`, `tauri.conf.json` ve `package.json` sürümleri aynı mı? Değilse durur. (Bugün `package.json` 0.0.0, diğerleri 0.1.0.)
-2. Testler ve `check:dist` (lisanssız sesleri reddeder).
-3. `KLAUVIE_RELEASE_CHANNEL` ile derleme, NSIS paketi ve `.sig` (`bundle.createUpdaterArtifacts`).
-4. **Taslak** yayın: paket, imza, `latest.json`, SHA-256 özetleri.
-5. Sahip temiz bir Windows'ta dener, sonra yayımlar. Güncelleme ancak o zaman görünür.
-
-**Maliyet:** depo herkese açık olduğu için standart runner'lar ücretsizdir. Depo gizli olursa Windows dakikası [0,010 $](https://docs.github.com/en/billing/reference/actions-runner-pricing) olur; tahminen 15–25 dakikalık bir yayın 0,15–0,25 $ eder. Yayın dosyaları Releases'ta durur, Actions depolama kotasını kullanmaz.
-
-**Kontrol sınırı:** GitHub API'si kimliksiz istekte IP başına saatte 60 yanıt verir. Elle kontrol için yeterlidir. `latest.json` bir yayın dosyasıdır ve bu API'yi kullanmaz.
-
-## 3. Uygulamadan önce gerekenler
-
-Sahibin kararı:
-
-1. Mimarinin onayı: Tauri updater eklentisi ve NSIS `currentUser`. İkisi de yeni bağımlılıktır.
-2. İmza anahtarının üretilmesi ve iki yerde saklanması.
-3. Deneme kanalı ilk sürümde olacak mı?
-4. Kod imzası olmadan yayın yapılacak mı, yoksa SignPath beklenecek mi?
-5. Açılışta otomatik kontrol istenecek mi? Öneri: varsayılan kapalı, ayarla açılır. "Varsayılan çevrimdışı" kuralı korunur.
-
-Çözülmesi gereken engeller: [BACKLOG.md §6](BACKLOG.md#6-dağıtım-engelleri) (özellikle DE-1, DE-4 ve DE-6).
-
-Önerilen sıra: kurulum klasörü çakışmasının çözülmesi ve hook'un pakete girmesi → temiz Windows'ta kurma, kaldırma ve üzerine kurma testi → `release.yml` ile taslak → anahtar ve updater → iki deneme sürümü arasında gerçek güncelleme, bozuk imza ve yarıda kesilme testleri → ilk kararlı sürüm.
-
-## 4. Kaynaklar
+## 7. Kaynaklar
 
 - [Tauri updater](https://v2.tauri.app/plugin/updater/) · [Windows installer](https://v2.tauri.app/distribute/windows-installer/)
-- [GitHub Releases API](https://docs.github.com/en/rest/releases/releases) · [istek sınırları](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api) · [Actions fiyatları](https://docs.github.com/en/billing/reference/actions-runner-pricing)
+- [GitHub Releases API](https://docs.github.com/en/rest/releases/releases) · [istek sınırları](https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api)
 - [Semantic Versioning 2.0](https://semver.org)

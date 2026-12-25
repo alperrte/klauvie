@@ -1,7 +1,7 @@
 //! Reads the list of published versions from GitHub with the `curl.exe` that is part of Windows.
-//! Klauvie has no HTTP client of its own, and one request on a click does not justify one; the
-//! updater will bring its own (docs/UPDATES.md). The address and the headers are fixed: nothing
-//! about the user, this computer or this copy is sent.
+//! Tauri's updater has an HTTP client, but only asks about a version it is given: it cannot say
+//! which version a trial copy should go to (docs/UPDATES.md). The address and the headers are
+//! fixed: nothing about the user, this computer or this copy is sent.
 
 use std::{
     io::Read,

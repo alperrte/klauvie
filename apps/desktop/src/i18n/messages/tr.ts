@@ -276,6 +276,8 @@ export const tr: Record<MessageKey, Message> = {
     one: '{count} bekleyen bildirimin var.',
     other: '{count} bekleyen bildirimin var.',
   },
+  'strip.update.title': 'Klauvie {version} çıktı.',
+  'strip.update.show': 'Güncellemeyi gör',
   'strip.load.title': 'Panel verileri alınamadı.',
   'strip.load.body': 'Ajanların bundan etkilenmez. Yeniden deneyebilirsin.',
   'strip.stale.title': 'Panel güncellenemedi.',
@@ -1006,13 +1008,44 @@ export const tr: Record<MessageKey, Message> = {
   'settings.about.newIssue': 'Sorun bildir',
   'settings.updates.title': 'Güncellemeler',
   'settings.updates.hint':
-    'Klauvie yayınlanan sürümleri GitHub’a yalnızca düğmeye bastığında sorar. Bir şey indirmez ve kurmaz.',
+    'Klauvie yayınlanan sürümleri GitHub’a sorar. Sen istemeden bir şey indirmez ve kurmaz.',
+  'settings.updates.automatic': 'Kendiliğinden kontrol et',
+  'settings.updates.automaticHint': 'Klauvie açıkken, en fazla günde bir kez.',
   'settings.updates.check': 'Güncellemeleri kontrol et',
   'settings.updates.checking': 'Kontrol ediliyor…',
   'settings.updates.noReleases': 'Klauvie’nin henüz yayınlanmış bir sürümü yok.',
   'settings.updates.nothingNewer': 'Daha yeni bir sürüm yayınlanmamış.',
   'settings.updates.newer': 'Klauvie {version} yayınlandı.',
   'settings.updates.newerTrial': 'Klauvie {version} deneme sürümü olarak yayınlandı.',
+  'settings.updates.offline':
+    'Bu bilgisayar internete bağlı değil. Klauvie bağlantı olmadan da çalışır.',
+  'settings.updates.offer': 'Klauvie {version} güncellemesi',
+  'settings.updates.current': 'Bu sürüm',
+  'settings.updates.new': 'Yeni sürüm',
+  'settings.updates.download': 'Şimdi güncelle',
+  'settings.updates.later': 'Daha sonra',
+  'settings.updates.downloading': 'Güncelleme indiriliyor',
+  'settings.updates.progress': '{received} / {total}',
+  'settings.updates.ready':
+    'Güncelleme indirildi ve imzası doğrulandı. Klauvie kapanır, güncellemeyi kurar ve yeniden açılır. Claude ve Codex oturumların çalışmaya devam eder, ama Klauvie kapalıyken bu oturumlarda olanlar kaydedilmez.',
+  'settings.updates.install': 'Yeniden başlat ve kur',
+  'settings.updates.installing': 'Klauvie güncellemeyi kurmak için kapanıyor…',
+  'settings.updates.failed.unreachable':
+    'Bağlantı koptuğu için indirme tamamlanmadı. Bu sürüm çalışmaya devam ediyor.',
+  'settings.updates.failed.notAvailable':
+    'Bu sürüm henüz buradan kurulamıyor. Daha sonra yeniden dene.',
+  'settings.updates.failed.notVerified':
+    'İndirilen dosyada Klauvie’nin imzası yok. Dosya silindi, hiçbir şey kurulmadı.',
+  'settings.updates.failed.unexpectedSource':
+    'İndirme Klauvie’ye ait olmayan bir adrese yönlendirildiği için durduruldu.',
+  'settings.updates.failed.tooLarge':
+    'Dosya bir güncellemeden çok daha büyük olduğu için indirme durduruldu.',
+  'settings.updates.failed.notStarted':
+    'Kurulum başlatılamadı. Diskte yer olduğundan emin olup yeniden dene.',
+  'settings.updates.development': 'Bu kopya kaynak koddan derlendiği için kendini güncellemez.',
+  'settings.updates.noKey':
+    'Bu kopyada güncelleme kurulumu ayarlanmamış. Yeni sürümü GitHub’dan indirebilirsin.',
+  'settings.updates.openReleases': 'Sürümler sayfasını aç',
   'settings.updates.last': 'Son kontrol: {when}',
   'settings.updates.never': 'Henüz kontrol edilmedi.',
   'settings.about.license': 'MIT lisansı',

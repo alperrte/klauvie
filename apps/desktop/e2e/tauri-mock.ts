@@ -9,6 +9,7 @@ import type {
   OnboardingView,
   PopupView,
   TrustView,
+  UpdateView,
   UsageView,
 } from '../src/api/types';
 
@@ -25,6 +26,8 @@ export interface MockSetup {
   onboarding?: OnboardingView;
   /** What the scan for tools finds (KL-015). */
   environment?: EnvironmentView;
+  /** What GitHub has, for a copy that can install it; absent: nothing published, built from source. */
+  update?: UpdateView;
   /** Commands that reject, with the typed error the backend would send. */
   failures?: Record<string, unknown>;
 }
@@ -378,8 +381,17 @@ export async function installBackend(page: Page, setup: MockSetup): Promise<void
         return next;
       },
       environment: () => state.environment,
-      app_info: () => ({ version: '0.1.0', channel: 'development', license: 'License text' }),
-      check_for_updates: () => ({ kind: 'noReleases' }),
+      app_info: () => ({
+        version: '0.1.0',
+        channel: 'development',
+        updates: state.update ? 'available' : 'development',
+        license: 'License text',
+      }),
+      update_install: () => ({ kind: 'idle' }),
+      cancel_update: () => null,
+      download_update: () => null,
+      install_update: () => null,
+      check_for_updates: () => state.update ?? { kind: 'noReleases' },
       open_project_page: () => null,
       third_party_notices: () => 'Notices text',
       install_bridge: ({ editors }) => {

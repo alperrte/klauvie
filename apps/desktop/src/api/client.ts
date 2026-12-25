@@ -16,6 +16,7 @@ import type {
   EnvironmentView,
   ForgetTarget,
   HealthView,
+  InstallView,
   LimitNoticeView,
   MutationOutcome,
   NotificationChange,
@@ -42,6 +43,8 @@ import type {
 /** Emitted by the backend after a stored change; the payload is the new revision. */
 export const CHANGED_EVENT = 'dashboard://changed';
 /** Sent to the popup window with its complete state (`PopupView`). */
+/** Sent to the main window while a newer version is downloaded and installed. */
+export const INSTALL_EVENT = 'update://changed';
 export const POPUP_UPDATE_EVENT = 'popup://update';
 /** Sent to the main window when the user opens a popup; the payload is the popup's id. */
 export const POPUP_OPEN_EVENT = 'popup://open';
@@ -154,8 +157,16 @@ export const api = {
   environment: () => call<EnvironmentView>('environment'),
   /** The version, channel and licence of this copy. */
   appInfo: () => call<AppInfo>('app_info'),
-  /** Asks GitHub for the published versions. Only on the user's request; downloads none of them. */
+  /** Asks GitHub for the published versions; downloads none of them. */
   checkForUpdates: () => call<UpdateView>('check_for_updates'),
+  /** How far an installation is; `onInstallChanged` tells about changes. */
+  updateInstall: () => call<InstallView>('update_install'),
+  /** Downloads the version the last check found and checks its signature. Installs nothing. */
+  downloadUpdate: () => call<null>('download_update'),
+  /** Stops the download, or throws the finished one away. */
+  cancelUpdate: () => call<null>('cancel_update'),
+  /** Closes Klauvie, installs the downloaded version and opens it: ask the user first. */
+  installUpdate: () => call<null>('install_update'),
   /** Opens one of Klauvie's own pages in the browser. */
   openProjectPage: (page: ProjectPage) => call<null>('open_project_page', { page }),
   /** The licences of the packages in Klauvie. Long: ask only when the user opens them. */
@@ -292,6 +303,26 @@ export function onLiveNotice(handler: (notice: PopupView) => void): Promise<Unli
 /** Subscribes to "this popup window is about to close". */
 export function onPopupClosing(handler: () => void): Promise<UnlistenFn> {
   return listen<unknown>(POPUP_CLOSING_EVENT, () => handler());
+}
+
+const INSTALL_KINDS: readonly string[] = [
+  'idle',
+  'downloading',
+  'ready',
+  'installing',
+  'failed',
+] satisfies InstallView['kind'][];
+
+function isInstallView(value: unknown): value is InstallView {
+  if (typeof value !== 'object' || value === null || !('kind' in value)) return false;
+  return typeof value.kind === 'string' && INSTALL_KINDS.includes(value.kind);
+}
+
+/** Subscribes to the progress of an installation. */
+export function onInstallChanged(handler: (view: InstallView) => void): Promise<UnlistenFn> {
+  return listen<unknown>(INSTALL_EVENT, (event) => {
+    if (isInstallView(event.payload)) handler(event.payload);
+  });
 }
 
 /** Subscribes to stored changes. The payload is validated: anything else is ignored. */

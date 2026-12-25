@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 25 Aralık 2026 (KL-016.1).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 25 Aralık 2026 (KL-018B).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -65,6 +65,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 | DE-4 | Vie'nin sesi | 32 yeni ElevenLabs kaydının (KL-016) dağıtım hakkı doğrulanmadı. Kayıtlar Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Proje sahibinin üretim tarihindeki planı, modeli ve sesin koşullarını doğrulaması; kayıtların herkese açık depoda mı yalnızca pakette mi duracağının netleşmesi ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Yedek dal hiçbir zaman push edilmez |
 | DE-5 | Marka varlıklarının son onayı | KL-017: geçici kırpmalar ve harf rozetleri kaldırıldı; yonca, sağlayıcı işaretleri ve uygulama ikonları özgün çizimdir. Üç yonca seçeneğinden onaylı kimliğe en yakın olan geçici olarak seçildi | Ürün sahibinin seçimi onaylaması |
 | DE-6 | İmza ve kurulum | **Kurulum paketi hazır (KL-018A, 25 Aralık 2026):** `npm run installer`, `klauvie-hook.exe` ile Klauvie Bridge'i içeren NSIS paketini üretir; program ve veri klasörleri ayrıdır ([INSTALLATION.md](INSTALLATION.md)). Paketin Windows kod imzası yok | İlk deneme sürümü için kod imzası alınmayacak (sahibin kararı); eksikliği belgelerde yazılı. İleride SignPath (DEC-017) |
+| DE-7 | Güncelleme anahtarı | Güncelleme kodu hazır (KL-018B), üretim anahtarı yok. Açık anahtarı olmayan bir kopya yeni sürümü haber verir ama kuramaz ve sonradan da güncellenemez | Proje sahibinin anahtarı üretmesi, saklaması ve açık anahtarı ilk betadan önce `tauri.conf.json` dosyasına yazması ([UPDATES.md §3](UPDATES.md)) |
 
 ## 7. Teknik borç
 

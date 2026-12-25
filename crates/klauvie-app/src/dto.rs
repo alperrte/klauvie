@@ -6,7 +6,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::{AppError, InputField, ReleaseChannel};
+use crate::{AppError, InputField, InstallSupport, ReleaseChannel};
 
 mod center;
 mod onboarding;
@@ -36,6 +36,8 @@ pub const MAX_SAFE_INTEGER: i64 = (1 << 53) - 1;
 pub struct AppInfoView {
     pub version: String,
     pub channel: ReleaseChannel,
+    /// Whether this copy can install a newer version, or only say that there is one.
+    pub updates: InstallSupport,
     pub license: String,
 }
 

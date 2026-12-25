@@ -47,6 +47,8 @@ export function resolveLocale(
   return preference === 'system' ? systemLocale(systemLanguages) : preference;
 }
 
+const BYTES_PER_MEGABYTE = 1_000_000;
+
 export interface I18n {
   readonly locale: Locale;
   readonly t: Translate;
@@ -61,6 +63,8 @@ export interface I18n {
   number: (value: number) => string;
   /** A fraction 0..1 as a percentage in the language's form (35 %, %35), whole by default. */
   percent: (fraction: number, digits?: 0 | 1) => string;
+  /** A file size: "12.3 MB" / "12,3 MB" */
+  size: (bytes: number) => string;
   lowercase: (text: string) => string;
 }
 
@@ -83,6 +87,12 @@ function createI18n(locale: Locale): I18n {
   const percentFormat = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 0 });
   const finePercentFormat = new Intl.NumberFormat(tag, {
     style: 'percent',
+    maximumFractionDigits: 1,
+  });
+  const sizeFormat = new Intl.NumberFormat(tag, {
+    style: 'unit',
+    unit: 'megabyte',
+    minimumFractionDigits: 1,
     maximumFractionDigits: 1,
   });
   const clockFormat = new Intl.DateTimeFormat(tag, { hour: 'numeric', minute: '2-digit' });
@@ -121,6 +131,7 @@ function createI18n(locale: Locale): I18n {
     number: formatNumber,
     percent: (fraction, digits = 0) =>
       (digits === 1 ? finePercentFormat : percentFormat).format(fraction),
+    size: (bytes) => sizeFormat.format(bytes / BYTES_PER_MEGABYTE),
     lowercase: (text) => text.toLocaleLowerCase(tag),
   };
 }

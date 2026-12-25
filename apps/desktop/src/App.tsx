@@ -4,6 +4,7 @@ import { api, errorMessage, isLimitPopup, onPopupOpen, toAppError } from './api/
 import type { DashboardView, SectionKind, SessionRef } from './api/types';
 import { useDashboard } from './api/useDashboard';
 import { useLiveNotice } from './api/useLiveNotice';
+import { useUpdates } from './api/useUpdates';
 import { useUsage } from './api/useUsage';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { SessionDrawer } from './components/dashboard/SessionDrawer';
@@ -70,6 +71,13 @@ const staleView = (t: Translate): StripItem => ({
   title: t('strip.stale.title'),
   body: t('strip.stale.body'),
   actions: ['retry'],
+});
+
+const newVersion = (t: Translate, version: string): StripItem => ({
+  id: 'update',
+  tone: 'secondary',
+  title: t('strip.update.title', { version }),
+  actions: ['showUpdate', 'hideUpdate'],
 });
 
 /** The runtime itself needs a retry, not only a fresh read. */
@@ -144,6 +152,7 @@ interface ShellProps {
 function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
   const { view, requestedAt, error, refresh, selectProvider, showMore } = useDashboard();
   const trust = useTrust();
+  const updates = useUpdates();
   const i18n = useI18n();
   const { t } = i18n;
   const { show } = useToast();
@@ -273,6 +282,8 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
     setHistoryOpen(false);
     setVieOpen(false);
     if (next === 'integrations') void trust.reload();
+    // The new version is on that screen.
+    if (next === 'about') updates.acknowledge();
   };
   const navigate = (next: ShellView) => {
     if (next === 'settings') {
@@ -293,6 +304,7 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
   const standalone = screen === 'settings';
 
   const strip: StripItem[] = view ? stripItems(t, view, pendingAcknowledged) : [];
+  if (updates.announced) strip.push(newVersion(t, updates.announced));
   if (error) strip.unshift(view ? staleView(t) : loadFailed(t));
 
   const content = () => {
@@ -302,6 +314,7 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
           section={section}
           onSection={openSettings}
           trust={trust}
+          updates={updates}
           onRestartSetup={onRestartSetup}
           onTryAnimations={tryAnimations}
         />
@@ -432,6 +445,8 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
                     onAction={(action) => {
                       if (action === 'retry') void retry();
                       else if (action === 'integrations') openSettings('integrations');
+                      else if (action === 'showUpdate') openSettings('about');
+                      else if (action === 'hideUpdate') updates.acknowledge();
                       else void acknowledge();
                     }}
                   />

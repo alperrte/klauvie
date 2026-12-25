@@ -20,6 +20,7 @@ mod show_session;
 mod trust;
 mod turn;
 mod uninstall;
+mod update_install;
 mod updates;
 mod usage;
 
@@ -38,6 +39,10 @@ pub use service::{
 };
 pub use show_session::{SessionOpener, SessionProblem, SessionTarget, prepare_session_bridge};
 pub use uninstall::{delete_local_data, remove_integrations};
+pub use update_install::{
+    DownloadId, InstallProblem, InstallSupport, InstallView, Progress, UpdateInstall,
+    is_package_of, manifest_address, may_follow,
+};
 pub use updates::{ReleaseChannel, ReleaseFeed, UpdateChecker, UpdateProblem, UpdateView};
 
 // Tauri keeps managed state behind `Send + Sync` and moves command results across threads.
@@ -60,5 +65,6 @@ const _: fn() = || {
     assert_thread_safe::<SessionTarget>();
     assert_thread_safe::<UpdateChecker>();
     assert_thread_safe::<UpdateView>();
+    assert_thread_safe::<UpdateInstall<Vec<u8>>>();
     assert_thread_safe::<AppError>();
 };

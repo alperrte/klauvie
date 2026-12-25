@@ -2,8 +2,8 @@
 //! to the front end is a typed `AppError` without paths or payloads.
 
 use klauvie_app::{
-    AppError, DashboardBackend, FolderOpener, ProjectPage, ReleaseChannel, RuntimeService,
-    SessionOpener, SessionTarget, UpdateChecker, UpdateView,
+    AppError, DashboardBackend, FolderOpener, InstallSupport, InstallView, ProjectPage,
+    ReleaseChannel, RuntimeService, SessionOpener, SessionTarget, UpdateChecker, UpdateView,
     dto::{
         AppInfoView, CenterQuery, CenterView, ChangeOutcome, ConfigurationRef, DashboardView,
         EditorView, EnvironmentView, ForgetTarget, HealthView, MutationOutcome, NotificationChange,
@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Wry};
 
 use crate::popup::{self, POPUP_OPEN_EVENT};
 use crate::tray::{TrayItems, TrayLanguage};
+use crate::updater::{self, Updates};
 use crate::window;
 
 // The legal texts are compiled in, so nothing is read from disk.
@@ -175,6 +176,7 @@ pub fn app_info(app: AppHandle<Wry>) -> AppInfoView {
     AppInfoView {
         version: app.package_info().version.to_string(),
         channel: channel(),
+        updates: updater::support(&app, channel()),
         license: LICENSE.to_owned(),
     }
 }
@@ -186,7 +188,7 @@ pub fn third_party_notices() -> &'static str {
     THIRD_PARTY_NOTICES
 }
 
-/// Asks GitHub for the published versions, only when the user asks for it. Downloads no version.
+/// Asks GitHub for the published versions. Downloads no version.
 /// It waits for the network, so it runs on a thread that may wait.
 #[tauri::command]
 pub async fn check_for_updates(app: AppHandle<Wry>) -> Result<UpdateView, AppError> {
@@ -196,6 +198,36 @@ pub async fn check_for_updates(app: AppHandle<Wry>) -> Result<UpdateView, AppErr
     })
     .await
     .map_err(|_| AppError::Internal)?
+}
+
+/// How far the installation of a newer version is. Changes come as an event.
+#[tauri::command]
+pub fn update_install(updates: State<'_, Updates>) -> InstallView {
+    updates.view()
+}
+
+/// Downloads the version the last check found and checks its signature. Installs nothing.
+#[tauri::command]
+pub fn download_update(app: AppHandle<Wry>) -> Result<(), AppError> {
+    if updater::support(&app, channel()) != InstallSupport::Available {
+        return Err(AppError::NotFound);
+    }
+    updater::start_download(&app)
+}
+
+/// Stops the download or throws the finished one away.
+#[tauri::command]
+pub fn cancel_update(app: AppHandle<Wry>) {
+    updater::cancel(&app);
+}
+
+/// Closes Klauvie, installs the downloaded version and opens it. The UI asks the user first.
+#[tauri::command]
+pub async fn install_update(app: AppHandle<Wry>) -> Result<(), AppError> {
+    // Closing the runtime and writing the installer take a moment.
+    tauri::async_runtime::spawn_blocking(move || updater::install(&app))
+        .await
+        .map_err(|_| AppError::Internal)?
 }
 
 /// Opens one of Klauvie's own pages in the browser. The UI names the page, never an address.

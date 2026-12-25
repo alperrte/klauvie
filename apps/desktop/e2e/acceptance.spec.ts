@@ -163,7 +163,7 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
   }
 }
 
-test('About asks GitHub only when the button is pressed and shows the answer', async ({ page }) => {
+test('About asks GitHub when the button is pressed and shows the answer', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await open(page, { dashboard: populated(), trust: trustView() });
   await page.getByRole('button', { name: LANGUAGES.tr.settings, exact: true }).click();

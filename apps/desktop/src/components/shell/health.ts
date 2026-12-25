@@ -31,7 +31,7 @@ export function chipFor(t: Translate, health: HealthView): Chip {
   return { label: t('chip.monitoring'), tone: 'active' };
 }
 
-export type StripAction = 'retry' | 'integrations' | 'acknowledge';
+export type StripAction = 'retry' | 'integrations' | 'acknowledge' | 'showUpdate' | 'hideUpdate';
 
 export interface StripItem {
   id: string;

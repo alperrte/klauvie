@@ -35,9 +35,11 @@ You do not need administrator rights.
 
 If you choose another folder, it must not contain any of these characters: `' " ! % & | < > ^`, and for Codex also not `$` or a backtick. The hooks start a program in this folder, and such a path cannot be written safely into every shell. Klauvie then refuses to add the hooks. Spaces and letters like `ç` or `ğ` are fine.
 
-## Installing a newer version over it
+## Updating
 
-Run the new installer. If Klauvie is open, it asks before it closes it. Your history, settings, hooks and approvals stay, and your Claude Code and Codex sessions keep running. Notifications that arrive while Klauvie is closed are missed.
+Klauvie looks for a new version on GitHub about once a day; you can switch that off in **Settings → About**. When there is one, **Update now** downloads it and checks its signature, and **Restart and install** closes Klauvie, installs the new version and opens it again. Nothing is downloaded or installed before you say so. Until the project has a signing key, Klauvie only tells you about new versions.
+
+You can also run the new installer yourself. If Klauvie is open, it asks before it closes it. Your history, settings, hooks and approvals stay, and your Claude Code and Codex sessions keep running. Notifications that arrive while Klauvie is closed are missed.
 
 An older version is not installed over a newer one, because it might not be able to open the newer data.
 
@@ -106,9 +108,11 @@ Yönetici izni gerekmez.
 
 Başka bir klasör seçersen yolunda şu karakterler olmamalı: `' " ! % & | < > ^`, Codex için ayrıca `$` ve ters tırnak. Hook'lar bu klasördeki bir programı başlatır ve böyle bir yol her kabukta güvenle yazılamaz. Klauvie bu durumda hook eklemeyi reddeder. Boşluk ve `ç`, `ğ` gibi harfler sorun çıkarmaz.
 
-## Üzerine yeni sürüm kurma
+## Güncelleme
 
-Yeni paketi çalıştır. Klauvie açıksa kapatmadan önce sorar. Geçmişin, ayarların, hook'ların ve onayların kalır; Claude Code ve Codex oturumların çalışmaya devam eder. Klauvie kapalıyken gelen bildirimler kaçırılır.
+Klauvie yaklaşık günde bir kez GitHub'da yeni sürüm arar; bunu **Ayarlar → Hakkında** ekranından kapatabilirsin. Yeni sürüm varsa **Şimdi güncelle** paketi indirir ve imzasını doğrular, **Yeniden başlat ve kur** Klauvie'yi kapatır, yeni sürümü kurar ve yeniden açar. Sen istemeden hiçbir şey indirilmez veya kurulmaz. Projenin imza anahtarı hazır olana kadar Klauvie yeni sürümü yalnızca haber verir.
+
+Yeni paketi kendin de çalıştırabilirsin. Klauvie açıksa kapatmadan önce sorar. Geçmişin, ayarların, hook'ların ve onayların kalır; Claude Code ve Codex oturumların çalışmaya devam eder. Klauvie kapalıyken gelen bildirimler kaçırılır.
 
 Yeni bir sürümün üzerine eskisi kurulmaz, çünkü eskisi yeni verileri açamayabilir.
 

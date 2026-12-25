@@ -3,6 +3,7 @@ import { SquareArrowOutUpRight } from 'lucide-react';
 
 import { api, errorMessage, toAppError } from '../../api/client';
 import type { ProjectPage } from '../../api/types';
+import type { UpdatesState } from '../../api/useUpdates';
 import { Clover } from '../../assets/brand/Clover';
 import { useI18n } from '../../i18n';
 import { Button, Disclosure, PaperSays, PaperSlip, useToast } from '../ui';
@@ -53,7 +54,7 @@ function ProjectPages() {
 }
 
 /** What this copy of Klauvie is, whether a newer one exists, and the licences in it. */
-export function About() {
+export function About({ updates }: { updates: UpdatesState }) {
   const { t } = useI18n();
   const { value: info, failed, retry } = useStored(api.appInfo);
   const [noticesOpen, setNoticesOpen] = useState(false);
@@ -80,7 +81,7 @@ export function About() {
         )}
         {failed && <ReadFailed text={t('settings.about.failed')} onRetry={retry} />}
       </div>
-      <UpdateCheck />
+      <UpdateCheck updates={updates} info={info} />
       <ProjectPages />
       {info && (
         <div className="vset-group">
