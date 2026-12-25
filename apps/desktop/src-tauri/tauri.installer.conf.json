@@ -18,8 +18,13 @@
       "nsis": {
         "installMode": "currentUser",
         "languages": ["English", "Turkish"],
+        "customLanguageFiles": {
+          "English": "installer/English.nsh",
+          "Turkish": "installer/Turkish.nsh"
+        },
         "installerIcon": "icons/icon.ico",
         "uninstallerIcon": "icons/icon.ico",
+        "sidebarImage": "installer/sidebar.bmp",
         "installerHooks": "installer/hooks.nsh"
       }
     }

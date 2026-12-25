@@ -83,6 +83,8 @@ for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-
 const installers = readdirSync(bundles).filter((name) => name.endsWith('.exe'));
 if (installers.length !== 1) stop(`expected one installer, found ${installers.length}`);
 const [installer] = installers;
-const hash = createHash('sha256').update(readFileSync(join(bundles, installer))).digest('hex');
+const hash = createHash('sha256')
+  .update(readFileSync(join(bundles, installer)))
+  .digest('hex');
 writeFileSync(join(bundles, `${installer}.sha256`), `${hash}  ${installer}\n`);
 console.log(`${join(bundles, installer)}\nsha256 ${hash}`);
