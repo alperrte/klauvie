@@ -698,6 +698,28 @@ fn one_noisy_session_never_fills_the_desk() {
     assert!(!overview.desk.more);
 }
 
+/// A new turn of a live session outdates its unread review. A session of an earlier run keeps it:
+/// nothing was seen since.
+#[test]
+fn a_review_leaves_the_desk_when_its_live_session_works_again() {
+    let fixture = open();
+    let storage = &fixture.storage;
+    for (id, state) in [
+        ("again", ACTIVITY),
+        ("unknown", UNKNOWN),
+        ("finished", REVIEW),
+    ] {
+        add(storage, CLAUDE, id, state, 10, 10);
+        notify(storage, CLAUDE, id, 0, false, false);
+    }
+    add(storage, CLAUDE, "earlier", ACTIVITY, 10, 10);
+    notify(storage, CLAUDE, "earlier", 0, false, false);
+    let live = ["again", "unknown", "finished"].map(|id| key(Provider::Claude, id));
+    let overview = read(storage, &live, 50);
+    let noted: Vec<_> = desk(&overview).into_iter().map(|(id, _)| id).collect();
+    assert_eq!(noted, ["finished", "earlier"]);
+}
+
 #[test]
 fn the_desk_keeps_open_requests_and_drops_resolved_and_dismissed_ones() {
     let fixture = open();

@@ -292,6 +292,7 @@ export const en = {
   'status.attention': 'Waiting for your attention',
   'status.review': 'Ready to review',
   'status.agents': 'Subagents running',
+  'status.tasks': 'Background work running',
   'status.activity': 'Recent activity',
   'status.stopped': 'Stopped',
   'status.quiet': 'No recent signal',
@@ -321,6 +322,8 @@ export const en = {
     "The agent stopped; you can review the result. This doesn't mean the task finished successfully.",
   'sentence.agents':
     "The main reply paused, but its subagents are still running. It isn't ready to review yet.",
+  'sentence.tasks':
+    "The main reply paused, but work it started in the background is still running. It isn't ready to review yet.",
   'sentence.activity':
     "Some activity was seen in this session most recently. It doesn't show that the agent is working right now.",
   'sentence.activityKnown':
@@ -343,6 +346,7 @@ export const en = {
   'lastKnown.review': 'Before the restart: was ready to review',
   'lastKnown.activity': 'Before the restart: activity had been seen',
   'lastKnown.agents': 'Before the restart: subagents were running',
+  'lastKnown.tasks': 'Before the restart: background work was running',
 
   'lastKnown.stopped': 'Before the restart: had been stopped',
 
@@ -352,6 +356,7 @@ export const en = {
   'kind.review': 'Ready to review',
   'kind.activity': 'Activity',
   'kind.agents': 'Subagents',
+  'kind.tasks': 'Background work',
   'kind.stopped': 'Notification',
   'kind.quiet': 'Notification',
   'kind.unknown': 'Notification',

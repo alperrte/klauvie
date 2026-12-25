@@ -47,6 +47,8 @@ pub struct SessionSummary {
     pub freshness: SessionFreshness,
     /// Subagents and other background agents the provider still reports in flight.
     pub agents: Vec<RunningAgent>,
+    /// Other background work, such as a build, ran at the last Stop and may still be waited for.
+    pub awaits_tasks: bool,
     /// The stable per-project number and the user's own name, never a provider title.
     pub label: SessionLabel,
 }
@@ -260,6 +262,7 @@ fn freshness(live: bool) -> SessionFreshness {
 
 fn summary(saved: LastKnownSession, live: bool) -> klauvie_storage::Result<SessionSummary> {
     let session = saved.session;
+    let awaits_tasks = session.awaits_tasks();
     Ok(SessionSummary {
         key: session.key,
         metadata: session.metadata,
@@ -272,6 +275,7 @@ fn summary(saved: LastKnownSession, live: bool) -> klauvie_storage::Result<Sessi
             .map(|last| Ok::<_, StorageError>((last.activity, last.received_at.try_into()?)))
             .transpose()?,
         freshness: freshness(live),
+        awaits_tasks,
         agents: session.agents,
         label: saved.label,
     })

@@ -75,7 +75,7 @@ Clear Activity geçmişi ana veritabanından ve eski rutin yedeklerden kaldırı
 
 V4, `panel_trust` tablosunu ekler. Satır anahtarı `(provider, configuration_id)` çiftidir. Satırda kapsam, beyan edilen yüzey, yetenek bit maskesi, onay anındaki sözleşme sürümü, onay zamanı (UTC mikrosaniye) ve yapılandırma dizini tutulur. Yapılandırma kimliği 64 karakterlik küçük harf onaltılık değerdir. Kodlar ve sınırlar `CHECK` kısıtlarıyla korunur. Tablo `STRICT` ve `WITHOUT ROWID` tanımlıdır. Konuşma, kaynak veya hook içeriği saklanmaz. [Güven modeli](DESKTOP.md#paneltrust-üç-bağımsız-kavram)
 
-V5, `session_attention_turns` tablosunu ekler. Satır anahtarı `(provider, provider_session_id)` çiftidir ve oturum silinince `ON DELETE CASCADE` ile silinir. `turn` yalnızca dikkat sürerken tutulan opak tur kimliğidir (1–512 bayt). Dikkat kapanınca satır silinir. Mevcut satırlar için tur bilgisi üretilmez. Tablo `STRICT` tanımlıdır.
+V5, `session_attention_turns` tablosunu ekler. Satır anahtarı `(provider, provider_session_id)` çiftidir ve oturum silinince `ON DELETE CASCADE` ile silinir. `turn` yalnızca dikkat sürerken tutulan opak tur kimliğidir (1–512 bayt). Dikkat kapanınca satır silinir; migration 012 ve 014'ten beri durdurulan ve biten turun kimliği de burada durur. Mevcut satırlar için tur bilgisi üretilmez. Tablo `STRICT` tanımlıdır.
 
 - Okuma en çok `MAX_PANEL_TRUST = 64` kayıt kabul eder. Daha fazlası `InvalidSchema` olarak raporlanır ve runtime güven listesini boş başlatır.
 - Bilinmeyen yetenek biti, kapsam veya yüzey kodu okumayı bozmaz. Runtime bu satırı `Unreadable` gösterir ve uygulamaz. Kayıttaki sözleşme sürümü bilgi amaçlıdır. Etkin yetenekler her açılışta güncel sözleşmeyle kesiştirilir.
@@ -142,7 +142,13 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
 - Yükseltilen veritabanında satır "gerekmiyor", bu açılışta oluşturulan veritabanında "başlamadı" olarak yazılır. Başka bir tablo değişmez.
 - Testler v12'den yükseltmeyi, hatada geri almayı, migration öncesi kopyayı, bu kopyadan dönüşü ve `integrity_check` sonucunu kapsar. Hepsi geçici dizinlerde çalışır.
 
-**Eski sürüme dönüş.** Eski Klauvie, v13 veritabanını "daha yeni sürüm" diye reddeder ve değiştirmez. Uygulamada geri yükleme düğmesi yoktur, çünkü eski kopya sonradan silinen kayıtları içerebilir. Dönüş elle yapılır:
+## Migration 014 (KL-018.1)
+
+- **`session_tasks`:** Claude'un son `Stop` olayında bildirdiği süren arka plan işleri. Satırda işin kimliği (1–128 bayt), türü, ilk görüldüğü zaman ve bağımsız sayılıp sayılmadığı bulunur. Komutun kendisi, açıklaması ve çıktısı saklanmaz.
+- Uygulama oturum başına en çok 8 iş yazar. Liste her yeni `Stop`ta değiştirilir; oturum silinince cascade ile gider.
+- `session_attention_turns` artık biten turun kimliğini de tutar. Böylece yinelenen `Stop`, yeniden başlatmadan sonra da ikinci bildirim üretmez. Yükseltmeden önce bitmiş oturumlarda bu kimlik yoktur; ilk yeni `Stop`la dolar.
+
+**Eski sürüme dönüş.** Eski Klauvie, kendisinden yeni bir veritabanını "daha yeni sürüm" diye reddeder ve değiştirmez. Uygulamada geri yükleme düğmesi yoktur, çünkü eski kopya sonradan silinen kayıtları içerebilir. Dönüş elle yapılır:
 
 1. Klauvie'yi tepsi simgesinden **Çıkış** ile kapat.
 2. `%LOCALAPPDATA%\Klauvie\data` klasöründe `klauvie.db` dosyasını, varsa `klauvie.db-wal` ve `klauvie.db-shm` ile **birlikte** başka bir klasöre taşı. Silme: yükseltmeden sonraki veriler yalnızca buradadır ve `-wal` dosyası da veri içerebilir.

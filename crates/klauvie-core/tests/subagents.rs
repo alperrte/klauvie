@@ -37,8 +37,8 @@ fn stop(second: u64, background: Option<Vec<RunningAgent>>) -> NormalizedEvent {
         EventKind::Stop,
         second,
         AgentReport {
-            within: None,
             background,
+            ..Default::default()
         },
     )
 }
@@ -118,7 +118,7 @@ fn a_subagent_stopping_is_never_a_finish_even_when_it_is_the_last_one() {
         2,
         AgentReport {
             within: Some(agent("a1", None)),
-            background: None,
+            ..Default::default()
         },
     );
     assert_eq!(fixture.ingest(subagent_stop.clone()), None);
@@ -138,7 +138,7 @@ fn work_inside_a_subagent_lists_it_under_its_parent_once() {
             1,
             AgentReport {
                 within: Some(agent("a9", Some("code-reviewer"))),
-                background: None,
+                ..Default::default()
             },
         )
     };
@@ -261,7 +261,7 @@ fn subagent_start(second: u64, id: &str) -> NormalizedEvent {
         second,
         AgentReport {
             within: Some(agent(id, Some("Explore"))),
-            background: None,
+            ..Default::default()
         },
     )
 }
@@ -273,7 +273,7 @@ fn subagent_stop(second: u64, id: &str) -> NormalizedEvent {
         second,
         AgentReport {
             within: Some(agent(id, Some("Explore"))),
-            background: None,
+            ..Default::default()
         },
     )
 }
@@ -387,7 +387,7 @@ fn a_subagent_that_outlives_the_stopped_turn_can_still_ask() {
     fixture.ingest(event(EventKind::Interrupted, 2, AgentReport::default()));
     let within = AgentReport {
         within: Some(agent("a1", None)),
-        background: None,
+        ..Default::default()
     };
     assert_eq!(
         fixture.ingest(event(PERMISSION, 3, within)),
@@ -485,7 +485,7 @@ fn a_question_from_within_an_agent_does_not_replace_the_open_one() {
     fixture.ingest(event(PERMISSION, 1, AgentReport::default()));
     let within = AgentReport {
         within: Some(agent("a1", None)),
-        background: None,
+        ..Default::default()
     };
     let question = EventKind::Attention(AttentionKind::Question);
     fixture.ingest(in_turn(event(question, 2, within), "turn-2"));
@@ -502,7 +502,7 @@ fn an_answer_from_within_an_agent_does_not_close_the_question() {
     fixture.ingest(event(question, 1, AgentReport::default()));
     let within = AgentReport {
         within: Some(agent("a1", None)),
-        background: None,
+        ..Default::default()
     };
     fixture.ingest(event(EventKind::QuestionAnswered, 2, within));
     assert_eq!(

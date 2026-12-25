@@ -87,10 +87,17 @@ impl PanelTrust {
         })
     }
 
+    fn is_source_of(&self, event: &HookEvent) -> bool {
+        self.provider == event.provider && event.configuration.as_ref() == Some(&self.configuration)
+    }
+
+    /// Whether the event comes from a configuration whose finished turns the user approved.
+    fn approves_stop_of(&self, event: &HookEvent) -> bool {
+        self.is_source_of(event) && self.capabilities.contains(&PanelCapability::Stop)
+    }
+
     fn covers(&self, event: &HookEvent) -> bool {
-        if self.provider != event.provider
-            || event.configuration.as_ref() != Some(&self.configuration)
-        {
+        if !self.is_source_of(event) {
             return false;
         }
         let capability = match (event.provider, event.kind) {
@@ -548,6 +555,11 @@ fn prepare(body: &[u8], now: SystemTime, panel_trust: &[PanelTrust]) -> Option<P
     let verified = panel_trust.iter().any(|trust| trust.covers(&observation));
     let evidence = if verified {
         SignalEvidence::LiveVerified
+    } else if panel_trust
+        .iter()
+        .any(|trust| trust.approves_stop_of(&observation))
+    {
+        SignalEvidence::ApprovedSource
     } else {
         SignalEvidence::ObservedOnly
     };

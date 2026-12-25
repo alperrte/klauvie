@@ -233,6 +233,7 @@ fn unsupported_or_damaged_latest_schema_is_left_intact() {
         "DROP TABLE usage_notices;",
         "DROP TABLE session_titles;",
         "DROP TABLE usage_sources;",
+        "DROP TABLE session_tasks;",
     ] {
         let (_root, path, old) = fixture(MIGRATIONS.len());
         old.execute_batch(sql).unwrap();
@@ -886,6 +887,61 @@ fn v12_to_v13_upgrade_never_sends_an_existing_user_to_the_first_setup() {
 }
 
 #[test]
+fn v13_to_v14_upgrade_keeps_data_and_adds_an_empty_task_table() {
+    let (_root, path, old) = fixture(13);
+    old.execute_batch(BASE).unwrap();
+    old.execute_batch(PENDING).unwrap();
+    drop(old);
+    let store = Storage::open(path.parent().unwrap()).unwrap();
+    assert_eq!(
+        validate(&store.connection, MIGRATIONS).unwrap(),
+        SCHEMA_VERSION
+    );
+    for (table, expected) in [
+        ("session_tasks", 0),
+        ("sessions", 2),
+        ("session_events", 3),
+        ("notifications", 2),
+    ] {
+        assert_eq!(count(&store.connection, table), expected);
+    }
+    zero_foreign_key_errors(&store.connection);
+    let backup = open_copy(&path);
+    assert_eq!(validate(&backup, MIGRATIONS).unwrap(), 13);
+    assert!(backup.prepare("SELECT 1 FROM session_tasks").is_err());
+}
+
+#[test]
+fn session_tasks_are_bounded_and_deleted_with_their_session() {
+    let (_root, _path, connection) = fixture(14);
+    connection.execute_batch(BASE).unwrap();
+    connection
+        .execute_batch("INSERT INTO session_tasks VALUES (1, 'shared-fixture', 0, 'b1', 2, 10, 0);")
+        .unwrap();
+    let too_long = "x".repeat(129);
+    for invalid in [
+        "1, 'shared-fixture', 0, 'b2', 2, 10, 0",
+        "1, 'shared-fixture', 16, 'b2', 2, 10, 0",
+        "1, 'shared-fixture', 1, '', 2, 10, 0",
+        &format!("1, 'shared-fixture', 1, '{too_long}', 2, 10, 0"),
+        "1, 'shared-fixture', 1, 'b2', 4, 10, 0",
+        "1, 'shared-fixture', 1, 'b2', 2, NULL, 0",
+        "1, 'shared-fixture', 1, 'b2', 2, 10, 2",
+        "1, 'missing', 0, 'b2', 2, 10, 0",
+    ] {
+        let insert = format!("INSERT INTO session_tasks VALUES ({invalid})");
+        assert!(connection.execute(&insert, []).is_err(), "{invalid}");
+    }
+    connection
+        .execute(
+            "DELETE FROM sessions WHERE provider = 1 AND provider_session_id = 'shared-fixture'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(count(&connection, "session_tasks"), 0);
+}
+
+#[test]
 fn a_failed_v13_upgrade_leaves_version_12_as_it_was() {
     let (_root, path, mut old) = fixture(12);
     old.execute_batch(BASE).unwrap();
@@ -913,7 +969,7 @@ fn the_copy_taken_before_v13_can_be_put_back_for_the_older_version() {
     let mut newer = db::connect(&path, OpenFlags::SQLITE_OPEN_READ_ONLY).unwrap();
     assert!(matches!(
         inspect_version(&mut newer, &MIGRATIONS[..12]),
-        Err(StorageError::UnsupportedSchema(13))
+        Err(StorageError::UnsupportedSchema(SCHEMA_VERSION))
     ));
     drop(newer);
 

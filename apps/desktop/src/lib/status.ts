@@ -9,6 +9,7 @@ import {
   Hand,
   MessageCircleQuestion,
   Network,
+  SquareTerminal,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -21,6 +22,7 @@ export type StatusKind =
   | 'attention'
   | 'review'
   | 'agents'
+  | 'tasks'
   | 'activity'
   | 'stopped'
   | 'quiet'
@@ -45,6 +47,7 @@ export const STATUS: Record<StatusKind, StatusSpec> = {
   attention: { icon: Bell, tone: 'warning' },
   review: { icon: Eye, tone: 'review' },
   agents: { icon: Network, tone: 'active' },
+  tasks: { icon: SquareTerminal, tone: 'active' },
   activity: { icon: Activity, tone: 'active' },
   stopped: { icon: CircleStop, tone: 'secondary' },
   quiet: { icon: CircleEllipsis, tone: 'secondary' },

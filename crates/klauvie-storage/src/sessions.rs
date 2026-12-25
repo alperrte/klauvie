@@ -1,7 +1,8 @@
 use klauvie_domain::{
     Activity, ActivityObservation, AgentId, AgentName, AgentState, ConfigurationId,
-    MAX_RUNNING_AGENTS, RunningAgent, Session, SessionId, SessionKey, SessionLabel,
-    SessionLifecycle, SessionMetadata, SessionName, SessionTitle, WorkspaceId, project_key,
+    MAX_BACKGROUND_TASKS, MAX_RUNNING_AGENTS, RunningAgent, RunningTask, Session, SessionId,
+    SessionKey, SessionLabel, SessionLifecycle, SessionMetadata, SessionName, SessionTitle,
+    WorkspaceId, project_key,
 };
 use rusqlite::{Connection, Row, params};
 
@@ -11,6 +12,8 @@ pub(crate) const COLUMNS: &str =
     "id, provider, provider_session_id, configuration_id, workspace_id, state, attention,
      lifecycle, last_seen_utc, state_changed_utc, last_activity_category, last_activity_utc";
 pub(crate) const COLUMN_COUNT: usize = 12;
+/// The most a Stop can report: its agents are listed here too (see `RunningTask`).
+const MAX_TASKS: usize = MAX_RUNNING_AGENTS + MAX_BACKGROUND_TASKS;
 
 /// Previously persisted state. This value alone says nothing about current liveness.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,12 +65,13 @@ pub(crate) fn last_known(
     Ok(Some(saved))
 }
 
-/// Adds what is stored beside the session row: a stopped turn, its running agents and its label.
+/// Adds what is stored beside the session row: a stopped turn, what still runs under it and its label.
 pub(crate) fn attach(connection: &Connection, saved: &mut LastKnownSession) -> Result<()> {
     if saved.session.state == AgentState::Unknown && stopped(connection, &saved.session.key)? {
         saved.session.state = AgentState::Stopped;
     }
     saved.session.agents = agents(connection, &saved.session.key)?;
+    saved.session.tasks = tasks(connection, &saved.session.key)?;
     saved.label = label(connection, &saved.session.key)?;
     Ok(())
 }
@@ -130,6 +134,24 @@ pub(crate) fn agents(connection: &Connection, key: &SessionKey) -> Result<Vec<Ru
     Ok(result)
 }
 
+fn tasks(connection: &Connection, key: &SessionKey) -> Result<Vec<RunningTask>> {
+    let mut query = connection.prepare_cached(
+        "SELECT task_id, kind, since_utc, independent FROM session_tasks
+         WHERE provider = ?1 AND provider_session_id = ?2 ORDER BY position",
+    )?;
+    let mut rows = query.query(params![provider(key.provider), key.session_id.as_str()])?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        result.push(RunningTask {
+            id: AgentId::new(&row.get::<_, String>(0)?).ok_or(StorageError::InvalidSchema)?,
+            kind: decode_task_kind(row.get(1)?)?,
+            since: from_utc(row.get(2)?)?,
+            independent: row.get(3)?,
+        });
+    }
+    Ok(result)
+}
+
 impl WriteTransaction<'_> {
     /// Saves an authoritative core snapshot. An older last-seen timestamp cannot replace it.
     pub fn save_session(&self, session: &Session) -> Result<()> {
@@ -160,6 +182,9 @@ impl WriteTransaction<'_> {
         if session.agents.len() > MAX_RUNNING_AGENTS {
             return Err(StorageError::InvalidInput("running agents"));
         }
+        if session.tasks.len() > MAX_TASKS {
+            return Err(StorageError::InvalidInput("background tasks"));
+        }
         let saved = self.connection.execute(
             "INSERT INTO sessions (provider, provider_session_id, configuration_id, workspace_id,
                  state, attention, lifecycle, last_seen_utc, state_changed_utc,
@@ -181,7 +206,7 @@ impl WriteTransaction<'_> {
                 activity_time,
             ],
         )?;
-        // An older snapshot did not replace the row, so it must not replace its agents either.
+        // An older snapshot did not replace the row, so it must not replace what runs under it either.
         if saved == 0 {
             return Ok(());
         }
@@ -191,6 +216,10 @@ impl WriteTransaction<'_> {
         ];
         self.connection.execute(
             "DELETE FROM session_agents WHERE provider = ?1 AND provider_session_id = ?2",
+            key,
+        )?;
+        self.connection.execute(
+            "DELETE FROM session_tasks WHERE provider = ?1 AND provider_session_id = ?2",
             key,
         )?;
         self.connection.execute(
@@ -227,6 +256,20 @@ impl WriteTransaction<'_> {
                 agent.id.as_str(),
                 agent_kind(agent.kind),
                 agent.name.as_ref().map(AgentName::as_str),
+            ])?;
+        }
+        let mut insert = self
+            .connection
+            .prepare_cached("INSERT INTO session_tasks VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+        for (position, task) in session.tasks.iter().enumerate() {
+            insert.execute(params![
+                provider(session.key.provider),
+                session.key.session_id.as_str(),
+                position as i64,
+                task.id.as_str(),
+                task_kind(task.kind),
+                to_utc(task.since)?,
+                task.independent,
             ])?;
         }
         Ok(())
@@ -338,6 +381,7 @@ pub(crate) fn decode(row: &Row<'_>) -> Result<LastKnownSession> {
             last_seen_at: from_utc(row.get(8)?)?,
             state_changed_at: row.get::<_, Option<i64>>(9)?.map(from_utc).transpose()?,
             agents: Vec::new(),
+            tasks: Vec::new(),
         },
         label: SessionLabel::default(),
     })

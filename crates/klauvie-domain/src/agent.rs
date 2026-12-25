@@ -3,6 +3,8 @@
 
 use std::fmt;
 
+use crate::TaskReport;
+
 /// How many running agents one session keeps. A provider can report more; the rest are counted
 /// as "more" in the interface and never invented.
 pub const MAX_RUNNING_AGENTS: usize = 8;
@@ -71,7 +73,7 @@ pub struct RunningAgent {
     pub name: Option<AgentName>,
 }
 
-/// What an event says about agent work. The default says nothing.
+/// What an event says about agent work and other background work. The default says nothing.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AgentReport {
     /// Set when the event fired inside a subagent rather than in the session's main turn.
@@ -79,6 +81,8 @@ pub struct AgentReport {
     /// The agent work the provider reported as still in flight. `None` means the provider did not
     /// report it, so coverage is unknown; `Some(empty)` is a verified "nothing in flight".
     pub background: Option<Vec<RunningAgent>>,
+    /// The other background work of the same report.
+    pub tasks: TaskReport,
 }
 
 #[cfg(test)]

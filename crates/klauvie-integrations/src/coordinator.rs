@@ -468,13 +468,18 @@ impl Shared {
             let closing = state.shutdown_at.is_some();
             if let Some(mut batch) = state.queue.take(now, closing) {
                 for job in &mut batch {
-                    if job.evidence == SignalEvidence::LiveVerified
-                        && !trusted(
-                            &state.trust_gate,
-                            &job.event,
-                            job.event.metadata.configuration.as_ref(),
-                        )
-                    {
+                    let capability = match job.evidence {
+                        SignalEvidence::ObservedOnly => continue,
+                        SignalEvidence::ApprovedSource => Some(PanelCapability::Stop),
+                        SignalEvidence::LiveVerified => event_capability(&job.event),
+                    };
+                    let configuration = job.event.metadata.configuration.as_ref();
+                    if !trusted(
+                        &state.trust_gate,
+                        job.event.provider,
+                        configuration,
+                        capability,
+                    ) {
                         job.evidence = SignalEvidence::ObservedOnly;
                     }
                 }
@@ -734,14 +739,15 @@ pub(crate) type TrustGate = BTreeSet<(Provider, ConfigurationId, PanelCapability
 
 fn trusted(
     gate: &Option<TrustGate>,
-    event: &NormalizedEvent,
+    provider: Provider,
     configuration: Option<&ConfigurationId>,
+    capability: Option<PanelCapability>,
 ) -> bool {
     gate.as_ref().is_none_or(|gate| {
         configuration
-            .zip(event_capability(event))
+            .zip(capability)
             .is_some_and(|(configuration, capability)| {
-                gate.contains(&(event.provider, configuration.clone(), capability))
+                gate.contains(&(provider, configuration.clone(), capability))
             })
     })
 }
@@ -760,7 +766,12 @@ fn finish_batch(
             for (job, change) in batch.into_iter().zip(changes) {
                 let ack = if let Some(mut change) = change {
                     // Trust was revoked or narrowed while this batch was being written.
-                    if !trusted(&state.trust_gate, &job.event, change.configuration()) {
+                    if !trusted(
+                        &state.trust_gate,
+                        job.event.provider,
+                        change.configuration(),
+                        event_capability(&job.event),
+                    ) {
                         change.withdraw_verification();
                     }
                     let receipt = change.receipt_order();

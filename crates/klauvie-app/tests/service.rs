@@ -133,6 +133,7 @@ fn bulk_at(
                     last_seen_at: at,
                     state_changed_at: Some(at),
                     agents: Vec::new(),
+                    tasks: Vec::new(),
                 })?;
             }
             Ok(())

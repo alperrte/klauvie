@@ -314,6 +314,7 @@ fn session_view(entry: OverviewEntry) -> Result<SessionView, AppError> {
                 name: agent.name.map(|name| name.to_string()),
             })
             .collect(),
+        awaits_tasks: session.awaits_tasks,
         number: session.label.ordinal,
         name: session.label.name.map(|name| name.to_string()),
         title: session.label.title.map(|title| title.to_string()),

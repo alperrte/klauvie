@@ -139,6 +139,7 @@ mod tests {
                         last_seen_at: SystemTime::now(),
                         state_changed_at: None,
                         agents: Vec::new(),
+                        tasks: Vec::new(),
                     })?;
                 }
                 write.upsert_panel_trust(&PanelTrustRecord {

@@ -120,6 +120,7 @@ function session(patch: Partial<SessionView>): SessionView {
     unreadNotifications: 0,
     activeNotifications: 0,
     agents: [],
+    awaitsTasks: false,
     ...patch,
   } as SessionView;
 }

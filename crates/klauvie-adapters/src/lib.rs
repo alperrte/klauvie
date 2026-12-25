@@ -169,6 +169,12 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         _ => HookKind::Unknown,
     };
 
+    // Only Claude's main-turn `Stop` reports the session's in-flight work.
+    let in_flight = payload
+        .background_tasks
+        .as_ref()
+        .filter(|_| (provider, kind) == (Provider::Claude, HookKind::Stop));
+
     Ok(HookEvent {
         provider,
         configuration: None,
@@ -190,13 +196,8 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         content: content::extract(provider, kind, payload.tool_name.as_deref(), json),
         agents: AgentReport {
             within: agents::within(payload.agent_id.as_ref(), payload.agent_type.as_ref()),
-            background: match (provider, kind) {
-                // Only Claude's main-turn `Stop` reports the session's in-flight work.
-                (Provider::Claude, HookKind::Stop) => {
-                    agents::background(payload.background_tasks.as_ref())
-                }
-                _ => None,
-            },
+            background: agents::background(in_flight),
+            tasks: agents::tasks(in_flight),
         },
         kind,
     })
