@@ -71,7 +71,7 @@ After building with `npm run tauri build -- --no-bundle`, run `cargo tree -e fea
 - `npm run package -- ../../target/release` writes `klauvie-bridge-<version>.vsix` beside the development executable. Klauvie installs it from there after the user's consent (first setup, step 4). Without a folder the package goes to `dist/`.
 - Open VS Code windows pick it up after a reload.
 
-It is installed locally only. It bundles `@anthropic-ai/claude-agent-sdk`, whose proprietary licence blocks distribution for now (see [BACKLOG.md §6](BACKLOG.md)).
+The extension has no dependencies (KL-017C): it asks the installed Claude Code for its running sessions with the documented `claude agents --json`. The package holds only Klauvie's own code under the MIT licence. Its version is its own; `BRIDGE_VERSION` in `klauvie-integrations` names the version Klauvie installs and has to change with it.
 
 ## Distribution check
 

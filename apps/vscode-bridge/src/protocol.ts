@@ -27,8 +27,8 @@ export type Ask = { request: string; window: string; expires: number } & (
 export type Refusal =
   /** The conversation runs somewhere else, such as in a terminal or in another window. */
   | 'elsewhere'
-  /** This window's project has no such conversation. Opening it would start an empty one. */
-  | 'notFound'
+  /** The conversation does not run, so it is unknown whether it still exists. */
+  | 'notRunning'
   /** The provider's extension is not available in this window. */
   | 'noExtension'
   /** It could not be found out where the conversation runs. */

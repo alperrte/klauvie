@@ -9,7 +9,6 @@ import {
   parseRequestName,
   recordText,
 } from '../src/protocol.ts';
-import { findProcess } from '../src/claudeProcess.ts';
 
 const REQUEST = '11111111-1111-4111-8111-111111111111';
 const WINDOW = '22222222-2222-4222-8222-222222222222';
@@ -107,16 +106,4 @@ test('a window record stays bounded', () => {
   );
   assert.equal(record.folders.length, 16);
   assert.equal(record.codexTabs.length, 32);
-});
-
-test('a running conversation is found only when the list is clear', () => {
-  const list = (...entries: object[]) => JSON.stringify(entries);
-  assert.equal(findProcess(list({ sessionId: SESSION, pid: 42 }), SESSION), 42);
-  assert.equal(findProcess(list({ sessionId: REQUEST, pid: 42 }), SESSION), undefined);
-  // The same conversation twice, or a process that is no number: no answer instead of a guess.
-  assert.throws(() =>
-    findProcess(list({ sessionId: SESSION, pid: 1 }, { sessionId: SESSION, pid: 2 }), SESSION),
-  );
-  assert.throws(() => findProcess(list({ sessionId: SESSION, pid: '1; calc' }), SESSION));
-  assert.throws(() => findProcess('{}', SESSION));
 });

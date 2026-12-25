@@ -910,6 +910,8 @@ export const tr: Record<MessageKey, Message> = {
     'Bu sohbetin hangi pencerede olduğu anlaşılamadı, bu yüzden hiçbir şey açılmadı. Yeniden dene.',
   'error.session.notFound':
     'Bu sohbet sağlayıcının geçmişinde artık yok. Klauvie’deki kaydı duruyor.',
+  'error.session.notRunning':
+    'Bu sohbet şu anda açık değil. Claude Code’un sohbet geçmişinden açabilirsin.',
   'error.session.notFocused':
     'Doğru VS Code penceresi öne gelmedi. O pencereye geçip yeniden dene.',
   'error.session.notOpened':

@@ -419,6 +419,7 @@ export type SessionProblem =
   | 'ambiguous'
   | 'noAnswer'
   | 'notFound'
+  | 'notRunning'
   | 'notFocused'
   | 'notOpened'
   | 'unsupported';
