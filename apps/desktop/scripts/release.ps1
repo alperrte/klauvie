@@ -14,6 +14,10 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $MinPasswordLength = 12
+trap {
+  Write-Host "`nDurdu: $_" -ForegroundColor Red
+  exit 1
+}
 
 $desktop = Split-Path $PSScriptRoot
 $root = (Resolve-Path (Join-Path $desktop '..\..')).Path
