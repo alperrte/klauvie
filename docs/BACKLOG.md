@@ -43,6 +43,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 - **OD-6. "Son bilinen" oturumların masadaki notlarında güncellik uyarısı eksik.**
 - **OD-7. Kapanan "Hazır" oturum geçmişten silinemez.** `SessionEnd` hazır durumunu korur, silme ise yalnızca bitmiş veya durumu bilinmeyen oturumları kabul eder. Böyle bir oturum gizlenebilir. Silme isteği hata vermeden "0 kayıt" döndürür. Kuralın değişip değişmeyeceği sahip kararıdır.
 - **OD-8. Sunucu ile derleme ayırt edilemiyor.** Claude, arka plandaki bir komutun hiç bitmeyecek olduğunu bildirmez. Geliştirme sunucusu açan bir sohbette ilk 15 dakika bitiş bildirimi gelmez. Ayrıntı: [DESKTOP.md](DESKTOP.md) "Ajan yaşam döngüsü".
+- **OD-9. Klauvie yönetici olarak çalışmaz.** Yönetici yetkisiyle açılan bir süreç, oluşturduğu dosyaları Yöneticiler grubunun üzerine yazar; Klauvie yalnızca kullanıcının kendi dosyalarını kabul eder. UAC kapalıysa her başlatma böyledir. İlk başlatma yönetici olarak yapılmışsa geride klasör kalmaz (KL-018.1), sonraki normal başlatma çalışır. Yöneticiler grubunu kabul etmek güvenlik kuralını gevşetir ve ayrı bir karar ister.
 
 ## 4. Kullanım limitleri
 

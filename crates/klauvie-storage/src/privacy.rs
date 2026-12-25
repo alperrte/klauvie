@@ -25,7 +25,12 @@ pub(crate) fn directory(path: &Path) -> Result<PathBuf> {
     match builder.create(&path) {
         Ok(()) => {
             #[cfg(windows)]
-            windows::seal_directory(&path)?;
+            if let Err(error) = windows::seal_directory(&path) {
+                // An elevated process creates a directory that belongs to the administrators. Left
+                // behind, it would also be refused at every later normal start.
+                let _ = fs::remove_dir(&path);
+                return Err(error);
+            }
         }
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error.into()),

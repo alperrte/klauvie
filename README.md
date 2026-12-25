@@ -58,7 +58,7 @@ The evidence for each line, with versions and dates, is in [provider compatibili
 - Microsoft Edge WebView2, which Windows 11 already has.
 - Claude Code or Codex in VS Code.
 
-You do not need administrator rights. There is no macOS or Linux version.
+You do not need administrator rights, and Klauvie does not work when it is started as administrator. There is no macOS or Linux version.
 
 ## Getting started
 
