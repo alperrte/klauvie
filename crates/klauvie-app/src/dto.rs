@@ -707,9 +707,19 @@ pub struct TrustView {
     pub candidates: Vec<TrustCandidateView>,
     /// Providers with a configuration folder that is there but could not be used.
     pub unreadable: Vec<ProviderView>,
-    /// The user lets Klauvie ask their Claude account for its limits.
-    pub claude_limits: bool,
+    pub claude_limits: AccountLimitsView,
     pub load_failed: bool,
+}
+
+/// Whether Klauvie asks the user's Claude account for its plan limits.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AccountLimitsView {
+    /// This build cannot ask; the status line of terminal sessions is the only source.
+    Unavailable,
+    /// The user has not turned it on.
+    Off,
+    On,
 }
 
 /// The user's explicit approval of the listed capabilities for one configuration.

@@ -29,7 +29,7 @@ const EMPTY_TRUST: TrustView = {
   candidates: [],
   unreadable: [],
   loadFailed: false,
-  claudeLimits: false,
+  claudeLimits: 'off',
 };
 
 type Responses = Partial<Record<string, (args: unknown) => unknown>>;

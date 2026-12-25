@@ -116,12 +116,18 @@ impl Actor {
         })
     }
 
-    /// Turning it on needs the approved Claude connection the limits belong to.
+    /// Turning it on needs a build that can ask and the approved Claude connection the limits
+    /// belong to.
     pub(super) async fn set_claude_limits(
         &mut self,
         enabled: bool,
         deadline: Instant,
     ) -> Result<TrustView, AppError> {
+        if enabled && !self.config.read_claude_limits {
+            return Err(AppError::Trust {
+                reason: TrustProblem::CapabilityNotAllowed,
+            });
+        }
         if enabled && self.claude_approval().is_none() {
             return Err(AppError::Trust {
                 reason: TrustProblem::NotApproved,

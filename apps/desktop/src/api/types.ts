@@ -374,9 +374,14 @@ export interface TrustView {
   /** Providers with a configuration folder that is there but could not be used. */
   unreadable: ProviderId[];
   loadFailed: boolean;
-  /** Whether Klauvie asks the user's Claude account for its plan limits; off until turned on. */
-  claudeLimits: boolean;
+  claudeLimits: AccountLimits;
 }
+
+/**
+ * Whether Klauvie asks the user's Claude account for its plan limits. A build that cannot ask
+ * leaves the status line of terminal sessions as the only source.
+ */
+export type AccountLimits = 'unavailable' | 'off' | 'on';
 
 export interface TrustApproval {
   provider: ProviderId;

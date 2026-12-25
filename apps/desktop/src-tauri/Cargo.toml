@@ -10,6 +10,11 @@ description = "Thin Tauri 2 desktop shell for Klauvie: window, tray, single inst
 name = "klauvie_desktop"
 crate-type = ["rlib"]
 
+[features]
+# Ask the user's own Claude account for its plan limits (docs/DECISIONS.md, section 11). Only for
+# a build somebody makes for themselves; the build script refuses it for a release channel.
+personal-claude-limits = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 

@@ -1,7 +1,12 @@
 import { useState } from 'react';
 
 import { api } from '../../api/client';
-import type { SetupKind, StatusLine, TrustCandidateView } from '../../api/types';
+import type {
+  AccountLimits as AccountState,
+  SetupKind,
+  StatusLine,
+  TrustCandidateView,
+} from '../../api/types';
 import { useI18n } from '../../i18n';
 import { Button, ConfirmDialog } from '../ui';
 import type { Entry } from './connection';
@@ -17,17 +22,19 @@ interface LimitSources {
 
 /**
  * Plan limits of Claude (KL-014G.3) have two sources. Asking the account covers every
- * conversation and belongs to the user's own approved configuration. The status line reports
+ * conversation and belongs to the user's own approved configuration, but only a personal build
+ * can do it. The status line reports
  * from terminal sessions only; it stays available, and its removal needs no approval.
  */
 export function limitSources(
   candidate: TrustCandidateView,
   approved: boolean,
-  reading: boolean,
+  asking: AccountState,
 ): LimitSources {
   const { statusLine, scope } = candidate;
   if (statusLine === null) return { account: false, terminal: null };
-  const own = scope === 'user';
+  const own = scope === 'user' && asking !== 'unavailable';
+  const reading = asking === 'on';
   const installed = statusLine === 'installed' || statusLine === 'outdated';
   // With the account as the source, the terminal adds nothing worth offering.
   const offered = installed || (approved && !(own && reading));
@@ -94,11 +101,14 @@ export function AccountLimits({
 export function TerminalLimits({
   state,
   approved,
+  only,
   disabled,
   onSetup,
 }: {
   state: StatusLine;
   approved: boolean;
+  /** The terminal is the only source of this build. */
+  only: boolean;
   disabled: boolean;
   onSetup: (kind: SetupKind) => void;
 }) {
@@ -130,6 +140,7 @@ export function TerminalLimits({
       }
     >
       <p>{t(`integrations.limits.${state}`)}</p>
+      {only && <p>{t('integrations.limits.noPanel')}</p>}
     </Row>
   );
 }

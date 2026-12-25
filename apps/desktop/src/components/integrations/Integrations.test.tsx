@@ -96,7 +96,7 @@ function trust(overrides: Partial<TrustView> = {}): TrustView {
     candidates: [candidate()],
     unreadable: [],
     loadFailed: false,
-    claudeLimits: false,
+    claudeLimits: 'off',
     ...overrides,
   };
 }
@@ -414,13 +414,13 @@ describe('Integrations', () => {
 
   it('asks the Claude account for limits only after the user confirmed what that means', async () => {
     const user = userEvent.setup();
-    const approved = (claudeLimits: boolean) =>
+    const approved = (claudeLimits: TrustView['claudeLimits']) =>
       trust({
         records: [record()],
         candidates: [candidate({ status: 'connected', trusted: true, statusLine: 'notInstalled' })],
         claudeLimits,
       });
-    const { baseElement } = renderScreen(approved(false));
+    const { baseElement } = renderScreen(approved('off'));
     const limits = await screen.findByRole('region', { name: 'Plan limitleri' });
     const before = invoke.mock.calls.length;
     await user.click(within(limits).getByRole('button', { name: 'Limitleri oku…' }));
@@ -431,16 +431,32 @@ describe('Integrations', () => {
     await expectNoAxeViolations(baseElement as HTMLElement);
     expect(invoke.mock.calls.length, 'opening the dialog asks nothing').toBe(before);
 
-    invoke.mockResolvedValueOnce(approved(true));
+    invoke.mockResolvedValueOnce(approved('on'));
     await user.click(within(dialog).getByRole('button', { name: 'Okumaya başla' }));
     expect(invoke).toHaveBeenLastCalledWith('set_claude_limits', { enabled: true });
     expect(await screen.findByText('Klauvie artık plan limitlerini okuyor.')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Terminal için kur…' })).toBeNull();
 
-    invoke.mockResolvedValueOnce(approved(false));
+    invoke.mockResolvedValueOnce(approved('off'));
     await user.click(screen.getByRole('button', { name: 'Limitleri okumayı bırak' }));
     expect(invoke).toHaveBeenLastCalledWith('set_claude_limits', { enabled: false });
     expect(await screen.findByRole('button', { name: 'Limitleri oku…' })).toBeEnabled();
+  });
+
+  it('offers only the terminal, and says so, in a build that cannot ask the account', async () => {
+    renderScreen(
+      trust({
+        records: [record()],
+        candidates: [candidate({ status: 'connected', trusted: true, statusLine: 'notInstalled' })],
+        claudeLimits: 'unavailable',
+      }),
+    );
+    await openDetails(userEvent.setup());
+    const limits = screen.getByRole('region', { name: 'Terminalden plan limitleri' });
+    expect(limits).toHaveTextContent('yalnızca terminal oturumlarında');
+    expect(limits).toHaveTextContent('VS Code panelindeki sohbetlerin limitlerini gösteremez');
+    expect(within(limits).getByRole('button', { name: 'Terminal için kur…' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Limitleri oku…' })).toBeNull();
   });
 
   it('offers the account only for the approved configuration of the user', async () => {
