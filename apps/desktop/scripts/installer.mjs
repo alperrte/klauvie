@@ -2,11 +2,14 @@
 // The release channel is part of the program, so it is named on every build. The forwarder and
 // the VS Code extension are built first and put where `tauri.installer.conf.json` and
 // `installer/hooks.nsh` expect them.
+// With the updater's private key in the environment (`TAURI_SIGNING_PRIVATE_KEY` or `_PATH`) the
+// installer is also signed for installed copies. Its public key is in `tauri.conf.json`.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
+import { appConfig, checkReleaseFiles, writeReleaseFiles } from './release-files.mjs';
 
 const CHANNELS = ['prerelease', 'stable'];
 const root = fileURLToPath(new URL('../../..', import.meta.url));
@@ -44,6 +47,10 @@ if (!CHANNELS.includes(channel)) stop(`name the release channel: ${CHANNELS.join
 const current = version();
 if (current.includes('-') !== (channel === 'prerelease'))
   stop(`version ${current} does not belong to the ${channel} channel`);
+const { TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PATH } = process.env;
+const signs = Boolean(TAURI_SIGNING_PRIVATE_KEY || TAURI_SIGNING_PRIVATE_KEY_PATH);
+if (signs && !appConfig().publicKey)
+  stop('tauri.conf.json has no public key for the private key in the environment');
 
 const metadata = execFileSync(
   'cargo',
@@ -69,9 +76,11 @@ run(process.execPath, ['scripts/package.mjs', staged], bridge);
 
 const bundles = join(release, 'bundle/nsis');
 rmSync(bundles, { recursive: true, force: true });
+const configs = ['src-tauri/tauri.installer.conf.json'];
+if (signs) configs.push('src-tauri/tauri.signed.conf.json');
 run(
   'npm',
-  ['run', 'tauri', '--', 'build', '--config', 'src-tauri/tauri.installer.conf.json'],
+  ['run', 'tauri', '--', 'build', ...configs.flatMap((file) => ['--config', file])],
   desktop,
   { KLAUVIE_RELEASE_CHANNEL: channel },
 );
@@ -80,11 +89,8 @@ for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-
   if (/vcruntime\d+(_\d)?\.dll/i.test(readFileSync(program, 'latin1')))
     stop(`${program} needs the Visual C++ runtime`);
 }
-const installers = readdirSync(bundles).filter((name) => name.endsWith('.exe'));
-if (installers.length !== 1) stop(`expected one installer, found ${installers.length}`);
-const [installer] = installers;
-const hash = createHash('sha256')
-  .update(readFileSync(join(bundles, installer)))
-  .digest('hex');
-writeFileSync(join(bundles, `${installer}.sha256`), `${hash}  ${installer}\n`);
-console.log(`${join(bundles, installer)}\nsha256 ${hash}`);
+writeReleaseFiles(bundles, current);
+const { installer, signed } = checkReleaseFiles(bundles, appConfig());
+if (signed !== signs) stop('the installer was not signed for updates');
+console.log(join(bundles, installer));
+if (!signed) console.log('not signed for updates: installed copies cannot install this build');
