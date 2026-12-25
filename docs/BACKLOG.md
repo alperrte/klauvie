@@ -46,7 +46,6 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 
 - **UL-1. Claude `get_usage` deneysel.** VS Code paneliyle uyumlu, terminal açmayan ve ücret üretmeyen resmi kaynak olarak yalnızca bu bulundu ([Agent SDK başvurusu](https://code.claude.com/docs/en/agent-sdk/typescript)). SDK bu yöntemi "değişebilir, güvenmeyin" diye işaretliyor. Yanıt değişirse Klauvie yüzde göstermez, nedenini yazar. Her Claude Code büyük sürümünde yeniden denenmeli.
 - **UL-2. Panelde statusLine.** [Resmi belge](https://code.claude.com/docs/en/statusline) limit alanlarını anlatıyor ama VS Code panelinde çalıştığını söylemiyor. Belgelenirse `get_usage` yerine tercih edilir.
-- **UL-3. "Limitin yenilendi" bildirimi kaçabilir.** Sağlayıcı, sıfırlanma saati geçmiş bir pencereyi yeni dönemden önce bir kez daha bildirirse Klauvie bu pencereyi geçersiz sayar ve saklanan kaydı siler (`UsageWindow::new`, `record_usage`). Sonraki okuma karşılaştırılacak bir dönem bulamaz, bildirim ve ses gelmez. Yanlış bir bildirim oluşmaz, yalnızca doğrusu kaçar. KL-016E'de Codex'in yerine geçen test sunucusuyla görüldü; gerçek sağlayıcının böyle bir yanıt verdiği görülmedi.
 
 ## 5. Oturuma Git
 

@@ -10,6 +10,8 @@ export const UNSETTLED_POLL_MS = 2000;
 
 export interface DashboardState {
   view: DashboardView | null;
+  /** When `view` was asked for (ms). It shows everything that was stored before. */
+  requestedAt: number;
   /** The last load failed; the previous view (if any) stays on screen. */
   error: AppError | null;
   refresh: () => Promise<void>;
@@ -27,7 +29,10 @@ export function isSettled(view: DashboardView): boolean {
 }
 
 export function useDashboard(): DashboardState {
-  const [view, setView] = useState<DashboardView | null>(null);
+  const [{ view, requestedAt }, setShown] = useState<{
+    view: DashboardView | null;
+    requestedAt: number;
+  }>({ view: null, requestedAt: 0 });
   const [error, setError] = useState<AppError | null>(null);
   const issued = useRef(0);
   const applied = useRef(0);
@@ -36,12 +41,13 @@ export function useDashboard(): DashboardState {
 
   const run = useCallback(async (request: () => Promise<DashboardView>) => {
     const ticket = ++issued.current;
+    const requestedAt = Date.now();
     try {
       const next = await request();
       if (!mounted.current || ticket < applied.current) return;
       applied.current = ticket;
       shown.current = BigInt(next.revision);
-      setView(next);
+      setShown({ view: next, requestedAt });
       setError(null);
     } catch (thrown) {
       if (!mounted.current || ticket < applied.current) return;
@@ -97,7 +103,7 @@ export function useDashboard(): DashboardState {
     return () => window.clearInterval(timer);
   }, [settled, error, refresh]);
 
-  return { view, error, refresh, selectProvider, showMore };
+  return { view, requestedAt, error, refresh, selectProvider, showMore };
 }
 
 /** True when the error means the item left the view and the list should be fetched again. */

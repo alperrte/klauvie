@@ -142,7 +142,7 @@ interface ShellProps {
 }
 
 function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
-  const { view, error, refresh, selectProvider, showMore } = useDashboard();
+  const { view, requestedAt, error, refresh, selectProvider, showMore } = useDashboard();
   const trust = useTrust();
   const i18n = useI18n();
   const { t } = i18n;
@@ -185,7 +185,7 @@ function Shell({ arriving, popup, onRestartSetup }: ShellProps) {
       }),
     );
   });
-  useAnnouncements(view);
+  useAnnouncements(view, requestedAt);
 
   const starting = view === null || view.health.phase === 'starting';
   const waiting = view && !starting ? waitingTotal(view.sessionCounts) : null;

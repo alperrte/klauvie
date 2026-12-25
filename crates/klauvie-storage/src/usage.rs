@@ -144,7 +144,8 @@ impl WriteTransaction<'_> {
         if report.source == UsageSource::Account {
             for known in &stored {
                 let period = known.window.period;
-                if !report.windows().iter().any(|next| next.period == period) {
+                let reported = report.windows().iter().any(|next| next.period == period);
+                if !reported && known.read_at <= report.read_at && !awaits_renewal(known, report) {
                     self.connection.execute(
                         "DELETE FROM usage_windows
                          WHERE provider = ?1 AND account = ?2 AND period_minutes = ?3",
@@ -281,6 +282,17 @@ impl WriteTransaction<'_> {
             |row| row.get(0),
         )?)
     }
+}
+
+/// A provider can leave a window out between its reset and the next period. The ended reading
+/// stays for one more period length, because only a comparison with it can confirm a renewal.
+fn awaits_renewal(known: &StoredUsageWindow, report: &UsageReport) -> bool {
+    known.window.resets_at.is_some_and(|ended| {
+        report
+            .read_at
+            .duration_since(ended)
+            .is_ok_and(|since| since < known.window.period.duration())
+    })
 }
 
 /// Removes limits and notices that retention no longer covers.
@@ -461,6 +473,115 @@ mod tests {
         let (_root, mut quiet) = open();
         record(&mut quiet, &five(30.0, 5 * HOUR, 0));
         assert_eq!(record(&mut quiet, &next), Some(vec![]));
+    }
+
+    const BOTH: [Provider; 2] = [Provider::Claude, Provider::Codex];
+
+    /// One account reading. A window without a reset time is one that is not running.
+    fn asked(
+        provider: Provider,
+        seed: u8,
+        read: u64,
+        windows: &[(UsagePeriod, f64, Option<u64>)],
+    ) -> UsageReport {
+        let windows = windows
+            .iter()
+            .map(|(period, percent, resets)| {
+                let used = UsedShare::from_percent(*percent).unwrap();
+                UsageWindow::new(*period, used, resets.map(at), at(read)).unwrap()
+            })
+            .collect();
+        let source = UsageSource::Account;
+        UsageReport::new(provider, account(seed), source, at(read), windows).unwrap()
+    }
+
+    #[test]
+    fn a_window_left_out_after_its_reset_is_still_renewed_after_a_restart() {
+        const FIVE: UsagePeriod = UsagePeriod::FIVE_HOURS;
+        const WEEK: UsagePeriod = UsagePeriod::WEEK;
+        let day = 24 * HOUR;
+        for provider in BOTH {
+            for (ended, other, end) in [(FIVE, WEEK, 4 * HOUR), (WEEK, FIVE, 6 * day)] {
+                let (root, mut storage) = open();
+                let other_end = |read| Some(read + 2 * HOUR);
+                let warned = [(ended, 95.0, Some(end)), (other, 10.0, other_end(0))];
+                assert_eq!(
+                    record(&mut storage, &asked(provider, 1, 0, &warned)),
+                    Some(vec![NINETY])
+                );
+                // The provider still names the ended window, which is then no valid reading.
+                let read = end + 60;
+                let without = [(other, 11.0, other_end(read))];
+                assert_eq!(
+                    record(&mut storage, &asked(provider, 1, read, &without)),
+                    Some(vec![]),
+                    "time alone renews nothing"
+                );
+                drop(storage);
+                let mut storage = Storage::open(root.path().join("private")).unwrap();
+                let read = end + 600;
+                let resets = Some(end + ended.duration().as_secs());
+                let next = [(ended, 1.0, resets), (other, 12.0, other_end(read))];
+                // Another account's new period says nothing about this one.
+                assert_eq!(
+                    record(&mut storage, &asked(provider, 2, read, &next)),
+                    Some(vec![])
+                );
+                assert_eq!(
+                    record(&mut storage, &asked(provider, 1, read, &next)),
+                    Some(vec![UsageNotice::Renewed])
+                );
+                assert_eq!(
+                    record(&mut storage, &asked(provider, 1, read, &next)),
+                    Some(vec![]),
+                    "a duplicate"
+                );
+                assert_eq!(
+                    record(&mut storage, &asked(provider, 1, 30, &warned)),
+                    None,
+                    "a late, older answer"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn an_idle_account_is_told_about_its_renewal_once() {
+        for provider in BOTH {
+            for period in [UsagePeriod::FIVE_HOURS, UsagePeriod::WEEK] {
+                let (_root, mut storage) = open();
+                let end = 4 * HOUR;
+                let mut read = |read, percent, resets| {
+                    let report = asked(provider, 1, read, &[(period, percent, resets)]);
+                    record(&mut storage, &report)
+                };
+                assert_eq!(read(0, 100.0, Some(end)), Some(vec![EXHAUSTED]));
+                assert_eq!(read(end + 30, 100.0, None), None, "the ended period");
+                assert_eq!(
+                    read(end + 60, 0.0, None),
+                    Some(vec![UsageNotice::Renewed]),
+                    "no window is running"
+                );
+                assert_eq!(read(end + 400, 0.0, None), Some(vec![]));
+                assert_eq!(read(end + 800, 1.0, Some(end + 5 * HOUR)), Some(vec![]));
+            }
+        }
+    }
+
+    #[test]
+    fn an_account_window_that_stays_away_or_was_not_over_is_removed() {
+        let five = |resets| (UsagePeriod::FIVE_HOURS, 50.0, Some(resets));
+        let week = (UsagePeriod::WEEK, 10.0, Some(100 * HOUR));
+        let kept = |read| {
+            let (_root, mut storage) = open();
+            let first = asked(Provider::Claude, 1, HOUR, &[five(5 * HOUR), week]);
+            record(&mut storage, &first);
+            record(&mut storage, &asked(Provider::Claude, 1, read, &[week]));
+            storage.usage().unwrap()[0].windows.len()
+        };
+        assert_eq!(kept(2 * HOUR), 1, "another plan");
+        assert_eq!(kept(5 * HOUR), 2);
+        assert_eq!(kept(10 * HOUR), 1, "a whole period without it");
     }
 
     #[test]

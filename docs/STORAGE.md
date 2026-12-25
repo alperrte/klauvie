@@ -125,7 +125,7 @@ Yeni tablo veya migration yoktur. Okuma `notifications` tablosundan, durum böl�
 
 - **009 plan limitleri ve sohbet başlıkları:**
   - `usage_accounts` hesabı 64 haneli opak bir anahtarla (özet ya da yapılandırma kimliği) ve bir sıra numarasıyla tutar. E-posta, ad ve jeton saklanmaz.
-  - `usage_windows` hesap ve dönem başına son okunan değeri, sıfırlanma zamanını ve okunma zamanını tutar. Eksik sıfırlanma zamanı `NULL` kalır.
+  - `usage_windows` hesap ve dönem başına son okunan değeri, sıfırlanma zamanını ve okunma zamanını tutar. Eksik sıfırlanma zamanı `NULL` kalır. Hesap sorgusunda yer almayan bir dönem silinir; sıfırlanma zamanı geçmiş olan ise bir dönem boyu daha saklanır, çünkü yenilenme ancak onunla karşılaştırılarak doğrulanabilir.
   - `usage_notices` hangi eşiğin (75, 90, 100) ve hangi yenilenmenin duyurulduğunu tutar; aynı duyuru iki kez çıkmaz. `usage_settings` duyuru tercihidir.
   - `session_titles` sağlayıcının sohbet başlığını tutar (1–64 karakter). Oturum silinince cascade ile silinir.
 - **010 oturumu olmayan bitişler:** yalnızca sırasız `SessionEnd` olayından oluşmuş, durumu ve etkinliği hiç olmamış oturumları siler. Kullanıcının adlandırdığı, sağlayıcı başlığı olan, başka bir olayı ya da güvenilir sırası bulunan oturumlar kalır. Koordinatör artık böyle kayıt oluşturmaz.

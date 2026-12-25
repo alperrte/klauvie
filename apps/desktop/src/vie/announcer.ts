@@ -38,7 +38,7 @@ export class Announcer {
   private performer: Performer | null = null;
   private enabled = false;
   private locale: Locale = 'en';
-  private isCurrent: (notice: PopupView) => boolean = () => true;
+  private isCurrent: (queued: QueuedNotice) => boolean = () => true;
 
   /** The user's voice switch and language. Switching the voice off also empties the queue. */
   configure(settings: { enabled: boolean; locale: Locale }): void {
@@ -54,11 +54,11 @@ export class Announcer {
   }
 
   /** Drops what waits and no longer passes `isCurrent`, now and for later arrivals. */
-  retain(isCurrent: (notice: PopupView) => boolean): void {
+  retain(isCurrent: (queued: QueuedNotice) => boolean): void {
     this.isCurrent = isCurrent;
     this.prune();
     const { turn } = this;
-    if (turn && !turn.line && !isCurrent(turn.queued.notice)) this.end(turn);
+    if (turn && !turn.line && !isCurrent(turn.queued)) this.end(turn);
   }
 
   /** The desk Vie takes the stage; the returned function takes it off again. */
@@ -84,9 +84,7 @@ export class Announcer {
 
   private prune(): void {
     const now = Date.now();
-    this.queue = this.queue.filter(
-      (queued) => !isStale(queued, now) && this.isCurrent(queued.notice),
-    );
+    this.queue = this.queue.filter((queued) => !isStale(queued, now) && this.isCurrent(queued));
   }
 
   private next(delay: number): void {
