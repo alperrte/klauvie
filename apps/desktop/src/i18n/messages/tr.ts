@@ -290,6 +290,7 @@ export const tr: Record<MessageKey, Message> = {
   'status.attention': 'İlgini bekliyor',
   'status.review': 'İncelemeye hazır',
   'status.agents': 'Alt ajanlar çalışıyor',
+  'status.tasks': 'Arka planda iş sürüyor',
   'status.activity': 'Son etkinlik',
   'status.stopped': 'Durduruldu',
   'status.quiet': 'Bir süredir sinyal yok',
@@ -319,6 +320,8 @@ export const tr: Record<MessageKey, Message> = {
     'Ajan durdu; sonucu gözden geçirebilirsin. Bu, görevin başarıyla bittiği anlamına gelmez.',
   'sentence.agents':
     'Ana yanıt durdu ama alt ajanları hâlâ çalışıyor. Henüz incelemeye hazır değil.',
+  'sentence.tasks':
+    'Ana yanıt durdu ama arka planda başlattığı iş hâlâ sürüyor. Henüz incelemeye hazır değil.',
   'sentence.activity':
     'Bu oturumda en son bir etkinlik görüldü. Ajanın şu an çalıştığını göstermez.',
   'sentence.activityKnown':
@@ -340,6 +343,7 @@ export const tr: Record<MessageKey, Message> = {
   'lastKnown.review': 'Yeniden başlatmadan önce: incelemeye hazırdı',
   'lastKnown.activity': 'Yeniden başlatmadan önce: etkinlik görülmüştü',
   'lastKnown.agents': 'Yeniden başlatmadan önce: alt ajanlar çalışıyordu',
+  'lastKnown.tasks': 'Yeniden başlatmadan önce: arka planda iş sürüyordu',
 
   'lastKnown.stopped': 'Yeniden başlatmadan önce: durdurulmuştu',
 
@@ -349,6 +353,7 @@ export const tr: Record<MessageKey, Message> = {
   'kind.review': 'İncelemeye hazır',
   'kind.activity': 'Etkinlik',
   'kind.agents': 'Alt ajanlar',
+  'kind.tasks': 'Arka plan işi',
   'kind.stopped': 'Bildirim',
   'kind.quiet': 'Bildirim',
   'kind.unknown': 'Bildirim',

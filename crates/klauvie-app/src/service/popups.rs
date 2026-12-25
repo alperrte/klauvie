@@ -181,6 +181,9 @@ trait Live {
     fn next_notice(&self) -> Option<NotificationEvent>;
     /// Whether the session is still waiting for the user.
     fn needs_user(&self, session: &SessionKey) -> bool;
+    /// Whether nothing shows that the session works again after its finished turn. A session that
+    /// is no longer live did not start a new turn.
+    fn is_finished(&self, session: &SessionKey) -> bool;
     /// Stored, unread and undismissed notifications among `receipts`.
     async fn waiting(&self, receipts: Vec<i64>) -> Result<Vec<WaitingNotification>, RuntimeError>;
     /// Marks one stored notification read at `at`.
@@ -199,6 +202,11 @@ impl Live for RuntimeHost {
     fn needs_user(&self, session: &SessionKey) -> bool {
         self.live_session(session)
             .is_some_and(|session| matches!(session.state, AgentState::NeedsAttention(_)))
+    }
+
+    fn is_finished(&self, session: &SessionKey) -> bool {
+        self.live_session(session)
+            .is_none_or(|session| session.state == AgentState::ReadyToReview)
     }
 
     async fn waiting(&self, receipts: Vec<i64>) -> Result<Vec<WaitingNotification>, RuntimeError> {
@@ -343,7 +351,8 @@ async fn sync_round(
     fresh: Vec<NotificationEvent>,
     deadline: Instant,
 ) {
-    // A P1 whose session no longer needs the user is not shown, drained now or waiting.
+    // A notice whose session has moved on is not shown, drained now or waiting: a P1 that no
+    // longer needs the user, or a finished turn whose session works again.
     let fresh: Vec<NotificationEvent> = fresh
         .into_iter()
         .filter(|event| is_current(source, event.kind, &event.session))
@@ -366,7 +375,11 @@ async fn sync_round(
         |notice| match (&notice.source, notice.id.receipt()) {
             (PopupSource::Session { key, .. }, Some(receipt)) => {
                 found.contains_key(&receipt.get())
-                    && (!notice.is_urgent() || source.needs_user(key))
+                    && if notice.is_urgent() {
+                        source.needs_user(key)
+                    } else {
+                        source.is_finished(key)
+                    }
             }
             // A limit is not a stored notification: nothing elsewhere can answer it.
             _ => true,
@@ -391,7 +404,7 @@ async fn sync_round(
 fn is_current(source: &impl Live, kind: NotificationKind, session: &SessionKey) -> bool {
     match kind {
         NotificationKind::NeedsAttention(_) => source.needs_user(session),
-        NotificationKind::ReadyToReview => true,
+        NotificationKind::ReadyToReview => source.is_finished(session),
     }
 }
 
@@ -467,6 +480,8 @@ mod tests {
         /// Receipts stored, unread and undismissed, with their workspace.
         waiting: RefCell<HashMap<i64, Option<WorkspaceId>>>,
         needing: RefCell<HashSet<String>>,
+        /// Sessions that work again after a finished turn.
+        working: RefCell<HashSet<String>>,
         failing: RefCell<bool>,
         /// Receipts the popup layer marked read.
         marked: RefCell<Vec<i64>>,
@@ -482,6 +497,10 @@ mod tests {
 
         fn needs_user(&self, session: &SessionKey) -> bool {
             self.needing.borrow().contains(session.session_id.as_str())
+        }
+
+        fn is_finished(&self, session: &SessionKey) -> bool {
+            !self.working.borrow().contains(session.session_id.as_str())
         }
 
         async fn waiting(
@@ -623,6 +642,27 @@ mod tests {
         source.needing.borrow_mut().remove("answered");
         run(&source, &mut popups);
         assert_eq!(popups.director.receipts(), [1]);
+    }
+
+    #[test]
+    fn a_finished_turn_is_withdrawn_when_its_session_works_again() {
+        let (mut popups, _) = popups();
+        let source = Fake::default();
+        source.announce(1, "a", REVIEW);
+        source.announce(2, "b", REVIEW);
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [1, 2]);
+        // A new turn starts in the visible one's session, then in the queued one's.
+        source.working.borrow_mut().insert("a".to_owned());
+        run(&source, &mut popups);
+        assert_eq!(popups.director.receipts(), [2]);
+        source.working.borrow_mut().insert("b".to_owned());
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), None);
+        // One that is outdated before the popup layer looks never shows.
+        source.announce(3, "a", REVIEW);
+        run(&source, &mut popups);
+        assert_eq!(visible(&popups), None);
     }
 
     #[test]

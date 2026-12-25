@@ -47,8 +47,9 @@ export function sessionStatus(session: SessionView, now: number): StatusKind {
       if (session.freshness === 'liveVerified' && now - session.lastSeenAt >= QUIET_AFTER_MS) {
         return 'quiet';
       }
-      // The main turn paused while the provider still reports subagents in flight: not finished.
-      return session.agents.length > 0 ? 'agents' : 'activity';
+      // The main turn paused while the provider still reports work in flight: not finished.
+      if (session.agents.length > 0) return 'agents';
+      return session.awaitsTasks ? 'tasks' : 'activity';
     case 'unknown':
       return 'unknown';
   }
@@ -64,6 +65,7 @@ export function lastKnownLabel(i18n: I18n, session: SessionView, now: number): s
     case 'attention':
     case 'review':
     case 'agents':
+    case 'tasks':
     case 'activity':
     case 'stopped':
       return i18n.t(`lastKnown.${kind}`);
@@ -135,6 +137,7 @@ export function cardTime(i18n: I18n, session: SessionView, now: number): TimeLab
       return at(since, relative(i18n, since, now));
     }
     case 'agents':
+    case 'tasks':
     case 'activity': {
       const seen = session.lastActivity?.at ?? session.lastSeenAt;
       return at(seen, relative(i18n, seen, now));
@@ -226,6 +229,7 @@ const STATUS_RANK: Record<StatusKind, number> = {
   attention: 0,
   review: 1,
   agents: 2,
+  tasks: 2,
   activity: 3,
   stopped: 4,
   quiet: 5,
@@ -422,12 +426,13 @@ export interface Desk {
 /**
  * Whether a notification still describes what the session is doing. An attention notification
  * (question, permission) whose session has since moved on (a Stop of the same turn, a new state)
- * is history: it stays in the notification list, but no longer claims the agent is waiting. When
- * the session is not known the note is kept, because nothing proves it was resolved.
+ * is history: it stays in the notification list, but no longer claims the agent is waiting. The
+ * same goes for a finished reply whose session is at work again. When the session is not known the
+ * note is kept, because nothing proves it was resolved.
  */
 export function isStillWaiting(item: NotificationItem, session: SessionView | undefined): boolean {
-  if (item.kind.kind !== 'needsAttention') return true;
-  return session === undefined || session.state.kind === 'needsAttention';
+  if (session === undefined || session.state.kind === item.kind.kind) return true;
+  return item.kind.kind === 'readyToReview' && !isCurrent(session);
 }
 
 /**
@@ -442,7 +447,7 @@ export function newestAttention(
 
 /**
  * Each session's most important unread notification, keyed by `sessionKey`. With `sessions`, an
- * unread attention note whose session no longer needs attention is skipped (never read or
+ * unread note that its session has outdated (`isStillWaiting`) is skipped (never read or
  * dismissed), so a newer note of the same session can take its place.
  */
 export function bestUnread(

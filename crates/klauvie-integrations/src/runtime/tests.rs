@@ -938,6 +938,7 @@ fn dashboard_overview_keeps_live_sessions_past_the_state_cache() {
                     last_seen_at: at,
                     state_changed_at: Some(at),
                     agents: Vec::new(),
+                    tasks: Vec::new(),
                 })?;
             }
             Ok(())

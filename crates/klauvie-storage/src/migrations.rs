@@ -29,6 +29,9 @@ const V12: &str = include_str!("../migrations/012_session_stops.sql");
 /// Adds the first-setup progress as "not required": whoever has a database to upgrade already uses
 /// Klauvie. `migrate` corrects the row when it creates the database itself.
 const V13: &str = include_str!("../migrations/013_onboarding.sql");
+/// The background work a session's last Stop reported (KL-018.1). Rows are only added by the next
+/// Stop, so an upgraded database starts with none: nothing is known about work of earlier turns.
+const V14: &str = include_str!("../migrations/014_session_tasks.sql");
 const ONBOARDING_VERSION: i64 = 13;
 const MIGRATIONS: &[Migration] = &[
     Migration {
@@ -83,6 +86,10 @@ const MIGRATIONS: &[Migration] = &[
     Migration {
         sql: V13,
         verify: verify_v13,
+    },
+    Migration {
+        sql: V14,
+        verify: verify_v14,
     },
 ];
 pub const SCHEMA_VERSION: i64 = MIGRATIONS.len() as i64;
@@ -264,6 +271,15 @@ fn verify_v13(connection: &Connection) -> Result<()> {
     verify_schema(
         connection,
         &format!("{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}\n{V11}\n{V12}\n{V13}"),
+    )
+}
+
+fn verify_v14(connection: &Connection) -> Result<()> {
+    verify_schema(
+        connection,
+        &format!(
+            "{V1}\n{V2}\n{V3}\n{V4}\n{V5}\n{V6}\n{V7}\n{V8}\n{V9}\n{V11}\n{V12}\n{V13}\n{V14}"
+        ),
     )
 }
 

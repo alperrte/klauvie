@@ -29,6 +29,7 @@
         "name": "Explore"
       }
     ],
+    "awaitsTasks": false,
     "number": 2,
     "name": "Ödeme akışı",
     "title": null,

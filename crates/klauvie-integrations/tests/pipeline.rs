@@ -6,9 +6,9 @@ use std::{
 use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
 use klauvie_core::{NotificationKind, NotificationPriority, RegistryLimits, SignalEvidence};
 use klauvie_domain::{
-    Activity, ActivityCategory, AgentState, AttentionKind, EventIdentity, EventKind,
-    NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle,
-    SessionTitle, TurnId, WorkspaceId,
+    Activity, ActivityCategory, AgentId, AgentState, AttentionKind, BackgroundTask, EventIdentity,
+    EventKind, NormalizedEvent, Provider, ProviderEventId, SessionId, SessionKey, SessionLifecycle,
+    SessionTitle, TaskKind, TaskReport, TurnId, WorkspaceId,
 };
 use klauvie_integrations::{
     EventCoordinator, NORMAL_FLUSH, PanelCapability, PanelTrust, PersistentEventReceiver,
@@ -690,7 +690,7 @@ fn stored_turns(path: &std::path::Path) -> Vec<String> {
 }
 
 #[test]
-fn durable_stop_of_the_attention_turn_resolves_it_and_clears_the_stored_turn() {
+fn durable_stop_of_the_attention_turn_resolves_it_and_keeps_the_finished_turn() {
     let (_temp, path, pipeline) = fixture();
     let key = turned(QUESTION, 1, None).session_key().unwrap();
     for (kind, sequence) in [(QUESTION, 1), (WORKING, 2)] {
@@ -709,7 +709,8 @@ fn durable_stop_of_the_attention_turn_resolves_it_and_clears_the_stored_turn() {
         AgentState::ReadyToReview
     );
     pipeline.shutdown().unwrap();
-    assert!(stored_turns(&path).is_empty());
+    // The finished turn stays known, so a repeated Stop of it announces nothing.
+    assert_eq!(stored_turns(&path), ["turn-a"]);
 }
 
 #[test]
@@ -779,7 +780,7 @@ fn a_newer_turn_closes_an_interrupted_dialog_after_a_restart() {
         AgentState::ReadyToReview
     );
     pipeline.shutdown().unwrap();
-    assert!(stored_turns(&path).is_empty());
+    assert_eq!(stored_turns(&path), ["turn-c"], "the finished turn");
 }
 
 #[test]
@@ -802,7 +803,7 @@ fn attention_turn_survives_a_restart_and_its_stop_still_resolves_it() {
         AgentState::ReadyToReview
     );
     pipeline.shutdown().unwrap();
-    assert!(stored_turns(&path).is_empty());
+    assert_eq!(stored_turns(&path), ["turn-a"], "the finished turn");
 }
 
 #[test]
@@ -1032,6 +1033,58 @@ fn a_stop_with_subagents_in_flight_is_silent_until_the_real_finish() {
     let notice = pipeline.next_notification().unwrap();
     assert_eq!(notice.kind, NotificationKind::ReadyToReview);
     assert!(pipeline.session(&key).unwrap().agents.is_empty());
+}
+
+/// A background command holds the finish back, also when Klauvie restarts meanwhile. Its age and
+/// the finished turn are stored, so neither a server nor a repeated Stop is judged anew.
+#[test]
+fn background_commands_and_the_finished_turn_survive_a_restart() {
+    const SERVER_AGE: u64 = 16 * 60;
+    let stop = |tick, turn, tasks: &[&str]| {
+        let mut value = turned(EventKind::Stop, tick, Some(turn));
+        value.agents.background = Some(Vec::new());
+        value.agents.tasks = TaskReport::InFlight(
+            tasks
+                .iter()
+                .map(|id| BackgroundTask {
+                    id: AgentId::new(id).unwrap(),
+                    kind: TaskKind::Shell,
+                })
+                .collect(),
+        );
+        value
+    };
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(WORKING, 1, None).session_key().unwrap();
+    submit(&pipeline, stop(1, "turn-a", &["command"])).unwrap();
+    assert!(pipeline.next_notification().is_none());
+    assert_eq!(
+        pipeline.session(&key).unwrap().state,
+        AgentState::ActivityObserved
+    );
+    pipeline.shutdown().unwrap();
+
+    let pipeline = start(&path);
+    submit(&pipeline, stop(60, "turn-b", &["command"])).unwrap();
+    assert!(pipeline.next_notification().is_none());
+    pipeline.shutdown().unwrap();
+
+    let pipeline = start(&path);
+    submit(&pipeline, stop(SERVER_AGE, "turn-c", &["command"])).unwrap();
+    assert_eq!(
+        pipeline.next_notification().unwrap().kind,
+        NotificationKind::ReadyToReview
+    );
+    pipeline.shutdown().unwrap();
+
+    let pipeline = start(&path);
+    submit(&pipeline, stop(SERVER_AGE + 1, "turn-c", &["command"])).unwrap();
+    assert!(
+        pipeline.next_notification().is_none(),
+        "the same turn again"
+    );
+    submit(&pipeline, stop(SERVER_AGE + 2, "turn-d", &[])).unwrap();
+    assert!(pipeline.next_notification().is_some());
 }
 
 fn status(configuration: &str, session: &str, used: f64, resets: u64) -> Vec<u8> {

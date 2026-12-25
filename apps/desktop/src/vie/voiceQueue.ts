@@ -1,7 +1,7 @@
 // The rules of the voice queue (KL-016B), as pure functions: what waits, in which order, and what
 // no longer deserves to be said. `announcer.ts` runs them; there is no clock and no audio here.
 import type { DashboardView, PopupView } from '../api/types';
-import { compareReceipts, sessionKey } from '../lib/sessions';
+import { compareReceipts, isStillWaiting, sessionIndex, sessionKey } from '../lib/sessions';
 
 export interface QueuedNotice {
   readonly notice: PopupView;
@@ -66,9 +66,9 @@ export function isStale(queued: QueuedNotice, now: number): boolean {
 
 /**
  * False when the dashboard shows that a notice lost its reason: it was read or dismissed, its
- * session no longer needs the user, or the session has a newer notification. The dashboard lists
- * only what can still be a note on the desk, so a notice missing from a view that was requested
- * after it arrived is over too, unless the view's provider filter hides it.
+ * session was answered or works again, or the session has a newer notification. The dashboard
+ * lists only what can still be a note on the desk, so a notice missing from a view that was
+ * requested after it arrived is over too, unless the view's provider filter hides it.
  */
 export function stillCurrent(
   { notice, at }: QueuedNotice,
@@ -86,10 +86,5 @@ export function stillCurrent(
   const superseded = view.notifications.some(
     (other) => sessionKey(other) === key && compareReceipts(other.receipt, item.receipt) > 0,
   );
-  if (superseded) return false;
-  if (item.priority !== 'p1') return true;
-  const session = Object.values(view.sections)
-    .flatMap((section) => section.sessions)
-    .find((candidate) => sessionKey(candidate) === key);
-  return session === undefined || session.state.kind === 'needsAttention';
+  return !superseded && isStillWaiting(item, sessionIndex(view).get(key));
 }

@@ -1,7 +1,8 @@
 use std::time::SystemTime;
 
 use crate::{
-    Activity, AgentState, ConfigurationId, RunningAgent, SessionKey, SessionLifecycle, WorkspaceId,
+    Activity, AgentState, ConfigurationId, RunningAgent, RunningTask, SessionKey, SessionLifecycle,
+    WorkspaceId,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -25,6 +26,15 @@ pub struct Session {
     /// Agent work the provider last reported as running beside the main turn. While it is not
     /// empty, a main-turn `Stop` is a pause and never "ready to review".
     pub agents: Vec<RunningAgent>,
+    /// Everything that was in flight at the last main-turn `Stop`, agents included.
+    pub tasks: Vec<RunningTask>,
+}
+
+impl Session {
+    /// Whether background work other than agents may still belong to the session's work.
+    pub fn awaits_tasks(&self) -> bool {
+        self.tasks.iter().any(RunningTask::is_awaited)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

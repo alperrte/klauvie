@@ -63,6 +63,8 @@ export interface SessionView {
   activeNotifications: number;
   /** Agents the provider still reports in flight under this session. */
   agents: RunningAgentView[];
+  /** Work the session waits for runs in the background: a command, a monitor or a workflow. */
+  awaitsTasks: boolean;
   /** Stable number within its project, kept from first sight ("Session 2"). */
   number: number | null;
   /** The user's own name for the session. Klauvie never fills it in. */

@@ -97,6 +97,7 @@ export const STATUS_KINDS: StatusKind[] = [
   'attention',
   'review',
   'agents',
+  'tasks',
   'activity',
   'stopped',
   'quiet',

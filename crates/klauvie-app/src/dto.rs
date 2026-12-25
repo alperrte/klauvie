@@ -310,6 +310,8 @@ pub struct SessionView {
     pub active_notifications: u32,
     /// Agents the provider still reports in flight under this session.
     pub agents: Vec<RunningAgentView>,
+    /// Other background work, such as a build, ran at the last Stop and may still be waited for.
+    pub awaits_tasks: bool,
     /// Stable number of the session within its project, kept from first sight.
     pub number: Option<u32>,
     /// The user's own name for the session. Klauvie never fills it in.

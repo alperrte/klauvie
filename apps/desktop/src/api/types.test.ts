@@ -89,6 +89,7 @@ const SESSION = keys<SessionView>({
   unreadNotifications: true,
   activeNotifications: true,
   agents: true,
+  awaitsTasks: true,
   number: true,
   name: true,
   title: true,

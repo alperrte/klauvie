@@ -107,6 +107,7 @@ impl Fixture {
             state_changed_at: Some(at),
             last_activity: None,
             agents: Vec::new(),
+            tasks: Vec::new(),
         };
         let key = key.clone();
         self.storage

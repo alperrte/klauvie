@@ -1,5 +1,9 @@
 use klauvie_adapters::{HookKind, MAX_HOOK_BYTES, Notification, ParseError, Tool, parse_hook};
-use klauvie_domain::Provider::{Claude, Codex};
+use klauvie_domain::{
+    AgentId, BackgroundTask, MAX_BACKGROUND_TASKS,
+    Provider::{Claude, Codex},
+    TaskKind, TaskReport,
+};
 
 #[test]
 fn normalized_signals_never_infer_provider_order_or_identity() {
@@ -427,7 +431,66 @@ fn stops_without_a_task_registry_report_unknown_coverage() {
     )
     .unwrap();
     assert_eq!(odd.kind, HookKind::Stop);
-    assert_eq!(odd.agents, Default::default());
+    assert_eq!((&odd.agents.within, &odd.agents.background), (&None, &None));
+    assert_eq!(odd.agents.tasks, TaskReport::Unreadable);
+}
+
+#[test]
+fn a_stop_names_its_background_commands_by_id_and_kind_only() {
+    let event = parse_hook(
+        Claude,
+        br#"{"hook_event_name":"Stop","session_id":"s","background_tasks":[{"id":"b1","type":"shell","status":"running","description":"SECRET_TEXT","command":"SECRET_TEXT"},{"id":"m1","type":"monitor","status":"running"}]}"#,
+    )
+    .unwrap();
+    let task = |id, kind| BackgroundTask {
+        id: AgentId::new(id).unwrap(),
+        kind,
+    };
+    assert_eq!(event.agents.background, Some(Vec::new()));
+    assert_eq!(
+        event.agents.tasks,
+        TaskReport::InFlight(vec![
+            task("b1", TaskKind::Shell),
+            task("m1", TaskKind::Other)
+        ])
+    );
+    let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+    assert!(!String::from_utf8_lossy(&encoded).contains("SECRET_TEXT"));
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
+
+    // The other two answers survive the pipe too: "cannot read it" must not become "nothing runs".
+    for (tasks, expected) in [
+        (r#","background_tasks":[7]"#, TaskReport::Unreadable),
+        ("", TaskReport::NotReported),
+    ] {
+        let payload = format!(r#"{{"hook_event_name":"Stop","session_id":"s"{tasks}}}"#);
+        let event = parse_hook(Claude, payload.as_bytes()).unwrap();
+        assert_eq!(event.agents.tasks, expected);
+        let encoded = klauvie_adapters::encode_observation(&event).unwrap();
+        assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
+    }
+}
+
+#[test]
+fn the_wire_rejects_invalid_or_oversized_task_lists() {
+    let many: Vec<_> = (0..=MAX_BACKGROUND_TASKS)
+        .map(|i| format!(r#"{{"id":"b{i}","kind":"Shell"}}"#))
+        .collect();
+    for tasks in [
+        r#"{"InFlight":[{"id":" ","kind":"Shell"}]}"#.to_owned(),
+        r#"{"InFlight":[{"id":"b1","kind":"Agent"}]}"#.to_owned(),
+        r#"{"InFlight":[{"id":"b1","kind":"Shell","command":"x"}]}"#.to_owned(),
+        r#""Finished""#.to_owned(),
+        format!(r#"{{"InFlight":[{}]}}"#, many.join(",")),
+    ] {
+        let message = format!(
+            r#"{{"provider":"Claude","session_id":"s","workspace":null,"configuration":null,"kind":"Stop","tasks":{tasks}}}"#
+        );
+        assert!(
+            klauvie_adapters::decode_observation(message.as_bytes()).is_err(),
+            "{tasks}"
+        );
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 # Backlog
 
-Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 25 Aralık 2026 (KL-018B).
+Klauvie'nin açık işlerinin tek listesi. Son güncelleme: 26 Aralık 2026 (KL-018.1).
 
 - Buradaki bir madde onaylanmış iş sayılmaz. Sıraya proje sahibi alır.
 - "Kanıt" ölçülen veya okunan şeydir. "Çıkarım" yazıyorsa kanıtlanmamıştır.
@@ -35,13 +35,14 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 
 ## 3. Oturum durumu
 
-- **OD-1. "Durduruldu" ve "Hazır" yeni istemle hemen kalkmaz.** Durumu yalnızca doğrulanmış olaylar değiştirir. Yeni istemden sonra ilk dosya yazma, izin, soru veya bitiş olayına kadar eski durum görünür.
+- **OD-1. "Durduruldu" yeni istemle hemen kalkmaz.** Durumu yalnızca doğrulanmış olaylar değiştirir. Yeni istemden sonra ilk dosya yazma, izin, soru veya bitiş olayına kadar "Durduruldu" görünür. "Hazır" ise `Stop` onaylıysa yeni istemle kalkar.
 - **OD-2. Claude izni turun ortasında kapanmaz.** İzin verildikten sonra bekleme, turun `Stop` olayına kadar kalır. Hook belgelerinde iznin yanıtlandığını bildiren bir olay yok; `PermissionRequest` araç çağrısının kimliğini de taşımaz, bu yüzden sonraki bir araç olayı hangi izne ait olduğunu kanıtlamaz. Claude **soruları** KL-016 ile yanıtlandığı anda kapanır (`PostToolUse(AskUserQuestion)`). Şunlar turun sonuna kadar bekler: aynı bekleyişte ikinci bir istek geldiyse, önce açık kalmış bir izin varsa ve Codex soruları (aracı yanıtı beklemeden tamamlanır).
 - **OD-3. Kesinti olayı diske hemen yazılmaz.** Kuyruktayken uygulama kapanırsa "Durduruldu" kaybolabilir; oturum yeniden açılışta "son bilinen" olarak görünür.
 - **OD-4. Migration 005 öncesi takılı satırlar.** Tur kimliği olmayan eski bekleme satırları kendiliğinden kapanmaz. Tahminle kapatılmaz; aday çözüm ayrı onay ister.
 - **OD-5. Geçmiş listeleri.** Çözülmüş bir soru, geçmişte hâlâ bekliyormuş gibi okunmamalı. Masa ve çekmece düzeltildi, diğer yüzeyler gözden geçirilmeli.
 - **OD-6. "Son bilinen" oturumların masadaki notlarında güncellik uyarısı eksik.**
 - **OD-7. Kapanan "Hazır" oturum geçmişten silinemez.** `SessionEnd` hazır durumunu korur, silme ise yalnızca bitmiş veya durumu bilinmeyen oturumları kabul eder. Böyle bir oturum gizlenebilir. Silme isteği hata vermeden "0 kayıt" döndürür. Kuralın değişip değişmeyeceği sahip kararıdır.
+- **OD-8. Sunucu ile derleme ayırt edilemiyor.** Claude, arka plandaki bir komutun hiç bitmeyecek olduğunu bildirmez. Geliştirme sunucusu açan bir sohbette ilk 15 dakika bitiş bildirimi gelmez. Ayrıntı: [DESKTOP.md](DESKTOP.md) "Ajan yaşam döngüsü".
 
 ## 4. Kullanım limitleri
 

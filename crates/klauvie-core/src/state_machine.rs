@@ -1,15 +1,26 @@
-use std::{fmt, time::SystemTime};
+use std::{
+    fmt, mem,
+    time::{Duration, SystemTime},
+};
 
 use klauvie_domain::{
-    ActivityObservation, AgentState, AttentionKind, EventKind, MAX_RUNNING_AGENTS, NormalizedEvent,
-    Provider, Session, SessionKey, SessionLifecycle, SessionMetadata, TurnId,
+    ActivityObservation, AgentState, AttentionKind, BackgroundTask, EventKind, MAX_RUNNING_AGENTS,
+    NormalizedEvent, Provider, RunningTask, Session, SessionKey, SessionLifecycle, SessionMetadata,
+    TaskKind, TaskReport, TurnId,
 };
 
 use crate::NotificationKind;
 
+/// A background shell this old may be a development server that never ends. Age alone does not
+/// decide it: see [`SessionStateMachine::note_tasks`].
+const INDEPENDENT_SHELL_AGE: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SignalEvidence {
     ObservedOnly,
+    /// The user approved this configuration's `Stop`, but this kind of event was not verified on
+    /// its own. It can only withdraw an outdated "ready to review", never raise or notify.
+    ApprovedSource,
     /// Set by receiver policy for a provider, event and surface verified in a live test.
     LiveVerified,
 }
@@ -39,9 +50,10 @@ impl std::error::Error for SessionMismatch {}
 pub struct SessionStateMachine {
     session: Session,
     latest_sequence: Option<u64>,
-    /// The turn that set `NeedsAttention` or `Stopped`. A `Stop` of the same turn resolves its
-    /// attention; a stopped turn can no longer ask or finish. A newer main turn ends either
-    /// state: see [`Self::is_other_turn`]. Storage keeps it, so the rules survive a restart.
+    /// The turn that set `NeedsAttention`, `Stopped` or `ReadyToReview`. A `Stop` of the same turn
+    /// resolves its attention; a stopped turn can no longer ask or finish, and a finished one
+    /// finishes once. A newer main turn ends each of these states: see [`Self::is_other_turn`].
+    /// Storage keeps it, so the rules survive a restart.
     state_turn: Option<TurnId>,
     /// Another request came while the session already waited. The state names only the first, so
     /// an answer to one question cannot tell that nothing else waits.
@@ -50,7 +62,10 @@ pub struct SessionStateMachine {
 
 /// Whether a state belongs to one known turn.
 fn keeps_turn(state: AgentState) -> bool {
-    matches!(state, AgentState::NeedsAttention(_) | AgentState::Stopped)
+    matches!(
+        state,
+        AgentState::NeedsAttention(_) | AgentState::Stopped | AgentState::ReadyToReview
+    )
 }
 
 impl SessionStateMachine {
@@ -65,6 +80,7 @@ impl SessionStateMachine {
                 last_seen_at: received_at,
                 state_changed_at: None,
                 agents: Vec::new(),
+                tasks: Vec::new(),
             },
             latest_sequence: None,
             state_turn: None,
@@ -77,7 +93,8 @@ impl SessionStateMachine {
     }
 
     /// Rebuilds a machine from stored state. The turn only matters while the session needs
-    /// attention or is stopped; any other state drops it, so a stale value can never linger.
+    /// attention, is stopped or is ready; any other state drops it, so a stale value can never
+    /// linger.
     pub fn restore(
         session: Session,
         latest_sequence: Option<u64>,
@@ -93,8 +110,8 @@ impl SessionStateMachine {
         }
     }
 
-    /// The turn that raised the current attention or was stopped, if known. Persisted so later
-    /// events of the same turn are still recognised after the machine is rebuilt from storage.
+    /// The turn that raised the current attention, was stopped or finished, if known. Persisted so
+    /// later events of the same turn are still recognised after the machine is rebuilt from storage.
     pub fn state_turn(&self) -> Option<&TurnId> {
         self.state_turn.as_ref()
     }
@@ -105,6 +122,64 @@ impl SessionStateMachine {
             && event.agents.within.is_none()
             && event.turn.is_some()
             && event.turn == self.state_turn
+    }
+
+    /// Whether the turn of `event` is the one that already finished: a repeated `Stop`.
+    fn is_finished_turn(&self, event: &NormalizedEvent) -> bool {
+        self.session.state == AgentState::ReadyToReview
+            && event.turn.is_some()
+            && event.turn == self.state_turn
+    }
+
+    /// Whether `event` shows a new main turn at work after the one that finished.
+    fn outdates_the_finish(&self, event: &NormalizedEvent) -> bool {
+        self.session.state == AgentState::ReadyToReview
+            && matches!(event.kind, EventKind::Activity(_))
+            && self.is_other_turn(event)
+    }
+
+    /// Replaces the noted tasks with the ones a main `Stop` reports, agents included.
+    ///
+    /// A shell counts as independent, like a development server, when a `Stop` arrives that the
+    /// shell did not hold back: it is old, and no other background work ended since the last
+    /// `Stop`. When some did, the provider woke the session to go on with the same work, and an old
+    /// shell may still be the build it waits for.
+    fn note_tasks(&mut self, event: &NormalizedEvent) {
+        let reported = match &event.agents.tasks {
+            TaskReport::InFlight(tasks) => tasks,
+            TaskReport::Unreadable => return,
+            TaskReport::NotReported => {
+                self.session.tasks.clear();
+                return;
+            }
+        };
+        let agents = self.session.agents.iter().map(|agent| BackgroundTask {
+            id: agent.id.clone(),
+            kind: TaskKind::Agent,
+        });
+        let current: Vec<_> = agents.chain(reported.iter().cloned()).collect();
+        let before = mem::take(&mut self.session.tasks);
+        let work_ended = before
+            .iter()
+            .any(|old| current.iter().all(|task| task.id != old.id));
+        self.session.tasks = current
+            .into_iter()
+            .map(|task| {
+                let known = before.iter().find(|old| old.id == task.id);
+                let since = known.map_or(event.received_at, |old| old.since);
+                let is_old = event
+                    .received_at
+                    .duration_since(since)
+                    .is_ok_and(|age| age >= INDEPENDENT_SHELL_AGE);
+                RunningTask {
+                    independent: known.is_some_and(|old| old.independent)
+                        || (task.kind == TaskKind::Shell && is_old && !work_ended),
+                    id: task.id,
+                    kind: task.kind,
+                    since,
+                }
+            })
+            .collect();
     }
 
     /// Whether the main turn that sent `event` is known not to be the one that asked. An open
@@ -186,6 +261,11 @@ impl SessionStateMachine {
         }
 
         if evidence != SignalEvidence::LiveVerified {
+            if evidence == SignalEvidence::ApprovedSource && self.outdates_the_finish(event) {
+                self.session.state = AgentState::ActivityObserved;
+                self.session.state_changed_at = Some(event.received_at);
+                self.state_turn = None;
+            }
             return Ok((order, None));
         }
         if event.kind == EventKind::SessionResume && order == EventOrder::InOrder {
@@ -196,6 +276,7 @@ impl SessionStateMachine {
         }
         let mut next = self.session.state;
         let agents_before = self.session.agents.clone();
+        let awaited_before = self.session.awaits_tasks();
         let mut new_wait = false;
         let notice = match event.kind {
             // A hook that fired inside a subagent ends or advances that subagent only. Its stop
@@ -212,6 +293,7 @@ impl SessionStateMachine {
                 if let Some(background) = &event.agents.background {
                     self.session.agents = background.clone();
                 }
+                self.note_tasks(event);
                 None
             }
             EventKind::Stop => {
@@ -235,19 +317,31 @@ impl SessionStateMachine {
                     None if event.provider == Provider::Codex => {}
                     None => self.session.agents.clear(),
                 }
-                if self.session.agents.is_empty() {
-                    if may_replace {
-                        next = AgentState::ReadyToReview;
-                    }
-                    Some(NotificationKind::ReadyToReview)
+                self.note_tasks(event);
+                let is_unreadable = event.agents.tasks == TaskReport::Unreadable;
+                let paused = !self.session.agents.is_empty()
+                    || (!is_unreadable && self.session.awaits_tasks());
+                let repeated = self.is_finished_turn(event);
+                let (state, notice) = if paused {
+                    // The main turn paused while agents or background tasks run; the provider wakes
+                    // it again when they end. This is neither a finish nor a notification.
+                    (AgentState::ActivityObserved, None)
+                } else if is_unreadable {
+                    // Something may still run. Klauvie does not call that finished.
+                    (AgentState::Unknown, None)
                 } else {
-                    // The main turn paused while agent work runs; the agents wake it again. This
-                    // is neither a finish nor a notification.
-                    if may_replace {
-                        next = AgentState::ActivityObserved;
+                    (
+                        AgentState::ReadyToReview,
+                        (!repeated).then_some(NotificationKind::ReadyToReview),
+                    )
+                };
+                if may_replace {
+                    next = state;
+                    if state == AgentState::ReadyToReview {
+                        self.state_turn = event.turn.clone();
                     }
-                    None
                 }
+                notice
             }
             EventKind::Activity(activity) => {
                 if let Some(within) = &event.agents.within
@@ -272,6 +366,7 @@ impl SessionStateMachine {
                 }
                 if next == AgentState::Unknown
                     || (next == AgentState::Stopped && self.is_other_turn(event))
+                    || self.outdates_the_finish(event)
                     || (next == AgentState::ReadyToReview && order == EventOrder::InOrder)
                 {
                     next = AgentState::ActivityObserved;
@@ -312,16 +407,18 @@ impl SessionStateMachine {
                     || order == EventOrder::InOrder
                     || resolves_attention
                 {
-                    next = AgentState::Stopped;
-                    if event.turn.is_some() {
+                    // The turn that finished before is not the one that was stopped now.
+                    if event.turn.is_some() || next == AgentState::ReadyToReview {
                         self.state_turn = event.turn.clone();
                     }
+                    next = AgentState::Stopped;
                 }
                 None
             }
             EventKind::SessionEnd if order == EventOrder::InOrder => {
                 self.session.lifecycle = SessionLifecycle::Ended;
                 self.session.agents.clear();
+                self.session.tasks.clear();
                 next = AgentState::Unknown;
                 None
             }
@@ -332,6 +429,7 @@ impl SessionStateMachine {
             // it no longer waits either. A finished or stopped turn stays what it was.
             EventKind::SessionEnd => {
                 self.session.agents.clear();
+                self.session.tasks.clear();
                 if matches!(
                     next,
                     AgentState::ActivityObserved | AgentState::NeedsAttention(_)
@@ -345,7 +443,11 @@ impl SessionStateMachine {
         if !keeps_turn(next) {
             self.state_turn = None;
         }
-        if new_wait || next != self.session.state || agents_before != self.session.agents {
+        if new_wait
+            || next != self.session.state
+            || agents_before != self.session.agents
+            || awaited_before != self.session.awaits_tasks()
+        {
             self.session.state = next;
             self.session.state_changed_at = Some(event.received_at);
         }

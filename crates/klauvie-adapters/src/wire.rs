@@ -1,6 +1,7 @@
 use klauvie_domain::{
-    AgentId, AgentKind, AgentName, AgentReport, AttentionContent, ConfigurationId,
-    MAX_RUNNING_AGENTS, Provider, RunningAgent, SessionId, TurnId, WorkspaceId,
+    AgentId, AgentKind, AgentName, AgentReport, AttentionContent, BackgroundTask, ConfigurationId,
+    MAX_BACKGROUND_TASKS, MAX_RUNNING_AGENTS, Provider, RunningAgent, SessionId, TaskKind,
+    TaskReport, TurnId, WorkspaceId,
     content::{
         ContentText, MAX_DETAIL_BYTES, MAX_HEADER_BYTES, MAX_LABEL_BYTES,
         MAX_OPTION_DESCRIPTION_BYTES, MAX_OPTIONS, MAX_PROGRAM_BYTES, MAX_QUESTION_BYTES,
@@ -29,6 +30,72 @@ struct Observation<'a> {
     agent: Option<WireAgent>,
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<Vec<WireAgent>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tasks: Option<WireTasks>,
+}
+
+/// The wire form of a [`TaskReport`] that says something. A report that says nothing is left out,
+/// which is also what a hook of an older Klauvie sends.
+#[derive(Serialize, Deserialize)]
+enum WireTasks {
+    Unreadable,
+    InFlight(Vec<WireTask>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WireTask {
+    id: String,
+    kind: WireTaskKind,
+}
+
+/// Agents travel in `background`, so [`TaskKind::Agent`] has no wire form.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+enum WireTaskKind {
+    Shell,
+    Other,
+}
+
+impl WireTasks {
+    fn new(report: &TaskReport) -> Option<Self> {
+        match report {
+            TaskReport::NotReported => None,
+            TaskReport::Unreadable => Some(Self::Unreadable),
+            TaskReport::InFlight(tasks) => Some(Self::InFlight(
+                tasks
+                    .iter()
+                    .map(|task| WireTask {
+                        id: task.id.as_str().to_owned(),
+                        kind: match task.kind {
+                            TaskKind::Shell => WireTaskKind::Shell,
+                            TaskKind::Agent | TaskKind::Other => WireTaskKind::Other,
+                        },
+                    })
+                    .collect(),
+            )),
+        }
+    }
+
+    fn validate(self) -> Result<TaskReport, ParseError> {
+        let tasks = match self {
+            Self::Unreadable => return Ok(TaskReport::Unreadable),
+            Self::InFlight(tasks) if tasks.len() <= MAX_BACKGROUND_TASKS => tasks,
+            Self::InFlight(_) => return Err(ParseError::InvalidPayload),
+        };
+        tasks
+            .into_iter()
+            .map(|task| {
+                Ok(BackgroundTask {
+                    id: AgentId::new(&task.id).ok_or(ParseError::InvalidPayload)?,
+                    kind: match task.kind {
+                        WireTaskKind::Shell => TaskKind::Shell,
+                        WireTaskKind::Other => TaskKind::Other,
+                    },
+                })
+            })
+            .collect::<Result<_, _>>()
+            .map(TaskReport::InFlight)
+    }
 }
 
 /// The wire form of [`RunningAgent`]. Decoding validates every field again.
@@ -108,6 +175,7 @@ pub fn encode_observation(event: &HookEvent) -> Result<Vec<u8>, ParseError> {
             .background
             .as_ref()
             .map(|agents| agents.iter().map(WireAgent::from).collect()),
+        tasks: WireTasks::new(&event.agents.tasks),
     };
     loop {
         let bytes = serde_json::to_vec(&observation).map_err(|_| ParseError::InvalidPayload)?;
@@ -150,6 +218,8 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         agent: Option<WireAgent>,
         #[serde(default)]
         background: Option<Vec<WireAgent>>,
+        #[serde(default)]
+        tasks: Option<WireTasks>,
     }
     let incoming: Incoming =
         serde_json::from_slice(bytes).map_err(|_| ParseError::InvalidPayload)?;
@@ -196,6 +266,9 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
             .background
             .map(|agents| agents.into_iter().map(WireAgent::validate).collect())
             .transpose()?,
+        tasks: incoming
+            .tasks
+            .map_or(Ok(TaskReport::NotReported), WireTasks::validate)?,
     };
     Ok(HookEvent {
         provider,
