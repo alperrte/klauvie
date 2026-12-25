@@ -77,6 +77,7 @@ fn write(
         last_seen_at: received,
         state_changed_at: Some(received),
         agents: Vec::new(),
+        tasks: Vec::new(),
     })?;
     let EventInsert::Inserted(receipt) = tx.insert_event(&event, SignalEvidence::LiveVerified)?
     else {

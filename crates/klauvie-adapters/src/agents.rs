@@ -1,12 +1,15 @@
-//! Reads the documented subagent fields of a hook payload.
+//! Reads the documented subagent and background-task fields of a hook payload.
 //!
 //! Claude: every hook that fires inside a subagent carries `agent_id` and `agent_type`; `Stop`
 //! carries `background_tasks`, the session's in-flight work, present "when the task registry is
 //! reachable". Only an entry's `id`, `type`, `status`, `agent_type` and workflow `name` are read.
 //! `description`, `command` and `session_crons[].prompt` can hold prompt text and are never read.
 
-use klauvie_domain::{AgentId, AgentKind, AgentName, MAX_RUNNING_AGENTS, RunningAgent};
-use serde_json::Value;
+use klauvie_domain::{
+    AgentId, AgentKind, AgentName, BackgroundTask, MAX_BACKGROUND_TASKS, MAX_RUNNING_AGENTS,
+    RunningAgent, TaskKind, TaskReport,
+};
+use serde_json::{Map, Value};
 
 /// The agent the hook fired in, if the payload names one.
 pub(crate) fn within(id: Option<&Value>, agent_type: Option<&Value>) -> Option<RunningAgent> {
@@ -21,24 +24,16 @@ pub(crate) fn within(id: Option<&Value>, agent_type: Option<&Value>) -> Option<R
 ///
 /// A missing array, or one with an entry Klauvie cannot read, means coverage is unknown. That is
 /// reported as `None` so the caller keeps its old behaviour instead of trusting a partial list.
-/// Crons never count: a scheduled wakeup is not work in progress. Shell, monitor and MCP tasks do
-/// not count either: a dev server or log tail can run for hours after the turn is done.
+/// Crons never count: a scheduled wakeup is not work in progress. Shells, monitors and MCP tasks are
+/// not agents; [`tasks`] reads them.
 pub(crate) fn background(tasks: Option<&Value>) -> Option<Vec<RunningAgent>> {
     let mut agents = Vec::new();
     for task in tasks?.as_array()? {
         let task = task.as_object()?;
-        let kind = match task.get("type")?.as_str()? {
-            "subagent" => AgentKind::Subagent,
-            "workflow" => AgentKind::Workflow,
-            "teammate" => AgentKind::Teammate,
-            "cloud session" => AgentKind::CloudSession,
-            _ => continue,
+        let Some(kind) = agent_kind(task.get("type")?.as_str()?) else {
+            continue;
         };
-        if task
-            .get("status")
-            .and_then(Value::as_str)
-            .is_some_and(finished)
-        {
+        if is_finished(task) {
             continue;
         }
         let id = AgentId::new(task.get("id")?.as_str()?)?;
@@ -59,21 +54,72 @@ pub(crate) fn background(tasks: Option<&Value>) -> Option<Vec<RunningAgent>> {
     Some(agents)
 }
 
+/// The background work of a `Stop` that is not an agent.
+///
+/// An entry Klauvie cannot read makes the whole list unreadable: it could be the build the session
+/// waits for. A kind Klauvie does not know counts as work for the same reason.
+pub(crate) fn tasks(tasks: Option<&Value>) -> TaskReport {
+    match tasks {
+        None => TaskReport::NotReported,
+        Some(tasks) => in_flight(tasks).map_or(TaskReport::Unreadable, TaskReport::InFlight),
+    }
+}
+
+fn in_flight(tasks: &Value) -> Option<Vec<BackgroundTask>> {
+    let mut found: Vec<BackgroundTask> = Vec::new();
+    for task in tasks.as_array()? {
+        let task = task.as_object()?;
+        let label = task.get("type")?.as_str()?;
+        if agent_kind(label).is_some() || is_housekeeping(label) || is_finished(task) {
+            continue;
+        }
+        let id = AgentId::new(task.get("id")?.as_str()?)?;
+        if found.iter().any(|known| known.id == id) {
+            continue;
+        }
+        let kind = match label {
+            "shell" => TaskKind::Shell,
+            _ => TaskKind::Other,
+        };
+        found.push(BackgroundTask { id, kind });
+    }
+    (found.len() <= MAX_BACKGROUND_TASKS).then_some(found)
+}
+
+fn agent_kind(label: &str) -> Option<AgentKind> {
+    match label {
+        "subagent" => Some(AgentKind::Subagent),
+        "workflow" => Some(AgentKind::Workflow),
+        "teammate" => Some(AgentKind::Teammate),
+        "cloud session" => Some(AgentKind::CloudSession),
+        _ => None,
+    }
+}
+
+/// Claude Code's own upkeep. The user did not ask for it, so no answer waits for it.
+fn is_housekeeping(label: &str) -> bool {
+    matches!(label, "dream" | "memory save" | "auto-mode scan")
+}
+
 /// The documentation lists the array as in-flight work and only shows `running`. A status that
 /// plainly says the task is over is still respected, so a lingering entry cannot hold a session.
-fn finished(status: &str) -> bool {
-    matches!(
-        status.to_ascii_lowercase().as_str(),
-        "completed"
-            | "complete"
-            | "done"
-            | "failed"
-            | "killed"
-            | "cancelled"
-            | "canceled"
-            | "stopped"
-            | "error"
-    )
+fn is_finished(task: &Map<String, Value>) -> bool {
+    task.get("status")
+        .and_then(Value::as_str)
+        .is_some_and(|status| {
+            matches!(
+                status.to_ascii_lowercase().as_str(),
+                "completed"
+                    | "complete"
+                    | "done"
+                    | "failed"
+                    | "killed"
+                    | "cancelled"
+                    | "canceled"
+                    | "stopped"
+                    | "error"
+            )
+        })
 }
 
 #[cfg(test)]
@@ -135,6 +181,57 @@ mod tests {
             .collect();
         let agents = background(Some(&Value::Array(tasks))).unwrap();
         assert_eq!(agents.len(), MAX_RUNNING_AGENTS);
+    }
+
+    fn ids(report: TaskReport) -> Vec<(String, TaskKind)> {
+        let TaskReport::InFlight(tasks) = report else {
+            panic!("the list is readable");
+        };
+        tasks
+            .into_iter()
+            .map(|task| (task.id.as_str().to_owned(), task.kind))
+            .collect()
+    }
+
+    #[test]
+    fn reads_shells_monitors_and_unknown_kinds_as_background_work() {
+        let list = json!([
+            {"id": "a1", "type": "subagent", "status": "running"},
+            {"id": "s1", "type": "shell", "status": "running", "command": "npm test"},
+            {"id": "s1", "type": "shell", "status": "running", "command": "npm test"},
+            {"id": "s2", "type": "shell", "status": "completed"},
+            {"id": "m1", "type": "monitor", "status": "running"},
+            {"id": "t1", "type": "MCP task", "status": "running"},
+            {"id": "n1", "type": "something new", "status": "running"},
+            {"id": "d1", "type": "memory save", "status": "running"}
+        ]);
+        let expected = [
+            ("s1", TaskKind::Shell),
+            ("m1", TaskKind::Other),
+            ("t1", TaskKind::Other),
+            ("n1", TaskKind::Other),
+        ]
+        .map(|(id, kind)| (id.to_owned(), kind));
+        assert_eq!(ids(tasks(Some(&list))), expected);
+        assert!(ids(tasks(Some(&json!([])))).is_empty());
+    }
+
+    #[test]
+    fn a_task_list_that_cannot_be_read_fully_is_never_nothing_in_flight() {
+        assert_eq!(tasks(None), TaskReport::NotReported);
+        let too_many: Vec<_> = (0..=MAX_BACKGROUND_TASKS)
+            .map(|i| json!({"id": format!("s{i}"), "type": "shell", "status": "running"}))
+            .collect();
+        for list in [
+            json!("x"),
+            json!([1]),
+            json!([{"id": "s1", "status": "running"}]),
+            json!([{"type": "shell", "status": "running"}]),
+            json!([{"id": "bad\nid", "type": "shell", "status": "running"}]),
+            Value::Array(too_many),
+        ] {
+            assert_eq!(tasks(Some(&list)), TaskReport::Unreadable, "{list}");
+        }
     }
 
     #[test]

@@ -81,6 +81,35 @@ describe('running subagents', () => {
   });
 });
 
+describe('background work', () => {
+  const en = i18nFor('en');
+  const busy = session({ state: { kind: 'activityObserved' }, awaitsTasks: true });
+  const review = notification({ kind: { kind: 'readyToReview' }, priority: 'p2' });
+
+  it('keeps a paused main turn that waits for it out of review', () => {
+    expect(sessionStatus(busy, NOW)).toBe('tasks');
+    expect(sessionLabel(tr, busy, NOW)).toBe('Arka planda iş sürüyor');
+    expect(sessionLabel(en, busy, NOW)).toBe('Background work running');
+    expect(statusSentence(en, busy, NOW)).toMatch(/isn't ready to review yet/);
+    expect(sessionLabel(en, { ...busy, freshness: 'lastKnown' }, NOW)).toMatch(/^Before the/);
+  });
+
+  it('gives way to agents, to what needs the user and to a long silence', () => {
+    const agents = [{ kind: 'subagent' as const, name: null }];
+    expect(sessionStatus({ ...busy, agents }, NOW)).toBe('agents');
+    expect(sessionStatus({ ...busy, state: { kind: 'readyToReview' } }, NOW)).toBe('review');
+    expect(sessionStatus({ ...busy, lastSeenAt: NOW - 30 * MINUTE }, NOW)).toBe('quiet');
+  });
+
+  it('takes back the review note of a session that works again, and of no other', () => {
+    expect(belongsOnDesk(review, busy)).toBe(false);
+    expect(belongsOnDesk(review, { ...busy, state: { kind: 'readyToReview' } })).toBe(true);
+    expect(belongsOnDesk(review, { ...busy, lifecycle: 'ended' })).toBe(true);
+    expect(belongsOnDesk(review, { ...busy, freshness: 'lastKnown' })).toBe(true);
+    expect(belongsOnDesk(review, undefined)).toBe(true);
+  });
+});
+
 describe('a stopped turn', () => {
   const en = i18nFor('en');
   const stopped = session({ state: { kind: 'stopped' } });

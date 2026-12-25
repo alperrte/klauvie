@@ -194,9 +194,10 @@ pub struct DashboardOverview {
     pub desk: DeskNotifications,
 }
 
-/// Notifications that can still be a note on Vie's desk: an unread one, unless it is a question
-/// or permission request whose session has moved on, and a read question or permission request
-/// whose live session still waits. Everything else is history. At most the newest of each
+/// Notifications that can still be a note on Vie's desk: an unread one, unless its session has
+/// moved on (a question or permission request that no longer waits, or a finished turn of a live
+/// session that works again), and a read question or permission request whose live session still
+/// waits. Everything else is history. At most the newest of each
 /// session, priority and read state, so neither one busy session nor old notifications can keep
 /// a new one off the desk.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -435,7 +436,8 @@ pub(super) fn desk_sql(provider: bool) -> String {
                 ON s.provider = n.provider AND s.provider_session_id = n.provider_session_id
             WHERE n.dismissed_at_utc IS NULL
               AND CASE WHEN n.read_at_utc IS NULL
-                       THEN n.kind = 0 OR s.state = 2
+                       THEN CASE WHEN n.kind <> 0 THEN s.state = 2
+                                 ELSE s.state = 3 OR s.id NOT IN (SELECT id FROM live_ids) END
                        ELSE n.kind <> 0 AND s.state = 2 AND s.id IN (SELECT id FROM live_ids)
                   END{provider}
          )

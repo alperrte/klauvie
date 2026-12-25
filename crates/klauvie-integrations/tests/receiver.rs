@@ -2,7 +2,7 @@ use std::time::UNIX_EPOCH;
 
 use klauvie_adapters::{configuration_from_argument, encode_observation, parse_hook};
 use klauvie_core::{NotificationKind, RegistryLimits};
-use klauvie_domain::{ActivityCategory, AgentState, AttentionKind, Provider};
+use klauvie_domain::{ActivityCategory, AgentState, AttentionKind, ConfigurationId, Provider};
 use klauvie_integrations::{
     EventReceiver, PanelCapability, PanelSurface, PanelTrust, allowed_capabilities,
 };
@@ -468,4 +468,56 @@ fn subagent_and_interrupt_hooks_are_live_only_under_their_own_approval() {
     );
     assert_eq!(notices, [None], "an interrupt is never a finish");
     assert_eq!(session.state, AgentState::Stopped);
+}
+
+/// The approval of finished turns also lets the start of the next one take the old claim back. A
+/// prompt has no approval of its own, so it can do nothing else.
+#[test]
+fn a_new_prompt_withdraws_the_finish_only_under_the_stop_approval() {
+    let id = configuration_from_argument(&"6".repeat(64)).unwrap();
+    let other = configuration_from_argument(&"7".repeat(64)).unwrap();
+    let state_after = |capability, prompt_from: &ConfigurationId, prompt: &str| {
+        let approve = |configuration: &ConfigurationId, capability| {
+            PanelTrust::approve(
+                Provider::Claude,
+                configuration.clone(),
+                vec![capability],
+                true,
+            )
+            .unwrap()
+        };
+        let trust = vec![
+            approve(&id, PanelCapability::Stop),
+            approve(&other, capability),
+        ];
+        let mut receiver = EventReceiver::new(RegistryLimits::default(), trust).unwrap();
+        for (configuration, body) in [
+            (
+                &id,
+                r#"{"hook_event_name":"Stop","session_id":"s","prompt_id":"p1","background_tasks":[]}"#,
+            ),
+            (prompt_from, prompt),
+        ] {
+            let mut event = parse_hook(Provider::Claude, body.as_bytes()).unwrap();
+            event.configuration = Some(configuration.clone());
+            let message = encode_observation(&event).unwrap();
+            receiver.accept_authenticated(&message, UNIX_EPOCH);
+        }
+        receiver.registry().sessions().next().unwrap().session.state
+    };
+    let prompt = r#"{"hook_event_name":"UserPromptSubmit","session_id":"s","prompt_id":"p2"}"#;
+    let same_turn = r#"{"hook_event_name":"UserPromptSubmit","session_id":"s","prompt_id":"p1"}"#;
+    let question = PanelCapability::ClaudeAskUserQuestion;
+    assert_eq!(
+        state_after(question, &id, prompt),
+        AgentState::ActivityObserved
+    );
+    assert_eq!(
+        state_after(question, &id, same_turn),
+        AgentState::ReadyToReview
+    );
+    assert_eq!(
+        state_after(question, &other, prompt),
+        AgentState::ReadyToReview
+    );
 }

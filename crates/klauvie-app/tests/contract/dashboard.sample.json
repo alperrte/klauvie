@@ -46,6 +46,7 @@
               "name": "Explore"
             }
           ],
+          "awaitsTasks": false,
           "number": 2,
           "name": "Ödeme akışı",
           "title": null,
@@ -79,6 +80,7 @@
           "unreadNotifications": 0,
           "activeNotifications": 0,
           "agents": [],
+          "awaitsTasks": true,
           "number": 1,
           "name": null,
           "title": "Fix the login",
@@ -112,6 +114,7 @@
           "unreadNotifications": 0,
           "activeNotifications": 1,
           "agents": [],
+          "awaitsTasks": false,
           "number": 1,
           "name": null,
           "title": null,

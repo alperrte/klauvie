@@ -8,8 +8,8 @@ use klauvie_core::{NotificationKind, NotificationPriority, SignalEvidence};
 use klauvie_domain::{
     Activity, ActivityCategory, ActivityObservation, AgentId, AgentKind, AgentName, AgentState,
     AttentionKind, ConfigurationId, EventIdentity, EventKind, NormalizedEvent, Provider,
-    ProviderEventId, RunningAgent, Session, SessionId, SessionKey, SessionLifecycle,
-    SessionMetadata, SessionName, WorkspaceId,
+    ProviderEventId, RunningAgent, RunningTask, Session, SessionId, SessionKey, SessionLifecycle,
+    SessionMetadata, SessionName, TaskKind, WorkspaceId,
 };
 use klauvie_storage::{
     CLEANUP_CHUNK, DashboardOverview, EventInsert, ForgetScope, NotificationView, OverviewRequest,
@@ -63,6 +63,7 @@ fn session(event: &NormalizedEvent, state: AgentState) -> Session {
         state_changed_at: Some(event.received_at),
         last_activity: None,
         agents: Vec::new(),
+        tasks: Vec::new(),
     }
 }
 
@@ -485,6 +486,62 @@ fn running_agents_survive_a_restart_and_follow_the_newest_snapshot() {
         .collect();
     assert!(matches!(
         reopened.transaction(|tx| tx.save_session(&crowded)),
+        Err(StorageError::InvalidInput(_))
+    ));
+}
+
+#[test]
+fn background_tasks_survive_a_restart_and_follow_the_newest_snapshot() {
+    let (_root, path, mut storage) = fixture();
+    let session_key = key(Provider::Claude, "building");
+    let task = |id: &str, kind, second, independent| RunningTask {
+        id: AgentId::new(id).unwrap(),
+        kind,
+        since: UNIX_EPOCH + Duration::from_secs(second),
+        independent,
+    };
+    let mut snapshot = session(
+        &event(&session_key, EventKind::Stop, 100),
+        AgentState::ActivityObserved,
+    );
+    snapshot.tasks = vec![
+        task("server", TaskKind::Shell, 10, true),
+        task("agent-a", TaskKind::Agent, 90, false),
+        task("log", TaskKind::Other, 100, false),
+    ];
+    storage
+        .transaction(|tx| tx.save_session(&snapshot))
+        .unwrap();
+    drop(storage);
+
+    let mut reopened = Storage::open(&path).unwrap();
+    let read = |storage: &Storage| {
+        let saved = storage.last_known_session(&session_key).unwrap().unwrap();
+        saved.session
+    };
+    assert_eq!(read(&reopened), snapshot);
+
+    let stale = session(
+        &event(&session_key, EventKind::Stop, 50),
+        AgentState::ReadyToReview,
+    );
+    reopened.transaction(|tx| tx.save_session(&stale)).unwrap();
+    assert_eq!(read(&reopened), snapshot);
+
+    let mut finished = session(
+        &event(&session_key, EventKind::Stop, 200),
+        AgentState::ReadyToReview,
+    );
+    reopened
+        .transaction(|tx| tx.save_session(&finished))
+        .unwrap();
+    assert!(read(&reopened).tasks.is_empty());
+
+    finished.tasks = (0..17)
+        .map(|index| task(&format!("task-{index}"), TaskKind::Shell, 1, false))
+        .collect();
+    assert!(matches!(
+        reopened.transaction(|tx| tx.save_session(&finished)),
         Err(StorageError::InvalidInput(_))
     ));
 }

@@ -147,4 +147,20 @@ describe('what is no longer worth saying', () => {
     const working = session({ sessionId: 's', state: { kind: 'activityObserved' } });
     expect(of(dashboard({ notifications: [ask], sections: { activity: [working] } }))).toBe(false);
   });
+
+  it('ends when the session whose reply was ready works again', () => {
+    const ready = { kind: { kind: 'readyToReview' }, priority: 'p2' } as const;
+    const review = notification({ ...ready, receipt: '9', sessionId: 's' });
+    const of = (sections: Parameters<typeof dashboard>[0]) =>
+      stillCurrent(
+        queued(notice('9', 'readyToReview')),
+        dashboard({ notifications: [review], ...sections }),
+        LATER,
+      );
+    const finished = session({ sessionId: 's', state: { kind: 'readyToReview' } });
+    const working = session({ sessionId: 's', state: { kind: 'activityObserved' } });
+    expect(of({ sections: { review: [finished] } })).toBe(true);
+    expect(of({ sections: { activity: [working] } })).toBe(false);
+    expect(of({ sections: { other: [{ ...working, lifecycle: 'ended' }] } })).toBe(true);
+  });
 });
