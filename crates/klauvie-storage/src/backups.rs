@@ -1,5 +1,5 @@
 use std::{
-    fs::{self, File},
+    fs,
     path::{Path, PathBuf},
     time::{Duration, SystemTime},
 };
@@ -144,7 +144,7 @@ impl Storage {
             .map_err(|error| error.error)?;
         privacy::verify(&path, false)?;
         #[cfg(unix)]
-        File::open(&self.directory)?.sync_all()?;
+        fs::File::open(&self.directory)?.sync_all()?;
         backups.push((now_micros, path.clone()));
         rotate_routine(&backups)?;
         Ok(BackupOutcome::Created(RoutineBackup {
@@ -236,7 +236,7 @@ fn rotate_routine(backups: &[(i64, PathBuf)]) -> Result<()> {
     Ok(())
 }
 
-pub(crate) fn lifecycle_lock(directory: &Path) -> Result<File> {
+pub(crate) fn lifecycle_lock(directory: &Path) -> Result<db::LockedFile> {
     db::lock(directory, db::LIFECYCLE_LOCK, false, true)
 }
 
@@ -247,7 +247,7 @@ pub(crate) fn purge_routine(directory: &Path) -> Result<()> {
     })?;
     #[cfg(unix)]
     if removed {
-        File::open(directory)?.sync_all()?;
+        fs::File::open(directory)?.sync_all()?;
     }
     #[cfg(not(unix))]
     let _ = removed;

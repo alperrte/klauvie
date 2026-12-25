@@ -8,6 +8,7 @@ import {
   open,
   openIntegrations,
   settleAnimations,
+  withoutVie3d,
 } from './helpers';
 import { callsOf, emitEvent, installBackend } from './tauri-mock';
 
@@ -156,6 +157,7 @@ test.describe('Plan limits', () => {
       more: 3,
     };
     await page.setViewportSize({ width: 556, height: 152 });
+    await withoutVie3d(page);
     await installBackend(page, { ...setup(), popup });
     await page.goto('/popup.html');
     for (const language of ['tr', 'en']) {

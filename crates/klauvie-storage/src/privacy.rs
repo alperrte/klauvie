@@ -2,9 +2,15 @@ use std::{
     fs::{self, Metadata, OpenOptions},
     io,
     path::{Component, Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 use crate::{Result, StorageError};
+
+/// A deletion was seen to take up to 60 ms on a loaded machine.
+const DELETION_LIMIT: Duration = Duration::from_millis(500);
+const DELETION_POLL: Duration = Duration::from_millis(1);
 
 pub(crate) fn directory(path: &Path) -> Result<PathBuf> {
     let path = canonical_leaf(path)?;
@@ -86,13 +92,24 @@ pub(crate) fn check_files(path: &Path) -> Result<()> {
         sidecar(path, "-shm"),
         sidecar(path, "-journal"),
     ] {
-        match fs::symlink_metadata(&file) {
-            Ok(meta) => verify_metadata(&file, &meta, false)?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => return Err(error.into()),
-        }
+        verify_unless_deleted(&file)?;
     }
     Ok(())
+}
+
+/// SQLite deletes its journals when the last connection closes, so a file can disappear in the
+/// middle of its own check. Windows lists such a file until its last handle is closed and denies
+/// every access to it, exactly as for a file with foreign permissions. Only the file that is still
+/// refused after `DELETION_LIMIT` is insecure.
+fn verify_unless_deleted(path: &Path) -> Result<()> {
+    let started = Instant::now();
+    loop {
+        match verify(path, false) {
+            Ok(()) | Err(StorageError::Io(io::ErrorKind::NotFound)) => return Ok(()),
+            Err(error) if started.elapsed() >= DELETION_LIMIT => return Err(error),
+            Err(_) => thread::sleep(DELETION_POLL),
+        }
+    }
 }
 
 pub(crate) fn verify(path: &Path, directory: bool) -> Result<()> {

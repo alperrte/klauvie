@@ -16,10 +16,22 @@ pub(crate) const ACCESS_LOCK: &str = ".klauvie-access.lock";
 pub(crate) const LIFECYCLE_LOCK: &str = ".klauvie-lifecycle.lock";
 pub(crate) const INSTANCE_LOCK: &str = ".klauvie-runtime.lock";
 
-/// Owned by the host and any draining worker. Closing the last handle releases ownership.
+/// A locked file that is unlocked when dropped. Closing it is not enough: on Unix a process started
+/// by another thread holds a copy of every open handle until it runs its own program, and the lock
+/// would stay until then.
+pub(crate) struct LockedFile(File);
+
+impl Drop for LockedFile {
+    fn drop(&mut self) {
+        // Should this fail, closing the file still ends the lock.
+        let _ = self.0.unlock();
+    }
+}
+
+/// Owned by the host and any draining worker. Dropping the last owner releases ownership.
 pub struct RuntimeLease {
     directory: PathBuf,
-    _file: File,
+    _file: LockedFile,
 }
 
 impl RuntimeLease {
@@ -51,7 +63,7 @@ impl RuntimeLease {
 pub struct Storage {
     pub(crate) connection: Connection,
     pub(crate) directory: PathBuf,
-    _access: File,
+    _access: LockedFile,
 }
 
 impl Storage {
@@ -137,7 +149,7 @@ fn require_no_recovery(directory: &Path, path: &Path) -> Result<()> {
 pub struct WriteTransaction<'a> {
     pub(crate) connection: &'a Connection,
     pub(crate) directory: &'a Path,
-    lifecycle: &'a RefCell<Option<File>>,
+    lifecycle: &'a RefCell<Option<LockedFile>>,
 }
 
 impl WriteTransaction<'_> {
@@ -150,7 +162,7 @@ impl WriteTransaction<'_> {
     }
 }
 
-pub(crate) fn lock(directory: &Path, name: &str, shared: bool, create: bool) -> Result<File> {
+pub(crate) fn lock(directory: &Path, name: &str, shared: bool, create: bool) -> Result<LockedFile> {
     let path = directory.join(name);
     if create {
         privacy::prepare_file(&path)?;
@@ -164,7 +176,7 @@ pub(crate) fn lock(directory: &Path, name: &str, shared: bool, create: bool) -> 
         file.try_lock()
     };
     match result {
-        Ok(()) => Ok(file),
+        Ok(()) => Ok(LockedFile(file)),
         Err(TryLockError::WouldBlock) => Err(StorageError::Busy),
         Err(TryLockError::Error(error)) => Err(error.into()),
     }
@@ -183,7 +195,42 @@ pub(crate) fn connect(path: &Path, access: OpenFlags) -> Result<Connection> {
 
 #[cfg(test)]
 mod tests {
+    use std::thread;
+
     use super::*;
+
+    #[test]
+    fn a_connection_closing_in_the_middle_of_the_check_is_not_an_insecure_path() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("data");
+        let database = path.join(FILENAME);
+        for _ in 0..60 {
+            let closing = Storage::open(&path).unwrap();
+            thread::scope(|scope| {
+                let check = scope.spawn(|| {
+                    while privacy::sidecar(&database, "-wal").exists() {
+                        privacy::check_files(&database)?;
+                    }
+                    privacy::check_files(&database)
+                });
+                drop(closing);
+                assert_eq!(check.join().unwrap(), Ok(()));
+            });
+        }
+    }
+
+    #[test]
+    fn a_lease_ends_with_its_owner_even_if_a_starting_process_inherited_the_handle() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("data");
+        let lease = RuntimeLease::acquire(&path).unwrap().unwrap();
+        // What a process forked by another thread holds until it runs its own program.
+        let inherited = lease._file.0.try_clone().unwrap();
+        assert!(RuntimeLease::acquire(&path).unwrap().is_none());
+        drop(lease);
+        assert!(RuntimeLease::acquire(&path).unwrap().is_some());
+        drop(inherited);
+    }
 
     #[test]
     fn an_external_delete_is_busy_instead_of_looking_like_an_existing_runtime() {

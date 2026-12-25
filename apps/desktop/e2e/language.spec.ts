@@ -1,12 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import {
-  expectNoAxeViolations,
-  noHorizontalOverflow,
-  open,
-  openIntegrations,
-  withoutVie3d,
-} from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
 import { populated, richContent, trustView } from './fixtures';
 import { callsOf, type MockSetup } from './tauri-mock';
 
@@ -59,7 +53,6 @@ test.describe('Language: system default and fallback', () => {
 
 test.describe('Language: switching and persistence', () => {
   test('switches at once, keeps the choice after a reload and tells the tray', async ({ page }) => {
-    await withoutVie3d(page);
     await open(page, setup());
     await choose(page, 'English');
     await expect(page.getByRole('heading', { level: 1, name: 'Sessions' })).toBeVisible();

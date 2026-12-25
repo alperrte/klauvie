@@ -2,7 +2,14 @@ import { expect, test, type Page } from '@playwright/test';
 
 import type { PopupView } from '../src/api/types';
 import { centerHistory, populated, trustView } from './fixtures';
-import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
+import {
+  expectNoAxeViolations,
+  noHorizontalOverflow,
+  open,
+  openIntegrations,
+  vieLoaded,
+  withoutVie3d,
+} from './helpers';
 import { callsOf, commandsOf, emitEvent, installBackend, type MockSetup } from './tauri-mock';
 
 // KL-014G: the popup window is 556x152 logical pixels (src-tauri/src/popup.rs WIDTH/HEIGHT): the
@@ -27,13 +34,9 @@ const setup = (popup: PopupView | null): MockSetup => ({
   popup,
 });
 
-async function openPopup(page: Page, popup: PopupView | null, vie?: { threeD: boolean }) {
+async function openPopup(page: Page, popup: PopupView | null, { threeD } = { threeD: false }) {
   await page.setViewportSize(WINDOW);
-  if (vie) {
-    await page.addInitScript((value) => {
-      window.localStorage.setItem('klauvie.vie.settings', value);
-    }, JSON.stringify(vie));
-  }
+  if (!threeD) await withoutVie3d(page);
   await installBackend(page, setup(popup));
   await page.goto('/popup.html');
 }
@@ -75,13 +78,20 @@ test.describe('Desktop popup window', () => {
     // Those texts exist in the stored history behind the main window; the popup never loads them.
     expect(text).not.toContain('which storage');
     expect(text).not.toContain('npm');
-    // KL-014G.1 §7: besides reading the popup, the window only reports whether Vie has settled, so
-    // the backend can let clicks through its empty corner. That call carries one flag and no text.
+    // Besides reading the popup, the window reports whether Vie has settled, so the backend can let
+    // clicks through its empty corner (KL-014G.1 §7), and holds the popup while Vie speaks, which
+    // needs a build with recordings. Those calls carry the id and flags, no text.
     await expect.poll(() => commandsOf(page)).toContain('popup_settled');
-    expect(new Set(await commandsOf(page))).toEqual(new Set(['popup_current', 'popup_settled']));
-    for (const call of (await callsOf(page)).filter((c) => c.cmd === 'popup_settled')) {
-      expect(Object.keys(call.args ?? {})).toEqual(['settled']);
-      expect(typeof (call.args as { settled: unknown }).settled).toBe('boolean');
+    const allowed: Record<string, string[] | undefined> = {
+      popup_current: [],
+      popup_settled: ['settled'],
+      popup_hold: ['held', 'id'],
+    };
+    for (const { cmd, args } of await callsOf(page)) {
+      expect(Object.keys(args ?? {}).sort(), cmd).toEqual(allowed[cmd]);
+      const { id, ...flags } = (args ?? {}) as Record<string, unknown>;
+      expect([undefined, question.id]).toContain(id);
+      expect(Object.values(flags).every((flag) => typeof flag === 'boolean')).toBe(true);
     }
   });
 
@@ -104,10 +114,8 @@ test.describe('Desktop popup window', () => {
   test('fits the window in Turkish and English with no overflow or violations', async ({
     page,
   }) => {
-    // Only the panel is measured. With 3D on it stays hidden while the model compiles, which has
-    // no upper limit on a machine without a GPU; the 3D entrance has its own test below.
     const long = { project: 'a-very-long-project-name-for-the-overflow-check', more: 12 };
-    await openPopup(page, { ...question, ...long }, { threeD: false });
+    await openPopup(page, { ...question, ...long });
     await expect(card(page)).toBeVisible();
     await noHorizontalOverflow(page);
     await expectFits(page);
@@ -141,7 +149,7 @@ test.describe('Desktop popup window', () => {
       { kind: 'limitReached', limit: { ...reading, kind: 'limitReached' } },
       { kind: 'limitRenewed', limit: { ...reading, kind: 'limitRenewed' } },
     ];
-    await openPopup(page, null, { threeD: false });
+    await openPopup(page, null);
     let id = 100;
     for (const language of ['tr', 'en']) {
       await page.evaluate((l) => window.localStorage.setItem('klauvie.language', l), language);
@@ -266,7 +274,7 @@ test.describe('Desktop popup window', () => {
 
   test('normal motion without 3D: one short slide-in', async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await openPopup(page, question, { threeD: false });
+    await openPopup(page, question);
     await expect(card(page)).toBeVisible();
     const style = await card(page).evaluate((el) => {
       const css = getComputedStyle(el);
@@ -284,6 +292,7 @@ test.describe('Desktop popup window', () => {
   }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await openPopup(page, question, { threeD: true });
+    await vieLoaded(page.locator('.pop-stage'));
     await expect(card(page)).toBeVisible();
     const usesWebgl = await page.evaluate(
       () => !!document.createElement('canvas').getContext('webgl2'),
