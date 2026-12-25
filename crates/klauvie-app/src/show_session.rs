@@ -88,8 +88,12 @@ pub fn prepare_session_bridge() {
 }
 
 pub(crate) fn bridge() -> io::Result<VsCodeBridge> {
-    let local = std::env::var_os("LOCALAPPDATA").ok_or(io::ErrorKind::NotFound)?;
-    VsCodeBridge::open(&Path::new(&local).join("Klauvie").join("bridge"))
+    VsCodeBridge::open(&bridge_folder().ok_or(io::ErrorKind::NotFound)?)
+}
+
+pub(crate) fn bridge_folder() -> Option<PathBuf> {
+    let local = std::env::var_os("LOCALAPPDATA")?;
+    Some(Path::new(&local).join("Klauvie").join("bridge"))
 }
 
 /// Shows sessions, one at a time: two windows coming to the front at once would help nobody.

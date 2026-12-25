@@ -19,6 +19,7 @@ mod setup;
 mod show_session;
 mod trust;
 mod turn;
+mod uninstall;
 mod updates;
 mod usage;
 
@@ -36,6 +37,7 @@ pub use service::{
     WindowPolicy, section_window,
 };
 pub use show_session::{SessionOpener, SessionProblem, SessionTarget, prepare_session_bridge};
+pub use uninstall::{delete_local_data, remove_integrations};
 pub use updates::{ReleaseChannel, ReleaseFeed, UpdateChecker, UpdateProblem, UpdateView};
 
 // Tauri keeps managed state behind `Send + Sync` and moves command results across threads.

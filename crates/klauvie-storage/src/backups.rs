@@ -167,6 +167,31 @@ impl Storage {
         let _no_runtime = db::lock(&directory, db::INSTANCE_LOCK, true, true)?;
         delete_managed_files(&directory)
     }
+
+    /// For the uninstaller: the same, and the empty directory goes too. A file Klauvie does not
+    /// know keeps the directory and is an error.
+    pub fn remove_data_directory(
+        directory: impl AsRef<Path>,
+        consent: DeleteConsent,
+    ) -> Result<()> {
+        let directory = directory.as_ref();
+        Self::delete_all_local_data(directory, consent)?;
+        let left = fs::read_dir(directory)?
+            .map(|item| Ok(item?.path()))
+            .collect::<Result<Vec<_>>>()?;
+        let locks = [db::ACCESS_LOCK, db::LIFECYCLE_LOCK, db::INSTANCE_LOCK];
+        // Locks stay with a file that stays, so another attempt finds what it expects.
+        if !left
+            .iter()
+            .all(|path| locks.iter().any(|lock| path.ends_with(lock)))
+        {
+            return Err(std::io::Error::from(std::io::ErrorKind::DirectoryNotEmpty).into());
+        }
+        for path in left {
+            fs::remove_file(path)?;
+        }
+        Ok(fs::remove_dir(directory)?)
+    }
 }
 
 impl RuntimeLease {

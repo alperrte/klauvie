@@ -35,7 +35,7 @@ const CHECK_BUDGET: Duration = Duration::from_secs(5);
 /// A verified check older than this must be repeated before approval.
 pub const CHECK_VALIDITY: Duration = Duration::from_secs(10 * 60);
 /// Project folders taken from session workspaces for discovery.
-const MAX_PROJECTS: usize = 32;
+pub const MAX_PROJECTS: usize = 32;
 /// The forwarder hooks call, installed next to the desktop executable.
 const FORWARDER: &str = "klauvie-hook.exe";
 
