@@ -12,8 +12,10 @@ Klauvie is a free Windows app that watches your **Claude Code** and **Codex** ch
 
 Everything Klauvie records stays on your computer. There is no Klauvie account, no server, no advertising and no telemetry. The code is open source.
 
-> [!IMPORTANT]
-> **There is no public release yet.** The first beta is being prepared. Until then you can [build Klauvie from source](#build-from-source).
+<p align="center"><b><a href="https://github.com/alperrte/klauvie/releases/tag/v0.1.0-beta.1">Download the first beta for Windows</a></b><br><sub>0.1.0-beta.1 · free · Windows 11 or 10, 64-bit</sub></p>
+
+> [!NOTE]
+> This is a beta, and its installer has no Windows code-signing certificate, so SmartScreen may warn you. [The installation guide](docs/INSTALLATION.md) shows how to check the file first.
 
 ![The Sessions screen: one chat is waiting for an answer, another is ready to review and a third is still active](docs/images/sessions-en.png)
 
@@ -62,7 +64,7 @@ You do not need administrator rights. There is no macOS or Linux version.
 
 ## Getting started
 
-1. Install Klauvie, or build it. [The installation guide](docs/INSTALLATION.md) covers installing, updating and uninstalling. **The first versions are not signed with a Windows certificate**, so SmartScreen may warn you; the guide explains how to check the file.
+1. Download `Klauvie_0.1.0-beta.1_x64-setup.exe` from the [release page](https://github.com/alperrte/klauvie/releases/tag/v0.1.0-beta.1) and run it. [The installation guide](docs/INSTALLATION.md) covers installing, updating and uninstalling.
 2. At the first start, Klauvie looks for Claude Code and Codex and shows what it would add. It adds nothing before you agree, and it keeps a backup of the settings it changes.
 3. Codex asks you to review the new hooks in its own window. Klauvie cannot do that for you.
 4. Send a message in a chat. When its first event arrives, you choose which events may notify you.

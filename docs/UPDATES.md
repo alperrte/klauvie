@@ -2,7 +2,7 @@
 
 Klauvie yeni sürümü GitHub Releases'ta arar, imzalı paketi kullanıcı isterse indirir ve kullanıcı onaylayınca kurar. Bu belge çalışan davranışı anlatır (KL-018B, 25 Aralık 2026). Yayın adımları [CI_CD.md](CI_CD.md), kurulum paketi [INSTALLATION.md](INSTALLATION.md) içindedir.
 
-**Bugünkü durum:** kod hazırdır. Henüz yayımlanmış sürüm ve üretim anahtarı yoktur. Anahtar eklenene kadar derlenen her kopya yalnızca sürüm kontrolü yapar ve indirme düğmesi göstermez.
+**Bugünkü durum:** üretim anahtarı 0.1.0-beta.1 ile geldi. İkinci bir sürüm henüz yayımlanmadığı için gerçek yayınlar arasında bir güncelleme daha yaşanmadı.
 
 ## 1. Kullanıcının gördüğü
 
@@ -56,7 +56,7 @@ Bir sürüm, etiketi SemVer ön sürümüyse veya GitHub'da "pre-release" işare
 
 | İmza | Kim doğrular | Neyi sağlar | Durum |
 | --- | --- | --- | --- |
-| Tauri güncelleme imzası | Klauvie | Güncelleme bizden geldi ve değişmedi | Kod hazır, üretim anahtarı `release.ps1` ile gelir |
+| Tauri güncelleme imzası | Klauvie | Güncelleme bizden geldi ve değişmedi | Var, 0.1.0-beta.1 ile geldi |
 | Authenticode (kod imzası) | Windows | Yayıncı adı görünür; SmartScreen uyarısını azaltabilir | İlk betada yok |
 
 Biri ötekinin yerine geçmez.
@@ -76,7 +76,7 @@ powershell -ExecutionPolicy Bypass -File apps\desktop\scripts\release.ps1 -Voice
 3. **Paketi önce derler, sonra imzalar.** Özel anahtar ve parola yalnızca Tauri'nin imzalama komutu çalışırken ortam değişkenindedir. npm paketleri ve derleme betikleri onları görmez; `npm run installer`, ortamda anahtar varsa başlamaz. Anahtar ve parola ekrana, komut satırına veya günlüğe yazılmaz.
 4. **Yedek:** anahtar klasörünün bir kopyası çevrimdışı bir bellekte, parola parola yöneticisinde durur. İkisi aynı yerde durmaz.
 
-**İlk betadan önce eklenmelidir.** Anahtarsız yayımlanan bir sürüm sonradan kendini güncelleyemez. Anahtar değiştirmek için eski anahtarla imzalı bir ara sürüm yeni açık anahtarı taşır.
+Anahtarsız yayımlanan bir sürüm sonradan kendini güncelleyemez. Anahtar değiştirmek için eski anahtarla imzalı bir ara sürüm yeni açık anahtarı taşır.
 
 ## 4. Kurulum anı
 

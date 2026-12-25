@@ -2,7 +2,7 @@
 
 [Türkçe](#windowsta-kurulum)
 
-> There is no public release yet. This page describes the installer that is built from this repository.
+Download Klauvie only from [this project's releases page](https://github.com/alperrte/klauvie/releases). The current version is a beta.
 
 ## What you need
 
@@ -37,7 +37,7 @@ If you choose another folder, it must not contain any of these characters: `' " 
 
 ## Updating
 
-Klauvie looks for a new version on GitHub about once a day; you can switch that off in **Settings → About**. When there is one, **Update now** downloads it and checks its signature, and **Restart and install** closes Klauvie, installs the new version and opens it again. Nothing is downloaded or installed before you say so. Until the project has a signing key, Klauvie only tells you about new versions.
+Klauvie looks for a new version on GitHub about once a day; you can switch that off in **Settings → About**. When there is one, **Update now** downloads it and checks its signature, and **Restart and install** closes Klauvie, installs the new version and opens it again. Nothing is downloaded or installed before you say so.
 
 You can also run the new installer yourself. If Klauvie is open, it asks before it closes it. Your history, settings, hooks and approvals stay, and your Claude Code and Codex sessions keep running. Notifications that arrive while Klauvie is closed are missed.
 
@@ -75,7 +75,7 @@ A silent installation that cannot be carried out ends with exit code 2.
 
 # Windows'ta kurulum
 
-> Henüz herkese açık bir sürüm yok. Bu sayfa, bu depodan üretilen kurulum paketini anlatır.
+Klauvie'yi yalnızca [bu projenin sürümler sayfasından](https://github.com/alperrte/klauvie/releases) indir. Şimdiki sürüm bir betadır.
 
 ## Gerekenler
 
@@ -110,7 +110,7 @@ Başka bir klasör seçersen yolunda şu karakterler olmamalı: `' " ! % & | < >
 
 ## Güncelleme
 
-Klauvie yaklaşık günde bir kez GitHub'da yeni sürüm arar; bunu **Ayarlar → Hakkında** ekranından kapatabilirsin. Yeni sürüm varsa **Şimdi güncelle** paketi indirir ve imzasını doğrular, **Yeniden başlat ve kur** Klauvie'yi kapatır, yeni sürümü kurar ve yeniden açar. Sen istemeden hiçbir şey indirilmez veya kurulmaz. Projenin imza anahtarı hazır olana kadar Klauvie yeni sürümü yalnızca haber verir.
+Klauvie yaklaşık günde bir kez GitHub'da yeni sürüm arar; bunu **Ayarlar → Hakkında** ekranından kapatabilirsin. Yeni sürüm varsa **Şimdi güncelle** paketi indirir ve imzasını doğrular, **Yeniden başlat ve kur** Klauvie'yi kapatır, yeni sürümü kurar ve yeniden açar. Sen istemeden hiçbir şey indirilmez veya kurulmaz.
 
 Yeni paketi kendin de çalıştırabilirsin. Klauvie açıksa kapatmadan önce sorar. Geçmişin, ayarların, hook'ların ve onayların kalır; Claude Code ve Codex oturumların çalışmaya devam eder. Klauvie kapalıyken gelen bildirimler kaçırılır.
 

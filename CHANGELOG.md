@@ -1,8 +1,10 @@
 # Changelog
 
-Klauvie has no public release yet. This file starts with what the first beta will contain. Versions follow [Semantic Versioning](https://semver.org).
+Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased: 0.1.0-beta.1
+## 0.1.0-beta.1 (2026-12-26)
+
+The first public beta.
 
 ### What Klauvie does
 
