@@ -1,12 +1,16 @@
 //! Whether a newer Klauvie has been published. It only compares version numbers: nothing is
-//! downloaded or installed, and nothing is asked until the user asks.
+//! downloaded or installed here (that is `update_install`).
 
-use std::sync::atomic::AtomicBool;
+use std::sync::{Mutex, PoisonError, atomic::AtomicBool};
 
+use klauvie_domain::content::ContentText;
 use semver::Version;
 use serde::{Deserialize, Serialize};
 
 use crate::{AppError, turn::Turn};
+
+/// Longer notes are cut; the whole text is on the release page.
+const MAX_NOTES_BYTES: usize = 4000;
 
 /// Which versions this copy is told about. Fixed when it is built.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -43,6 +47,8 @@ pub enum UpdateView {
     Newer {
         version: String,
         prerelease: bool,
+        /// What was written about the version on its release page. Untrusted plain text.
+        notes: Option<String>,
     },
 }
 
@@ -70,6 +76,8 @@ pub trait ReleaseFeed: Send + Sync + 'static {
 pub struct UpdateChecker {
     feed: Box<dyn ReleaseFeed>,
     busy: AtomicBool,
+    /// The newest version the last answer named, so the UI never says which one to install.
+    found: Mutex<Option<Version>>,
 }
 
 impl UpdateChecker {
@@ -77,6 +85,7 @@ impl UpdateChecker {
         Self {
             feed: Box::new(feed),
             busy: AtomicBool::new(false),
+            found: Mutex::new(None),
         }
     }
 
@@ -86,10 +95,23 @@ impl UpdateChecker {
         channel: ReleaseChannel,
     ) -> Result<UpdateView, AppError> {
         let _turn = Turn::take(&self.busy)?;
-        self.feed
+        let answer = self
+            .feed
             .read()
             .and_then(|list| newest(&list, current, channel))
-            .map_err(|reason| AppError::Update { reason })
+            .map_err(|reason| AppError::Update { reason })?;
+        let (view, found) = answer.into_view();
+        *self.lock() = found;
+        Ok(view)
+    }
+
+    /// The newer version the last finished check found.
+    pub fn found(&self) -> Option<Version> {
+        self.lock().clone()
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<Version>> {
+        self.found.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -99,11 +121,40 @@ struct Release {
     tag_name: String,
     draft: bool,
     prerelease: bool,
+    /// Missing or `null` when nothing was written.
+    #[serde(default)]
+    body: Option<String>,
 }
 
+#[derive(Debug, PartialEq, Eq)]
 struct Published {
     version: Version,
     prerelease: bool,
+    notes: Option<String>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    NoReleases,
+    NothingNewer,
+    Newer(Published),
+}
+
+impl Answer {
+    fn into_view(self) -> (UpdateView, Option<Version>) {
+        match self {
+            Self::NoReleases => (UpdateView::NoReleases, None),
+            Self::NothingNewer => (UpdateView::NothingNewer, None),
+            Self::Newer(found) => (
+                UpdateView::Newer {
+                    version: found.version.to_string(),
+                    prerelease: found.prerelease,
+                    notes: found.notes,
+                },
+                Some(found.version),
+            ),
+        }
+    }
 }
 
 impl Release {
@@ -116,6 +167,10 @@ impl Release {
         Some(Published {
             version,
             prerelease,
+            notes: self
+                .body
+                .and_then(|body| ContentText::bounded(&body, MAX_NOTES_BYTES))
+                .map(|(notes, _)| notes.as_str().to_owned()),
         })
     }
 }
@@ -124,12 +179,12 @@ fn newest(
     list: &[u8],
     current: &Version,
     channel: ReleaseChannel,
-) -> Result<UpdateView, UpdateProblem> {
+) -> Result<Answer, UpdateProblem> {
     let mut releases: Vec<Release> =
         serde_json::from_slice(list).map_err(|_| UpdateProblem::UnexpectedAnswer)?;
     releases.retain(|release| !release.draft);
     if releases.is_empty() {
-        return Ok(UpdateView::NoReleases);
+        return Ok(Answer::NoReleases);
     }
     let published: Vec<Published> = releases
         .into_iter()
@@ -144,12 +199,7 @@ fn newest(
         .filter(|found| channel != ReleaseChannel::Stable || !found.prerelease)
         .filter(|found| found.version.cmp_precedence(current).is_gt())
         .max_by(|a, b| a.version.cmp_precedence(&b.version));
-    Ok(
-        newest.map_or(UpdateView::NothingNewer, |found| UpdateView::Newer {
-            version: found.version.to_string(),
-            prerelease: found.prerelease,
-        }),
-    )
+    Ok(newest.map_or(Answer::NothingNewer, Answer::Newer))
 }
 
 #[cfg(test)]
@@ -171,8 +221,7 @@ mod tests {
             .map(|entry| {
                 let (tag, mark) = entry.split_once(' ').unwrap_or((entry, ""));
                 serde_json::json!({
-                    "tag_name": tag, "draft": mark == "draft", "prerelease": mark == "pre",
-                    "body": "ignored"
+                    "tag_name": tag, "draft": mark == "draft", "prerelease": mark == "pre"
                 })
             })
             .collect();
@@ -180,13 +229,17 @@ mod tests {
     }
 
     fn found(tags: &[&str], current: &str, channel: ReleaseChannel) -> UpdateView {
-        newest(&list(tags), &Version::parse(current).unwrap(), channel).unwrap()
+        newest(&list(tags), &Version::parse(current).unwrap(), channel)
+            .unwrap()
+            .into_view()
+            .0
     }
 
     fn newer(version: &str, prerelease: bool) -> UpdateView {
         UpdateView::Newer {
             version: version.into(),
             prerelease,
+            notes: None,
         }
     }
 
@@ -212,6 +265,82 @@ mod tests {
             found(&["v1.0.0+build.7"], "1.0.0", stable),
             UpdateView::NothingNewer
         );
+    }
+
+    #[test]
+    fn trial_versions_are_counted_and_end_at_the_finished_one() {
+        for (older, newest) in [
+            ("0.1.0-beta.1", "0.1.0-beta.2"),
+            ("0.1.0-beta.9", "0.1.0-beta.10"),
+            ("0.1.0-beta.10", "0.1.0"),
+            ("0.1.0", "0.1.1"),
+            ("0.1.9", "0.1.10"),
+        ] {
+            let tag = format!("v{newest}");
+            let trial = newest.contains('-');
+            assert_eq!(
+                found(&[&tag], older, ReleaseChannel::Prerelease),
+                newer(newest, trial),
+                "{older} -> {newest}"
+            );
+            // Never the other way round.
+            let tag = format!("v{older}");
+            assert_eq!(
+                found(&[&tag], newest, ReleaseChannel::Prerelease),
+                UpdateView::NothingNewer,
+                "{newest} -> {older}"
+            );
+        }
+    }
+
+    #[test]
+    fn notes_are_shown_as_harmless_text() {
+        let notes = |body: serde_json::Value| {
+            let list = serde_json::json!([{
+                "tag_name": "v0.2.0", "draft": false, "prerelease": false, "body": body
+            }]);
+            let answer = newest(
+                &serde_json::to_vec(&list).unwrap(),
+                &Version::new(0, 1, 0),
+                ReleaseChannel::Stable,
+            );
+            let UpdateView::Newer { notes, .. } = answer.unwrap().into_view().0 else {
+                panic!("a newer version")
+            };
+            notes
+        };
+        assert_eq!(
+            notes("New:\r\n- <b>tray</b>\u{202E}\u{7}\n".into()).as_deref(),
+            Some("New:\n- <b>tray</b>")
+        );
+        for empty in [serde_json::Value::Null, "".into(), " \r\n".into()] {
+            assert_eq!(notes(empty), None);
+        }
+        let long = notes("ş".repeat(MAX_NOTES_BYTES).into()).unwrap();
+        assert!(long.len() <= MAX_NOTES_BYTES && long.ends_with('…'));
+    }
+
+    #[test]
+    fn the_found_version_is_the_one_of_the_last_answer() {
+        struct Answers(Mutex<Vec<Result<Vec<u8>, UpdateProblem>>>);
+        impl ReleaseFeed for Answers {
+            fn read(&self) -> Result<Vec<u8>, UpdateProblem> {
+                self.0.lock().unwrap().remove(0)
+            }
+        }
+        let checker = UpdateChecker::new(Answers(Mutex::new(vec![
+            Ok(list(&["v0.2.0"])),
+            Err(UpdateProblem::Unreachable),
+            Ok(list(&["v0.1.0"])),
+        ])));
+        let found = || {
+            let _ = checker.check(&Version::new(0, 1, 0), ReleaseChannel::Stable);
+            checker.found()
+        };
+        assert_eq!(found(), Some(Version::new(0, 2, 0)));
+        // Without an answer the version found before still exists.
+        assert_eq!(found(), Some(Version::new(0, 2, 0)));
+        assert_eq!(found(), None);
     }
 
     #[test]
@@ -311,7 +440,7 @@ mod tests {
     fn the_ui_contract_is_tagged_and_camel_case() {
         assert_eq!(
             serde_json::to_value(newer("0.2.0", false)).unwrap(),
-            serde_json::json!({ "kind": "newer", "version": "0.2.0", "prerelease": false })
+            serde_json::json!({ "kind": "newer", "version": "0.2.0", "prerelease": false, "notes": null })
         );
         assert_eq!(
             serde_json::to_value(UpdateView::NothingNewer).unwrap(),

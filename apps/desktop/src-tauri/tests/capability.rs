@@ -56,6 +56,10 @@ fn main_capability_matches_snapshot() {
             "allow-app-info",
             "allow-third-party-notices",
             "allow-check-for-updates",
+            "allow-update-install",
+            "allow-download-update",
+            "allow-cancel-update",
+            "allow-install-update",
             "allow-open-project-page",
             "allow-set-tray-language"
         ])
@@ -90,7 +94,16 @@ fn popup_capability_matches_snapshot() {
 fn no_forbidden_permission_is_granted() {
     for file in ["capabilities/main.json", "capabilities/popup.json"] {
         let text = read_json(file)["permissions"].to_string();
-        for forbidden in ["core:default", "opener", "shell", "fs:", "http", "dialog"] {
+        // `updater:` would let the page choose what is downloaded and installed.
+        for forbidden in [
+            "core:default",
+            "opener",
+            "shell",
+            "fs:",
+            "http",
+            "dialog",
+            "updater:",
+        ] {
             assert!(!text.contains(forbidden), "{forbidden} must not be granted");
         }
     }
@@ -105,6 +118,22 @@ fn only_the_main_and_popup_capabilities_are_enabled() {
     );
     assert_eq!(config["app"]["withGlobalTauri"], json!(false));
     assert_eq!(config["app"]["security"]["freezePrototype"], json!(true));
+}
+
+/// A build without its own configuration installs nothing: the key comes with a release build,
+/// and what a download has to prove is not up to that build.
+#[test]
+fn the_updater_needs_a_key_and_a_signed_version() {
+    let updater = &read_json("tauri.conf.json")["plugins"]["updater"];
+    assert_eq!(
+        *updater,
+        json!({
+            "pubkey": "",
+            "endpoints": [],
+            "requireSignedVersion": true,
+            "windows": { "installMode": "passive" }
+        })
+    );
 }
 
 /// Every command declared in `build.rs` is enabled by exactly one `allow-` permission (in the
