@@ -12,8 +12,8 @@ use klauvie_domain::{
     },
 };
 use klauvie_storage::{
-    BULK_CHUNK, BulkAction, BulkTarget, CenterFilter, CenterSearch, DismissalFilter, EventInsert,
-    HistoryFilter, MAX_WAITING_LOOKUP, NotificationHistoryFilter, ReadFilter, Storage,
+    BULK_CHUNK, BackupOutcome, BulkAction, BulkTarget, CenterFilter, CenterSearch, DismissalFilter,
+    EventInsert, HistoryFilter, MAX_WAITING_LOOKUP, NotificationHistoryFilter, ReadFilter, Storage,
     StorageError,
 };
 
@@ -547,6 +547,27 @@ fn delete_removes_notification_and_content_only() {
     assert_eq!(sessions_before, sessions_after, "sessions are untouched");
     assert_eq!(events_before, events_after, "events are untouched");
     assert_eq!(fixture.page(&CenterFilter::default()).total, 4);
+}
+
+#[test]
+fn deleted_notifications_do_not_live_on_in_routine_backups() {
+    let mut fixture = fixture();
+    let receipts = seeded(&mut fixture);
+    let made = fixture.storage.backup_if_due(at(900), || false).unwrap();
+    assert!(matches!(made, BackupOutcome::Created(_)), "{made:?}");
+
+    // Changes that delete nothing leave the backup alone.
+    let first = BulkTarget::Receipts(vec![receipts[0]]);
+    fixture
+        .change(BulkAction::Dismiss(at(900)), &first)
+        .unwrap();
+    fixture
+        .change(BulkAction::Delete, &BulkTarget::Receipts(vec![9_999]))
+        .unwrap();
+    assert_eq!(fixture.storage.routine_backups().unwrap().len(), 1);
+
+    fixture.change(BulkAction::Delete, &first).unwrap();
+    assert!(fixture.storage.routine_backups().unwrap().is_empty());
 }
 
 #[test]
