@@ -1,13 +1,20 @@
 import { createRequire } from 'node:module';
 
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 import { installBackend, type MockSetup } from './tauri-mock';
 
 const require = createRequire(import.meta.url);
 
-export async function open(page: Page, setup: MockSetup, size = { width: 1280, height: 800 }) {
+/** Opens the main window. Without Vie's 3D model, unless the test is about it. */
+export async function open(
+  page: Page,
+  setup: MockSetup,
+  size = { width: 1280, height: 800 },
+  { threeD } = { threeD: false },
+) {
   await page.setViewportSize(size);
+  if (!threeD) await withoutVie3d(page);
   await installBackend(page, setup);
   await page.goto('/');
 }
@@ -28,8 +35,9 @@ export async function openIntegrations(page: Page) {
 }
 
 /**
- * For a test that loads the app several times and looks at something else than Vie. Without a GPU
- * every load compiles the 3D model again and holds the page for seconds; 3D has its own tests.
+ * For every test that looks at something else than Vie. A machine without a GPU (CI) compiles the
+ * model's shaders on the page's own thread and holds it for seconds: the pointer, timers and the
+ * popup's panel all wait. A real machine without a GPU shows the still picture at once instead.
  */
 export async function withoutVie3d(page: Page) {
   await page.addInitScript(() => {
@@ -83,4 +91,12 @@ export async function noHorizontalOverflow(page: Page) {
     () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
+}
+
+/**
+ * The end of that work. It may take most of a test's own time limit, so a 3D test waits for the
+ * model here and not for a guessed moment.
+ */
+export async function vieLoaded(stage: Locator) {
+  await expect(stage).not.toHaveAttribute('data-vie-phase', 'loading', { timeout: 15_000 });
 }

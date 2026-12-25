@@ -1,13 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { centerHistory, environmentView, populated, trustView } from './fixtures';
-import {
-  expectNoAxeViolations,
-  noHorizontalOverflow,
-  open,
-  settleAnimations,
-  withoutVie3d,
-} from './helpers';
+import { expectNoAxeViolations, noHorizontalOverflow, open, settleAnimations } from './helpers';
 
 /** Every screen of the first setup and of Settings, at the supported sizes, in both languages. */
 const SIZES = [
@@ -92,7 +86,6 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
     test(`${language} ${size.width}px: the first setup fits on every screen`, async ({
       page,
     }, testInfo) => {
-      await withoutVie3d(page);
       await page.addInitScript((l) => localStorage.setItem('klauvie.language', l), language);
       await open(
         page,
@@ -119,7 +112,6 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
     test(`${language} ${size.width}px: every section of Settings fits`, async ({
       page,
     }, testInfo) => {
-      await withoutVie3d(page);
       await page.addInitScript((l) => localStorage.setItem('klauvie.language', l), language);
       await open(
         page,
@@ -142,7 +134,6 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
     test(`${language} ${size.width}px: long project names fit on every session screen`, async ({
       page,
     }, testInfo) => {
-      await withoutVie3d(page);
       await page.addInitScript((l) => localStorage.setItem('klauvie.language', l), language);
       await open(
         page,
@@ -174,7 +165,6 @@ for (const [language, words] of Object.entries(LANGUAGES)) {
 
 test('About asks GitHub only when the button is pressed and shows the answer', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await withoutVie3d(page);
   await open(page, { dashboard: populated(), trust: trustView() });
   await page.getByRole('button', { name: LANGUAGES.tr.settings, exact: true }).click();
   await page.getByRole('button', { name: 'Hakkında', exact: true }).click();

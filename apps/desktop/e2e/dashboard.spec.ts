@@ -1,6 +1,12 @@
 import { expect, test } from '@playwright/test';
 
-import { expectNoAxeViolations, noHorizontalOverflow, open, openIntegrations } from './helpers';
+import {
+  expectNoAxeViolations,
+  noHorizontalOverflow,
+  open,
+  openIntegrations,
+  vieLoaded,
+} from './helpers';
 import { centerHistory, populated, richContent, trustView } from './fixtures';
 import { callsOf, commandsOf, emitEvent, replaceDashboard, type MockSetup } from './tauri-mock';
 import {
@@ -68,6 +74,20 @@ test.describe('Dashboard', () => {
     await expect(page.getByText('Henüz oturum yok.')).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Masa boş, okunmamış not yok.' })).toBeVisible();
   });
+});
+
+// Every other test in the main window runs without the model (see `open`).
+test('Vie stands on the desk in 3D and replaces the still picture', async ({ page }) => {
+  await open(page, setup(), undefined, { threeD: true });
+  const usesWebgl = await page.evaluate(
+    () => !!document.createElement('canvas').getContext('webgl2'),
+  );
+  test.skip(!usesWebgl, 'this browser has no WebGL2; the 3D path cannot run here');
+  const vie = page.locator('.desk-vie');
+  await vieLoaded(vie);
+  await expect(vie).toHaveAttribute('data-vie-phase', 'ready');
+  await expect(vie.locator('img')).toHaveCount(0);
+  await expect(page.locator('.desk-stage canvas')).toHaveCount(1);
 });
 
 test.describe('Vie desk (post-it selection)', () => {

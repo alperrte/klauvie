@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { richContent, trustView } from './fixtures';
-import { open, settleAnimations, withoutVie3d } from './helpers';
+import { open, settleAnimations } from './helpers';
 
 /*
  * What only a real browser can answer: the colours of selected text and of the scrollbars as they
@@ -73,7 +73,6 @@ async function selectedContrast(page: Page, target: Locator) {
 }
 
 async function openQuestion(page: Page) {
-  await withoutVie3d(page);
   await open(page, { dashboard: richContent(), trust: trustView() });
   await page.getByRole('button', { name: 'klauvie', exact: true }).click();
   await settleAnimations(page);
@@ -125,7 +124,6 @@ test('the scrollbar uses the palette and answers hover and press', async ({ page
 });
 
 test('a one-line notice keeps its icon and close button on the line', async ({ page }) => {
-  await withoutVie3d(page);
   await open(page, {
     dashboard: {
       ...richContent(),
