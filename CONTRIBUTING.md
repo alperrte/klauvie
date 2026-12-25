@@ -38,7 +38,8 @@ npm run test
 npm run test:e2e
 ```
 
-On Windows, `format:check` can list files only because of their line endings; CI decides.
+Files use LF line endings on every system (`.gitattributes`). If `format:check` lists files in a Windows copy
+made before that rule, make a fresh clone.
 
 - Keep a pull request to one subject and say how you tested it.
 - Add a test for changed behaviour, especially for states, privacy limits and anything that reads outside data.

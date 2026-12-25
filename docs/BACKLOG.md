@@ -69,8 +69,6 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 
 ## 7. Teknik borç
 
-- **TB-1.** `finish_batch` geri çekme yolu deterministik bir testle sınanmadı.
-- **TB-4.** Windows'ta çalışma kopyası CRLF olduğu için `npm run format:check` yerelde satır sonu yüzünden dosya listeler. İçerik ve CI temizdir.
 - **TB-8.** `binaries/klauvie-hook/tests/delivery.rs` içindeki bir test PR #26'nın Windows CI çalışmasında bir kez zaman aşımına uğradı, yeniden çalıştırılınca geçti. Kök neden kanıtlanmadı ve hata yerelde üretilemedi. Olası yol: sunucu yanıtı kalıcı commit'ten sonra verir ve bütün istek 500 ms ile sınırlıdır; yerelde bu yol 10–12 ms sürüyor, diski yavaşlayan bir CI makinesinde sınırı aşabilir. Üründe kayıt kaybolmaz: hook sonucu "bilinmiyor" sayar, commit tamamlanır ([STORAGE.md](STORAGE.md)). Daha önce Windows'ta disk yavaşladığında servis testlerinin de zaman aşımına uğradığı görülmüştü; aynı neden olabilir. Sınır ve test değiştirilmedi; tekrar görülürse CI günlüğündeki süreler incelenmeli.
 
 ## 8. İlk kurulum (KL-015)
@@ -81,7 +79,6 @@ Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
 - **IK-5. 320 px genişlikte içerik kayboluyor (kabul edilmiş ihlal).** İlk kurulum ekranları 320 px genişlikte sığmaz; başlık ve seçenek metinleri kesilir (WCAG 2.2, SC 1.4.10). Karar ve gerekçe [DECISIONS.md §11](DECISIONS.md) içindedir. Asıl çözüm, bu ekranlar için ayrı bir dar düzen yazmak ve pencerenin en küçük boyutunu düşürmektir. Sorumlu: proje sahibi.
-- **IK-6. Bozuk ayar dosyasının metni kesin konuşuyor.** Sağlayıcının ayar dosyası okunamayacak kadar bozuksa kart "Eklenmiş ama onarılması gerekiyor" der; oysa hook hiç eklenmemiş olabilir. Dosya değiştirilmez, yalnızca metin düzeltilmeli.
 - **IK-7. Kimliksiz olay iki kez gelirse iki bildirim oluşur.** Sağlayıcı olay kimliği vermediğinde (`EventIdentity::Missing`) aynı `Stop` olayının ikinci teslimi yinelenen sayılmaz. Bugünkü sözleşme budur; değişirse gerçek ikinci bir olay da yutulabilir.
 
 ## 9. Ürün kararları
