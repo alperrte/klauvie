@@ -1,4 +1,4 @@
-﻿; Texts of the pages Tauri adds. Its own Turkish ones are hard to follow, and its advice to
+; Texts of the pages Tauri adds. Its own Turkish ones are hard to follow, and its advice to
 ; uninstall first does not fit a program that keeps its data and hooks.
 LangString addOrReinstall ${LANG_ENGLISH} "Reinstall"
 LangString alreadyInstalled ${LANG_ENGLISH} "${PRODUCTNAME} is already installed"
@@ -28,3 +28,6 @@ LangString webview2Downloading ${LANG_ENGLISH} "Downloading WebView2 setup..."
 LangString webview2InstallError ${LANG_ENGLISH} "WebView2 setup ended with error $Webview2InstallExitCode."
 LangString webview2InstallSuccess ${LANG_ENGLISH} "WebView2 was installed"
 LangString deleteAppData ${LANG_ENGLISH} "Also delete my history, settings and backups"
+
+; NSIS would ask to close all other programs, which Klauvie does not need.
+LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_ENGLISH} "${PRODUCTNAME} ${VERSION} will be installed on this computer. No administrator rights are needed.$\r$\n$\r$\nYour open Claude Code and Codex sessions keep running.$\r$\n$\r$\nClick Next to continue."

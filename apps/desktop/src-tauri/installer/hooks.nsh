@@ -109,6 +109,7 @@ Var KlauvieAnswer
     ${IfNot} ${FileExists} "$INSTDIR\klauvie-hook.exe"
       Rename "$INSTDIR\klauvie-hook.exe.old" "$INSTDIR\klauvie-hook.exe"
     ${EndIf}
+    Delete "$INSTDIR\klauvie-hook.exe.new"
     !insertmacro KlauvieStop "klauvie-hook.exe could not be replaced because another program holds it. Run the installer again in a moment." \
       "klauvie-hook.exe değiştirilemedi, çünkü başka bir program dosyayı kullanıyor. Biraz sonra kurulumu yeniden çalıştırın."
   ${EndIf}

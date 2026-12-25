@@ -1,4 +1,4 @@
-﻿; The Turkish texts of English.nsh.
+; The Turkish texts of English.nsh.
 LangString addOrReinstall ${LANG_TURKISH} "Yeniden kur"
 LangString alreadyInstalled ${LANG_TURKISH} "${PRODUCTNAME} zaten kurulu"
 LangString alreadyInstalledLong ${LANG_TURKISH} "${PRODUCTNAME} ${VERSION} zaten kurulu. Ne yapmak istediğinizi seçin."
@@ -27,3 +27,27 @@ LangString webview2Downloading ${LANG_TURKISH} "WebView2 kurulum dosyası indiri
 LangString webview2InstallError ${LANG_TURKISH} "WebView2 kurulumu $Webview2InstallExitCode hatasıyla bitti."
 LangString webview2InstallSuccess ${LANG_TURKISH} "WebView2 kuruldu"
 LangString deleteAppData ${LANG_TURKISH} "Geçmişimi, ayarlarımı ve yedeklerimi de sil"
+
+; NSIS's own Turkish wizard texts have spelling mistakes and ask to close all other programs.
+; The last definition of a string counts.
+LangString MUI_TEXT_WELCOME_INFO_TITLE ${LANG_TURKISH} "${PRODUCTNAME} kurulumuna hoş geldiniz"
+LangString MUI_TEXT_WELCOME_INFO_TEXT ${LANG_TURKISH} "${PRODUCTNAME} ${VERSION} bu bilgisayara kurulacak. Yönetici izni gerekmez.$\r$\n$\r$\nAçık Claude Code ve Codex oturumlarınız çalışmaya devam eder.$\r$\n$\r$\nDevam etmek için İleri düğmesine basın."
+LangString MUI_TEXT_DIRECTORY_TITLE ${LANG_TURKISH} "Kurulum klasörü"
+LangString MUI_TEXT_DIRECTORY_SUBTITLE ${LANG_TURKISH} "${PRODUCTNAME} uygulamasının kurulacağı klasörü seçin."
+LangString MUI_TEXT_INSTALLING_TITLE ${LANG_TURKISH} "Kuruluyor"
+LangString MUI_TEXT_INSTALLING_SUBTITLE ${LANG_TURKISH} "${PRODUCTNAME} kuruluyor, lütfen bekleyin."
+LangString MUI_TEXT_FINISH_TITLE ${LANG_TURKISH} "Kurulum tamamlandı"
+LangString MUI_TEXT_FINISH_SUBTITLE ${LANG_TURKISH} "Kurulum başarıyla tamamlandı."
+LangString MUI_TEXT_ABORT_TITLE ${LANG_TURKISH} "Kurulum durduruldu"
+LangString MUI_TEXT_ABORT_SUBTITLE ${LANG_TURKISH} "Kurulum tamamlanamadı."
+LangString MUI_TEXT_FINISH_INFO_TITLE ${LANG_TURKISH} "${PRODUCTNAME} kuruldu"
+LangString MUI_TEXT_FINISH_INFO_TEXT ${LANG_TURKISH} "Kurulumu kapatmak için Bitir düğmesine basın."
+LangString MUI_TEXT_FINISH_RUN ${LANG_TURKISH} "${PRODUCTNAME} uygulamasını aç"
+LangString MUI_UNTEXT_CONFIRM_TITLE ${LANG_TURKISH} "${PRODUCTNAME} uygulamasını kaldır"
+LangString MUI_UNTEXT_CONFIRM_SUBTITLE ${LANG_TURKISH} "${PRODUCTNAME} bu bilgisayardan kaldırılacak."
+LangString MUI_UNTEXT_UNINSTALLING_TITLE ${LANG_TURKISH} "Kaldırılıyor"
+LangString MUI_UNTEXT_UNINSTALLING_SUBTITLE ${LANG_TURKISH} "${PRODUCTNAME} kaldırılıyor, lütfen bekleyin."
+LangString MUI_UNTEXT_FINISH_TITLE ${LANG_TURKISH} "Kaldırma tamamlandı"
+LangString MUI_UNTEXT_FINISH_SUBTITLE ${LANG_TURKISH} "${PRODUCTNAME} bu bilgisayardan kaldırıldı."
+LangString MUI_UNTEXT_ABORT_TITLE ${LANG_TURKISH} "Kaldırma durduruldu"
+LangString MUI_UNTEXT_ABORT_SUBTITLE ${LANG_TURKISH} "Kaldırma tamamlanamadı."
