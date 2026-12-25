@@ -26,6 +26,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 | LV-3 | Codex `PermissionRequest` | Sözleşmede kapalı. Codex soruları VS Code panelinde açık |
 | LV-4 | Terminal (CLI) oturumları | Hiçbir yetenek doğrulanmadı, sözleşme CLI'ye izin vermiyor |
 | LV-5 | Claude statusLine limitleri | Yalnızca terminal oturumlarında çalışır. Gerçek bir terminal oturumuyla denenmedi |
+| LV-12 | Claude limit eklentisi | Yüklenmesi, olayı alması ve komutu çalıştırması Claude Code 2.1.358 ile yalıtılmış bir klasörde görüldü. O oturumda plan hesabı yoktu, bu yüzden gerçek yüzdeler görülmedi |
 | LV-6 | Codex `SessionEnd` | Hook olayı ilk kez canlı geldi (23 Aralık 2026 18:13:20). `Subagents` onayı olmadığı için duruma etkisi olmadı; onaylı etkisi denenmedi |
 | LV-7 | `StopFailure` ve gerçek limit dolması | Yalnızca örnek veriyle test edildi |
 | LV-8 | İçerik çıkarımı | Soru ve izin metinleri gerçek yüklerle tek tek karşılaştırılmadı |
@@ -45,7 +46,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 ## 4. Kullanım limitleri
 
 - **UL-1. Claude `get_usage` deneysel.** VS Code paneliyle uyumlu, terminal açmayan ve ücret üretmeyen resmi kaynak olarak yalnızca bu bulundu ([Agent SDK başvurusu](https://code.claude.com/docs/en/agent-sdk/typescript)). SDK bu yöntemi "değişebilir, güvenmeyin" diye işaretliyor. Yanıt değişirse Klauvie yüzde göstermez, nedenini yazar. Her Claude Code büyük sürümünde yeniden denenmeli.
-- **UL-2. Panelde statusLine.** [Resmi belge](https://code.claude.com/docs/en/statusline) limit alanlarını anlatıyor ama VS Code panelinde çalıştığını söylemiyor. Belgelenirse `get_usage` yerine tercih edilir.
+- **UL-2. Limit eklentisi deneysel.** `session.measure` belgelenmiştir ama eklenti arayüzü yenidir ve değişebilir. Olay gelmezse Klauvie yüzde göstermez. Her Claude Code büyük sürümünde `claude plugin validate` ve bir gerçek sohbetle yeniden denenmeli.
 
 ## 5. Oturuma Git
 

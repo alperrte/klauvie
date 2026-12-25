@@ -11,6 +11,8 @@ export const SETUP_DONE = {
   removeHooks: 'toast.revoked',
   installStatusLine: 'toast.limitsOn',
   removeStatusLine: 'toast.limitsOff',
+  installLimitsPlugin: 'toast.limitsPluginOn',
+  removeLimitsPlugin: 'toast.limitsOff',
 } as const satisfies Record<SetupKind, MessageKey>;
 
 /** What the cards need to change something: one request at a time for the whole screen. */

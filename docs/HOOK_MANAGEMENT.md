@@ -43,13 +43,26 @@ Claude Code, terminal oturumlarında plan limitlerini `statusLine` komutuna veri
 - Elle değiştirilmiş bir Klauvie kaydı tanınmaz ve ona dokunulmaz.
 - İletilen alanlar: oturum kimliği, oturum adı, 5 saatlik ve 7 günlük kullanım yüzdesi ile sıfırlanma zamanı. Başka alan okunmaz.
 - Alıcı yalnızca onaylı Claude yapılandırmalarının raporunu kabul eder. Klauvie kapalıyken komut sessizce geçer.
-- Durum satırı VS Code panelinde çalışmaz (https://github.com/anthropics/claude-code/issues/118165). Panel sohbetleri limitleri bu yolla güncellemez; onlar için aşağıdaki hesap sorgusu vardır.
+- Durum satırı VS Code panelinde çalışmaz (https://github.com/anthropics/claude-code/issues/118165). Panel sohbetleri limitleri bu yolla güncellemez; onlar için aşağıdaki eklenti vardır.
+
+## Claude limit eklentisi (KL-018.1, deneysel)
+
+Claude Code, eklentilere her yanıttan sonra `session.measure` olayını verir; olay, son yanıtın bildirdiği limitleri taşır ([belge](https://code.claude.com/docs/en/plugins/mods/overview)). Klauvie bunun için kullanıcının Claude klasörüne küçük bir eklenti ekler: `skills/klauvie-limits`. Olay VS Code panelinde de terminalde de çalışır ve Claude Code 2.1.287 veya üstünü ister.
+
+- **Onay:** yalnızca onaylı bir Claude kullanıcı yapılandırmasında, aynı iki adımlı planla eklenir ve kaldırılır (`installLimitsPlugin`, `removeLimitsPlugin`). Kendiliğinden açılmaz. Hiçbir ayar dosyası değişmez.
+- **Veri:** eklenti `klauvie-hook claude-statusline` komutunu çalıştırır ve ona yalnızca oturum kimliğini, 5 saatlik ve 7 günlük yüzdeyi ve yenilenme zamanlarını verir. Alıcı, PanelTrust kuralı ve kayıt durum satırıyla aynıdır.
+- **İstek yoktur:** eklenti Claude'a veya hesaba bir şey sormaz. Bu yüzden yoklama aralığı, yeniden deneme veya hız sınırı da yoktur. Jeton, sohbet ve ileti okunmaz.
+- **Eski değer:** yalnızca yeni bir yanıtın ölçümü iletilir. Eski bir ölçüm yeni zamanla gönderilmez; değer yoksa bir şey gönderilmez.
+- **Kapalı Klauvie:** komut sessizce geçer. Eklentideki bir hata Claude'un olayını durdurmaz.
+- **Başkasının dosyası:** aynı adlı ama Klauvie'nin tanımadığı bir klasöre ve bağlantılara (symlink) dokunulmaz. Klasörde kullanıcının bir dosyası varsa klasör kalır.
+- **Kaldırma:** kaldırıcı, bu kuruluma ait eklentiyi hook'larla birlikte siler. Açık bir sohbet yeniden açılana kadar eklentiyi kullanmayı sürdürebilir.
+- **Çalışmadığı yerler:** `disableAllHooks`, `--safe-mode`, `--bare` ve eklentileri kapatan kurum ayarları.
 
 ## Claude hesap sorgusu (KL-014G.3)
 
 Terminal açmadan limit okumanın yolu, Agent SDK'nın `get_usage` kontrol isteğidir. Klauvie bunu, kullanıcının VS Code eklentisiyle kurulu `claude.exe` programını kısa süreliğine başlatarak sorar. Hiçbir ayar dosyası değişmez.
 
-- **Derleme:** bu sorgu yalnızca `personal-claude-limits` özelliğiyle derlenen kişisel sürümde vardır (`npm run build:personal`). Normal ve dağıtılan sürümlerde program hiç başlatılmaz; tek kaynak durum satırıdır.
+- **Derleme:** bu sorgu yalnızca `personal-claude-limits` özelliğiyle derlenen kişisel sürümde vardır (`npm run build:personal`). Normal ve dağıtılan sürümlerde program hiç başlatılmaz; kaynaklar eklenti ve durum satırıdır.
 - **Koşul:** kişisel sürümde de varsayılan olarak kapalıdır. Kullanıcı Entegrasyonlar ekranında, ne yapıldığını anlatan pencereyi onaylayarak açar (`set_claude_limits`). Kullanıcının kendi Claude bağlantısı için geçerli bir PanelTrust onayı da gerekir. Onay kaldırılınca bu tercih de kapanır ve yeni bir onay onu geri açmaz.
 - **Çağrılar:** `klauvie_adapters::ControlCall` tam listedir: `initialize` ve `get_usage`. Kullanıcı mesajı gönderen bir çağrı yoktur.
 - **Yalıtım:** araç, MCP sunucusu ve ayar kaynağı yüklenmez, bu yüzden kullanıcının hook'ları çalışmaz. Oturum kaydı tutulmaz. Klauvie jeton okumaz; oturumu Claude'un kendi programı kullanır.

@@ -9,6 +9,7 @@ mod discovery;
 mod environment;
 mod health;
 mod hooks;
+mod limits_plugin;
 mod provider_read;
 mod receiver;
 mod runtime;
@@ -33,6 +34,7 @@ pub use discovery::{Configuration, Discovery, DiscoveryInput, Scope, discover};
 pub use environment::{BridgeState, BridgeTarget, Environment, EnvironmentInput, Presence};
 pub use health::{ConnectionEvidence, ConnectionHealth, HealthCheck, HealthReport, ReceiverHealth};
 pub use hooks::{Action, Change, HookChanges, HookError, HookPlan, HookState, starts_forwarder};
+pub use limits_plugin::{LimitsPluginAction, LimitsPluginPlan, LimitsPluginState};
 pub use provider_read::{NoLimits, ProviderRead, ProviderReadError, quiet_command};
 pub use receiver::{
     EventReceiver, PanelCapability, PanelDelivery, PanelTrust, PersistentEventReceiver,

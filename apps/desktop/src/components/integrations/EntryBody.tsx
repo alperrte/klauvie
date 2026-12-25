@@ -14,7 +14,14 @@ import { ApprovalDialog } from './ApprovalDialog';
 import { capabilityLabel } from './capabilities';
 import { unselectedEvents, type Entry } from './connection';
 import { EntryDetails } from './EntryDetails';
-import { AccountLimits, isApproved, limitSources, TerminalLimits } from './PlanLimits';
+import {
+  AccountLimits,
+  isApproved,
+  limitSources,
+  PluginLimits,
+  reportsLimits,
+  TerminalLimits,
+} from './PlanLimits';
 import { Row } from './Row';
 import { SetupDialog } from './SetupDialog';
 import { HEALTH_KEY } from './status';
@@ -108,7 +115,6 @@ export function EntryBody({ entry, actions }: { entry: Entry; actions: TrustRun 
     <TerminalLimits
       state={limits.terminal}
       approved={isApproved(entry)}
-      only={asking === 'unavailable'}
       disabled={busy}
       onSetup={prepareSetup}
     />
@@ -197,6 +203,14 @@ export function EntryBody({ entry, actions }: { entry: Entry; actions: TrustRun 
           )}
         </Row>
       )}
+      {limits?.plugin && (
+        <PluginLimits
+          state={limits.plugin}
+          approved={isApproved(entry)}
+          disabled={busy}
+          onSetup={prepareSetup}
+        />
+      )}
       {limits?.account && <AccountLimits reading={asking === 'on'} disabled={busy} run={run} />}
       {terminalBroken && terminal}
       {(canCheck || canRemove) && (
@@ -239,9 +253,7 @@ export function EntryBody({ entry, actions }: { entry: Entry; actions: TrustRun 
         <SetupDialog
           plan={plan}
           busy={actions.busy}
-          statusLineStays={
-            candidate?.statusLine === 'installed' || candidate?.statusLine === 'outdated'
-          }
+          limitsStay={candidate !== null && reportsLimits(candidate)}
           onConfirm={() => confirmSetup(plan)}
           onCancel={() => setPlan(null)}
         />

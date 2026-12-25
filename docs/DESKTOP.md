@@ -474,7 +474,7 @@ Kenar çubuğunda üç hedef vardır: Oturumlar, Geçmiş oturumlar ve altta Aya
 ### Limitler ve oturuma git
 
 - **Kullanım limitleri:** KL-014G.3 ile geldi. Panodaki "Plan limitleri" alanı her sağlayıcı için kalan yüzdeyi, sıfırlanmaya kalan süreyi ve okunma zamanını gösterir.
-  - Kaynaklar: Claude için kullanıcının Entegrasyonlar ekranından açtığı hesap sorgusu (bütün sohbetler) ya da statusLine (yalnızca terminal oturumları), Codex için Klauvie'nin kendi açtığı kısa ömürlü, salt okunur App Server süreci.
+  - Kaynaklar: Claude için kullanıcının Entegrasyonlar ekranından açtığı hesap sorgusu (bütün sohbetler) (yalnızca kişisel derleme), Klauvie’nin Claude Code eklentisi (VS Code ve terminal, KL-018.1) ya da statusLine (yalnızca terminal oturumları), Codex için Klauvie'nin kendi açtığı kısa ömürlü, salt okunur App Server süreci.
   - `usage_limits` yalnızca saklanan son değeri okur; ekranın açılması sağlayıcıya istek göndermez. Pano revizyonu değişince yeniden okunur, ayrı bir yoklama yoktur.
   - Değer yoksa yüzde yerine nedeni yazar. Eski değer "son bilinen" olarak işaretlenir. Sıfırlanma zamanı geçince limit dolu ya da yenilenmiş sayılmaz, yeni okuma beklenir.
   - Birden fazla hesap "Hesap 1", "Hesap 2" diye ayrılır; e-posta saklanmaz ve gösterilmez.

@@ -3,8 +3,8 @@ import { useState } from 'react';
 import { api } from '../../api/client';
 import type {
   AccountLimits as AccountState,
+  LimitSource,
   SetupKind,
-  StatusLine,
   TrustCandidateView,
 } from '../../api/types';
 import { useI18n } from '../../i18n';
@@ -16,29 +16,41 @@ import type { TrustRun } from './useTrustRun';
 interface LimitSources {
   /** Klauvie may ask, or already asks, the Claude account. */
   account: boolean;
-  /** The status line of terminal sessions; null when there is nothing to offer or to undo. */
-  terminal: StatusLine | null;
+  /** Klauvie's plugin in Claude Code; null when there is nothing to offer or to undo. */
+  plugin: LimitSource | null;
+  /** The status line of terminal sessions; null in the same cases. */
+  terminal: LimitSource | null;
 }
 
+const isInstalled = (state: LimitSource | null) => state === 'installed' || state === 'outdated';
+
+/** Whether this configuration reports plan limits to Klauvie by itself. */
+export const reportsLimits = ({ statusLine, limitsPlugin }: TrustCandidateView) =>
+  isInstalled(statusLine) || isInstalled(limitsPlugin);
+
 /**
- * Plan limits of Claude (KL-014G.3) have two sources. Asking the account covers every
- * conversation and belongs to the user's own approved configuration, but only a personal build
- * can do it. The status line reports
- * from terminal sessions only; it stays available, and its removal needs no approval.
+ * Plan limits of Claude have three sources. Klauvie's plugin (KL-018.1) gets them from Claude
+ * Code after each answer, in VS Code and in the terminal. The status line reports from terminal
+ * sessions only. Asking the account (KL-014G.3) is possible in a personal build alone. Removing
+ * a source needs no approval.
  */
 export function limitSources(
   candidate: TrustCandidateView,
   approved: boolean,
   asking: AccountState,
 ): LimitSources {
-  const { statusLine, scope } = candidate;
-  if (statusLine === null) return { account: false, terminal: null };
+  const { statusLine, limitsPlugin, scope } = candidate;
+  if (statusLine === null) return { account: false, plugin: null, terminal: null };
   const own = scope === 'user' && asking !== 'unavailable';
   const reading = asking === 'on';
-  const installed = statusLine === 'installed' || statusLine === 'outdated';
-  // With the account as the source, the terminal adds nothing worth offering.
-  const offered = installed || (approved && !(own && reading));
-  return { account: own && (approved || reading), terminal: offered ? statusLine : null };
+  // With the account as the source, the others add nothing worth offering.
+  const offered = (source: LimitSource | null) =>
+    isInstalled(source) || (approved && !(own && reading)) ? source : null;
+  return {
+    account: own && (approved || reading),
+    plugin: offered(limitsPlugin),
+    terminal: offered(statusLine),
+  };
 }
 
 export const isApproved = ({ record }: Entry) => record?.validity === 'valid';
@@ -58,7 +70,7 @@ export function AccountLimits({
   return (
     <>
       <Row
-        title={t('integrations.limits.title')}
+        title={t('integrations.limits.account')}
         action={
           reading ? (
             <Button
@@ -98,22 +110,50 @@ export function AccountLimits({
   );
 }
 
-export function TerminalLimits({
-  state,
-  approved,
-  only,
-  disabled,
-  onSetup,
-}: {
-  state: StatusLine;
+interface SourceProps {
+  state: LimitSource;
   approved: boolean;
-  /** The terminal is the only source of this build. */
-  only: boolean;
   disabled: boolean;
   onSetup: (kind: SetupKind) => void;
-}) {
+}
+
+export function PluginLimits({ state, approved, disabled, onSetup }: SourceProps) {
   const { t } = useI18n();
-  const installed = state === 'installed' || state === 'outdated';
+  return (
+    <Row
+      title={t('integrations.limits.plugin')}
+      tag={t('common.experimental')}
+      action={
+        <>
+          {approved && (state === 'notInstalled' || state === 'outdated') && (
+            <Button size="sm" disabled={disabled} onClick={() => onSetup('installLimitsPlugin')}>
+              {t(
+                state === 'outdated'
+                  ? 'integrations.limits.pluginRenew'
+                  : 'integrations.limits.pluginInstall',
+              )}
+            </Button>
+          )}
+          {isInstalled(state) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => onSetup('removeLimitsPlugin')}
+            >
+              {t('integrations.limits.pluginRemove')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <p>{t(`integrations.limits.plugin.${state}`)}</p>
+    </Row>
+  );
+}
+
+export function TerminalLimits({ state, approved, disabled, onSetup }: SourceProps) {
+  const { t } = useI18n();
   return (
     <Row
       title={t('integrations.limits.terminal')}
@@ -126,7 +166,7 @@ export function TerminalLimits({
               )}
             </Button>
           )}
-          {installed && (
+          {isInstalled(state) && (
             <Button
               size="sm"
               variant="ghost"
@@ -140,7 +180,6 @@ export function TerminalLimits({
       }
     >
       <p>{t(`integrations.limits.${state}`)}</p>
-      {only && <p>{t('integrations.limits.noPanel')}</p>}
     </Row>
   );
 }

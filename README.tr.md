@@ -44,7 +44,7 @@ Klauvie'nin kaydettiği her şey bilgisayarında kalır. Klauvie hesabı, sunucu
 | İzin istekleri | Evet | Hayır |
 | Alt ajanlar ve yarıda kesilen turlar | Evet | Kısmen: alt ajanın bitişi bazen bildirilmiyor |
 | Oturuma git | Evet, açık olan sohbetlerde | Evet |
-| Plan limitleri | Yalnızca Claude Code'u terminalde kullanırken ve Klauvie'yi durum satırına eklersen | Evet, bağlantıyı onayladıktan sonra |
+| Plan limitleri | Deneysel: Entegrasyonlar'dan açarsın. VS Code'da da terminalde de çalışır, Claude Code 2.1.287 veya üstünü ister | Evet, bağlantıyı onayladıktan sonra |
 
 - İki aracın da **terminal oturumları** henüz bildirim üretmez.
 - "İncelemeye hazır", turun durduğu anlamına gelir. Klauvie görevin başarıyla bittiğini söylemez.

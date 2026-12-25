@@ -1,0 +1,6 @@
+{
+  "name": "klauvie-limits",
+  "version": "1.0.0",
+  "description": "Passes the plan limits Claude Code reports to the Klauvie app on this computer.",
+  "author": { "name": "Klauvie" }
+}

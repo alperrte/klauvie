@@ -100,20 +100,14 @@ impl Actor {
         self.claude_limits_observe();
     }
 
-    /// Why there are no Claude limits. A connected status line is the other source; it reports
-    /// only from terminal conversations.
+    /// Why there are no Claude limits. Without asking the account they come from Claude Code
+    /// itself, through Klauvie's plugin or the status line of terminal conversations.
     pub(super) fn claude_gap(&self, known: bool) -> Option<UsageGap> {
         if self.reads_claude() {
             return self.claude_limits.gap(known);
         }
         // Which settings file is connected matters only while there is nothing to show.
-        (!known).then(|| {
-            if trust::sends_limits(&self.discovered().configurations) {
-                UsageGap::WaitingTerminal
-            } else {
-                UsageGap::NotConnected
-            }
-        })
+        (!known).then(|| trust::limits_gap(&self.discovered().configurations))
     }
 
     /// Turning it on needs a build that can ask and the approved Claude connection the limits

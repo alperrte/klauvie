@@ -12,9 +12,9 @@ use std::{
 use klauvie_domain::{ConfigurationId, Provider};
 use klauvie_integrations::{
     CAPABILITY_CONTRACT_VERSION, Configuration, ConnectionEvidence, ConnectionHealth, Discovery,
-    DiscoveryInput, HealthCheck, HealthReport, HookState, PanelCapability, PanelSurface,
-    PanelTrustStatus, PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope, StatusLineState,
-    UnixMillis, discover, probe_receiver, production_allowed,
+    DiscoveryInput, HealthCheck, HealthReport, HookState, LimitsPluginState, PanelCapability,
+    PanelSurface, PanelTrustStatus, PanelTrustValidity, ReceiverHealth, RuntimeHost, Scope,
+    StatusLineState, UnixMillis, discover, probe_receiver, production_allowed,
 };
 
 use crate::{
@@ -22,9 +22,9 @@ use crate::{
     connection::{self, Approval, HookEvidence},
     dto::{
         AccountLimitsView, CapabilityOptionView, CapabilityView, ConfigurationRef,
-        ConnectionHealthView, ConnectionStatusView, Millis, ProviderView, ScopeView,
-        StatusLineView, SurfaceView, TrustCandidateView, TrustRecordView, TrustValidityView,
-        TrustView,
+        ConnectionHealthView, ConnectionStatusView, LimitSourceView, Millis, ProviderView,
+        ScopeView, SurfaceView, TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
+        UsageGap,
     },
     folder::local_directory,
     mapping::provider_view,
@@ -305,6 +305,7 @@ pub fn view(
                 time_limit_outdated: report.is_some_and(|report| report.time_limit_outdated),
                 capabilities: options(config.provider),
                 status_line: StatusLineState::read(config, &forwarder).map(status_line_view),
+                limits_plugin: LimitsPluginState::read(config, &forwarder).map(limits_plugin_view),
             }
         })
         .collect();
@@ -420,23 +421,44 @@ fn health_view(health: ConnectionHealth) -> ConnectionHealthView {
     }
 }
 
-/// Whether any of these configurations sends Claude's plan limits to Klauvie.
-pub fn sends_limits(discovered: &[Configuration]) -> bool {
+/// What Claude's missing plan limits wait for, given the sources these configurations have.
+pub fn limits_gap(discovered: &[Configuration]) -> UsageGap {
     let forwarder = forwarder();
-    discovered.iter().any(|config| {
+    let any = |sends: &dyn Fn(&Configuration) -> bool| discovered.iter().any(sends);
+    if any(&|config| {
+        matches!(
+            LimitsPluginState::read(config, &forwarder),
+            Some(LimitsPluginState::Installed | LimitsPluginState::Outdated { .. })
+        )
+    }) {
+        UsageGap::Waiting
+    } else if any(&|config| {
         matches!(
             StatusLineState::read(config, &forwarder),
             Some(StatusLineState::Installed { .. } | StatusLineState::Outdated)
         )
-    })
+    }) {
+        UsageGap::WaitingTerminal
+    } else {
+        UsageGap::NotConnected
+    }
 }
 
-fn status_line_view(state: StatusLineState) -> StatusLineView {
+fn status_line_view(state: StatusLineState) -> LimitSourceView {
     match state {
-        StatusLineState::NotInstalled { .. } => StatusLineView::NotInstalled,
-        StatusLineState::Installed { .. } => StatusLineView::Installed,
-        StatusLineState::Outdated => StatusLineView::Outdated,
-        StatusLineState::Unreadable => StatusLineView::Unreadable,
+        StatusLineState::NotInstalled { .. } => LimitSourceView::NotInstalled,
+        StatusLineState::Installed { .. } => LimitSourceView::Installed,
+        StatusLineState::Outdated => LimitSourceView::Outdated,
+        StatusLineState::Unreadable => LimitSourceView::Unreadable,
+    }
+}
+
+fn limits_plugin_view(state: LimitsPluginState) -> LimitSourceView {
+    match state {
+        LimitsPluginState::NotInstalled => LimitSourceView::NotInstalled,
+        LimitsPluginState::Installed => LimitSourceView::Installed,
+        LimitsPluginState::Outdated { .. } => LimitSourceView::Outdated,
+        LimitsPluginState::Unreadable => LimitSourceView::Unreadable,
     }
 }
 

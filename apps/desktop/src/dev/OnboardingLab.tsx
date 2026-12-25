@@ -110,6 +110,7 @@ function trustOf([claude, codex]: string[], live: string[]): TrustView {
     })),
     trusted: status === 'connected',
     statusLine: null,
+    limitsPlugin: null,
   });
   return {
     contractVersion: 1,

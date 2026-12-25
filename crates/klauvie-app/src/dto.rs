@@ -686,18 +686,20 @@ pub struct TrustCandidateView {
     /// A stored approval exists for this configuration.
     pub trusted: bool,
     /// None where the provider has no status line Klauvie could read limits from.
-    pub status_line: Option<StatusLineView>,
+    pub status_line: Option<LimitSourceView>,
+    /// Klauvie's own plugin in Claude Code, which reports limits from every kind of session.
+    pub limits_plugin: Option<LimitSourceView>,
 }
 
-/// Claude's status line, the source of plan limits for terminal sessions.
+/// How one source of Claude's plan limits is set up.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum StatusLineView {
+pub enum LimitSourceView {
     NotInstalled,
     Installed,
     /// Klauvie's entry names an earlier program path. Installing again repairs it.
     Outdated,
-    /// The setting could not be read or was edited by hand, so Klauvie leaves it alone.
+    /// It could not be read or is not Klauvie's to change, so Klauvie leaves it alone.
     Unreadable,
 }
 
@@ -717,7 +719,7 @@ pub struct TrustView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum AccountLimitsView {
-    /// This build cannot ask; the status line of terminal sessions is the only source.
+    /// This build cannot ask. The plugin and the status line are its sources.
     Unavailable,
     /// The user has not turned it on.
     Off,
@@ -746,6 +748,9 @@ pub enum SetupKind {
     InstallStatusLine,
     /// Puts the status line back as it was before Klauvie.
     RemoveStatusLine,
+    /// Adds Klauvie's plugin, through which Claude Code reports plan limits.
+    InstallLimitsPlugin,
+    RemoveLimitsPlugin,
 }
 
 /// What a prepared change would do, shown before the user confirms it. Nothing has changed yet.

@@ -66,6 +66,7 @@ export function trustView(): TrustView {
         receiverAuthenticated: false,
         timeLimitOutdated: false,
         statusLine: 'notInstalled',
+        limitsPlugin: 'notInstalled',
         trusted: false,
         capabilities: [
           { capability: 'stop', vsCodePanel: true, cli: false },

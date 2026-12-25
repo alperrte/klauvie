@@ -9,7 +9,7 @@ Klauvie has no public release yet. This file starts with what the first beta wil
 - Notifications when a Claude Code or Codex chat in VS Code asks a question, finishes its turn or is interrupted, and when Claude needs a permission. Questions show their options.
 - A dashboard of your sessions, a notification centre with search and filters, and a session history.
 - *Go to session*: opens the right VS Code window and chat with the optional Klauvie Bridge extension.
-- Plan limits for Codex, and for Claude through its status line in terminal sessions, with notices at 75 %, 90 %, reached and renewed.
+- Plan limits for Codex, and as an experimental option for Claude, in VS Code and in the terminal, with notices at 75 %, 90 %, reached and renewed.
 - Vie, an animated 3D companion, with a recorded voice in English and Turkish.
 - A guided first setup that connects nothing without your consent.
 - English and Turkish throughout.

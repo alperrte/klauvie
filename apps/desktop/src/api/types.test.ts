@@ -249,6 +249,7 @@ const TRUST_CANDIDATE = keys<TrustCandidateView>({
   capabilities: true,
   trusted: true,
   statusLine: true,
+  limitsPlugin: true,
 });
 const CAPABILITY = keys<CapabilityOption>({ capability: true, vsCodePanel: true, cli: true });
 

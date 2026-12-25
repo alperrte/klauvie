@@ -53,7 +53,7 @@ Klauvie from the source code and the installed one use the same data folder and 
 
 Use **Windows Settings → Apps → Klauvie**.
 
-- **Hooks:** the uninstaller asks whether to remove Klauvie's hooks and its status line. Say yes, unless you are about to install Klauvie again. Only entries that start this installation are removed. Hooks of other tools stay, and a status line you had before comes back.
+- **Hooks:** the uninstaller asks whether to remove Klauvie's hooks, its status line and its plugin for Claude usage limits. Say yes, unless you are about to install Klauvie again. Only entries that start this installation are removed. Hooks of other tools stay, and a status line you had before comes back.
 - **Your data stays**, so a later installation finds it again. To delete it, tick **Also delete my history, settings and backups** and confirm once more. Files in the data folder that are not Klauvie's are left alone.
 - **Klauvie Bridge** stays in VS Code. Remove it in the Extensions view.
 - Copies named `.klauvie-backup-*` stay next to the settings Klauvie changed. They hold those settings as they were before. Delete them if you do not need them.
