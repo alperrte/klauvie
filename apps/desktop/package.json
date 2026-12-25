@@ -12,10 +12,12 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "vitest run",
+    "icons": "node scripts/app-icons.mjs",
     "check:dist": "node scripts/check-dist.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "check:notices": "node scripts/third-party-notices.mjs --check",
     "tauri": "tauri",
+    "build:personal": "tauri build --no-bundle --features personal-claude-limits",
     "test:e2e": "npm run build && playwright test"
   },
   "dependencies": {

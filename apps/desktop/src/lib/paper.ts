@@ -1,6 +1,6 @@
 /**
  * Paper (post-it) tones (UI_DESIGN §2.4). The colour carries no meaning: status is told by icon
- * and text, the provider by its CC/Cx mark.
+ * and text, the provider by its mark and name.
  */
 export const PAPER_TONES = ['peach', 'lavender', 'cream'] as const;
 export type PaperTone = (typeof PAPER_TONES)[number];

@@ -42,7 +42,7 @@ describe('Button', () => {
 });
 
 describe('ProviderMark and status', () => {
-  it('provider marks are decorative and differ by letters and class', () => {
+  it('provider marks are decorative and differ by their drawing, not only by colour', () => {
     const { container } = render(
       <>
         <ProviderMark provider="claude" />
@@ -50,10 +50,10 @@ describe('ProviderMark and status', () => {
       </>,
     );
     const marks = container.querySelectorAll('[aria-hidden="true"]');
-    expect(marks[0]).toHaveAttribute('data-letters', 'CC');
     expect(marks[0]).toHaveClass('pmark', 'pmark-claude');
-    expect(marks[1]).toHaveAttribute('data-letters', 'Cx');
     expect(marks[1]).toHaveClass('pmark-paper', 'pmark-codex');
+    const drawing = (mark?: Element) => mark?.querySelector('path')?.getAttribute('d');
+    expect(drawing(marks[0])).not.toBe(drawing(marks[1]));
   });
 
   it('status tags always carry text, including last-known and unread', () => {

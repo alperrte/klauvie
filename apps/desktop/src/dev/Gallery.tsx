@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from 'react';
 import { BellOff, Check, Copy, FileText, FolderOpen, Info, List, LogIn, X } from 'lucide-react';
 
-import { vieHeroSrc } from '../assets/provisional';
+import vieStillSrc from '../assets/vie/vie-still-880.webp';
 import {
   BrandMark,
   Button,
@@ -198,7 +198,7 @@ export default function Gallery() {
 
               <Section title="Vie'nin masası">
                 <div className="grid grid-cols-[124px_minmax(0,1fr)] items-end gap-x-4">
-                  <img src={vieHeroSrc} alt="" width={124} height={109} className="select-none" />
+                  <img src={vieStillSrc} alt="" width={124} height={109} className="select-none" />
                   <div className="flex gap-3.5 pt-4">
                     {NOTES.map((note, index) => (
                       <PaperNote

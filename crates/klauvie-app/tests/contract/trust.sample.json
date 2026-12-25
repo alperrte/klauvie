@@ -49,6 +49,6 @@
   "unreadable": [
     "codex"
   ],
-  "claudeLimits": true,
+  "claudeLimits": "on",
   "loadFailed": false
 }

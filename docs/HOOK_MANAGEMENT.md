@@ -39,7 +39,8 @@ Claude Code, terminal oturumlarında plan limitlerini `statusLine` komutuna veri
 
 Terminal açmadan limit okumanın yolu, Agent SDK'nın `get_usage` kontrol isteğidir. Klauvie bunu, kullanıcının VS Code eklentisiyle kurulu `claude.exe` programını kısa süreliğine başlatarak sorar. Hiçbir ayar dosyası değişmez.
 
-- **Koşul:** varsayılan olarak kapalıdır. Kullanıcı Entegrasyonlar ekranında, ne yapıldığını anlatan pencereyi onaylayarak açar (`set_claude_limits`). Kullanıcının kendi Claude bağlantısı için geçerli bir PanelTrust onayı da gerekir. Onay kaldırılınca bu tercih de kapanır ve yeni bir onay onu geri açmaz.
+- **Derleme:** bu sorgu yalnızca `personal-claude-limits` özelliğiyle derlenen kişisel sürümde vardır (`npm run build:personal`). Normal ve dağıtılan sürümlerde program hiç başlatılmaz; tek kaynak durum satırıdır.
+- **Koşul:** kişisel sürümde de varsayılan olarak kapalıdır. Kullanıcı Entegrasyonlar ekranında, ne yapıldığını anlatan pencereyi onaylayarak açar (`set_claude_limits`). Kullanıcının kendi Claude bağlantısı için geçerli bir PanelTrust onayı da gerekir. Onay kaldırılınca bu tercih de kapanır ve yeni bir onay onu geri açmaz.
 - **Çağrılar:** `klauvie_adapters::ControlCall` tam listedir: `initialize` ve `get_usage`. Kullanıcı mesajı gönderen bir çağrı yoktur.
 - **Yalıtım:** araç, MCP sunucusu ve ayar kaynağı yüklenmez, bu yüzden kullanıcının hook'ları çalışmaz. Oturum kaydı tutulmaz. Klauvie jeton okumaz; oturumu Claude'un kendi programı kullanır.
 - **Maliyet kanıtı:** 23 Aralık 2026'daki gerçek denemede maliyet, model isteği ve hook sayısı 0'dı; günlükte tek ağ isteği kullanım sorgusuydu. Bunun token harcamadığını söyleyen resmi bir cümle bulunamadı.

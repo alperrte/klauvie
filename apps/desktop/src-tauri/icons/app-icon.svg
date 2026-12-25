@@ -1,10 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
-  <!-- Provisional app icon: the D.4 clover (Clover.tsx) in Vie lavender #d7c6f6 on Warm Dark #2d2629. -->
-  <rect x="32" y="32" width="960" height="960" rx="224" fill="#2d2629"/>
-  <g fill="#d7c6f6" transform="translate(512 512) scale(19) translate(-24 -24)">
-    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(45 24 24) translate(0 -1)"/>
-    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(135 24 24) translate(0 -1)"/>
-    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(225 24 24) translate(0 -1)"/>
-    <path d="M24 24C18 19 15.4 15.6 15.4 12.4A4.6 4.6 0 0 1 24 10.2A4.6 4.6 0 0 1 32.6 12.4C32.6 15.6 30 19 24 24Z" transform="rotate(315 24 24) translate(0 -1)"/>
-  </g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect x="0.03" y="0.03" width="0.94" height="0.94" rx=".23" fill="#4a3039"/><g transform="translate(.5 .5) scale(0.0166)"><path d="M0 -10.5C0 -4 -4 0 -10.5 0C-16.6 0 -20.9 -2.8 -20.9 -7.5C-20.9 -11.3 -18 -14 -14.3 -14.3C-14 -18 -11.3 -20.9 -7.5 -20.9C-2.8 -20.9 0 -16.6 0 -10.5Z" fill="#f3cdd4" transform="rotate(0) translate(-1.15 -1.15)"/><path d="M0 -10.5C0 -4 -4 0 -10.5 0C-16.6 0 -20.9 -2.8 -20.9 -7.5C-20.9 -11.3 -18 -14 -14.3 -14.3C-14 -18 -11.3 -20.9 -7.5 -20.9C-2.8 -20.9 0 -16.6 0 -10.5Z" fill="#f7d9c6" transform="rotate(90) translate(-1.15 -1.15)"/><path d="M0 -10.5C0 -4 -4 0 -10.5 0C-16.6 0 -20.9 -2.8 -20.9 -7.5C-20.9 -11.3 -18 -14 -14.3 -14.3C-14 -18 -11.3 -20.9 -7.5 -20.9C-2.8 -20.9 0 -16.6 0 -10.5Z" fill="#f4cbb6" transform="rotate(180) translate(-1.15 -1.15)"/><path d="M0 -10.5C0 -4 -4 0 -10.5 0C-16.6 0 -20.9 -2.8 -20.9 -7.5C-20.9 -11.3 -18 -14 -14.3 -14.3C-14 -18 -11.3 -20.9 -7.5 -20.9C-2.8 -20.9 0 -16.6 0 -10.5Z" fill="#efc2c4" transform="rotate(270) translate(-1.15 -1.15)"/></g></svg>

@@ -51,7 +51,7 @@ pub fn run() -> tauri::Result<()> {
                 },
                 ServiceConfig {
                     read_codex: true,
-                    read_claude_limits: true,
+                    read_claude_limits: cfg!(feature = "personal-claude-limits"),
                     read_claude_titles: true,
                     ..ServiceConfig::default()
                 },

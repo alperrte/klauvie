@@ -107,7 +107,7 @@
 }
 .about-clover {
   flex-shrink: 0;
-  color: var(--vie-body);
+  color: var(--brand);
 }
 .about-name {
   margin: 0;

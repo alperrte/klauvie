@@ -3,7 +3,7 @@ import { SquareArrowOutUpRight } from 'lucide-react';
 
 import { api, errorMessage, toAppError } from '../../api/client';
 import type { ProjectPage } from '../../api/types';
-import { Clover } from '../../assets/provisional';
+import { Clover } from '../../assets/brand/Clover';
 import { useI18n } from '../../i18n';
 import { Button, Disclosure, PaperSays, PaperSlip, useToast } from '../ui';
 import { ReadFailed } from './ReadFailed';

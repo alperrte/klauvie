@@ -1,4 +1,4 @@
-import { Clover } from '../../assets/provisional';
+import { Clover } from '../../assets/brand/Clover';
 import { cn } from '../../lib/cn';
 
 export interface BrandMarkProps {
@@ -7,7 +7,7 @@ export interface BrandMarkProps {
   className?: string;
 }
 
-/** Clover + "klauvie" in Vie lavender (UI_DESIGN §2.4, BRAND_IDENTITY §4.1). */
+/** Clover + "klauvie" in the brand colour (BRAND_IDENTITY §4.1). */
 export function BrandMark({ compact = false, className }: BrandMarkProps) {
   return (
     <div className={cn('brand', className)}>

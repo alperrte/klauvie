@@ -49,7 +49,20 @@ const COMMANDS: &[&str] = &[
     "popup_settled",
 ];
 
+/// Asking the Claude account for limits is not cleared for distribution, so a build for a
+/// release channel must not contain it.
+fn refuse_personal_release() {
+    println!("cargo:rerun-if-env-changed=KLAUVIE_RELEASE_CHANNEL");
+    let personal = std::env::var_os("CARGO_FEATURE_PERSONAL_CLAUDE_LIMITS").is_some();
+    let channel = std::env::var("KLAUVIE_RELEASE_CHANNEL").unwrap_or_default();
+    assert!(
+        !personal || !matches!(channel.as_str(), "stable" | "prerelease"),
+        "the personal-claude-limits feature cannot be part of a {channel} release"
+    );
+}
+
 fn main() {
+    refuse_personal_release();
     tauri_build::try_build(
         tauri_build::Attributes::new()
             .app_manifest(tauri_build::AppManifest::new().commands(COMMANDS)),

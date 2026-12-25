@@ -13,14 +13,14 @@ use klauvie_app::{
     OTHER_SECTION_WINDOW, PRIORITY_SECTION_WINDOW, QUEUE_CAPACITY, RuntimeService, ServiceConfig,
     ShutdownReport, TrustProblem,
     dto::{
-        AgentStateView, AttentionView, CapabilityView, CenterFilterInput, CenterKind, CenterQuery,
-        CenterStatus, CenterView, ChangeAction, ChangeOutcome, ChangeTarget, ConfigurationRef,
-        ConnectionHealthView, ConnectionStatusView, DashboardView, ForgetTarget, FreshnessView,
-        NotificationChange, NotificationKindView, NotificationList, OnboardingChange,
-        OnboardingStatusView, OnboardingStepView, OnboardingView, PopupEvent, PopupId,
-        PriorityView, ProviderFilter, ProviderView, Receipt, Retention, Revision, ScopeView,
-        SectionKind, SectionView, SessionRef, SessionView, SetupKind, SurfaceView, TrustApproval,
-        TrustView, UsageGap,
+        AccountLimitsView, AgentStateView, AttentionView, CapabilityView, CenterFilterInput,
+        CenterKind, CenterQuery, CenterStatus, CenterView, ChangeAction, ChangeOutcome,
+        ChangeTarget, ConfigurationRef, ConnectionHealthView, ConnectionStatusView, DashboardView,
+        ForgetTarget, FreshnessView, NotificationChange, NotificationKindView, NotificationList,
+        OnboardingChange, OnboardingStatusView, OnboardingStepView, OnboardingView, PopupEvent,
+        PopupId, PriorityView, ProviderFilter, ProviderView, Receipt, Retention, Revision,
+        ScopeView, SectionKind, SectionView, SessionRef, SessionView, SetupKind, SurfaceView,
+        TrustApproval, TrustView, UsageGap,
     },
     local_directory,
 };
@@ -193,6 +193,15 @@ fn service(path: &Path) -> (RuntimeService, mpsc::Receiver<Revision>) {
     })
     .unwrap();
     (service, revisions)
+}
+
+/// The service of a build that may ask the Claude account for its limits.
+fn account_service(path: &Path) -> RuntimeService {
+    let config = ServiceConfig {
+        read_claude_limits: true,
+        ..ServiceConfig::default()
+    };
+    RuntimeService::spawn(launcher(path), config, |_| {}).unwrap()
 }
 
 fn popup_service(path: &Path) -> (RuntimeService, mpsc::Receiver<PopupEvent>) {
@@ -1914,21 +1923,58 @@ fn the_environment_includes_projects_in_view_and_no_path() {
 #[test]
 fn asking_the_claude_account_is_off_and_needs_an_approved_connection() {
     let (_temp, path) = fixture();
-    let (service, _) = service(&path);
-    assert!(!block_on(service.trust()).unwrap().claude_limits);
+    let service = account_service(&path);
+    let limits = |view: TrustView| view.claude_limits;
+    assert_eq!(
+        limits(block_on(service.trust()).unwrap()),
+        AccountLimitsView::Off
+    );
     assert_eq!(
         block_on(service.set_claude_limits(true)),
         Err(AppError::Trust {
             reason: TrustProblem::NotApproved,
         })
     );
-    let view = block_on(service.trust()).unwrap();
-    assert!(!view.claude_limits, "a refused request changes nothing");
-    assert!(
-        !block_on(service.set_claude_limits(false))
-            .unwrap()
-            .claude_limits
+    assert_eq!(
+        limits(block_on(service.trust()).unwrap()),
+        AccountLimitsView::Off,
+        "a refused request changes nothing"
+    );
+    assert_eq!(
+        limits(block_on(service.set_claude_limits(false)).unwrap()),
+        AccountLimitsView::Off
     );
     let gap = block_on(service.usage()).unwrap().providers[0].gap;
     assert_eq!(gap, Some(UsageGap::NotConnected));
+}
+
+/// A choice stored by a personal build stays in the database but asks nothing here.
+#[test]
+fn a_build_without_the_account_never_asks_it() {
+    let (_temp, path) = fixture();
+    let mut store = Storage::open(&path).unwrap();
+    store
+        .transaction(|tx| tx.set_reads_claude_account(true))
+        .unwrap();
+    drop(store);
+    let (service, _) = service(&path);
+    assert_eq!(
+        block_on(service.trust()).unwrap().claude_limits,
+        AccountLimitsView::Unavailable
+    );
+    assert_eq!(
+        block_on(service.set_claude_limits(true)),
+        Err(AppError::Trust {
+            reason: TrustProblem::CapabilityNotAllowed,
+        })
+    );
+    let gap = block_on(service.usage()).unwrap().providers[0].gap;
+    assert_eq!(gap, Some(UsageGap::NotConnected));
+    assert_eq!(service.shutdown(WAIT), ShutdownReport::Stopped);
+    assert!(
+        Storage::open(&path)
+            .unwrap()
+            .reads_claude_account()
+            .unwrap()
+    );
 }
