@@ -285,8 +285,8 @@ En küçük boyut 800×600, açılış 1280×800. Kapatma pencereyi tray'e gizle
 
 ## Varlıklar
 
-- Uygulama ikonu onaylı `icon.png` dosyasından `tauri icon` ile üretilir. Geometri ve renk değişmez.
-- Vie kırpmaları, yonca SVG'si ve CC/Cx harf rozetleri geçicidir. Hepsi `apps/desktop/src/assets/provisional/` modülünde durur ve release varlığı sayılmaz. Bu varlıklarla yapılan bir release, notlarında bunu belirtir. CC/Cx sağlayıcı logosu değildir.
+- Marka işareti dört yapraklı yoncadır (`src/assets/brand/`). Uygulama ikonları aynı yapraktan `npm run icons` ile üretilir: 16–32 px boylarında yapraklar tek renk ve aralarında iki tam piksel vardır, 48 px'ten itibaren her yaprağın kendi tonu görünür. ICO'nun ilk kaydı 32 px'tir, çünkü Tauri pencere ve tepsi ikonunu oradan alır.
+- Sağlayıcı işaretleri Klauvie'nin kendi çizimleridir (`components/ui/ProviderMark.tsx`): Claude Code için konuşma balonu, Codex için `< >` taşıyan yumuşak kare. Anthropic veya OpenAI logosu değildirler, dış çizgileri ve işaretleriyle de ayrılırlar ve sağlayıcının adı her yerde yanlarında yazar. Yonca ile iki işaret KL-017'de geçici olarak seçildi, son onay ürün sahibindedir.
 - Production derlemesinde sahte oturum, fixture veya demo paneli yoktur. `dist` taraması bunu denetler.
 
 ## Bildirim merkezi (KL-011)

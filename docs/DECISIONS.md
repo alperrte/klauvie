@@ -115,7 +115,7 @@ Her önemli bildirim ayrı korunur ve kullanıcı kapatana kadar görünür kala
 - UI movement should be brief and efficient; respect reduced-motion and mute preferences.
 - Fullscreen apps, focus assist, multiple monitors, display scaling and accessibility will be tested.
 - **APPROVED (2026-12-06, local design documents):** mascot name **Vie**, character concept and the Warm Dark colour system.
-- **OPEN DESIGN:** Final Vie artwork, animation asset format, durations and sound identity. Current Vie crops and the clover mark are provisional, not release assets.
+- **OPEN DESIGN:** Final Vie artwork, animation asset format, durations and sound identity. **Changed 2026-12-25 (KL-017):** the provisional Vie crops are gone; the clover, the provider marks and the app icons are Klauvie's own drawings and await the owner's final approval.
 
 ### Retention and privacy — APPROVED
 
@@ -348,7 +348,8 @@ Details: [DESKTOP.md](DESKTOP.md), [ONBOARDING.md](ONBOARDING.md).
 
 - **APPROVED:** The product name is **Klauvie**, replacing the earlier working name Claudy.
 - **APPROVED (2026-12-06):** Mascot name **Vie** and the English tagline **"Your little coding buddy."** Final Vie artwork and the logo mark remain open.
-- **APPROVED (2026-12-06):** The application icon is the approved `icon.png` (local design references); Tauri icon sizes are generated from it without changes.
+- **APPROVED (2026-12-06):** The application icon is the approved `icon.png` (local design references); Tauri icon sizes are generated from it without changes. **Changed 2026-12-25 (KL-017):** the owner asked for a final clover with colours independent of Vie. The closest of three redrawings to `icon.png` is in use provisionally, drawn at every size by `npm run icons`.
+- **DECIDED (2026-12-25, owner):** no official Claude, Anthropic, Codex or OpenAI logos. Klauvie draws its own provider marks and always writes the provider's name next to them.
 - **PLANNED:** `klauvie.com` as a product website domain. Availability was reported by the user after a Hostinger lookup; ownership/registration is **not confirmed** here.
 - **APPROVED DIRECTION:** Add a lightweight informational website, planned with Astro + Tailwind and free GitHub Pages hosting. This must **not delay** the first usable Windows desktop release.
 
