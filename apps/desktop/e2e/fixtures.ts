@@ -52,7 +52,7 @@ export function trustView(): TrustView {
     records: [],
     unreadable: [],
     loadFailed: false,
-    claudeLimits: false,
+    claudeLimits: 'off',
     candidates: [
       {
         provider: 'claude',

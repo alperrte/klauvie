@@ -148,7 +148,7 @@ export const en = {
   'onboarding.watch.unknown':
     'Klauvie found no settings folder for this tool. Once it does, the events are listed here.',
   'onboarding.watch.limits.claude':
-    'Plan limits start turned off. You can turn them on in Settings, under Integrations after your approval.',
+    'Plan limits start turned off. After your approval, Settings shows what is possible under Integrations.',
   'onboarding.watch.limits.codex': 'Plan limits are read from Codex itself after your approval.',
   'onboarding.watch.gaps.codex':
     "Permission requests can't be watched yet. News that a subagent has finished may sometimes be missing.",
@@ -664,7 +664,9 @@ export const en = {
     'Claude calls this query experimental. If it changes, limits may stop showing up until Klauvie is updated.',
   'integrations.limits.terminal': 'Plan limits from the terminal',
   'integrations.limits.notInstalled':
-    "Claude's status line can also report limits, but only in terminal sessions.",
+    "Claude's status line can report limits, but only in terminal sessions.",
+  'integrations.limits.noPanel':
+    "Klauvie can't show limits for chats in the VS Code panel, because Claude offers no supported way to read them there.",
   'integrations.limits.installed':
     'Klauvie gets limits from the status line of your Claude terminal sessions.',
   'integrations.limits.outdated':

@@ -66,8 +66,8 @@ export function EntryBody({ entry, actions }: { entry: Entry; actions: TrustRun 
   const canCheck = candidate !== null && (state !== 'approvalNeeded' || record !== null);
   const canRemove = record !== null || (candidate !== null && REMOVABLE.has(state));
   const addable = unselectedEvents(entry);
-  const reading = trust.trust?.claudeLimits ?? false;
-  const limits = candidate && limitSources(candidate, isApproved(entry), reading);
+  const asking = trust.trust?.claudeLimits ?? 'unavailable';
+  const limits = candidate && limitSources(candidate, isApproved(entry), asking);
 
   const showFailure = (error: AppError) => show(errorMessage(i18n, error));
   const prepareSetup = (kind: SetupKind, onFailure = showFailure) => {
@@ -108,6 +108,7 @@ export function EntryBody({ entry, actions }: { entry: Entry; actions: TrustRun 
     <TerminalLimits
       state={limits.terminal}
       approved={isApproved(entry)}
+      only={asking === 'unavailable'}
       disabled={busy}
       onSetup={prepareSetup}
     />
@@ -196,7 +197,7 @@ export function EntryBody({ entry, actions }: { entry: Entry; actions: TrustRun 
           )}
         </Row>
       )}
-      {limits?.account && <AccountLimits reading={reading} disabled={busy} run={run} />}
+      {limits?.account && <AccountLimits reading={asking === 'on'} disabled={busy} run={run} />}
       {terminalBroken && terminal}
       {(canCheck || canRemove) && (
         <div className="intg-acts">

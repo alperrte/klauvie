@@ -40,12 +40,12 @@ use crate::{
     bridge_setup::{self, BridgeSetup},
     center::{self, Projects},
     dto::{
-        CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome, ChangeTarget,
-        ConfigurationRef, DashboardView, EditorView, EnvironmentView, ForgetTarget, HealthView,
-        MAX_SELECTION, MutationOutcome, NotificationChange, NotificationList, OnboardingChange,
-        OnboardingView, PopupEvent, PopupId, PopupView, ProviderFilter, Receipt, Retention,
-        Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind, SetupPlanView,
-        TrustApproval, TrustView, UsageView,
+        AccountLimitsView, CENTER_MAX, CenterQuery, CenterView, ChangeAction, ChangeOutcome,
+        ChangeTarget, ConfigurationRef, DashboardView, EditorView, EnvironmentView, ForgetTarget,
+        HealthView, MAX_SELECTION, MutationOutcome, NotificationChange, NotificationList,
+        OnboardingChange, OnboardingView, PopupEvent, PopupId, PopupView, ProviderFilter, Receipt,
+        Retention, Revision, SectionKind, SessionNotificationsView, SessionRef, SetupKind,
+        SetupPlanView, TrustApproval, TrustView, UsageView,
     },
     environment::{self, Scans},
     folder::{FolderProblem, LocalDirectory, local_directory},
@@ -131,7 +131,7 @@ pub struct ServiceConfig {
     /// application ever starts another program.
     pub read_codex: bool,
     /// Ask the installed Claude Code for the account's limits once the user has turned that on.
-    /// Off by default, so only the desktop application ever starts another program.
+    /// Off by default: only the desktop application's `personal-claude-limits` feature sets it.
     pub read_claude_limits: bool,
     /// Ask an open VS Code window for the names of Claude conversations. Off by default, so
     /// only the desktop application uses the folder shared with the extension.
@@ -1803,11 +1803,16 @@ impl Actor {
     fn trust_view(&mut self, discovered: &Discovery) -> Result<TrustView, AppError> {
         let host = self.host.as_deref().ok_or(self.unavailable)?;
         let load_failed = host.health().panel_trust_error.is_some();
+        let claude_limits = match (self.config.read_claude_limits, host.reads_claude_limits()) {
+            (false, _) => AccountLimitsView::Unavailable,
+            (true, false) => AccountLimitsView::Off,
+            (true, true) => AccountLimitsView::On,
+        };
         trust::view(
             host.panel_trust_status(),
             discovered,
             &mut self.checks,
-            host.reads_claude_limits(),
+            claude_limits,
             load_failed,
         )
     }

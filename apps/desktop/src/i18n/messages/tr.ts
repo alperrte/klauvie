@@ -147,7 +147,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.watch.unknown':
     'Klauvie bu araca ait bir ayar klasörü bulamadı. Bulunca olaylar burada listelenir.',
   'onboarding.watch.limits.claude':
-    'Plan limitleri kapalı gelir. İstersen onaydan sonra Ayarlar’daki Entegrasyonlar’dan açarsın.',
+    'Plan limitleri kapalı gelir. Neyin mümkün olduğunu onaydan sonra Ayarlar’daki Entegrasyonlar’da görürsün.',
   'onboarding.watch.limits.codex': 'Plan limitleri, onayından sonra Codex’in kendisinden okunur.',
   'onboarding.watch.gaps.codex':
     'İzin istekleri henüz izlenemiyor. Alt ajanların bittiği haberi bazen gelmeyebilir.',
@@ -659,7 +659,9 @@ export const tr: Record<MessageKey, Message> = {
     'Claude bu sorguyu deneysel sayıyor. Değişirse Klauvie güncellenene kadar limitler görünmeyebilir.',
   'integrations.limits.terminal': 'Terminalden plan limitleri',
   'integrations.limits.notInstalled':
-    'Claude’un durum satırı da limitleri bildirebilir, ama yalnızca terminal oturumlarında.',
+    'Claude’un durum satırı limitleri bildirebilir, ama yalnızca terminal oturumlarında.',
+  'integrations.limits.noPanel':
+    'Klauvie, VS Code panelindeki sohbetlerin limitlerini gösteremez. Claude bunları oradan okumanın desteklenen bir yolunu sunmuyor.',
   'integrations.limits.installed':
     'Klauvie limitleri terminaldeki Claude oturumlarının durum satırından alıyor.',
   'integrations.limits.outdated':

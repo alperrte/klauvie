@@ -21,9 +21,10 @@ use crate::{
     AppError, InputField, TrustProblem,
     connection::{self, Approval, HookEvidence},
     dto::{
-        CapabilityOptionView, CapabilityView, ConfigurationRef, ConnectionHealthView,
-        ConnectionStatusView, Millis, ProviderView, ScopeView, StatusLineView, SurfaceView,
-        TrustCandidateView, TrustRecordView, TrustValidityView, TrustView,
+        AccountLimitsView, CapabilityOptionView, CapabilityView, ConfigurationRef,
+        ConnectionHealthView, ConnectionStatusView, Millis, ProviderView, ScopeView,
+        StatusLineView, SurfaceView, TrustCandidateView, TrustRecordView, TrustValidityView,
+        TrustView,
     },
     folder::local_directory,
     mapping::provider_view,
@@ -268,7 +269,7 @@ pub fn view(
     statuses: &[PanelTrustStatus],
     discovered: &Discovery,
     checks: &mut TrustChecks,
-    claude_limits: bool,
+    claude_limits: AccountLimitsView,
     load_failed: bool,
 ) -> Result<TrustView, AppError> {
     let forwarder = forwarder();
@@ -677,7 +678,7 @@ mod tests {
                 &[status(Some(Scope::User), "x", validity)],
                 &discovered,
                 &mut TrustChecks::default(),
-                false,
+                AccountLimitsView::Unavailable,
                 false,
             )
             .unwrap();
@@ -715,7 +716,7 @@ mod tests {
                 statuses,
                 &discovered,
                 &mut TrustChecks::default(),
-                false,
+                AccountLimitsView::Unavailable,
                 false,
             )
             .unwrap();
