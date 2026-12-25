@@ -175,6 +175,10 @@ fn any_doubt_opens_nothing() {
     assert_eq!(ask(&["ready", "unverified"]), Err(ShowError::NoAnswer));
     assert_eq!(ask(&["ready", "nonsense"]), Err(ShowError::NoAnswer));
     assert_eq!(ask(&["notFound", "noExtension"]), Err(ShowError::NotFound));
+    assert_eq!(ask(&["notRunning", "held"]), Ok(id(2)));
+    assert_eq!(ask(&["notRunning"; 2]), Err(ShowError::NotRunning));
+    assert_eq!(ask(&["notRunning", "elsewhere"]), Err(ShowError::Elsewhere));
+    assert_eq!(ask(&["notRunning", "silent"]), Err(ShowError::NoAnswer));
 }
 
 #[test]

@@ -15,7 +15,7 @@ use tempfile::TempDir;
 
 const CLAUDE_EXTENSION: &str = "anthropic.claude-code-2.1.357-win32-x64";
 const CODEX_EXTENSION: &str = "openai.chatgpt-26.1218.51550-win32-x64";
-const BRIDGE: &str = "klauvie.klauvie-bridge-0.1.0";
+const BRIDGE: &str = "klauvie.klauvie-bridge-0.2.0";
 const NOTHING: Environment = Environment {
     claude_code: NotFound,
     claude_code_extension: NotFound,

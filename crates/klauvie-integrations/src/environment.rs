@@ -20,7 +20,7 @@ use crate::{
 };
 
 /// The version of `apps/vscode-bridge` this version of Klauvie works with.
-pub(crate) const BRIDGE_VERSION: [u32; 3] = [0, 1, 0];
+pub(crate) const BRIDGE_VERSION: [u32; 3] = [0, 2, 0];
 const BRIDGE_EXTENSION: &str = "klauvie.klauvie-bridge-";
 /// VS Code's list of extension folders that are uninstalled but not deleted yet.
 const UNINSTALLED: &str = ".obsolete";

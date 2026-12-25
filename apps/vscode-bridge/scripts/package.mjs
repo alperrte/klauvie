@@ -1,17 +1,19 @@
 // Puts the built extension into klauvie-bridge-<version>.vsix, the file `code --install-extension`
 // takes: a ZIP with a manifest. It goes to dist/ or to the folder given as the argument: Klauvie
-// installs the file that lies next to its own program. For local use only: the bundled Claude Agent SDK is proprietary,
-// and its licence has to be reviewed before this file is given to anyone.
+// installs the file that lies next to its own program. The extension has no dependencies, so the
+// package contains nothing but Klauvie's own code and its licence.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 
-const { scripts: _s, dependencies: _d, devDependencies: _v, ...manifest } = JSON.parse(
-  readFileSync('package.json', 'utf8'),
-);
+const {
+  scripts: _s,
+  devDependencies: _d,
+  ...manifest
+} = JSON.parse(readFileSync('package.json', 'utf8'));
 const files = {
   '[Content_Types].xml': `<?xml version="1.0" encoding="utf-8"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension=".json" ContentType="application/json"/><Default Extension=".js" ContentType="application/javascript"/><Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>`,
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension=".json" ContentType="application/json"/><Default Extension=".js" ContentType="application/javascript"/><Default Extension=".txt" ContentType="text/plain"/><Default Extension=".vsixmanifest" ContentType="text/xml"/></Types>`,
   'extension.vsixmanifest': `<?xml version="1.0" encoding="utf-8"?>
 <PackageManifest Version="2.0.0" xmlns="http://schemas.microsoft.com/developer/vsx-schema/2011">
 <Metadata><Identity Language="en-US" Id="${manifest.name}" Version="${manifest.version}" Publisher="${manifest.publisher}"/><DisplayName>${manifest.displayName}</DisplayName><Description xml:space="preserve">${manifest.description}</Description><Categories>${manifest.categories.join()}</Categories><Properties><Property Id="Microsoft.VisualStudio.Code.Engine" Value="${manifest.engines.vscode}"/><Property Id="Microsoft.VisualStudio.Code.ExtensionKind" Value="${manifest.extensionKind.join()}"/></Properties></Metadata>
@@ -20,7 +22,7 @@ const files = {
 </PackageManifest>`,
   'extension/package.json': JSON.stringify(manifest, null, 2),
   'extension/dist/extension.js': readFileSync('dist/extension.js'),
-  'extension/dist/claudeSessions.js': readFileSync('dist/claudeSessions.js'),
+  'extension/LICENSE.txt': readFileSync('../../LICENSE', 'utf8').replaceAll('\r\n', '\n'),
 };
 
 const bodies = [];

@@ -50,7 +50,7 @@ Kod, testler ve sözleşmedeki yetenek duruyor. Yeni geliştirme ve canlı test 
 ## 5. Oturuma Git
 
 - **OG-1. Codex için belgelenmiş bir bağlantı yok.** Kullanılan yol eklentinin güncellemesiyle bozulabilir. Bozulursa Klauvie sohbet açmaz ve nedenini söyler.
-- **OG-2. Yalnızca pencerenin ilk klasörü aranır.** Çok klasörlü bir çalışma alanında ikinci klasördeki Claude sohbeti bulunmayabilir. Yanlış sohbet açılmaz.
+- **OG-2. Kapalı Claude sohbetine gidilmez.** Agent SDK kaldırılınca (KL-017C) kapalı bir sohbetin hâlâ var olduğunu gösteren belgelenmiş, model çağırmayan bir yol kalmadı. Klauvie sohbetin açık olmadığını söyler ve bir şey açmaz. Olası yol, hook'un bildirdiği `transcript_path` dosyasının yalnızca varlığına bakmaktır; sohbet dosyalarına dokunduğu için sahip kararı gerekir.
 - **OG-3. VS Code'un izin sorusu görünmüyor.** VS Code bir eklentinin bağlantısını ilk açışta sorarsa Klauvie bunu ancak süre dolunca, genel bir ipucuyla söyleyebilir. VS Code bu soruyu eklentilere bildirmez.
 
 ## 6. Dağıtım engelleri
@@ -59,7 +59,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 
 | No | Engel | Resmi kaynak ne diyor | Gereken |
 | --- | --- | --- | --- |
-| DE-1 | Klauvie Bridge, `@anthropic-ai/claude-agent-sdk` paketini içerir | Paket "All rights reserved" lisanslıdır ve Anthropic'in [hukuki sözleşmelerine](https://code.claude.com/docs/en/legal-and-compliance) bağlıdır. SDK, son kullanıcıya sunulan ürünlerde de Ticari Şartlara tabidir ([SDK genel bakış](https://code.claude.com/docs/en/agent-sdk/overview)). MIT lisansı bu paketi kapsamaz | Anthropic'ten yazılı yanıt ya da başlık okumayı SDK'sız, belgelenmiş bir yolla yapmak |
+| DE-1 | **Çözüldü (KL-017C, 25 Aralık 2026).** Klauvie Bridge, `@anthropic-ai/claude-agent-sdk` paketini içeriyordu | Paket "All rights reserved" lisanslıdır; MIT lisansı onu kapsamaz | Paket kaldırıldı. Eklentinin bağımlılığı yok; adları ve açık oturumları Claude Code'un belgelenmiş `claude agents --json` komutundan okur. İşlev farkı: OG-2 |
 | DE-2 | Klauvie, limitleri okumak için kullanıcının kendi `claude.exe` programını başlatır | Üçüncü taraf ürünler, önceden onay olmadan claude.ai girişi veya limitleri sunamaz; kullanıcı adına plan kimliğiyle istek yönlendiremez. Klauvie kimlik bilgisi okumaz ve model isteği göndermez, ancak bu kullanımın izinli olduğu açıkça yazmıyor | Anthropic'ten yazılı yanıt. O zamana kadar yalnızca kişisel, yerel kullanım; özellik varsayılan olarak kapalı |
 | DE-3 | Ad ve görünüm | Ürünler "Claude Code" adını taşıyamaz ve Claude Code gibi görünemez | Yayından önce ad, metin ve mağaza açıklamalarını kontrol etmek |
 | DE-4 | Vie'nin sesi | 32 yeni ElevenLabs kaydının (KL-016) dağıtım hakkı doğrulanmadı. Kayıtlar Git dışındadır ve `check:dist` bu kayıtlarla bilerek başarısız olur. Eski kayıtlar yerel `backup/feat-vie-companion-before-voice-cleanup` dalının geçmişinde duruyor | Proje sahibinin üretim tarihindeki planı, modeli ve sesin koşullarını doğrulaması; kayıtların herkese açık depoda mı yalnızca pakette mi duracağının netleşmesi ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Yedek dal hiçbir zaman push edilmez |
@@ -78,7 +78,7 @@ Aşağıdakiler çözülmeden Klauvie veya VS Code eklentisi dağıtılmaz. Bu b
 
 Akış ve kurallar [ONBOARDING.md](ONBOARDING.md) içindedir.
 
-- **IK-1. Bridge paketi kurulumda her zaman yok.** Hook, Klauvie Bridge ve Klauvie'nin onayı artık ilk kurulumdan verilir. Bridge paketi (`.vsix`) dağıtıma girmediği için ([DE-1](#6-dağıtım-engelleri)) yalnızca geliştirme derlemesinde bulunur; paket yoksa ekran bunu söyler.
+- **IK-1. Bridge paketi derlemede her zaman yok.** Paket (`.vsix`) ayrı bir komutla üretilir; programın yanında yoksa ekran bunu söyler.
 - **IK-2. Algılamanın göremedikleri.** `--extensions-dir`, başka bir `CLAUDE_CONFIG_DIR` ve `PATH` dışındaki kurulumlar bulunmaz. Ekran, sağlayıcı bulunamadığında da devam etme yolu sunmalı.
 - **IK-3. Soğuk açılış ölçülmedi.** Algılama süresi yalnızca dosyalar önbellekteyken ölçüldü.
 - **IK-5. 320 px genişlikte içerik kayboluyor (kabul edilmiş ihlal).** İlk kurulum ekranları 320 px genişlikte sığmaz; başlık ve seçenek metinleri kesilir (WCAG 2.2, SC 1.4.10). Karar ve gerekçe [DECISIONS.md §11](DECISIONS.md) içindedir. Asıl çözüm, bu ekranlar için ayrı bir dar düzen yazmak ve pencerenin en küçük boyutunu düşürmektir. Sorumlu: proje sahibi.
