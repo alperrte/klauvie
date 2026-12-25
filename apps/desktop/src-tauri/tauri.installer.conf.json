@@ -1,0 +1,27 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "Klauvie",
+    "homepage": "https://github.com/alperrte/klauvie",
+    "copyright": "Klauvie contributors, MIT License",
+    "license": "MIT",
+    "category": "DeveloperTool",
+    "shortDescription": "Your little coding buddy.",
+    "resources": {
+      "installer/staged/*.vsix": ""
+    },
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": { "type": "embedBootstrapper", "silent": true },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["English", "Turkish"],
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "installerHooks": "installer/hooks.nsh"
+      }
+    }
+  }
+}

@@ -49,6 +49,9 @@ Thumbs.db
 **/src-tauri/target/
 *.appx
 
+# Built parts of the installer, see apps/desktop/scripts/installer.mjs
+/apps/desktop/src-tauri/installer/staged/
+
 # Temporary caches
 .cache/
 coverage/
