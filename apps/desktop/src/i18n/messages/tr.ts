@@ -93,7 +93,7 @@ export const tr: Record<MessageKey, Message> = {
   'onboarding.connections.hook.absent':
     'Henüz eklenmemiş. Klauvie, {provider} oturumlarından onsuz haber alamaz.',
   'onboarding.connections.hook.broken':
-    'Eklenmiş ama onarılması gerekiyor. O zamana kadar bazı haberler Klauvie’ye ulaşmayabilir.',
+    'Onarılması gerekiyor. O zamana kadar bazı haberler Klauvie’ye ulaşmayabilir.',
   'onboarding.connections.hook.unreadable':
     '{provider} ayarları okunamadı, bu yüzden hook’un durumu bilinmiyor.',
   'onboarding.connections.hook.noProgram':
