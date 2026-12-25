@@ -1,42 +1,129 @@
-# Klauvie
+<p align="center">
+  <img src="apps/desktop/src-tauri/icons/app-icon.svg" width="96" alt="Klauvie logo: a four-leaf clover">
+</p>
 
-**Your little coding buddy.**
+<h1 align="center">Klauvie</h1>
 
-Klauvie is a planned open-source, local-first Windows desktop assistant for developers managing multiple **Claude Code** and **Codex** sessions in terminals and VS Code chat panels.
+<p align="center"><b>Your little coding buddy.</b></p>
 
-> **Status:** Planning / pre-alpha. There is **no working release** yet. Agent compatibility claims will be validated on Windows before public release.
+<p align="center"><a href="README.tr.md">Türkçe</a> · <a href="docs/INSTALLATION.md">Installation</a> · <a href="PRIVACY.md">Privacy</a> · <a href="CHANGELOG.md">Changelog</a></p>
 
-## Why Klauvie?
+Klauvie is a free, open-source Windows app that watches your **Claude Code** and **Codex** chats in VS Code. When one of them asks a question, needs a permission or has finished its turn, Klauvie tells you, shows what it is about and takes you to the right chat.
 
-Working across several projects should not require constantly checking which AI agent is waiting. Klauvie aims to provide a small system-tray companion, a session dashboard, and friendly mascot-guided notifications when supported agents need attention, finish a response, or report a verified rate-limit condition.
+Everything Klauvie records stays on your computer. There is no Klauvie account, no server and no telemetry.
 
-## v0.1.0 goals (planned, not implemented)
+> [!IMPORTANT]
+> **There is no public release yet.** The first beta is being prepared. Until then you can [build Klauvie from source](#build-from-source).
 
-- Windows 10/11 first; Linux/macOS considered later.
-- Rust modular monolith with Tauri 2, React/TypeScript and local SQLite.
-- Claude Code and Codex session/event discovery in **verified** CLI and VS Code panel configurations.
-- Questions, permission requests, response-ready states and supported limit alerts.
-- Hybrid desktop UX: system tray, dashboard, and right-edge notifications led by a friendly mascot.
-- User-selectable metadata retention of **7 or 30 days**.
-- Desktop works without a proprietary VS Code bridge; an optional VS Code extension may improve navigation later.
-- Explicit consent before editing provider hook settings; fail-safe behavior when Klauvie is closed.
-- No automatic approvals, no sending replies to other agent sessions in v0.1.0, no cloud account required.
+![The Sessions screen: one chat is waiting for an answer, another is ready to review and a third is still active](docs/images/sessions-en.png)
 
-## Roadmap and working agreements
+<sub>The pictures on this page show the real interface with made-up projects and chats.</sub>
 
-The Rust core, hook forwarder, local IPC and SQLite persistence are in place. Live `Stop` delivery has been verified on the Claude Code and Codex VS Code panels. The current work is the desktop app foundation and the session Dashboard. Only verified capabilities will be described as supported; see [provider compatibility](docs/PROVIDER_COMPATIBILITY.md).
+## What it does
 
-- [Product decisions](docs/DECISIONS.md)
-- [Desktop architecture](docs/DESKTOP.md)
-- [Contributor / AI agent rules](AGENTS.md)
-- [Development workflow](docs/DEVELOPMENT_WORKFLOW.md)
+**Tells you when a chat needs you.** A small window slides in at the edge of the screen, brought by Vie, Klauvie's jelly-like 3D companion. It never takes the keyboard away from what you are typing.
 
-Development is learning-first: tasks are small, explained in terms of Rust concepts, and covered by tests. Commits, pushes, and releases require owner approval.
+<p align="center"><img src="docs/images/popup-en.png" width="560" alt="A notification from Klauvie: a Claude Code chat asks a question"></p>
 
-## Website
+**Shows what is being asked.** Questions appear with their options. Claude permission requests appear with the tool and a short summary; words that look like secrets are masked. You answer in Claude Code or Codex: Klauvie only reads, it never answers a question or approves a permission for you.
 
-A future product site is planned at `klauvie.com` with static hosting. The website is **not live** and its domain ownership is not asserted here.
+![The Notifications screen with a question and its options open](docs/images/notifications-en.png)
 
-## License
+**Takes you there.** *Go to session* brings the right VS Code window forward and opens the chat. This uses Klauvie Bridge, a small optional VS Code extension that comes with Klauvie.
 
-Licensed under the [MIT License](LICENSE).
+**Keeps an eye on your plan limits.** Where a documented source exists, Klauvie shows how much of a limit is used and when it renews. It tells you at 75 %, 90 %, when a limit is reached and when it is renewed. When it does not know, it says so instead of guessing.
+
+**Speaks two languages.** The whole app is in English and Turkish. Vie also has a recorded voice in both. The recordings are part of the published installer only, so a build from this repository is silent.
+
+## What is supported
+
+| | Claude Code in VS Code | Codex in VS Code |
+| --- | --- | --- |
+| Turn finished, ready to review | Yes | Yes |
+| Questions with their options | Yes | Yes |
+| Permission requests | Yes | No |
+| Subagents and interrupted turns | Yes | Partly: the end of a subagent is sometimes not reported |
+| Go to session | Yes, for chats that are open | Yes |
+| Plan limits | Only while you use Claude Code in a terminal, and only if you add Klauvie to its status line | Yes, after you approve the connection |
+
+- **Terminal sessions** of either tool do not produce notifications yet.
+- "Ready to review" means that the turn stopped. Klauvie does not claim that the task succeeded.
+- Klauvie depends on what the two tools report. An update of Claude Code or Codex can change this.
+
+The evidence for each line, with versions and dates, is in [provider compatibility](docs/PROVIDER_COMPATIBILITY.md) (Turkish).
+
+## Requirements
+
+- Windows 10 (version 1709 or later) or Windows 11, 64-bit. Klauvie has been tested on Windows 11 only.
+- Microsoft Edge WebView2, which Windows 11 already has.
+- Claude Code or Codex in VS Code.
+
+You do not need administrator rights. There is no macOS or Linux version.
+
+## Getting started
+
+1. Install Klauvie, or build it. [The installation guide](docs/INSTALLATION.md) covers installing, updating and uninstalling. **The first versions are not signed with a Windows certificate**, so SmartScreen may warn you; the guide explains how to check the file.
+2. At the first start, Klauvie looks for Claude Code and Codex and shows what it would add. It adds nothing before you agree, and it keeps a backup of the settings it changes.
+3. Codex asks you to review the new hooks in its own window. Klauvie cannot do that for you.
+4. Send a message in a chat. When its first event arrives, you choose which events may notify you.
+
+You can skip all of this and return to it in **Settings → Integrations**.
+
+**Updates:** Klauvie looks for a new version on GitHub about once a day, which you can switch off. It downloads and installs one only when you click. An installed package must carry the project's signature.
+
+**Uninstalling:** use Windows Settings → Apps. The uninstaller asks whether to remove Klauvie's hooks, and keeps your history unless you choose to delete it.
+
+## Privacy
+
+Klauvie stores its data in `%LOCALAPPDATA%\Klauvie` on your computer: project folders, session names and states, and the questions and permission summaries it showed you. Finished history is deleted after 7 days, or 30 if you prefer.
+
+It does not store the messages you send, the answers you receive, your code or terminal output. The tools do hand some of that to Klauvie's hook program, which passes on only a fixed list of fields. [PRIVACY.md](PRIVACY.md) describes exactly what is received, what is kept and when Klauvie uses the network.
+
+## Known limits
+
+- The installer has no Windows code-signing certificate.
+- Codex permission requests and terminal sessions are not covered (see the table above).
+- Notifications that arrive while Klauvie is closed are missed.
+- Klauvie Bridge cannot open a Claude chat that has been closed.
+
+Everything that is open is listed in the [backlog](docs/BACKLOG.md) (Turkish).
+
+## Build from source
+
+You need Windows, [Rust](https://rustup.rs) with the MSVC build tools (CI uses 1.100.1) and Node.js 26.
+
+```powershell
+cd apps/desktop
+npm ci
+npm run tauri build -- --no-bundle
+```
+
+The app is `target\release\klauvie-desktop.exe`. The hook program is a separate binary that has to be next to it:
+
+```powershell
+cargo build --release -p klauvie-hook
+```
+
+`npm run installer -- prerelease` builds the complete Windows installer instead, with the hook program and Klauvie Bridge. See the [development workflow](docs/DEVELOPMENT_WORKFLOW.md).
+
+Klauvie is a Rust workspace with a Tauri 2 window, a React and TypeScript interface and a local SQLite database.
+
+| Folder | What it holds |
+| --- | --- |
+| `crates/` | Domain rules, storage, IPC, hook integrations and the application layer |
+| `binaries/klauvie-hook` | The short-lived program that Claude Code and Codex start |
+| `apps/desktop` | The window, the tray and the interface |
+| `apps/vscode-bridge` | Klauvie Bridge |
+| `assets/vie` | The sources of Vie |
+
+## Contributing
+
+Bug reports and ideas are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) if you found a vulnerability.
+
+## Licences
+
+The code is under the [MIT License](LICENSE). Vie, the logo and the voice recordings have their own notes in [ASSET_LICENSES.md](ASSET_LICENSES.md). The open-source packages inside Klauvie are listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
+
+## Trademarks
+
+Klauvie is an independent application and is not affiliated with, endorsed by, or sponsored by Anthropic or OpenAI. Claude and Codex are trademarks of their respective owners.
