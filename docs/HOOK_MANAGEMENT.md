@@ -24,6 +24,16 @@ Entegrasyonlar ekranı ve ilk kurulumun 4. ekranı aynı iki adımı kullanır. 
 - Çıkarılacak hook yoksa veya yapılandırma artık bulunamıyorsa ekran yalnızca izleme onayını geri almayı önerir.
 - **Taşınma:** hook'lar, çalışan uygulamanın yanındaki `klauvie-hook.exe` dosyasını gösterir. Klauvie başka bir klasöre taşınırsa (örneğin installer ile) **Onar…** aynı grupları yeni yola çevirir ve yinelenen kayıt bırakmaz. Installer bu dosyayı uygulamanın yanına koymalıdır ([BACKLOG.md](BACKLOG.md), DE-6).
 
+## Uygulama kaldırılırken (KL-018A)
+
+Kaldırma sihirbazı, programı silmeden önce hook'ların kaldırılmasını ayrıca sorar ve bu işi Klauvie'nin kendisine yaptırır (`klauvie-desktop.exe --remove-integrations`, `crates/klauvie-app/src/uninstall.rs`). Pencere açılmaz, runtime başlamaz.
+
+- Kullanıcı düzeyindeki ayarlara ve Klauvie'nin bildiği proje klasörlerine bakılır. Yalnızca **bu kurulumun** `klauvie-hook.exe` dosyasını başlatan kayıtlar çıkarılır; başka bir Klauvie kopyasınınkiler ve diğer araçlarınkiler kalır.
+- Durum satırı da geri alınır, kullanıcının önceki komutu yerine gelir. Hook'ları kaldırılan yapılandırmanın onayı silinir. Bu adım hiçbir zaman onay eklemez.
+- Elle değiştirilmiş kayıtlar kalır. Sihirbaz bunu ve okunamayan dosyaları, çıkış kodundaki bitlere bakarak kullanıcıya söyler.
+- Klauvie açıkken kayıtlarını kimseyle paylaşmaz (`StoppedRuntime` aynı kilidi ister); sihirbaz önce Klauvie'yi kapatmayı sorar.
+- Güncelleme ve üzerine kurma hook'lara dokunmaz.
+
 ## Claude durum satırı (KL-014G.3)
 
 Claude Code, terminal oturumlarında plan limitlerini `statusLine` komutuna verir (https://code.claude.com/docs/en/statusline.md). Klauvie bu ayarı yalnızca onaylı bir Claude kullanıcı yapılandırmasında, aynı iki adımlı onayla değiştirir (`installStatusLine`, `removeStatusLine`).

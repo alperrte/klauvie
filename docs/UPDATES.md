@@ -107,7 +107,7 @@ Güncelleme sırasında gelen hook olayları kaybolur: Klauvie kapalıyken `klau
 
 ### 2.6 Kullanıcı verileri
 
-- **Çözülmesi gereken çakışma:** Klauvie verilerini `%LOCALAPPDATA%\Klauvie\data` altında tutar. Tauri'nin NSIS paketi `currentUser` modunda varsayılan olarak `%LOCALAPPDATA%\Klauvie` klasörüne kurar ([şablon](https://github.com/tauri-apps/tauri/blob/dev/crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi)). Program ile özel veriler aynı klasöre düşer ve Klauvie'nin o klasöre koyduğu kısıtlı izinler programı da kapsar. Veriyi taşımak yerine kurulum klasörünün değişmesi önerilir. Bunun için özel NSIS şablonu gerekebilir; denenmedi.
+- **Ayrı klasörler (KL-018A):** Program `%LOCALAPPDATA%\Programs\Klauvie` altına kurulur, veriler `%LOCALAPPDATA%\Klauvie\data` altında kalır. Tauri'nin varsayılan klasörü veri klasörüyle aynıydı; `installer/hooks.nsh` bunu değiştirir ([INSTALLATION.md](INSTALLATION.md)).
 - Paket yalnızca program dosyalarını değiştirir.
 - Kaldırma ve güncelleme veri klasörünü silmez. "Verileri de sil" seçeneği yalnızca kaldırmada, kapalı ve açık onaylı olur.
 - Hook ayarları, kayıtlı onaylar ve VS Code eklentisi güncellemede kendiliğinden değişmez.
@@ -118,14 +118,14 @@ Güncelleme sırasında gelen hook olayları kaybolur: Klauvie kapalıyken `klau
 
 - Uygulamanın yanında durur. Hook ayarları onun **tam yolunu** gösterir. Kurulum klasörü güncellemede değişmediği için ayarlar geçerli kalır.
 - İlk kurulumda yol değişir: bugünkü `target\release` yolundan kurulum klasörüne. Kullanıcı bir kez **Onar…** der; Codex yeni komutu yeniden inceletir ([HOOK_MANAGEMENT.md](HOOK_MANAGEMENT.md)).
-- Program güncelleme anında çalışıyor olabilir ve dosyası kilitlenir. Kurulum öncesi NSIS adımı (`NSIS_HOOK_PREINSTALL`) kısa süre bekleyip yeniden dener. Süreç zaten kısa ömürlüdür.
+- Program güncelleme anında çalışıyor olabilir ve dosyası kilitlenir. Kurulum eski dosyayı kenara alıp yenisini koyar; bu da olmazsa eskisini yerinde bırakır ve kurulumun tamamlanmadığını söyler (KL-018A).
 - Uygulama ve hook her zaman **aynı pakette** gelir. Kilit yüzünden eski hook kalırsa alıcı bir önceki IPC sürümünü de kabul eder (bugün 2 ve 1), daha eskisini reddeder. Bu kural korunmalı ve kurulumdan sonra hook'un sürümü denetlenmelidir. **Bugün böyle bir denetim yok.**
 
 **Klauvie Bridge**
 
 - Kendi sürümü vardır (`BRIDGE_VERSION`). Klauvie eski eklentiyi zaten "güncel değil" gösterir ve yalnızca kullanıcı isterse kurar.
 - Uygulama güncellemesi eklentiyi sessizce değiştirmez. Yeni Klauvie, bir önceki eklenti sürümüyle ya çalışmalı ya da açıkça güncelleme istemelidir.
-- Eklenti, DE-1 çözülmeden pakete konamaz ([BACKLOG.md](BACKLOG.md)).
+- Eklenti SDK içermez ve kurulum paketiyle gelir (KL-017C, KL-018A). VS Code'a yalnızca kullanıcı isterse eklenir.
 
 ### 2.8 Yayın hattı ve maliyet
 

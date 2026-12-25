@@ -603,5 +603,6 @@ Uzun test 195,6 dakika sürdü: 1320 sentetik olay, 195 popup, 569 cümle, hatas
 - Yerel ElevenLabs ses kayıtlarının (`src/assets/vie/voice-local/`, gitignored) dağıtım hakkı doğrulanmadı ([AUDIO.md](../assets/vie/audio/AUDIO.md)). Bu kayıtlarla yapılan bir derleme `check:dist`'te bilerek başarısız olur. Kayıtlar dışarıda tutulduğunda derleme `check-dist: ok` verir.
 - Codex alt ajanları sahip kararıyla ertelendi (23 Aralık 2026). Kalan canlı doğrulamalar [BACKLOG.md §2](BACKLOG.md) içindedir.
 - Klauvie Bridge artık Claude Agent SDK içermez (KL-017C). Diğer engeller [BACKLOG.md §6](BACKLOG.md) içindedir.
+- Kurulum paketi hazırdır ama yayımlanmadı ve Windows kod imzası yoktur (KL-018A, [INSTALLATION.md](INSTALLATION.md)).
 - KL-014G'nin kabulü (23 Aralık 2026) dağıtım onayı değildir.
 
