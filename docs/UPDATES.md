@@ -56,7 +56,7 @@ Bir sürüm, etiketi SemVer ön sürümüyse veya GitHub'da "pre-release" işare
 
 | İmza | Kim doğrular | Neyi sağlar | Durum |
 | --- | --- | --- | --- |
-| Tauri güncelleme imzası | Klauvie | Güncelleme bizden geldi ve değişmedi | Kod hazır, üretim anahtarı yok |
+| Tauri güncelleme imzası | Klauvie | Güncelleme bizden geldi ve değişmedi | Kod hazır, üretim anahtarı `release.ps1` ile gelir |
 | Authenticode (kod imzası) | Windows | Yayıncı adı görünür; SmartScreen uyarısını azaltabilir | İlk betada yok |
 
 Biri ötekinin yerine geçmez.
@@ -65,10 +65,16 @@ Biri ötekinin yerine geçmez.
 
 Özel anahtarı ele geçiren kişi kullanıcıların bilgisayarında program çalıştırabilir. Anahtar kaybolursa kurulu kopyalar bir daha güncellenemez; kullanıcılar elle kurar.
 
-1. **Proje sahibi üretir** ve parola koyar: `npx tauri signer generate -w <depo dışında bir dosya>`. AI aracı üretmez ve görmez.
-2. Açık anahtar (`.pub` dosyasının içeriği) `apps/desktop/src-tauri/tauri.conf.json` içindeki `plugins.updater.pubkey` alanına yazılır. Kod değişmez.
-3. Özel anahtar ve parola parola yöneticisinde ve çevrimdışı bir kopyada durur. Depoya, `.env` dosyasına veya günlüğe yazılmaz.
-4. Paket derlenirken anahtar dosyasının yolu `TAURI_SIGNING_PRIVATE_KEY`, parola `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` ortam değişkeniyle verilir.
+Bütün iş tek betiktedir: `apps/desktop/scripts/release.ps1`. **Onu yalnızca proje sahibi çalıştırır**; AI aracı üretim anahtarını üretmez ve görmez.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File apps\desktop\scripts\release.ps1 -Voices "<kayıtların klasörü>"
+```
+
+1. **İlk çalıştırma anahtarı üretir.** Yeri `%USERPROFILE%\Klauvie-Anahtar\klauvie-updater.key` dosyasıdır (`-KeyFile` ile değişir). Depo, OneDrive, geçici klasör ve ağ klasörü reddedilir. Klasörü yalnızca o Windows kullanıcısı açabilir. Parola en az 12 karakterdir.
+2. **Var olan anahtarın üzerine yazmaz.** `tauri.conf.json` bir açık anahtar içeriyor ama özel anahtar yerinde değilse durur ve yedeği ister. Açık anahtarı `plugins.updater.pubkey` alanına kendisi yazar; bu değişiklik commit edilir.
+3. **Paketi önce derler, sonra imzalar.** Özel anahtar ve parola yalnızca Tauri'nin imzalama komutu çalışırken ortam değişkenindedir. npm paketleri ve derleme betikleri onları görmez; `npm run installer`, ortamda anahtar varsa başlamaz. Anahtar ve parola ekrana, komut satırına veya günlüğe yazılmaz.
+4. **Yedek:** anahtar klasörünün bir kopyası çevrimdışı bir bellekte, parola parola yöneticisinde durur. İkisi aynı yerde durmaz.
 
 **İlk betadan önce eklenmelidir.** Anahtarsız yayımlanan bir sürüm sonradan kendini güncelleyemez. Anahtar değiştirmek için eski anahtarla imzalı bir ara sürüm yeni açık anahtarı taşır.
 
@@ -98,14 +104,14 @@ Güncelleme yalnızca program klasörünü değiştirir. Veriler `%LOCALAPPDATA%
 
 ## 6. Yayımlanan dosyalar
 
-`npm run installer -- <prerelease|stable> [--voices <klasör>]` şunları üretir ve birbirine uyduğunu denetler. `node scripts/release-files.mjs <klasör>` aynı denetimi yineler.
+`release.ps1` şunları `target/release/bundle/nsis` içinde üretir ve birbirine uyduğunu denetler. `node scripts/release-files.mjs <klasör>` aynı denetimi yineler. Tek başına `npm run installer -- <prerelease|stable> [--voices <klasör>]` imzasız bir paket ve özetini üretir.
 
 | Dosya | Ne işe yarar |
 | --- | --- |
 | `Klauvie_<sürüm>_x64-setup.exe` | Kurulum ve güncelleme paketi |
-| `….exe.sha256` | Elle indirenler için özet |
-| `….exe.sig` | Güncelleme imzası; yalnızca özel anahtar verildiyse |
-| `latest.json` | Sürüm, paket adresi ve imza; yalnızca özel anahtar verildiyse |
+| `….exe.sig` | Güncelleme imzası |
+| `latest.json` | Sürüm, paket adresi ve imza |
+| `SHA256SUMS.txt` | Bütün dosyaların özeti; elle indirenler için |
 
 Etiket `v<sürüm>` olmalı ve dosyalar bu adlarla yüklenmelidir; kurulu kopyalar başka adresi kabul etmez.
 
