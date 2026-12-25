@@ -2,9 +2,10 @@
 // no dev-only gallery or fixtures, no remote URLs, and no inline script or style (the CSP
 // allows only 'self'). Exits non-zero with a list of findings.
 //
-// KL-014G: the ElevenLabs voice recordings (src/assets/vie/voice-local, git-ignored) are licensed
-// for local development and testing only. A build made on a machine that has them embeds them;
-// such a build must never be distributed, so any trace of them here is a finding.
+// The recordings of Vie's voice (src/assets/vie/voice-local, git-ignored) are not under the licence
+// of this repository. A build made on a machine that has them embeds them, so any trace of them
+// here is a finding. An installer gets the permitted ones on purpose, and only through
+// `installer.mjs --voices`, which checks them by their SHA-256.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -38,8 +39,7 @@ const findings = [];
 const VOICE = /vie_(tr|en)_(claude|codex|setup)_|voice-local|voice_envelopes/;
 for (const path of all) {
   const name = relative(dist, path);
-  if (VOICE.test(name))
-    findings.push(`${name}: local-only voice recording (licence: not for distribution)`);
+  if (VOICE.test(name)) findings.push(`${name}: voice recording`);
 }
 for (const path of all.filter((file) => TEXT.test(file))) {
   const name = relative(dist, path);
@@ -47,7 +47,7 @@ for (const path of all.filter((file) => TEXT.test(file))) {
   if (/Gallery|OnboardingLab|fixtures/.test(text))
     findings.push(`${name}: dev page or fixture code`);
   if (/localhost:\d+|127\.0\.0\.1/.test(text)) findings.push(`${name}: dev server address`);
-  if (VOICE.test(text)) findings.push(`${name}: reference to a local-only voice recording`);
+  if (VOICE.test(text)) findings.push(`${name}: reference to a voice recording`);
   for (const [url] of text.matchAll(/https?:\/\/[^\s"'`)<>]+/g)) {
     if (!ALLOWED_URL.some((pattern) => pattern.test(url))) {
       findings.push(`${name}: remote URL ${url}`);

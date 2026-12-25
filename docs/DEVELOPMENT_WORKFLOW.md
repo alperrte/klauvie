@@ -77,7 +77,7 @@ The extension has no dependencies (KL-017C): it asks the installed Claude Code f
 
 ## Windows installer (KL-018A)
 
-`npm run installer -- prerelease` (or `stable`) from `apps/desktop` builds the forwarder with a static C runtime, the bridge package and the NSIS installer, and writes a SHA-256 file next to it. The result is in `target/release/bundle/nsis`. The version must be the same in `package.json`, `tauri.conf.json` and the desktop `Cargo.toml`, and must fit the channel.
+`npm run installer -- prerelease` (or `stable`) from `apps/desktop` builds the forwarder with a static C runtime, the bridge package and the NSIS installer, and writes a SHA-256 file next to it. The result is in `target/release/bundle/nsis`. Without `--voices <folder>` it has no recordings of Vie ([AUDIO.md](../assets/vie/audio/AUDIO.md)). It needs a checkout without `voice-local/`; a Git worktree is one. The version must be the same in `package.json`, `tauri.conf.json` and the desktop `Cargo.toml`, and must fit the channel.
 
 - `tauri.installer.conf.json` turns bundling on for this command only. `npm run tauri build -- --no-bundle` stays the way to build the development executable.
 - `installer/hooks.nsh` holds Klauvie's additions to Tauri's template, `English.nsh` and `Turkish.nsh` the texts. The two text files must have no byte order mark, because Tauri adds one; `hooks.nsh` needs one.
@@ -85,10 +85,10 @@ The extension has no dependencies (KL-017C): it asks the installed Claude Code f
 
 ## Distribution check
 
-`npm run check:dist` fails by design when the local ElevenLabs recordings in `src/assets/vie/voice-local/` (gitignored, licence for distribution not confirmed) are present. To produce a clean candidate build without touching them, export the commit with `git archive` into a separate folder (ignored files are left out), provide `node_modules` there, build and run the check (expected result: `check-dist: ok`). Recordings are never committed or shipped. How the set is built from the owner's files, and what has to be confirmed before it may ship: [AUDIO.md](../assets/vie/audio/AUDIO.md).
+`npm run check:dist` fails by design when recordings of Vie from `src/assets/vie/voice-local/` (gitignored) are in the build. `npm run installer` runs it on every build before it adds the permitted recordings, if any. Recordings are never committed. The three kinds of build and the licence: [AUDIO.md](../assets/vie/audio/AUDIO.md). The steps of a release: [CI_CD.md](CI_CD.md).
 
 ## Third-party notices (KL-014G.3)
 
 `THIRD_PARTY_NOTICES.txt` at the repository root lists every third-party package that ships in Klauvie and reproduces each distinct licence text once. `npm run notices` (from `apps/desktop`) generates it offline from the installed npm production dependencies and from `cargo metadata` for the normal dependencies of `klauvie-desktop` and `klauvie-hook` on `x86_64-pc-windows-msvc`. The bundle ships it with `LICENSE` through `bundle.resources` in `tauri.conf.json`.
 
-Before a release candidate, and whenever `package-lock.json` or `Cargo.lock` changes, run `npm run check:notices`; it fails when the file is stale. It is not a CI step because the front-end CI job has no Rust toolchain.
+Before a release candidate, and whenever `package-lock.json` or `Cargo.lock` changes, run `npm run check:notices`; it fails when the file is stale. It is not a CI step because the front-end CI job has no Rust toolchain; the release-candidate workflow runs it.
