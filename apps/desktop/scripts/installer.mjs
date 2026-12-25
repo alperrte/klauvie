@@ -1,21 +1,26 @@
-// Builds the Windows installer: `npm run installer -- <prerelease|stable>`.
+// Builds the Windows installer: `npm run installer -- <prerelease|stable> [--voices <folder>]`.
 // The release channel is part of the program, so it is named on every build. The forwarder and
 // the VS Code extension are built first and put where `tauri.installer.conf.json` and
 // `installer/hooks.nsh` expect them.
+// Vie's recordings are not in the repository: without `--voices` the installer is silent, with it
+// the permitted recordings of that folder are part of this one build (`release-voices.mjs`).
 // With the updater's private key, or the path of its file, in `TAURI_SIGNING_PRIVATE_KEY` the
 // installer is also signed for installed copies. Its public key is in `tauri.conf.json`.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { appConfig, checkReleaseFiles, writeReleaseFiles } from './release-files.mjs';
+import { checkBundledVoices, checkVoices } from './release-voices.mjs';
 
 const CHANNELS = ['prerelease', 'stable'];
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const desktop = join(root, 'apps/desktop');
 const tauri = join(desktop, 'src-tauri');
 const staged = join(tauri, 'installer/staged');
+/** Where the front end looks for recordings when it is built. */
+const voiceLocal = join(desktop, 'src/assets/vie/voice-local');
 
 function stop(message) {
   console.error(`installer: ${message}`);
@@ -42,14 +47,17 @@ function version() {
   return cargo;
 }
 
-const channel = process.argv[2];
+const [channel, option, voices] = process.argv.slice(2);
 if (!CHANNELS.includes(channel)) stop(`name the release channel: ${CHANNELS.join(' or ')}`);
+if (option && (option !== '--voices' || !voices)) stop('the only option is --voices <folder>');
 const current = version();
 if (current.includes('-') !== (channel === 'prerelease'))
   stop(`version ${current} does not belong to the ${channel} channel`);
 const signs = Boolean(process.env.TAURI_SIGNING_PRIVATE_KEY);
 if (signs && !appConfig().publicKey)
   stop('tauri.conf.json has no public key for the private key in the environment');
+if (existsSync(voiceLocal))
+  stop('this checkout holds recordings in voice-local; build an installer from a clean one');
 
 const metadata = execFileSync(
   'cargo',
@@ -73,6 +81,15 @@ const bridge = join(root, 'apps/vscode-bridge');
 run('npm', ['run', 'build'], bridge);
 run(process.execPath, ['scripts/package.mjs', staged], bridge);
 
+// The front end is checked without recordings, because `check:dist` allows none.
+run('npm', ['run', 'build'], desktop);
+run('npm', ['run', 'check:dist'], desktop);
+if (voices) {
+  const names = checkVoices(voices);
+  process.on('exit', () => rmSync(voiceLocal, { recursive: true, force: true }));
+  for (const name of names) cpSync(join(voices, name), join(voiceLocal, name));
+}
+
 const bundles = join(release, 'bundle/nsis');
 rmSync(bundles, { recursive: true, force: true });
 const configs = ['src-tauri/tauri.installer.conf.json'];
@@ -84,6 +101,7 @@ run(
   { KLAUVIE_RELEASE_CHANNEL: channel },
 );
 
+const recordings = checkBundledVoices(join(desktop, 'dist'), Boolean(voices));
 for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-desktop.exe')]) {
   if (/vcruntime\d+(_\d)?\.dll/i.test(readFileSync(program, 'latin1')))
     stop(`${program} needs the Visual C++ runtime`);
@@ -91,5 +109,5 @@ for (const program of [join(staged, 'klauvie-hook.exe'), join(release, 'klauvie-
 writeReleaseFiles(bundles, current);
 const { installer, signed } = checkReleaseFiles(bundles, appConfig());
 if (signed !== signs) stop('the installer was not signed for updates');
-console.log(join(bundles, installer));
+console.log(`${join(bundles, installer)}, ${recordings} recordings`);
 if (!signed) console.log('not signed for updates: installed copies cannot install this build');

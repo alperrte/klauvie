@@ -4,7 +4,7 @@ Prerecorded, local audio only. Nothing here needs a runtime API, internet, a tok
 
 | Set | State |
 |---|---|
-| Vie's voice (KL-016): 16 events, Turkish and English, 32 lines | Used by the app when present. **Local only**: never in git, never in a distributed build |
+| Vie's voice (KL-016): 16 events, Turkish and English, 32 lines | Used by the app when present. Never in Git. In an installer only through `--voices`, see below |
 | 35 procedural sound effects and `voice/A05_pffff.ogg` (KL-014F) | In the repository, not wired into the app |
 | Chatterbox clips (KL-014F) | Rejected by the owner and removed from history (KL-014G.3). See the record at the end |
 
@@ -65,10 +65,31 @@ Public ElevenLabs pages, read on 2026-12-25. This is a reading of their pages, n
 | Shipping inside an app | The terms leave the user the rights in the output and allow use outside the service. No page found that rules it out for speech, and none that names it. The [use policy](https://elevenlabs.io/use-policy) has a clause about making output available to third parties whose scope is not clear from the public text |
 | Audio files in a public repository, or under an open-source licence | Not answered. The use policy forbids putting output into a dataset for AI training, which an open licence cannot promise |
 
-So the recordings stay out of the repository and out of every distributed build. The MIT licence of this repository does
-not cover them. Three guards: `voice-local/` is in `.gitignore`, a build without the folder is simply silent, and
-`npm run check:dist` fails when a recording, its envelope data or its name is in `dist`. The block may be lifted only after
-the owner has confirmed the licence (plan and date of each recording, the voice's own terms, the open points above).
+**What the owner states** (2026-12-25): all 32 recordings were made on a paid plan, with their own voice from
+Voice Design.
+
+**What was decided:** the recordings may be part of Klauvie's installer. They do not go into the repository, and the MIT
+licence does not cover them. The open points in the table stay open; nobody has asked ElevenLabs.
+
+### Three kinds of build
+
+| Build | Recordings |
+|---|---|
+| From the public source, also in CI | None. Vie stays silent and Settings says so |
+| The owner's own copy | Whatever is in `apps/desktop/src/assets/vie/voice-local/` |
+| An installer to publish | Exactly the files in [release_voices.json](release_voices.json), taken from a folder the owner names |
+
+```
+npm run check:voices -- <folder>                        # the permitted files, by name and SHA-256
+npm run installer -- prerelease --voices <folder>       # an installer that speaks
+npm run check:voices -- <folder> --write                # after a change of the set: list the new files
+```
+
+- `voice-local/` is in `.gitignore`, and `npm run check:dist` fails when a recording, its envelope data or its name is in
+  `dist`.
+- The installer refuses to start in a checkout that has a `voice-local/`, so recordings cannot slip in. It copies the
+  permitted files for one build, compares the recordings in the finished front end with the list and removes the copy.
+- `release_voices.json` holds names and hashes only.
 
 ## Sound effects (procedural, 35 files)
 
