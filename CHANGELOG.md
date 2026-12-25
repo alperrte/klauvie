@@ -8,7 +8,7 @@ The first public beta.
 
 ### What Klauvie does
 
-- Notifications when a Claude Code or Codex chat in VS Code asks a question, finishes its turn or is interrupted, and when Claude needs a permission. Questions show their options.
+- Notifications when a Claude Code or Codex chat in VS Code asks a question or finishes its turn, and when Claude needs a permission. Claude's interim messages while subagents or background commands run do not count as finished. Questions show their options.
 - A dashboard of your sessions, a notification centre with search and filters, and a session history.
 - *Go to session*: opens the right VS Code window and chat with the optional Klauvie Bridge extension.
 - Plan limits for Codex, and as an experimental option for Claude, in VS Code and in the terminal, with notices at 75 %, 90 %, reached and renewed.
@@ -38,4 +38,6 @@ The first public beta.
 
 - The installer has no Windows code-signing certificate, so SmartScreen may warn.
 - Codex permission requests and terminal sessions produce no notifications.
+- After Claude starts a development server in the background, that chat gives no "ready to review" notice for the first 15 minutes. Claude does not say whether a command will ever end.
+- Klauvie does not work when it is started as administrator.
 - Tested on Windows 11 only.
