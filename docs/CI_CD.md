@@ -59,6 +59,14 @@ KL-007 ile şu düzen gelir ([DESKTOP.md](DESKTOP.md)):
 
 **Hiçbir şey yayımlamaz.** Etiket veya GitHub Release oluşturmaz, sır istemez, yalnızca okuma izni vardır. Ürettiği pakette Vie'nin sesi ve güncelleme imzası yoktur; bu yüzden yayımlanacak paket bu değildir. Amacı, herkese açık kaynağın tek başına kurulabilir bir Klauvie verdiğini göstermektir.
 
+## Kurulu uygulama denemesi
+
+[installed-app.yml](../.github/workflows/installed-app.yml) yalnızca elle başlar: **Actions → Installed app → Run workflow**. Bir sürüm etiketi ya da bir "Release candidate" çalıştırmasının adresindeki numarayı ister. Paketi GitHub'ın temiz Windows bilgisayarına kurar ve yeni bir kullanıcı gibi dener: yedi adımlı kurulum, hook'lar, onaylar, bildirimler, gerçek VS Code ve gerçek sağlayıcı eklentileriyle "Oturuma git", üstüne kurma ve kaldırma. Ekran görüntülerini yedi gün saklar.
+
+- Hiçbir model çağrılmaz. Claude Code ve Codex, denemenin içindeki küçük bir yerel sunucuyla konuşur; hesap ve sır gerekmez.
+- Bilgisayar Windows Server'dır. Windows 10/11, SmartScreen uyarısı, ses ve gerçek plan yüzdeleri burada denenmez.
+- Betik kullanıcı profilini değiştirir, bu yüzden GitHub dışında çalışmayı reddeder.
+
 ## Bir sürüm nasıl yayımlanır
 
 Yayımlanan paket proje sahibinin bilgisayarında derlenir, çünkü ses kayıtları ve özel anahtar GitHub'a gitmez. Etiket ve yayın her seferinde sahibin açık kararıdır.
