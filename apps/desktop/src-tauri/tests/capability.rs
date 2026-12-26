@@ -120,15 +120,17 @@ fn only_the_main_and_popup_capabilities_are_enabled() {
     assert_eq!(config["app"]["security"]["freezePrototype"], json!(true));
 }
 
-/// A build without its own configuration installs nothing: the key comes with a release build,
-/// and what a download has to prove is not up to that build.
+/// The key that signs every published version. Installed copies accept no other: changing it here
+/// cuts them off from updates (docs/UPDATES.md).
+const PUBLIC_UPDATE_KEY: &str = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDE4RDk4RjVBNTkzREUzNUUKUldSZTR6MVpXby9aR09HZTdSWDRQTTFFcGRlOGlrbVhEcVJrM2pscURZYkE5Z2M4K0JUcGRKdksK";
+
 #[test]
-fn the_updater_needs_a_key_and_a_signed_version() {
+fn the_updater_accepts_only_the_production_key_and_a_signed_version() {
     let updater = &read_json("tauri.conf.json")["plugins"]["updater"];
     assert_eq!(
         *updater,
         json!({
-            "pubkey": "",
+            "pubkey": PUBLIC_UPDATE_KEY,
             "endpoints": [],
             "requireSignedVersion": true,
             "windows": { "installMode": "passive" }

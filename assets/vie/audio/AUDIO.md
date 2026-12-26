@@ -63,11 +63,12 @@ Public ElevenLabs pages, read on 2026-12-26. This is a reading of their pages, n
 | Commercial use | Paid plans only, and not for output of beta services ([terms](https://elevenlabs.io/terms-of-use), [help](https://help.elevenlabs.io/hc/en-us/articles/13313564601361)). The [model list](https://elevenlabs.io/docs/overview/models) does not mark the v4 models as beta |
 | After the subscription ends | Audio made during a paid subscription stays usable without an end date ([help](https://help.elevenlabs.io/hc/en-us/articles/13313564601361)) |
 | Attribution | Required for audio made on the free plan. No general requirement found for paid plans |
-| Shipping inside an app | Covered by the commercial licence as far as the pages say. The ban on offering audio on its own is written for sound effects, not for speech ([product terms](https://elevenlabs.io/creative-terms)) |
+| Shipping inside an app | No clause names speech recordings inside an app. The [terms](https://elevenlabs.io/terms-of-use) allow commercial use on a paid plan and use of downloaded output outside the service, under the terms and the [use policy](https://elevenlabs.io/use-policy). The ban on offering audio on its own is written for sound effects, not for speech ([product terms](https://elevenlabs.io/creative-terms)) |
+| Passing the audio on to users | Not on terms more permissive than ElevenLabs' own ([use policy](https://elevenlabs.io/use-policy), section 12). ASSET_LICENSES.md therefore binds the voice to both documents |
 | Audio files in a public repository, or under an open-source licence | Not answered. The [use policy](https://elevenlabs.io/use-policy) forbids putting output into a dataset for AI training, which an open licence cannot promise |
 
-**What the owner states** (2026-12-25 and 2026-12-26): all 32 recordings were made on a paid plan, with an original
-synthetic voice from Voice Design that imitates no real person. No recording from the free plan is used.
+**What the owner states** (2026-12-25, confirmed again on 2026-12-26): all 32 recordings were made during a paid Starter
+subscription, with an original synthetic voice from Voice Design that imitates no real person. No recording from the free plan is used.
 
 **What was decided:** the recordings are part of Klauvie's installer. They do not go into the repository, and the MIT
 licence does not cover them: [ASSET_LICENSES.md](../../../ASSET_LICENSES.md) does. Nobody has asked ElevenLabs.

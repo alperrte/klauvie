@@ -13,7 +13,7 @@ Klauvie is maintained by one person in their free time, so there is no promised 
 
 ## Supported versions
 
-There is no public release yet. After the first one, only the newest version gets fixes.
+Klauvie is in beta. Only the [newest version](https://github.com/alperrte/klauvie/releases) gets fixes.
 
 ## What Klauvie protects
 
