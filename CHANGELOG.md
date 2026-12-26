@@ -2,6 +2,12 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.1.0-beta.2 (2026-12-26)
+
+### Fixed
+
+- An old Windows title bar with the name "Klauvie" could appear over Vie after a click on a desktop notification, for example on *Go to session* ([#61](https://github.com/alperrte/klauvie/issues/61)). Thanks to Kerem Kalyoncu for the report.
+
 ## 0.1.0-beta.1 (2026-12-26)
 
 The first public beta.

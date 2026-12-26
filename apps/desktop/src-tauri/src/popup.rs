@@ -344,6 +344,11 @@ fn create(app: &AppHandle<Wry>) -> tauri::Result<()> {
         .focused(false)
         .focusable(false)
         .build()?;
+    // Without this Windows paints an old title bar over Vie when the popup is clicked. A failure
+    // costs only that: the popup still works.
+    if let Err(error) = region::without_frame(&window) {
+        eprintln!("Klauvie could not turn off its popup's frame: {error}");
+    }
     if let Some((placed, _)) = target {
         window.set_size(PhysicalSize::new(placed.width, placed.height))?;
         window.set_position(PhysicalPosition::new(placed.x, placed.y))?;

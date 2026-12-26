@@ -12,7 +12,7 @@ Klauvie, VS Code'daki **Claude Code** ve **Codex** sohbetlerini izleyen ücretsi
 
 Klauvie'nin kaydettiği her şey bilgisayarında kalır. Klauvie hesabı, sunucusu, reklamı veya telemetrisi yoktur. Kodu açık kaynaktır.
 
-<p align="center"><b><a href="https://github.com/alperrte/klauvie/releases/tag/v0.1.0-beta.1">Windows için ilk betayı indir</a></b><br><sub>0.1.0-beta.1 · ücretsiz · 64 bit Windows 11 veya 10</sub></p>
+<p align="center"><b><a href="https://github.com/alperrte/klauvie/releases/tag/v0.1.0-beta.2">Windows için betayı indir</a></b><br><sub>0.1.0-beta.2 · ücretsiz · 64 bit Windows 11 veya 10</sub></p>
 
 > [!NOTE]
 > Bu bir beta sürümüdür ve kurulum paketinin Windows imza sertifikası yoktur, bu yüzden SmartScreen uyarabilir. Dosyayı önce nasıl denetleyeceğin [kurulum rehberinde](docs/INSTALLATION.md#windowsta-kurulum) yazar.
@@ -64,7 +64,7 @@ Yönetici yetkisi gerekmez; Klauvie yönetici olarak başlatılırsa çalışmaz
 
 ## Başlarken
 
-1. `Klauvie_0.1.0-beta.1_x64-setup.exe` dosyasını [sürüm sayfasından](https://github.com/alperrte/klauvie/releases/tag/v0.1.0-beta.1) indir ve çalıştır. Kurma, güncelleme ve kaldırma [kurulum rehberinde](docs/INSTALLATION.md#windowsta-kurulum) anlatılır.
+1. `Klauvie_0.1.0-beta.2_x64-setup.exe` dosyasını [sürüm sayfasından](https://github.com/alperrte/klauvie/releases/tag/v0.1.0-beta.2) indir ve çalıştır. Kurma, güncelleme ve kaldırma [kurulum rehberinde](docs/INSTALLATION.md#windowsta-kurulum) anlatılır.
 2. Klauvie ilk açılışta Claude Code ve Codex'i arar, neyi ekleyeceğini gösterir. Sen onaylamadan hiçbir şey eklemez ve değiştirdiği ayarların yedeğini tutar.
 3. Codex, yeni hook'ları kendi penceresinde incelemeni ister. Klauvie bunu senin yerine yapamaz.
 4. Bir sohbete mesaj yaz. İlk olay gelince hangi olayların sana haber vereceğini seçersin.

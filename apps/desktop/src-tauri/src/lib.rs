@@ -1,7 +1,8 @@
 //! Klauvie desktop shell. Kept thin: the window, the tray, single-instance handling and the
 //! command wrappers around `klauvie-app`.
-// `deny`, not `forbid`: the only exception is `region::native` (five Win32 calls that give the
-// popup window its native shape, approved by the owner in KL-014G.1). Everything else stays safe.
+// `deny`, not `forbid`: the only exception is `region::native` (Win32 calls that give the
+// popup window its native shape and keep Windows from painting a title bar on it, approved by the
+// owner in KL-014G.1 and for issue #61). Everything else stays safe.
 #![deny(unsafe_code)]
 
 mod commands;
