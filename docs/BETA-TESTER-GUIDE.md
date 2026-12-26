@@ -62,7 +62,7 @@ Gelmediyse **Ayarlar → Entegrasyonlar** ekranında **Bağlantıyı kontrol et*
 
 **Ayarlar → Vie ve kişiselleştirme** ekranında ses düzeyini, Vie'nin ne zaman konuşacağını ve hareketliliğini seçersin. Sesi tamamen kapatabilir, 3D yerine sabit resim kullanabilirsin.
 
-**Claude limitleri** deneyseldir ve kapalı gelir. **Ayarlar → Entegrasyonlar** ekranında **Limitleri aç…** dersen 5 saatlik ve haftalık limitin görünür. Claude Code 2.1.287 veya üstü gerekir; açık sohbetlerde, sohbeti yeniden açınca başlar. Codex limitleri bağlantıyı onaylayınca gelir.
+**Claude limitleri** deneyseldir ve kapalı gelir. **Ayarlar → Entegrasyonlar** ekranında **Limitleri aç…** dersen 5 saatlik ve haftalık limitin görünür. Claude Code 2.1.287 veya üstü gerekir; açık sohbetlerde, sohbeti yeniden açınca başlar. Gerçek bir planın yüzdeleriyle henüz karşılaştırılmadı: Claude'un kendi kullanım ekranındaki değerle uyuşmazsa haber ver. Codex limitleri bağlantıyı onaylayınca gelir.
 
 ## 7. Güncelleme
 

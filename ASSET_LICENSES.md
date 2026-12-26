@@ -9,7 +9,7 @@ The [MIT License](LICENSE) covers the code of Klauvie. It does not cover Vie, th
 | Klauvie logo and app icons | `apps/desktop/src/assets/brand`, `apps/desktop/src-tauri/icons`, `apps/desktop/src-tauri/installer` | Drawn for Klauvie | [Klauvie asset licence](#klauvie-asset-licence) |
 | Marks for Claude and Codex | `apps/desktop/src/components` | Drawn for Klauvie. They are not the logos of Anthropic or OpenAI, and nothing here gives rights to those companies' names or logos | [Klauvie asset licence](#klauvie-asset-licence) |
 | Screenshots | `docs/images` | Klauvie's own interface with made-up data | [Klauvie asset licence](#klauvie-asset-licence) |
-| **Vie's voice: 32 recordings** | **Not in this repository**, only in the published installer | Made by the project's owner with ElevenLabs, on a paid plan and with a synthetic voice designed for Vie | [Klauvie asset licence](#klauvie-asset-licence), with the [stricter rules for the voice](#vies-voice) |
+| **Vie's voice: 32 recordings** | **Not in this repository**, only in the published installer | Made by the project's owner with ElevenLabs, on a paid plan and with a synthetic voice designed for Vie | [Klauvie asset licence](#klauvie-asset-licence), with the [stricter rules for the voice](#vies-voice) and the terms of ElevenLabs |
 | Sound effects | `assets/vie/audio/sfx`, `assets/vie/audio/voice` | Synthesised by a script for Klauvie, without samples. The app does not use them yet | MIT |
 | Scripts that build the assets | `assets/vie/build` | Code of Klauvie | MIT |
 | DM Sans, JetBrains Mono | npm packages | Their authors | SIL Open Font License 1.1 |
@@ -50,7 +50,17 @@ From 4 December 2026 until the change that added this section, the repository pu
 
 ## Vie's voice
 
-You may use Klauvie with its voice for any purpose, free of charge. You may not take the recordings out of Klauvie to publish, sell or reuse them on their own, and you may not use them to train or imitate a voice. They are not in the repository either: a build from this source is complete, but silent. How they were made and what is known about their licence: [AUDIO.md](assets/vie/audio/AUDIO.md).
+Vie's voice comes with Klauvie, and you may use it there, as part of the app, free of charge.
+
+The recordings were made with ElevenLabs. Using them is therefore also subject to the ElevenLabs [Terms of Service](https://elevenlabs.io/terms-of-use) and [Prohibited Use Policy](https://elevenlabs.io/use-policy). This page gives no permission that goes beyond those documents.
+
+**You may not:**
+
+1. take the recordings out of Klauvie, or publish, pass on or sell them apart from it;
+2. use them to train, fine-tune or improve a voice model or any other AI model, or put them into a dataset;
+3. use them to imitate or clone a voice.
+
+The MIT License does not cover the recordings, and they are not in the repository: a build from this source is complete, but silent. How they were made and what is known about their licence: [AUDIO.md](assets/vie/audio/AUDIO.md).
 
 ## Names
 

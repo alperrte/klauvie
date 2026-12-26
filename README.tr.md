@@ -130,7 +130,7 @@ Koda katkı için önce [CONTRIBUTING.md](CONTRIBUTING.md) belgesini oku. Güven
 | Parça | Lisans |
 | --- | --- |
 | Kod | [MIT](LICENSE) |
-| Vie, logo ve simgeler, Vie'nin sesi | MIT değil. [Varlık lisansı](ASSET_LICENSES.md) bunları Klauvie'nin parçası olarak kullanmana izin verir, başka ürünlerde kullanmana vermez |
+| Vie, logo ve simgeler, Vie'nin sesi | MIT değil. [Varlık lisansı](ASSET_LICENSES.md) bunları Klauvie'nin parçası olarak kullanmana izin verir, başka ürünlerde kullanmana vermez. Ses ElevenLabs ile üretildi; onların [koşullarına](https://elevenlabs.io/terms-of-use) ve [kullanım politikasına](https://elevenlabs.io/use-policy) da tabidir |
 | Klauvie'nin içindeki açık kaynak paketler | Kendi lisansları; [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) dosyasında listelenir |
 
 ## Ticari markalar

@@ -130,7 +130,7 @@ For code, read [CONTRIBUTING.md](CONTRIBUTING.md) first. If you found a vulnerab
 | Part | Licence |
 | --- | --- |
 | The code | [MIT](LICENSE) |
-| Vie, the logo and icons, and Vie's voice | Not MIT. The [asset licence](ASSET_LICENSES.md) lets you use them as part of Klauvie, not in other products |
+| Vie, the logo and icons, and Vie's voice | Not MIT. The [asset licence](ASSET_LICENSES.md) lets you use them as part of Klauvie, not in other products. The voice was made with ElevenLabs and is also subject to their [terms](https://elevenlabs.io/terms-of-use) and [use policy](https://elevenlabs.io/use-policy) |
 | Open-source packages inside Klauvie | Their own licences, listed in [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt) |
 
 ## Trademarks
