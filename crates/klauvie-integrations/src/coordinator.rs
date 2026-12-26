@@ -838,6 +838,7 @@ mod tests {
             trusted_sequence: None,
             turn: None,
             agents: Default::default(),
+            asks_in_text: false,
         };
         Job {
             session: event.session_key(),

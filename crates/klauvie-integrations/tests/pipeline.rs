@@ -33,6 +33,7 @@ fn event(id: &str, kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         trusted_sequence: sequence,
         turn: None,
         agents: Default::default(),
+        asks_in_text: false,
     }
 }
 
@@ -1225,4 +1226,58 @@ fn every_title_of_one_reading_is_stored_and_unknown_sessions_are_skipped() {
         assert_eq!(stored(number), Some(title(number)));
     }
     assert_eq!(stored(99), None);
+}
+
+/// A question asked in plain text while a command runs is stored like any other question, but
+/// without its text. A restart neither repeats it nor loses the finish that follows.
+#[test]
+fn a_question_in_text_survives_a_restart_without_its_text() {
+    let stop = |tick, turn, tasks: Vec<BackgroundTask>, asks| {
+        let mut value = turned(EventKind::Stop, tick, Some(turn));
+        value.agents.background = Some(Vec::new());
+        value.agents.tasks = TaskReport::InFlight(tasks);
+        value.asks_in_text = asks;
+        value
+    };
+    let command = || BackgroundTask {
+        id: AgentId::new("command").unwrap(),
+        kind: TaskKind::Shell,
+    };
+    let asked = NotificationKind::NeedsAttention(AttentionKind::Question);
+    let question = AgentState::NeedsAttention(AttentionKind::Question);
+    let (_temp, path, pipeline) = fixture();
+    let key = turned(WORKING, 1, None).session_key().unwrap();
+    submit(&pipeline, stop(1, "turn-a", vec![command()], true)).unwrap();
+    assert_eq!(pipeline.next_notification().unwrap().kind, asked);
+    pipeline.shutdown().unwrap();
+
+    let storage = Storage::open(&path).unwrap();
+    let stored = storage
+        .notifications_after(NotificationView::Active, None, 20)
+        .unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(stored[0].kind, asked);
+    assert_eq!(stored[0].content, None, "no text is kept");
+    drop(storage);
+
+    let pipeline = start(&path);
+    submit(&pipeline, stop(2, "turn-a", vec![command()], true)).unwrap();
+    assert!(pipeline.next_notification().is_none(), "the same question");
+    assert_eq!(pipeline.session(&key).unwrap().state, question);
+
+    // An answer and the next question can arrive before the answer is stored.
+    let answer = turned(WORKING, 3, Some("turn-b"));
+    drop(
+        pipeline
+            .submit(answer, SignalEvidence::ApprovedSource)
+            .unwrap(),
+    );
+    submit(&pipeline, stop(4, "turn-b", vec![command()], true)).unwrap();
+    assert_eq!(pipeline.next_notification().unwrap().kind, asked);
+
+    submit(&pipeline, stop(5, "turn-c", Vec::new(), false)).unwrap();
+    assert_eq!(
+        pipeline.next_notification().unwrap().kind,
+        NotificationKind::ReadyToReview
+    );
 }

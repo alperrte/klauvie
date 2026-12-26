@@ -10,6 +10,7 @@ mod app_server;
 mod claude_control;
 mod content;
 mod normalize;
+mod question;
 mod status;
 mod wire;
 pub use app_server::{
@@ -92,6 +93,9 @@ pub struct HookEvent {
     pub content: Option<AttentionContent>,
     /// Allowlisted subagent facts: ids, kinds and type names only, never descriptions or prompts.
     pub agents: AgentReport,
+    /// Claude ended its main turn with a question in the chat while other work goes on. Only this
+    /// yes or no is taken from the message.
+    pub asks_in_text: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +118,7 @@ struct Payload {
     agent_id: Option<serde_json::Value>,
     agent_type: Option<serde_json::Value>,
     background_tasks: Option<serde_json::Value>,
+    last_assistant_message: Option<serde_json::Value>,
 }
 
 pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseError> {
@@ -174,6 +179,13 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         .background_tasks
         .as_ref()
         .filter(|_| (provider, kind) == (Provider::Claude, HookKind::Stop));
+    let within = agents::within(payload.agent_id.as_ref(), payload.agent_type.as_ref());
+    // Without work in flight the turn is a finish that notifies anyway, so nobody looks. A
+    // subagent talks to the main agent, not to the user.
+    let pauses = within.is_none()
+        && in_flight
+            .and_then(serde_json::Value::as_array)
+            .is_some_and(|tasks| !tasks.is_empty());
 
     Ok(HookEvent {
         provider,
@@ -195,10 +207,16 @@ pub fn parse_hook(provider: Provider, json: &[u8]) -> Result<HookEvent, ParseErr
         .and_then(|id| TurnId::new(id).ok()),
         content: content::extract(provider, kind, payload.tool_name.as_deref(), json),
         agents: AgentReport {
-            within: agents::within(payload.agent_id.as_ref(), payload.agent_type.as_ref()),
+            within,
             background: agents::background(in_flight),
             tasks: agents::tasks(in_flight),
         },
+        asks_in_text: pauses
+            && payload
+                .last_assistant_message
+                .as_ref()
+                .and_then(serde_json::Value::as_str)
+                .is_some_and(question::asks),
         kind,
     })
 }

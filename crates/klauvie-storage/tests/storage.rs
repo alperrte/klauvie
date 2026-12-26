@@ -50,6 +50,7 @@ fn event(key: &SessionKey, kind: EventKind, offset: u64) -> NormalizedEvent {
         trusted_sequence: None,
         turn: None,
         agents: Default::default(),
+        asks_in_text: false,
     }
 }
 
@@ -267,6 +268,29 @@ fn rollback_and_foreign_keys_prevent_partial_or_cross_session_records() {
         Err(StorageError::Database(ErrorCode::ConstraintViolation))
     );
     assert!(storage.events_after(None, None, 50).unwrap().is_empty());
+}
+
+/// The closing message of a `Stop` can ask something, but a permission never comes from one.
+#[test]
+fn a_stop_can_carry_a_question_but_no_permission() {
+    let (_root, _, mut storage) = fixture();
+    let session_key = key(Provider::Claude, "one");
+    let mut store = |attention, offset| {
+        let stop = event(&session_key, EventKind::Stop, offset);
+        storage.transaction(|tx| {
+            tx.save_session(&session(&stop, AgentState::NeedsAttention(attention)))?;
+            let receipt = inserted(tx.insert_event(&stop, SignalEvidence::LiveVerified)?);
+            let kind = NotificationKind::NeedsAttention(attention);
+            tx.insert_notification(receipt, &session_key, kind, stop.received_at)
+        })
+    };
+    assert_eq!(store(AttentionKind::Question, 1), Ok(()));
+    for attention in [AttentionKind::Permission, AttentionKind::Other] {
+        assert_eq!(
+            store(attention, 2),
+            Err(StorageError::InvalidInput("notification event association"))
+        );
+    }
 }
 
 #[test]

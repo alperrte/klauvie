@@ -407,6 +407,53 @@ fn claude_stop_reports_running_subagents_without_their_text() {
     assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(event));
 }
 
+/// The closing message is only looked at when Claude's main turn pauses with work in flight, and
+/// nothing but the answer to "does it ask something" leaves the hook program.
+#[test]
+fn a_pausing_stop_tells_only_whether_its_message_asks_something() {
+    let stop = |provider, extra: &str, message: &str| {
+        let json = format!(
+            r#"{{"hook_event_name":"Stop","session_id":"s","last_assistant_message":{message}{extra}}}"#
+        );
+        parse_hook(provider, json.as_bytes()).unwrap()
+    };
+    let running = r#","background_tasks":[{"id":"b1","type":"shell","status":"running"}]"#;
+    let question = r#""SYNTHETIC_CONTENT_MARKER: hangisini yapayım?""#;
+
+    let asking = stop(Claude, running, question);
+    assert!(asking.asks_in_text);
+    assert!(!format!("{asking:?}").contains("SYNTHETIC_CONTENT_MARKER"));
+    let encoded = klauvie_adapters::encode_observation(&asking).unwrap();
+    let text = String::from_utf8(encoded.clone()).unwrap();
+    assert!(text.contains(r#""asks_in_text":true"#));
+    assert!(!text.contains("SYNTHETIC_CONTENT_MARKER"));
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(asking));
+
+    let telling = stop(Claude, running, r#""Testler sürüyor.""#);
+    assert!(!telling.asks_in_text);
+    // An event that asks nothing encodes as before, and one from an older hook still reads.
+    let encoded = klauvie_adapters::encode_observation(&telling).unwrap();
+    assert!(
+        !String::from_utf8(encoded.clone())
+            .unwrap()
+            .contains("asks_in_text")
+    );
+    assert_eq!(klauvie_adapters::decode_observation(&encoded), Ok(telling));
+
+    let inside_agent = format!(r#"{running},"agent_id":"a1","agent_type":"Explore""#);
+    for (provider, extra) in [
+        (Claude, ""),
+        (Claude, r#","background_tasks":[]"#),
+        (Claude, r#","background_tasks":7"#),
+        (Claude, inside_agent.as_str()),
+        (Codex, running),
+    ] {
+        assert!(!stop(provider, extra, question).asks_in_text, "{extra}");
+    }
+    // Another shape loses only this answer, never the event.
+    assert!(!stop(Claude, running, r#"["Hangisi?"]"#).asks_in_text);
+}
+
 #[test]
 fn stops_without_a_task_registry_report_unknown_coverage() {
     let claude = parse_hook(Claude, br#"{"hook_event_name":"Stop","session_id":"s"}"#).unwrap();

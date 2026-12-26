@@ -317,6 +317,8 @@ export const en = {
 
   'sentence.permission': 'The agent is waiting for your permission to continue.',
   'sentence.question': 'The agent asked you a question and is waiting for your answer.',
+  'sentence.questionBackground':
+    'The agent asked you a question. Work it started in the background is still running.',
   'sentence.attention': 'The agent is waiting for your attention.',
   'sentence.review':
     "The agent stopped; you can review the result. This doesn't mean the task finished successfully.",

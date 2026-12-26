@@ -21,6 +21,7 @@ fn event(kind: EventKind, sequence: Option<u64>) -> NormalizedEvent {
         trusted_sequence: sequence,
         turn: None,
         agents: Default::default(),
+        asks_in_text: false,
     }
 }
 

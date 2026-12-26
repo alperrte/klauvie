@@ -29,6 +29,7 @@ fn event(kind: EventKind, second: u64, agents: AgentReport) -> NormalizedEvent {
         trusted_sequence: None,
         turn: Some(TurnId::new("turn-1").unwrap()),
         agents,
+        asks_in_text: false,
     }
 }
 

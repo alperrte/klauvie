@@ -315,6 +315,8 @@ export const tr: Record<MessageKey, Message> = {
 
   'sentence.permission': 'Ajan devam etmek için senin iznini bekliyor.',
   'sentence.question': 'Ajan sana bir soru sordu ve yanıtını bekliyor.',
+  'sentence.questionBackground':
+    'Ajan sana bir soru sordu. Arka planda başlattığı iş hâlâ sürüyor.',
   'sentence.attention': 'Ajan senin ilgini bekliyor.',
   'sentence.review':
     'Ajan durdu; sonucu gözden geçirebilirsin. Bu, görevin başarıyla bittiği anlamına gelmez.',
