@@ -187,7 +187,7 @@ await check('entry in Windows Settings and the Start menu', () => {
   const entry = powershell(
     "Get-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' | ? DisplayName -eq 'Klauvie' | % { \"$($_.DisplayVersion) $($_.InstallLocation)\" }",
   );
-  assert(entry.startsWith('0.1.0-beta.1 '), `found: ${entry}`);
+  assert(entry.startsWith('0.1.0-beta.2 '), `found: ${entry}`);
   const links = readdirSync(join(roaming, 'Microsoft/Windows/Start Menu/Programs'), {
     recursive: true,
   }).map(String);

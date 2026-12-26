@@ -277,6 +277,8 @@ Done: repository bootstrap and CI; KL-002 compatibility probe; KL-003 domain and
 
 **APPROVED (2026-12-15, KL-014G.1):** one narrowly scoped `unsafe` exception in `klauvie-desktop`. The crate stays `#![deny(unsafe_code)]`; only the Windows-only `native` module in `src-tauri/src/region.rs` may use it, to give the transparent popup window a native region (`SetWindowRgn`) so clicks outside the panel and Vie reach the application below. Every block carries a `SAFETY:` note, region handles are owned and freed by a `Drop` guard, errors are typed (`RegionError`) and no dependency was added. Any further `unsafe` needs its own approval. Details: [DESKTOP.md](DESKTOP.md).
 
+**APPROVED (2026-12-26, issue #61):** the same `native` module may also subclass the popup window (`SetWindowSubclass`, `RemoveWindowSubclass`, `DefSubclassProc`), only to keep Windows from painting its classic title bar onto it (`WM_NCPAINT`, `WM_NCACTIVATE`). It holds no data, reads no pointer and adds no dependency. Any further `unsafe` still needs its own approval.
+
 **ACCEPTED (2026-12-23; implemented 2026-12-17, KL-014G.2):**
 - **Sessions:**
   - Provider-reported in-flight subagents keep a session busy.
