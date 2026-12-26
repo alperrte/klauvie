@@ -67,6 +67,7 @@ fn write(
         trusted_sequence: None,
         turn: None,
         agents: Default::default(),
+        asks_in_text: false,
     };
     tx.save_session(&Session {
         key: key.clone(),

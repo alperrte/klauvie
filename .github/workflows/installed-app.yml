@@ -1,0 +1,108 @@
+# Started by hand only. Installs a packaged Klauvie on a fresh Windows computer and uses it: setup,
+# hooks, approvals, notifications, "Go to session" with the real VS Code and the real provider
+# extensions, update over itself, uninstall. Reads only; the providers are never contacted
+# (docs/CI_CD.md).
+name: Installed app
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: A release tag, or the ID of a "Release candidate" run, from its address
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  use:
+    name: Install and use (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Install Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "26"
+
+      - name: Get the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source }}
+        run: |
+          mkdir "$RUNNER_TEMP/package" && cd "$RUNNER_TEMP/package"
+          case "$SOURCE" in
+            v*) gh release download "$SOURCE" -R "$GITHUB_REPOSITORY" ;;
+            *) gh run download "$SOURCE" -R "$GITHUB_REPOSITORY" -n klauvie-installer-without-voice ;;
+          esac
+          sha256sum --check SHA256SUMS.txt
+
+      # 5440fb1 is the last commit with Klauvie Bridge 0.1.0, to try an upgrade.
+      - name: Install VS Code, Claude Code, Codex and the test tools
+        shell: bash
+        run: |
+          cat > "$RUNNER_TEMP/tools.ps1" <<'END'
+          $jobs = @(
+            { $setup = "$env:RUNNER_TEMP\vscode.exe"
+              Invoke-WebRequest 'https://update.code.visualstudio.com/latest/win32-x64-user/stable' -OutFile $setup
+              (Start-Process -PassThru $setup '/VERYSILENT /NORESTART /MERGETASKS=!runcode').WaitForExit(180000)
+              & "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin\code.cmd" --install-extension anthropic.claude-code --install-extension openai.chatgpt },
+            { irm https://claude.ai/install.ps1 | iex },
+            { npm install --global '@openai/codex' },
+            { npm ci --prefix apps/desktop },
+            { git worktree add "$env:RUNNER_TEMP\older" 5440fb1
+              cd "$env:RUNNER_TEMP\older\apps\vscode-bridge"; npm ci; npm run package }
+          ) | % { Start-Job -WorkingDirectory $PWD $_ }
+          # git and npm write their progress to the error stream; what counts is the result.
+          $jobs | Receive-Job -Wait -ErrorAction Continue
+          foreach ($path in "$HOME\.local\bin\claude.exe", "$(npm prefix -g)\codex.cmd",
+            "$HOME\.vscode\extensions\anthropic.claude-code-*", "$HOME\.vscode\extensions\openai.chatgpt-*",
+            'apps/desktop/node_modules/@playwright/test', "$env:RUNNER_TEMP\older\apps\vscode-bridge\dist\klauvie-bridge.vsix") {
+            if (-not (Test-Path $path)) { throw "$path is missing" }
+          }
+          exit 0
+          END
+          pwsh -NoProfile -File "$RUNNER_TEMP/tools.ps1"
+
+      # The runner is an administrator, and what its programs create belongs to the administrators.
+      # Klauvie refuses such files; it must not leave any behind either.
+      - name: Start Klauvie as administrator
+        shell: pwsh
+        run: |
+          Start-Process -Wait (Get-Item "$env:RUNNER_TEMP/package/*-setup.exe") '/S'
+          Start-Process "$env:LOCALAPPDATA/Programs/Klauvie/klauvie-desktop.exe"
+          Start-Sleep 12
+          if (-not (Get-Process klauvie-desktop -ErrorAction Ignore)) { throw 'Klauvie ended' }
+          taskkill /im klauvie-desktop.exe /f /t
+          Start-Sleep 2
+          Get-ChildItem -Recurse "$env:LOCALAPPDATA/Klauvie" -ErrorAction Ignore
+          if (Test-Path "$env:LOCALAPPDATA/Klauvie") { throw 'an unusable data folder is left behind' }
+
+      # Under Git Bash new files belong to the user, as on a normal computer.
+      - name: Install and use Klauvie
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          node acceptance/installed-app.mjs "$RUNNER_TEMP"/package/*-setup.exe \
+            "$RUNNER_TEMP/older/apps/vscode-bridge/dist/klauvie-bridge.vsix" "$RUNNER_TEMP/shots"
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: installed-app-screenshots
+          path: ${{ runner.temp }}/shots
+          retention-days: 7

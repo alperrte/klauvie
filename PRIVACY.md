@@ -23,6 +23,7 @@ Nothing is received until you agree to add Klauvie's hooks to Claude Code or Cod
 | A question to you | Up to four questions with title, text and options |
 | A Claude permission request | Tool name, kind of operation, program name, file name without its folder, and Claude's own short description |
 | Subagents and background tasks | An identifier, a type name and whether they are running |
+| Whether Claude's last message ends with a question | Yes or no. Checked only while Claude pauses with background work still running; the program looks for a question mark and passes on nothing of the text |
 
 Words that look like passwords or keys are replaced with `•••` in questions and descriptions. This is a safety net that works by pattern; it cannot recognise every secret.
 
@@ -128,6 +129,7 @@ Klauvie'nin hook'larını Claude Code'a veya Codex'e eklemeyi onaylayana kadar h
 | Sana sorulan soru | En çok dört soru: başlık, metin ve seçenekler |
 | Claude'un izin isteği | Araç adı, işlem türü, program adı, klasörü olmadan dosya adı ve Claude'un kendi kısa açıklaması |
 | Alt ajanlar ve arka plan görevleri | Kimlik, tür adı ve çalışıp çalışmadığı |
+| Claude'un son mesajının soruyla bitip bitmediği | Evet ya da hayır. Yalnızca Claude, arka planda iş sürerken durduğunda bakılır. Program soru işareti arar; metinden hiçbir şey iletmez |
 
 Sorularda ve açıklamalarda parolaya veya anahtara benzeyen kelimeler `•••` ile değiştirilir. Bu, kalıba bakan ek bir önlemdir; her gizli bilgiyi tanıyamaz.
 

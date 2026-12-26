@@ -66,6 +66,7 @@ pub fn normalize_observation(
         trusted_sequence: None,
         turn: hook.turn,
         agents: hook.agents,
+        asks_in_text: hook.asks_in_text,
     }
 }
 

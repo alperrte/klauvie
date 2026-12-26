@@ -126,11 +126,12 @@ impl WriteTransaction<'_> {
         created_at: SystemTime,
     ) -> Result<()> {
         let (kind, priority) = (encode_kind(kind), encode_priority(kind.priority()));
+        // A `Stop` is a finish, or a question that its closing message asks.
         let inserted = self.connection.execute(
             "INSERT INTO notifications (receipt_order, provider, provider_session_id, kind, priority, created_utc)
              SELECT receipt_order, provider, provider_session_id, ?4, ?5, ?6 FROM session_events
              WHERE receipt_order = ?1 AND provider = ?2 AND provider_session_id = ?3 AND evidence = 1
-                AND ((kind = 1 AND ?4 = 0) OR (kind = 3 AND attention = ?4))",
+                AND ((kind = 1 AND ?4 IN (0, 1)) OR (kind = 3 AND attention = ?4))",
             params![cursor(Some(receipt_order))?, provider(session.provider), session.session_id.as_str(),
                 kind, priority, to_utc(created_at)?],
         )?;

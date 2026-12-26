@@ -8,7 +8,8 @@ The first public beta.
 
 ### What Klauvie does
 
-- Notifications when a Claude Code or Codex chat in VS Code asks a question or finishes its turn, and when Claude needs a permission. Claude's interim messages while subagents or background commands run do not count as finished. Questions show their options.
+- Notifications when a Claude Code or Codex chat in VS Code asks a question or finishes its turn, and when Claude needs a permission. Questions show their options.
+- Claude's interim messages while subagents or background commands run do not count as finished. A question that Claude writes in the chat during that time is announced: Klauvie only checks for a question mark and keeps nothing of the text.
 - A dashboard of your sessions, a notification centre with search and filters, and a session history.
 - *Go to session*: opens the right VS Code window and chat with the optional Klauvie Bridge extension.
 - Plan limits for Codex, and as an experimental option for Claude, in VS Code and in the terminal, with notices at 75 %, 90 %, reached and renewed.

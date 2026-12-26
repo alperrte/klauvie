@@ -22,6 +22,7 @@ fn event(kind: EventKind, received: u64, sequence: Option<u64>) -> NormalizedEve
         trusted_sequence: sequence,
         turn: None,
         agents: Default::default(),
+        asks_in_text: false,
     }
 }
 

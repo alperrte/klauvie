@@ -196,6 +196,14 @@ describe('statusSentence', () => {
     expect(sentence).toContain('başarıyla bittiği anlamına gelmez');
   });
 
+  it('says that work goes on behind a question', () => {
+    const asking = { state: { kind: 'needsAttention', attention: 'question' } } as const;
+    expect(statusSentence(tr, session(asking), NOW)).toContain('yanıtını bekliyor');
+    expect(statusSentence(tr, session({ ...asking, awaitsTasks: true }), NOW)).toBe(
+      'Ajan sana bir soru sordu. Arka planda başlattığı iş hâlâ sürüyor.',
+    );
+  });
+
   it('names the activity category and says it is not live', () => {
     const sentence = statusSentence(
       tr,

@@ -97,6 +97,7 @@ impl Fixture {
             trusted_sequence: None,
             turn: None,
             agents: Default::default(),
+            asks_in_text: false,
         };
         let session = Session {
             key: key.clone(),

@@ -19,7 +19,7 @@ const INDEPENDENT_SHELL_AGE: Duration = Duration::from_secs(15 * 60);
 pub enum SignalEvidence {
     ObservedOnly,
     /// The user approved this configuration's `Stop`, but this kind of event was not verified on
-    /// its own. It can only withdraw an outdated "ready to review", never raise or notify.
+    /// its own. It can only withdraw what a `Stop` claimed and is outdated, never raise or notify.
     ApprovedSource,
     /// Set by receiver policy for a provider, event and surface verified in a live test.
     LiveVerified,
@@ -134,6 +134,21 @@ impl SessionStateMachine {
     /// Whether `event` shows a new main turn at work after the one that finished.
     fn outdates_the_finish(&self, event: &NormalizedEvent) -> bool {
         self.session.state == AgentState::ReadyToReview
+            && matches!(event.kind, EventKind::Activity(_))
+            && self.is_other_turn(event)
+    }
+
+    /// Whether `event` shows that the user answered the question a paused turn asked in the chat:
+    /// a new main turn is at work. The provider also opens one when an agent ends, so as long as
+    /// an agent of the last `Stop` ended since, the question still waits.
+    fn outdates_the_question(&self, event: &NormalizedEvent) -> bool {
+        let agent_ended = self.session.tasks.iter().any(|task| {
+            task.kind == TaskKind::Agent
+                && self.session.agents.iter().all(|agent| agent.id != task.id)
+        });
+        self.session.state == AgentState::NeedsAttention(AttentionKind::Question)
+            && !self.session.tasks.is_empty()
+            && !agent_ended
             && matches!(event.kind, EventKind::Activity(_))
             && self.is_other_turn(event)
     }
@@ -261,7 +276,9 @@ impl SessionStateMachine {
         }
 
         if evidence != SignalEvidence::LiveVerified {
-            if evidence == SignalEvidence::ApprovedSource && self.outdates_the_finish(event) {
+            if evidence == SignalEvidence::ApprovedSource
+                && (self.outdates_the_finish(event) || self.outdates_the_question(event))
+            {
                 self.session.state = AgentState::ActivityObserved;
                 self.session.state_changed_at = Some(event.received_at);
                 self.state_turn = None;
@@ -322,7 +339,16 @@ impl SessionStateMachine {
                 let paused = !self.session.agents.is_empty()
                     || (!is_unreadable && self.session.awaits_tasks());
                 let repeated = self.is_finished_turn(event);
-                let (state, notice) = if paused {
+                let (state, notice) = if paused && event.asks_in_text {
+                    // Work goes on, but the user is asked something now. One notice per wait: a
+                    // question that is already open is not reported again.
+                    let question = AttentionKind::Question;
+                    let is_open = next == AgentState::NeedsAttention(question);
+                    (
+                        AgentState::NeedsAttention(question),
+                        (!is_open).then_some(NotificationKind::NeedsAttention(question)),
+                    )
+                } else if paused {
                     // The main turn paused while agents or background tasks run; the provider wakes
                     // it again when they end. This is neither a finish nor a notification.
                     (AgentState::ActivityObserved, None)
@@ -337,8 +363,9 @@ impl SessionStateMachine {
                 };
                 if may_replace {
                     next = state;
-                    if state == AgentState::ReadyToReview {
+                    if keeps_turn(state) {
                         self.state_turn = event.turn.clone();
+                        self.asked_again = false;
                     }
                 }
                 notice
@@ -367,6 +394,7 @@ impl SessionStateMachine {
                 if next == AgentState::Unknown
                     || (next == AgentState::Stopped && self.is_other_turn(event))
                     || self.outdates_the_finish(event)
+                    || self.outdates_the_question(event)
                     || (next == AgentState::ReadyToReview && order == EventOrder::InOrder)
                 {
                     next = AgentState::ActivityObserved;
