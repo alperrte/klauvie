@@ -100,6 +100,10 @@ export function statusSentence(i18n: I18n, session: SessionView, now: number): s
   if (session.agents.length > 0 && (kind === 'stopped' || kind === 'quiet')) {
     return i18n.t(`sentence.${kind}Agents`);
   }
+  // Asked in plain text while its own work goes on: the agent isn't only waiting.
+  if (kind === 'question' && (session.agents.length > 0 || session.awaitsTasks)) {
+    return i18n.t('sentence.questionBackground');
+  }
   const category = session.lastActivity?.category;
   if (kind === 'activity' && category) {
     const activity = i18n.t(`activityInline.${category}`);

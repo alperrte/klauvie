@@ -32,6 +32,8 @@ struct Observation<'a> {
     background: Option<Vec<WireAgent>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tasks: Option<WireTasks>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    asks_in_text: bool,
 }
 
 /// The wire form of a [`TaskReport`] that says something. A report that says nothing is left out,
@@ -176,6 +178,7 @@ pub fn encode_observation(event: &HookEvent) -> Result<Vec<u8>, ParseError> {
             .as_ref()
             .map(|agents| agents.iter().map(WireAgent::from).collect()),
         tasks: WireTasks::new(&event.agents.tasks),
+        asks_in_text: event.asks_in_text,
     };
     loop {
         let bytes = serde_json::to_vec(&observation).map_err(|_| ParseError::InvalidPayload)?;
@@ -220,6 +223,8 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         background: Option<Vec<WireAgent>>,
         #[serde(default)]
         tasks: Option<WireTasks>,
+        #[serde(default)]
+        asks_in_text: bool,
     }
     let incoming: Incoming =
         serde_json::from_slice(bytes).map_err(|_| ParseError::InvalidPayload)?;
@@ -275,6 +280,7 @@ pub fn decode_observation(bytes: &[u8]) -> Result<HookEvent, ParseError> {
         session_id,
         turn,
         agents,
+        asks_in_text: incoming.asks_in_text,
         workspace,
         content,
         configuration: incoming

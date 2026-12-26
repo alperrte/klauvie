@@ -73,6 +73,8 @@ pub struct NormalizedEvent {
     pub turn: Option<TurnId>,
     /// Subagent and background-work facts the adapter could verify from the payload.
     pub agents: AgentReport,
+    /// A main `Stop` whose message asks the user something in the chat, without the question tool.
+    pub asks_in_text: bool,
 }
 
 impl NormalizedEvent {

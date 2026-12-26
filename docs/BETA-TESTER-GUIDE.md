@@ -54,6 +54,8 @@ Bridge, kapattığın bir Claude sohbetini yeniden açamaz.
 2. Yanıt bitince Vie ekranın kenarında görünmeli.
 3. **Oturuma git** düğmesine bas ve doğru sohbetin açıldığına bak.
 
+Claude arka planda bir komut veya ajan çalıştırırken "bitti" bildirimi gelmez, iş tamamlanınca gelir. O sırada sana soru işaretiyle biten bir soru yazarsa Klauvie bunu hemen söyler.
+
 Gelmediyse **Ayarlar → Entegrasyonlar** ekranında **Bağlantıyı kontrol et** de. Klauvie kapalıyken olanlar bildirilmez. Pencereyi kapatmak Klauvie'yi kapatmaz, saatin yanındaki simgede çalışmayı sürdürür.
 
 ## 6. Vie'yi kendine göre ayarla

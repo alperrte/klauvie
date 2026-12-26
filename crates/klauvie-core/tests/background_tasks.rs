@@ -33,6 +33,7 @@ fn event(kind: EventKind, second: u64, turn: &str, agents: AgentReport) -> Norma
         trusted_sequence: None,
         turn: Some(TurnId::new(turn).unwrap()),
         agents,
+        asks_in_text: false,
     }
 }
 
@@ -333,4 +334,104 @@ fn a_session_end_leaves_no_background_work_behind() {
     assert_eq!(fixture.ingest(quiet(EventKind::SessionEnd, 2, "t1")), None);
     assert!(fixture.session().tasks.is_empty());
     assert_eq!(fixture.state(), AgentState::Unknown);
+}
+
+/// A main `Stop` whose message ends with a question in the chat.
+fn asking_stop(
+    second: u64,
+    turn: &str,
+    agents: &[&str],
+    tasks: &[(&str, TaskKind)],
+) -> NormalizedEvent {
+    NormalizedEvent {
+        asks_in_text: true,
+        ..stop(second, turn, agents, tasks)
+    }
+}
+
+const ASKS: Option<NotificationKind> =
+    Some(NotificationKind::NeedsAttention(AttentionKind::Question));
+const WAITS: AgentState = AgentState::NeedsAttention(AttentionKind::Question);
+
+#[test]
+fn a_question_in_the_chat_notifies_while_work_goes_on_and_the_finish_still_does() {
+    for (agents, tasks) in [(&["a1"][..], &[][..]), (&[], SHELL), (&["a1"], SHELL)] {
+        let mut fixture = Fixture::new();
+        fixture.ingest(quiet(WORK, 1, "t1"));
+        assert_eq!(fixture.ingest(asking_stop(2, "t1", agents, tasks)), ASKS);
+        assert_eq!(fixture.state(), WAITS);
+        // A repeated delivery is the same question.
+        assert_eq!(fixture.ingest(asking_stop(3, "t1", agents, tasks)), None);
+        assert_eq!(fixture.ingest(stop(9, "t2", &[], &[])), READY);
+        assert_eq!(fixture.state(), AgentState::ReadyToReview);
+    }
+}
+
+#[test]
+fn a_question_that_ends_the_work_is_the_usual_finish() {
+    let mut fixture = Fixture::new();
+    assert_eq!(fixture.ingest(asking_stop(1, "t1", &[], &[])), READY);
+    assert_eq!(fixture.state(), AgentState::ReadyToReview);
+    assert_eq!(fixture.ingest(asking_stop(2, "t1", &[], &[])), None);
+}
+
+#[test]
+fn the_answer_of_the_user_closes_a_question_in_the_chat() {
+    for (agents, tasks) in [(&["a1"][..], &[][..]), (&[], SHELL)] {
+        for evidence in [SignalEvidence::LiveVerified, SignalEvidence::ApprovedSource] {
+            let mut fixture = Fixture::new();
+            fixture.ingest(asking_stop(1, "t1", agents, tasks));
+            // Late events of the asking turn and of its agent are not an answer.
+            fixture.ingest_as(quiet(WORK, 2, "t1"), evidence);
+            let within = AgentReport {
+                within: Some(agent("a1")),
+                ..Default::default()
+            };
+            fixture.ingest_as(event(WORK, 3, "t2", within), evidence);
+            assert_eq!(fixture.state(), WAITS);
+            assert_eq!(fixture.ingest_as(quiet(WORK, 4, "t2"), evidence), None);
+            assert_eq!(fixture.state(), AgentState::ActivityObserved);
+            // The next question is a new one.
+            assert_eq!(fixture.ingest(asking_stop(5, "t2", agents, tasks)), ASKS);
+        }
+    }
+}
+
+/// The end of each agent opens a turn of its own. The user has not answered by then.
+#[test]
+fn a_question_in_the_chat_outlasts_the_agents_that_end_beside_it() {
+    let mut fixture = Fixture::new();
+    let approved = SignalEvidence::ApprovedSource;
+    assert_eq!(
+        fixture.ingest(asking_stop(1, "t1", &["a1", "a2", "a3"], &[])),
+        ASKS
+    );
+    fixture.ingest(subagent_stop(2, "t1", "a1"));
+    fixture.ingest_as(quiet(WORK, 3, "t2"), approved);
+    assert_eq!(fixture.ingest(stop(4, "t2", &["a2", "a3"], &[])), None);
+    assert_eq!(fixture.state(), WAITS);
+    // The provider repeats its question: still the same wait.
+    fixture.ingest(subagent_stop(5, "t2", "a2"));
+    fixture.ingest_as(quiet(WORK, 6, "t3"), approved);
+    assert_eq!(fixture.ingest(asking_stop(7, "t3", &["a3"], &[])), None);
+    assert_eq!(fixture.state(), WAITS);
+    // Now the user answers.
+    fixture.ingest_as(quiet(WORK, 8, "t4"), approved);
+    assert_eq!(fixture.state(), AgentState::ActivityObserved);
+    assert_eq!(fixture.ingest(stop(9, "t5", &[], &[])), READY);
+}
+
+#[test]
+fn a_question_in_the_chat_leaves_an_open_permission_first() {
+    let mut fixture = Fixture::new();
+    let within = AgentReport {
+        within: Some(agent("a1")),
+        ..Default::default()
+    };
+    fixture.ingest(event(PERMISSION, 1, "t0", within));
+    assert_eq!(fixture.ingest(asking_stop(2, "t1", &["a1"], &[])), ASKS);
+    assert_eq!(
+        fixture.state(),
+        AgentState::NeedsAttention(AttentionKind::Permission)
+    );
 }

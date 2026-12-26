@@ -521,3 +521,33 @@ fn a_new_prompt_withdraws_the_finish_only_under_the_stop_approval() {
         AgentState::ReadyToReview
     );
 }
+
+/// A question in plain text arrives with `Stop`, so that approval is enough, and nothing else is
+/// widened by it: the answer closes it under the same approval.
+#[test]
+fn a_question_in_text_needs_only_the_stop_approval() {
+    let id = configuration_from_argument(&"6".repeat(64)).unwrap();
+    let stop = r#"{"hook_event_name":"Stop","session_id":"s","prompt_id":"p1","last_assistant_message":"Hangisi?","background_tasks":[{"id":"b1","type":"shell","status":"running"}]}"#;
+    let answer = r#"{"hook_event_name":"UserPromptSubmit","session_id":"s","prompt_id":"p2"}"#;
+    let state_after = |capability, bodies: &[&str]| {
+        let trust = PanelTrust::approve(Provider::Claude, id.clone(), vec![capability], true);
+        let mut receiver =
+            EventReceiver::new(RegistryLimits::default(), vec![trust.unwrap()]).unwrap();
+        for body in bodies {
+            let mut event = parse_hook(Provider::Claude, body.as_bytes()).unwrap();
+            event.configuration = Some(id.clone());
+            receiver.accept_authenticated(&encode_observation(&event).unwrap(), UNIX_EPOCH);
+        }
+        receiver.registry().sessions().next().unwrap().session.state
+    };
+    let question = AgentState::NeedsAttention(AttentionKind::Question);
+    assert_eq!(state_after(PanelCapability::Stop, &[stop]), question);
+    assert_eq!(
+        state_after(PanelCapability::Stop, &[stop, answer]),
+        AgentState::ActivityObserved
+    );
+    assert_ne!(
+        state_after(PanelCapability::ClaudeAskUserQuestion, &[stop]),
+        question
+    );
+}
