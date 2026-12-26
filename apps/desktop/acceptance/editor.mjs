@@ -44,7 +44,10 @@ const BACKGROUND = {
   input: { command: 'sleep 20', description: 'Wait', run_in_background: true },
 };
 
-/** Answers "ok"; asks a question after ASK and starts a background command after BACKGROUND. */
+/**
+ * Answers "ok"; asks a question after ASK and starts a background command after BACKGROUND. With
+ * BACKGROUND WONDER it writes a question in plain text while that command runs.
+ */
 function claudeAnswer(request) {
   // Claude Code adds messages of its own after the one that was typed.
   const answered = request.messages.findLastIndex(({ role }) => role === 'assistant');
@@ -59,6 +62,10 @@ function claudeAnswer(request) {
   )?.[1];
   const isResult =
     parts.some(({ type }) => type === 'tool_result') || typed.includes('<task-notification>');
+  const started = parts.some(({ tool_use_id: id }) => id === BACKGROUND.id);
+  if (started && JSON.stringify(request.messages.slice(0, answered)).includes(' WONDER')) {
+    return { block: { type: 'text', text: 'Still running. Blue or green?' }, reason: 'end_turn' };
+  }
   // Requests without tools only look for a title.
   return wanted && !isResult && request.tools?.length
     ? { block: wanted, reason: 'tool_use' }

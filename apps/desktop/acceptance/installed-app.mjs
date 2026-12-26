@@ -503,6 +503,21 @@ await check('a message while a background command runs is not a finish', async (
   assert((await mine()) === before + 1, 'more than one notice');
   return `one notice, ${seconds} s after the message`;
 });
+await check('a question in plain text while a background command runs', async () => {
+  await openNotifications('New');
+  const ASKED = 'Question';
+  const count = (words) => notes(projects.second, words).count();
+  const [asked, finished] = [await count(ASKED), await count(REVIEW)];
+  await editor.chat(projects.second, 'zeta BACKGROUND WONDER');
+  await until('the question', async () => (await count(ASKED)) > asked, 15_000);
+  assert((await count(REVIEW)) === finished, 'reported as finished while the command runs');
+  assert(!(await text()).includes('Blue or green'), 'the text of the message is shown');
+  await shoot('16-question-in-text');
+  await until('the review', async () => (await count(REVIEW)) > finished, 40_000);
+  await sleep(4_000);
+  assert((await count(ASKED)) === asked + 1, 'more than one question');
+  assert((await count(REVIEW)) === finished + 1, 'more than one review');
+});
 await check('a real question from Claude Code reaches Klauvie', async () => {
   await editor.chat(projects.second, 'gamma ASK');
   await listed('New', projects.second, QUESTION);
